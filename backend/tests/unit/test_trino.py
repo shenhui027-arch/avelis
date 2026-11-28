@@ -416,11 +416,27 @@ def test_view_context_ignores_names_without_io_input_such_as_nested_views():
     assert view_definition_in_context(text, REPORTING, [("memory", "staging", "base")]) == text
 
 
-def test_view_context_subtracts_fully_qualified_references():
-    text = "SELECT o.id FROM orders o JOIN memory.reporting.orders r ON o.id = r.id"
+def test_view_context_with_fully_qualified_same_name_is_unresolved_when_ambiguous():
+    """IO 输入不说明是哪个写法读到了哪张表：同名表既有写全三段引用的、又有别的，不写模式的引用就分不清读的是哪张。
+
+    #186 评审给的反例：默认模式 reporting 建的视图同时写了 orders、memory.reporting.orders，还读了嵌套视图
+    memory.staging.v_orders（它读 staging.orders）。IO 输入两张 orders 都有；
+    若减去写全的那张，就会把 orders 错绑到 staging。
+    """
     inputs = [("memory", "staging", "orders"), ("memory", "reporting", "orders")]
-    out = view_definition_in_context(text, REPORTING, inputs)
-    assert out is not None and _tables(out) == ["memory.reporting.orders", "memory.staging.orders"]
+    text = "SELECT o.id FROM orders o JOIN memory.reporting.orders r ON o.id = r.id"
+    assert view_definition_in_context(text, REPORTING, inputs) is None
+    union = (
+        "SELECT id FROM orders UNION ALL SELECT id FROM memory.reporting.orders "
+        "UNION ALL SELECT id FROM memory.staging.v_orders"
+    )
+    assert view_definition_in_context(union, REPORTING, inputs) is None
+
+
+def test_view_context_with_fully_qualified_same_table_only_keeps_text():
+    """同名表只有被写全引用的那一张：不写模式的引用也只能是它，与视图所在模式一致时原文不变。"""
+    text = "SELECT o.id FROM orders o JOIN memory.reporting.orders r ON o.id = r.id"
+    assert view_definition_in_context(text, REPORTING, [("memory", "reporting", "orders")]) == text
 
 
 def test_view_context_schema_qualified_reference_keeps_view_catalog():
