@@ -148,7 +148,8 @@ def view_definition_in_context(
     - 确定的上下文是别的 (Catalog, 模式)：用 qualify_tables 补全后返回 trino 方言文本（做法同 spark_view_definition）；
     - 确定不了：返回 None。
     确定上下文的规则：
-    - 不写 Catalog 与模式的表 t：候选 = inputs 中表名为 t 的 (c, s)，先减去原文里写全三段的引用；减完为空则不减。
+    - 不写 Catalog 与模式的表 t：候选 = inputs 中表名为 t 的 (c, s)。候选里既有原文写全三段引用的表、又有别的表时，
+      分不清这个引用读的是哪一张（IO 输入不区分来自哪个写法，嵌套视图也会带进同名表），确定不了。
       inputs 里没有表名为 t 的项（如嵌套视图在 IO 里展开成底层表），这条引用不约束上下文。
     - 只写模式的表 s.t：候选 Catalog = inputs 中模式为 s、表名为 t 的 c；没有则不约束。
     - 能同时满足全部约束的上下文里含 own 就用 own；否则恰有一个就用它；否则确定不了。
@@ -179,9 +180,12 @@ def view_definition_in_context(
         else:
             matches = {(c, s) for c, s, t in inputs if t.lower() == table_name}
             if matches:
-                matching_contexts = {(c, s) for c, s in matches if (c.lower(), s.lower(), table_name) not in qualified}
-                matching_contexts = matching_contexts or matches
-                contexts = matching_contexts if contexts is None else contexts & matching_contexts
+                # 写全三段的引用也会出现在 IO 输入里，而 IO 输入不说明是哪个写法读到了哪张表：同名表既有被写全引用的、
+                # 又有别的（可能来自嵌套视图），就分不清不写模式的那个引用读的是哪一张，不猜（#186 评审）。
+                explicit = {(c, s) for c, s in matches if (c.lower(), s.lower(), table_name) in qualified}
+                if explicit and matches - explicit:
+                    return None
+                contexts = matches if contexts is None else contexts & matches
 
     if contexts is None:
         contexts = {own} if catalogs is None else {(catalog, own[1]) for catalog in catalogs}
