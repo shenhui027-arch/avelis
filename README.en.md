@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.2.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.2.0)
+[![version](https://img.shields.io/badge/version-v1.2.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.2.1)
 
 [Highlights](#highlights) · [What's new](#whats-new) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
@@ -26,7 +26,7 @@ Avelis answers business questions about your databases and shows where every num
 ![Analysis session: conclusion-first report, ranked causes, evidence panel and model bar](docs/images/en/analysis.png)
 
 > [!NOTE]
-> Avelis v1.2.0 is released; see the [changelog](CHANGELOG.md). The user interface and the documentation are available in English, Simplified Chinese and Traditional Chinese.
+> Avelis v1.2.1 is released; see the [changelog](CHANGELOG.md). The user interface and the documentation are available in English, Simplified Chinese and Traditional Chinese.
 
 ## A note from the author
 
@@ -53,6 +53,7 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 | Version | Added |
 |---|---|
+| **v1.2.1** | Fixes: Trino views resolve tables without a schema against the default schema at view creation, and are left unparsed with a warning when it cannot be determined; Trino table names with hyphens and similar characters pass pre-execution checks; TiDB collection checks the memory-limit policy; "Add to collection scope and collect" commits the scope and the job in one transaction; the lineage table's selected path lists only traversed column relations; badge previews show at least one line per badge. The deployment guide adds image checks for offline upgrades |
 | **v1.2.0** | New TiDB, Trino and Spark SQL data sources (metadata collection, column-level view lineage, read-only Ask and pre-execution checks), and read-only Ask and exploratory queries for Hive; Ask and exploratory queries reject constructs that read or write server files or run code; the query account can be left empty for data sources without password authentication; Ask can explore directly when no published metric matches |
 | **v1.1.1** | Lineage improvements: edges show type badges for computed, aggregated, filter, join-key and group-by mappings; lineage import accepts dbt `manifest.json`, and unmatched source tables can be added to the collection scope in one click; a new lineage health check (rule checks plus AI review). Collection and connection-test failures show a translated explanation first, followed by the original driver message |
 | **v1.1.0** | Security and enterprise features: Cookie sessions, OIDC single sign-on, two-factor auth, personal access tokens, brute-force protection and a redesigned sign-in page; Q&A and analysis support multiple model providers, live progress, cost tracking and quotas, plus a verified query repository and domain-shared experience; TLS for data sources, column masking, row-level security, audit verification and Prometheus metrics; the lineage page gains a trace bar (direction, depth, ends only) and a table view with CSV export |
