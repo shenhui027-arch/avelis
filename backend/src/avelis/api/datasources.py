@@ -457,9 +457,10 @@ def add_scope(
         raise HTTPException(422, exc.args[0]) from None
     job_id = None
     if added:
-        # 采集任务使用独立事务，入队前须提交新范围。
+        # 范围、审计和采集任务在同一事务提交，提交成功后再唤醒 worker。
+        job_id = jobs._enqueue(session, "collect", {"datasource_id": datasource_id, "trigger": "manual"}, user.id)
         session.commit()
-        job_id = jobs.enqueue("collect", {"datasource_id": datasource_id, "trigger": "manual"}, user.id)
+        jobs._wake(job_id)
     return {"added": added, "job_id": job_id}
 
 

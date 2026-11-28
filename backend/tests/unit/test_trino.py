@@ -10,7 +10,12 @@ from trino.exceptions import TrinoQueryError, TrinoUserError
 
 from avelis.analysis.explore import profile_for
 from avelis.connectors.base import QueryError
-from avelis.connectors.trino import CLIENT_SLACK_SECONDS, TrinoConnector
+from avelis.connectors.trino import (
+    CLIENT_SLACK_SECONDS,
+    TrinoConnector,
+    needs_view_context,
+    view_definition_in_context,
+)
 from avelis.engines import get_engine
 from avelis.engines.base import DDL_AUDIT, LIVE_CHECK, METADATA, QUERY, VIEW_LINEAGE
 from avelis.lineage.sql import parse_query
@@ -125,6 +130,20 @@ def test_connect_maps_tls_and_auth(monkeypatch):
     assert seen[-1]["verify"] is True
 
 
+def io_plan(*tables):
+    """EXPLAIN (TYPE IO, FORMAT JSON) 的输出：按 Trino 482 实测的结构，只保留用到的字段。"""
+    import json
+
+    return json.dumps(
+        {
+            "inputTableColumnInfos": [
+                {"table": {"catalog": c, "schemaTable": {"schema": s, "table": t}}, "estimate": {}}
+                for c, s, t in tables
+            ]
+        }
+    )
+
+
 def snapshot_responses(views=VIEW_TEXT):
     return [
         ("information_schema.schemata", (["schema_name"], [["shop"], ["default"]])),
@@ -153,6 +172,10 @@ def snapshot_responses(views=VIEW_TEXT):
             (["table_schema", "table_name", "view_definition"], [["shop", "v_city", views]] if views else []),
         ),
         ("system.runtime.nodes", (["node_version"], [["482"]])),
+        (
+            "EXPLAIN (TYPE IO, FORMAT JSON)",
+            (["Query Plan"], [[io_plan(("pg", "public", "orders"), ("memory", "shop", "users"))]]),
+        ),
     ]
 
 
@@ -287,7 +310,7 @@ def test_request_timeout_is_classified_as_timeout(monkeypatch):
 def test_describe_objects_reads_columns_and_view_definitions(monkeypatch):
     responses = snapshot_responses()[2:]
     c, conn, _ = connector(monkeypatch, responses)
-    out = c.describe_objects([("shop", "users"), ("shop", "v_city"), ("shop", "gone"), ("shop", "x; DROP")])
+    out = c.describe_objects([("shop", "users"), ("shop", "v_city"), ("shop", "gone")])
     assert out[("shop", "users")] == {
         "columns": [["user_id", "integer"], ["city", "varchar"]],
         "definition": None,
@@ -295,13 +318,33 @@ def test_describe_objects_reads_columns_and_view_definitions(monkeypatch):
     }
     assert out[("shop", "v_city")]["definition"] == VIEW_TEXT
     assert out[("shop", "gone")] == {"columns": [], "definition": None, "physical_id": None}
-    assert out[("shop", "x; DROP")] == {"columns": [], "definition": None, "physical_id": None}
-    assert not any("x; DROP" in sql for sql in conn.executed) and conn.closed
-    c2, conn2, calls2 = connector(monkeypatch, [])
-    assert c2.describe_objects([("shop", "bad name")]) == {
-        ("shop", "bad name"): {"columns": [], "definition": None, "physical_id": None}
-    }
-    assert calls2 == []
+    assert conn.closed
+
+
+def test_describe_objects_uses_the_same_name_rule_as_collection(monkeypatch):
+    """#180：采集接受 Trino 的任何合法名称（如带连字符的 "orders-archive"），执行前核对也要按同样的名称去核对。
+
+    名称只作为字面值写进元数据查询（单引号转义），不作为 SQL 标识符或片段拼接。
+    """
+    responses = [
+        (
+            "system.jdbc.columns",
+            (
+                ["table_schem", "table_name", "column_name", "type_name", "is_nullable", "remarks", "ordinal_position"],
+                [["shop", "orders-archive", "id", "integer", "YES", None, 1]],
+            ),
+        ),
+        ("information_schema.views", (["table_schema", "table_name", "view_definition"], [])),
+    ]
+    c, conn, calls = connector(monkeypatch, responses)
+    out = c.describe_objects([("shop", "orders-archive"), ("shop", "o'brien"), ("shop", "users")])
+    assert out[("shop", "orders-archive")] == {"columns": [["id", "integer"]], "definition": None, "physical_id": None}
+    assert out[("shop", "o'brien")] == {"columns": [], "definition": None, "physical_id": None}
+    assert out[("shop", "users")] == {"columns": [], "definition": None, "physical_id": None}
+    assert calls, "带连字符的名称也要向 Trino 核对"
+    columns_sql = next(sql for sql in conn.executed if "system.jdbc.columns" in sql)
+    assert "'orders-archive'" in columns_sql and "'o''brien'" in columns_sql
+    assert '"orders-archive"' not in columns_sql
 
 
 def test_stored_view_definition_parses_to_column_lineage():
@@ -318,3 +361,127 @@ def test_stored_view_definition_parses_to_column_lineage():
         ("pg.public.orders", "amt", "value_aggregated")
     }
     assert ("pg.public.orders", "amt", "filter") in {(i.ref.table, i.ref.column, i.relation) for i in parsed.influences}
+
+
+# --- #182：建视图时的默认模式 -------------------------------------------------------------------------------------
+#
+# Trino 把建视图会话的默认 Catalog 与模式存在视图里，展开视图时按它解析不写模式的表；information_schema.views 与
+# SHOW CREATE VIEW 都只给原文。2026-11-28 在 Trino 482 上实测：默认模式为 staging 的会话里建
+# memory.reporting.order_view AS SELECT id FROM orders，视图实际读 staging.orders，而 EXPLAIN (TYPE IO) 列出的
+# 输入表正是 memory.staging.orders（只做规划，不读数据）。
+
+ORDER_VIEW = "SELECT id\nFROM\n  orders\n"
+REPORTING = ("memory", "reporting")
+
+
+def _tables(definition, default_db="reporting"):
+    dialect = get_engine("trino").dialect_for({"catalog": "memory"})
+    schema = {"memory": {"staging": {"orders": {"id": "integer"}}, "reporting": {"orders": {"id": "integer"}}}}
+    parsed = parse_query(definition, dialect=dialect, schema=schema, default_db=default_db)
+    assert parsed.status == "ok", parsed.reason
+    return parsed.tables
+
+
+def test_view_needs_context_only_for_incomplete_table_references():
+    assert needs_view_context("SELECT id FROM orders")
+    assert needs_view_context("SELECT id FROM staging.orders")
+    assert not needs_view_context("SELECT id FROM memory.staging.orders")
+    assert not needs_view_context("WITH orders AS (SELECT 1 AS id) SELECT id FROM orders")
+    assert not needs_view_context("SELECT 1 AS id")
+    assert not needs_view_context(None) and not needs_view_context("")
+
+
+def test_view_context_binds_unqualified_table_to_creation_schema():
+    out = view_definition_in_context(ORDER_VIEW, REPORTING, [("memory", "staging", "orders")])
+    assert out is not None and _tables(out) == ["memory.staging.orders"]
+
+
+def test_view_context_keeps_text_when_creation_schema_is_the_view_schema():
+    """反向对照：同名同结构，只改建视图时的默认模式，来源跟着变；与视图所在模式相同时原文不变（已采集的定义不受影响）。"""
+    assert view_definition_in_context(ORDER_VIEW, REPORTING, [("memory", "reporting", "orders")]) == ORDER_VIEW
+    assert _tables(ORDER_VIEW) == ["memory.reporting.orders"]
+
+
+def test_view_context_unknown_is_unresolved_not_guessed():
+    assert view_definition_in_context(ORDER_VIEW, REPORTING, None) is None
+    # 两个不写模式的表分别只出现在两个不同的模式里：没有一个上下文能同时解释，不猜
+    text = "SELECT o.id FROM orders o JOIN users u ON o.id = u.id"
+    inputs = [("memory", "staging", "orders"), ("memory", "archive", "users")]
+    assert view_definition_in_context(text, REPORTING, inputs) is None
+
+
+def test_view_context_ignores_names_without_io_input_such_as_nested_views():
+    """嵌套视图在 EXPLAIN (TYPE IO) 里展开成底层表，视图名本身不出现；这类引用不约束上下文。"""
+    text = "SELECT id FROM v_orders"
+    assert view_definition_in_context(text, REPORTING, [("memory", "staging", "base")]) == text
+
+
+def test_view_context_subtracts_fully_qualified_references():
+    text = "SELECT o.id FROM orders o JOIN memory.reporting.orders r ON o.id = r.id"
+    inputs = [("memory", "staging", "orders"), ("memory", "reporting", "orders")]
+    out = view_definition_in_context(text, REPORTING, inputs)
+    assert out is not None and _tables(out) == ["memory.reporting.orders", "memory.staging.orders"]
+
+
+def test_view_context_schema_qualified_reference_keeps_view_catalog():
+    text = "SELECT id FROM staging.orders"
+    assert view_definition_in_context(text, REPORTING, [("memory", "staging", "orders")]) == text
+
+
+def _context_responses(plan):
+    return [
+        ("information_schema.schemata", (["schema_name"], [["reporting"]])),
+        (
+            "information_schema.tables",
+            (["table_schema", "table_name", "table_type"], [["reporting", "order_view", "VIEW"]]),
+        ),
+        (
+            "system.jdbc.columns",
+            (
+                ["table_schem", "table_name", "column_name", "type_name", "is_nullable", "remarks", "ordinal_position"],
+                [["reporting", "order_view", "id", "integer", "YES", None, 1]],
+            ),
+        ),
+        ("system.metadata.table_comments", (["schema_name", "table_name", "comment"], [])),
+        (
+            "information_schema.views",
+            (["table_schema", "table_name", "view_definition"], [["reporting", "order_view", ORDER_VIEW]]),
+        ),
+        ("system.runtime.nodes", (["node_version"], [["482"]])),
+        ("EXPLAIN (TYPE IO, FORMAT JSON)", plan),
+    ]
+
+
+def test_snapshot_and_describe_bind_view_to_creation_schema(monkeypatch):
+    options = {"catalog": "memory", "schemas": ["reporting"]}
+    plan = (["Query Plan"], [[io_plan(("memory", "staging", "orders"))]])
+    c, conn, _ = connector(monkeypatch, _context_responses(plan), options=options)
+    snap = c.snapshot()
+    (view,) = snap.assets
+    assert view.definition is not None and _tables(view.definition) == ["memory.staging.orders"]
+    assert snap.warnings == []
+    explain = next(sql for sql in conn.executed if sql.startswith("EXPLAIN"))
+    assert explain == 'EXPLAIN (TYPE IO, FORMAT JSON) SELECT * FROM "memory"."reporting"."order_view"'
+    # 执行前核对给出与采集相同的定义，不会误报“定义已变化”
+    c2, _, _ = connector(monkeypatch, _context_responses(plan)[2:], options=options)
+    described = c2.describe_objects([("reporting", "order_view")])
+    assert described[("reporting", "order_view")]["definition"] == view.definition
+
+
+def test_snapshot_marks_view_unresolved_when_explain_fails(monkeypatch):
+    options = {"catalog": "memory", "schemas": ["reporting"]}
+    plan = _trino_error("PERMISSION_DENIED", message="Access Denied: Cannot select from view")
+    c, _, _ = connector(monkeypatch, _context_responses(plan), options=options)
+    snap = c.snapshot()
+    (view,) = snap.assets
+    assert view.definition is None
+    assert len(snap.warnings) == 1 and "order_view" in snap.warnings[0] and "默认模式" in snap.warnings[0]
+
+
+def test_snapshot_skips_explain_for_fully_qualified_views(monkeypatch):
+    responses = [
+        r for r in snapshot_responses(views="SELECT id FROM memory.shop.users") if not r[0].startswith("EXPLAIN")
+    ]
+    c, conn, _ = connector(monkeypatch, responses)
+    c.snapshot()
+    assert not any(sql.startswith("EXPLAIN") for sql in conn.executed)

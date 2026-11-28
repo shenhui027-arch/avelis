@@ -9,7 +9,8 @@
     没有注释列；
   - 表注释：system.metadata.table_comments；
   - 视图定义：<catalog>.information_schema.views.view_definition。Trino 保存的是规范化后的查询文本，表名保持建视图时的
-    写法（不写 Catalog 与模式时相对视图所在的 Catalog 与模式），按 trino 方言解析，默认 Catalog 与模式即视图自己的。
+    写法，按 trino 方言解析。不写 Catalog 或模式的表按建视图时的默认上下文解析，用 EXPLAIN (TYPE IO) 确定；
+    确定不了时定义置空。
   - 物化视图（system.metadata.materialized_views）需要 Iceberg 等连接器，联调环境没有，未接入：按普通表采集。
 - 键：Trino 不暴露主键与唯一约束，不报告键。物理身份：没有表 ID，表与视图按名称对应。
   实例身份：只记录协调节点版本与地址，不给 instance_id。
@@ -26,12 +27,18 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterator
 from contextlib import closing, contextmanager, suppress
 from typing import Any
 
+import sqlglot
 from requests.exceptions import RequestException, Timeout
+from sqlglot import exp
+from sqlglot.errors import ParseError, TokenError
+from sqlglot.optimizer.qualify_tables import qualify_tables
+from sqlglot.optimizer.scope import traverse_scope
 
 from avelis.connectors.base import ObservedAsset, ObservedColumn, QueryError, QueryResult, Snapshot, checked_timezone
 from avelis.connectors.tls import parse_tls_options
@@ -70,6 +77,135 @@ def _quote(name: str) -> str:
 
 def _literal(value: str) -> str:
     return "'" + value.replace("'", "''") + "'"
+
+
+# --- 建视图时的默认 Catalog 与模式（#182） -------------------------------------------------------------------------
+#
+# Trino 把建视图会话的默认 Catalog 与模式存进视图，展开视图时按它解析不写 Catalog / 模式的表；
+# information_schema.views 与 SHOW CREATE VIEW 只给原文，不给这两个值。EXPLAIN (TYPE IO, FORMAT JSON) 列出的是
+# Trino 实际解析出的输入表（只做规划，不读数据），用它确定上下文。2026-11-28 在 Trino 482 上实测。
+
+
+def _parse_view(text: str | None) -> exp.Expr | None:
+    if not text:
+        return None
+    try:
+        return sqlglot.parse_one(text, read="trino")
+    except (ParseError, TokenError):
+        return None
+
+
+def _view_tables(tree: exp.Expr) -> list[exp.Table]:
+    tables = []
+    for scope in traverse_scope(tree):
+        cte_names = {name.lower() for name in scope.cte_sources}
+        tables.extend(
+            table
+            for table in scope.tables
+            if isinstance(table.this, exp.Identifier)
+            and (table.catalog or table.db or table.name.lower() not in cte_names)
+        )
+    return tables
+
+
+def needs_view_context(text: str | None) -> bool:
+    """视图原文里是否有不完整的表引用（缺 Catalog 或模式；CTE 名不算表）。解析失败按 False 处理（交给后续解析报告）。"""
+    tree = _parse_view(text)
+    return tree is not None and any(not (table.catalog and table.db) for table in _view_tables(tree))
+
+
+def io_inputs(plan_json: str) -> list[tuple[str, str, str]]:
+    """从 EXPLAIN (TYPE IO, FORMAT JSON) 的输出取输入表。
+
+    取 inputTableColumnInfos[].table.{catalog, schemaTable.{schema, table}}。
+    """
+    items = json.loads(plan_json)["inputTableColumnInfos"]
+    if not isinstance(items, list):
+        raise TypeError("Trino IO 计划的 inputTableColumnInfos 应为数组")
+    inputs = []
+    for item in items:
+        try:
+            table = item["table"]
+            schema_table = table["schemaTable"]
+            ref = (table["catalog"], schema_table["schema"], schema_table["table"])
+        except (KeyError, TypeError):
+            continue
+        if all(isinstance(part, str) and part for part in ref):
+            inputs.append(ref)
+    return list(dict.fromkeys(inputs))
+
+
+def view_definition_in_context(
+    text: str | None, own: tuple[str, str], inputs: list[tuple[str, str, str]] | None
+) -> str | None:
+    """把视图原文里不完整的表引用按建视图时的上下文补全。
+
+    own 是视图自己的 (Catalog, 模式)，inputs 是 EXPLAIN IO 的输入表。
+
+    - 原文为空，或没有不完整的表引用：原样返回；
+    - inputs 为 None（没能取到）：返回 None（不猜）；
+    - 确定的上下文就是 own：原样返回（已采集的定义不变，不触发重解析）；
+    - 确定的上下文是别的 (Catalog, 模式)：用 qualify_tables 补全后返回 trino 方言文本（做法同 spark_view_definition）；
+    - 确定不了：返回 None。
+    确定上下文的规则：
+    - 不写 Catalog 与模式的表 t：候选 = inputs 中表名为 t 的 (c, s)，先减去原文里写全三段的引用；减完为空则不减。
+      inputs 里没有表名为 t 的项（如嵌套视图在 IO 里展开成底层表），这条引用不约束上下文。
+    - 只写模式的表 s.t：候选 Catalog = inputs 中模式为 s、表名为 t 的 c；没有则不约束。
+    - 能同时满足全部约束的上下文里含 own 就用 own；否则恰有一个就用它；否则确定不了。
+      只有 Catalog 约束时模式取 own 的模式。
+    """
+    tree = _parse_view(text)
+    if tree is None:
+        return text
+    tables = _view_tables(tree)
+    incomplete = [table for table in tables if not (table.catalog and table.db)]
+    if not incomplete:
+        return text
+    if inputs is None:
+        return None
+
+    qualified = {
+        (table.catalog.lower(), table.db.lower(), table.name.lower()) for table in tables if table.catalog and table.db
+    }
+    contexts: set[tuple[str, str]] | None = None
+    catalogs: set[str] | None = None
+    for table in incomplete:
+        table_name = table.name.lower()
+        if table.db:
+            db = table.db.lower()
+            matching_catalogs = {c for c, s, t in inputs if s.lower() == db and t.lower() == table_name}
+            if matching_catalogs:
+                catalogs = matching_catalogs if catalogs is None else catalogs & matching_catalogs
+        else:
+            matches = {(c, s) for c, s, t in inputs if t.lower() == table_name}
+            if matches:
+                matching_contexts = {(c, s) for c, s in matches if (c.lower(), s.lower(), table_name) not in qualified}
+                matching_contexts = matching_contexts or matches
+                contexts = matching_contexts if contexts is None else contexts & matching_contexts
+
+    if contexts is None:
+        contexts = {own} if catalogs is None else {(catalog, own[1]) for catalog in catalogs}
+    elif catalogs is not None:
+        contexts = {(catalog, schema) for catalog, schema in contexts if catalog in catalogs}
+    if own in contexts:
+        return text
+    if len(contexts) != 1:
+        return None
+
+    ((catalog, schema),) = contexts
+    for table in incomplete:
+        # 单独补全表名，避免 qualify_tables 改写 JOIN 和别名。
+        table_ref = qualify_tables(
+            exp.Table(this=table.this.copy(), db=table.args["db"].copy() if table.db else None),
+            catalog=exp.to_identifier(catalog, quoted=True),
+            db=exp.to_identifier(schema, quoted=True),
+            dialect="trino",
+        )
+        if not table.db:
+            table.set("db", table_ref.args["db"])
+        if not table.catalog:
+            table.set("catalog", table_ref.args["catalog"])
+    return tree.sql(dialect="trino")
 
 
 class TrinoConnector:
@@ -153,6 +289,21 @@ class TrinoConnector:
         version = str(rows[0][0]) if rows and rows[0][0] is not None else None
         return {"version": version, "endpoint": f"{self.host}:{self.port}", "auth": self.auth}
 
+    def _definition_in_context(self, cur: Any, catalog: str, schema: str, name: str, raw: str | None) -> str | None:
+        from trino.exceptions import Error, HttpError
+
+        if not needs_view_context(raw):
+            return raw
+        try:
+            cur.execute(
+                f"EXPLAIN (TYPE IO, FORMAT JSON) SELECT * FROM {_quote(catalog)}.{_quote(schema)}.{_quote(name)}"
+            )
+            row = cur.fetchone()
+            inputs = io_inputs(row[0]) if row else None
+        except (Error, HttpError, RequestException, ValueError, KeyError, TypeError):
+            inputs = None
+        return view_definition_in_context(raw, (catalog, schema), inputs)
+
     def snapshot(self) -> Snapshot:
         """采集 catalog 中配置的模式：表、视图、列、列注释、表注释与视图定义。见模块说明“采集”。"""
         from trino.exceptions import Error, HttpError
@@ -196,6 +347,13 @@ class TrinoConnector:
                     f"WHERE table_catalog = {catalog_literal} AND table_schema IN ({schema_list})"
                 )
                 definitions = {(schema, name): definition for schema, name, definition in cur.fetchall()}
+                resolved_views = {
+                    (schema, name): self._definition_in_context(
+                        cur, catalog, schema, name, definitions.get((schema, name)) or None
+                    )
+                    for schema, name, table_type in tables
+                    if table_type == "VIEW"
+                }
         except (Error, HttpError, RequestException) as exc:
             raise RuntimeError(_message(exc)) from exc
 
@@ -211,11 +369,20 @@ class TrinoConnector:
             key = (schema, name)
             qualified = f"{catalog}.{schema}.{name}"
             kind = KINDS.get(table_type, "table")
-            definition = definitions.get(key) or None
+            raw_definition = definitions.get(key) or None
+            definition = resolved_views.get(key, raw_definition)
             if table_type not in KINDS:
                 warnings.append(f"{qualified} 的类型 {table_type} 按普通表采集")
             if kind == "view" and definition is None:
-                warnings.append(gettext("Trino 视图 {name} 未读取到定义；列级血缘不可用", name=qualified))
+                if raw_definition is None:
+                    warnings.append(gettext("Trino 视图 {name} 未读取到定义；列级血缘不可用", name=qualified))
+                else:
+                    warnings.append(
+                        gettext(
+                            "Trino 视图 {name} 无法确定建视图时的默认模式；未写模式的表引用不解析，列级血缘不可用",
+                            name=qualified,
+                        )
+                    )
             assets.append(
                 ObservedAsset(
                     catalog=catalog,
@@ -295,13 +462,12 @@ class TrinoConnector:
         out: dict[tuple[str, str], dict[str, Any]] = {
             key: {"columns": [], "definition": None, "physical_id": None} for key in objects
         }
-        valid = {(schema, name) for schema, name in out if IDENT.fullmatch(schema) and IDENT.fullmatch(name)}
-        if not valid:
+        if not out:
             return out
 
         catalog = self._checked_catalog()
         catalog_literal = _literal(catalog)
-        pairs = ", ".join(f"ROW({_literal(schema)}, {_literal(name)})" for schema, name in sorted(valid))
+        pairs = ", ".join(f"ROW({_literal(schema)}, {_literal(name)})" for schema, name in sorted(out))
         connect_kwargs = {}
         if timeout_seconds is not None:
             connect_kwargs = {
@@ -317,7 +483,7 @@ class TrinoConnector:
                 )
                 for schema, name, column, data_type, *_ in sorted(cur.fetchall(), key=lambda row: row[6]):
                     key = (schema, name)
-                    if key in valid:
+                    if key in out:
                         out[key]["columns"].append([column, data_type])
                 cur.execute(
                     f"SELECT table_schema, table_name, view_definition FROM {_quote(catalog)}.information_schema.views "
@@ -325,8 +491,10 @@ class TrinoConnector:
                 )
                 for schema, name, definition in cur.fetchall():
                     key = (schema, name)
-                    if key in valid:
-                        out[key]["definition"] = definition or None
+                    if key in out:
+                        out[key]["definition"] = self._definition_in_context(
+                            cur, catalog, schema, name, definition or None
+                        )
         except (Error, HttpError, RequestException) as exc:
             raise self._query_error(exc) from exc
         return out

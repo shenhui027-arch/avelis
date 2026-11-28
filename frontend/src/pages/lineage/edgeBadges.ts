@@ -30,7 +30,7 @@ export interface BadgeLine {
 export interface EdgeBadge {
   /** 出现的徽章种类，按 BADGE_ORDER 去重排序 */
   kinds: BadgeKind[];
-  /** 悬停提示的明细：只含有徽章的列级关系，先按 BADGE_ORDER 再按原顺序，最多 max 条 */
+  /** 悬停预览的明细：只含有徽章的列级关系，优先保证每种徽章至少一条，按 BADGE_ORDER 分组、组内保原顺序，最多 max 条 */
   lines: BadgeLine[];
   /** 超出 max 未列出的条数 */
   more: number;
@@ -42,7 +42,10 @@ export interface EdgeBadge {
 const VALUE_RELATIONS = new Set(["value_direct", "value_computed", "value_aggregated", "table"]);
 
 /**
- * 归纳一条边的徽章。columns 为该表间边的全部列级关系；没有任何可加徽章的关系时返回 null。
+ * 归纳一条边的徽章（悬停提示是预览，完整关系见表格视图）。
+ * columns 为该表间边的全部列级关系；没有任何可加徽章的关系时返回 null。
+ * 明细名额分两轮分配：第一轮按 BADGE_ORDER 给每种出现的徽章各取第一条（名额不够时按徽章顺序取到用完），
+ * 第二轮按 BADGE_ORDER 与各组原顺序补满余下名额；最终 lines 按 BADGE_ORDER 分组输出，more 为未列出的条数。
  * influenceOnly：columns 里没有任何取值关系（value_direct / value_computed / value_aggregated / table）时为 true。
  */
 export function edgeBadge(columns: readonly ColumnEdge[], max = 6): EdgeBadge | null {
@@ -64,19 +67,37 @@ export function edgeBadge(columns: readonly ColumnEdge[], max = 6): EdgeBadge | 
   }
   if (!buckets.size) return null;
   const kinds: BadgeKind[] = [];
-  const ordered: BadgeLine[] = [];
+  let total = 0;
   for (const kind of BADGE_ORDER) {
     const list = buckets.get(kind);
     if (!list) continue;
     kinds.push(kind);
-    ordered.push(...list);
+    total += list.length;
   }
-  const limit = Math.max(0, max);
-  const lines = ordered.slice(0, limit);
+  let rem = max > 0 ? Math.floor(max) : 0;
+  const quota = new Map<BadgeKind, number>();
+  for (const kind of kinds) {
+    if (rem <= 0) break;
+    quota.set(kind, 1);
+    rem -= 1;
+  }
+  for (const kind of kinds) {
+    if (rem <= 0) break;
+    const extra = Math.min(rem, buckets.get(kind)!.length - 1);
+    if (extra > 0) {
+      quota.set(kind, 1 + extra);
+      rem -= extra;
+    }
+  }
+  const lines: BadgeLine[] = [];
+  for (const kind of kinds) {
+    const n = quota.get(kind) ?? 0;
+    if (n > 0) lines.push(...buckets.get(kind)!.slice(0, n));
+  }
   return {
     kinds,
     lines,
-    more: ordered.length - lines.length,
+    more: total - lines.length,
     influenceOnly: !hasValue,
   };
 }

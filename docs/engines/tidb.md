@@ -19,7 +19,7 @@
 | 只读事务 | `START TRANSACTION READ ONLY` 与 `transaction_read_only` 只有空实现，报错 1235。历史读事务（`START TRANSACTION READ ONLY AS OF TIMESTAMP …`）虽然只读，但读的是过去时间点的表结构：刚执行过 DDL 或刚建的表报 1146（表不存在），`AS OF NOW(6)` 实测也只有 3/5 次成功 | 不开启事务。只读依赖 Avelis 的单条 SELECT 校验与只读问数账号（只授予 SELECT 与 SHOW VIEW）；只读账号执行 UPDATE 报 8121，归为 `permission` |
 | 超时 | `MAX_EXECUTION_TIME` 生效，超时报 3024 | 归为 `timeout`。`SLEEP()` 被打断时返回 1 而不报错，联调改用三方笛卡尔积验证 |
 | 行数上限 | `SQL_SELECT_LIMIT` 生效 | 沿用 MySQL |
-| 内存上限 | `tidb_mem_quota_query` 按查询生效，超出报 8175 | `mem_limit_bytes` 映射到它；8175 归为 `other`，原文保留 |
+| 内存上限 | `tidb_mem_quota_query` 按查询设置配额；超出后是否中止取决于全局 `tidb_mem_oom_action`：`CANCEL`（默认，演示实例即此值）时报 8175，`LOG` 时只记日志、查询继续 | `mem_limit_bytes` 映射到它；8175 归为 `other`，原文保留。采集时只读查询 `@@global.tidb_mem_oom_action`：`LOG` 时提示内存上限不起保护作用，读不到时提示未知；不修改全局设置。配额是 TiDB 尝试保护的阈值，不是进程级硬上限 |
 | DDL 记录 | `information_schema.ddl_jobs` 有语句、对象与时间，但没有执行用户；`statements_summary` 只按语句指纹保留一个样例用户，且只存在内存里 | 不声明 DDL 归因，归因状态为 `unsupported`，原因写明“DDL 作业记录不含执行用户” |
 
 ## 已知局限

@@ -246,3 +246,41 @@ def test_valid_name_uses_the_checker_the_collector_actually_calls():
     assert valid_name(mysql, "bad name") is False
     postgres = get_engine("postgres")
     assert valid_name(postgres, "sales-archive") is False
+
+
+def test_scope_add_commits_scope_audit_and_job_together(scope_api, monkeypatch):
+    """#168：范围、审计与采集任务在同一个事务里提交，提交后再唤醒 worker。
+
+    任务写入失败时范围也不生效，重试同一个名字仍会新增并排队；不会出现“范围已在、任务没有”而重试也补不上的情况。
+    """
+    client, session, user, _ = scope_api
+    real_enqueue = datasources.jobs._enqueue
+    woken = []
+
+    def failing_enqueue(*args, **kwargs):
+        raise RuntimeError("任务写入失败")
+
+    def wake(job_id):
+        # 唤醒在提交之后：此时会话里没有未提交的事务，任务行已经落库
+        assert not session.in_transaction()
+        woken.append(job_id)
+
+    monkeypatch.setattr(datasources.jobs, "_wake", wake)
+    monkeypatch.setattr(datasources.jobs, "_enqueue", failing_enqueue)
+    with pytest.raises(RuntimeError):
+        client.post(SCOPE_URL, json={"names": ["ods"]})
+    session.rollback()
+    session.expire_all()
+    assert session.get(Datasource, DS_ID).options["schemas"] == "public, reporting"
+    assert session.scalars(select(AuditEvent)).all() == []
+    assert session.scalars(select(Job)).all() == []
+
+    monkeypatch.setattr(datasources.jobs, "_enqueue", real_enqueue)
+    response = client.post(SCOPE_URL, json={"names": ["ods"]})
+    assert response.status_code == 200, response.text
+    (job,) = session.scalars(select(Job)).all()
+    assert response.json() == {"added": ["ods"], "job_id": job.id} and woken == [job.id]
+    assert (job.kind, job.created_by, job.payload["datasource_id"]) == ("collect", user.id, DS_ID)
+    session.expire_all()
+    assert session.get(Datasource, DS_ID).options["schemas"] == ["public", "reporting", "ods"]
+    assert len(session.scalars(select(AuditEvent)).all()) == 1

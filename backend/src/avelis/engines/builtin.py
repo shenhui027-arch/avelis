@@ -264,7 +264,8 @@ TIDB = Engine(
     default_port=4000,
     options=(OptionField("databases", "采集的库", required=True), *TLS_OPTIONS),
     note="采集账号需元数据可见性与 SHOW VIEW；问数使用专用只读账号（只授予 SELECT 与 SHOW VIEW），"
-    "TiDB 的只读事务只有空实现，只读依赖 SQL 校验与账号权限；单条查询内存上限映射到 tidb_mem_quota_query；"
+    "TiDB 的只读事务只有空实现，只读依赖 SQL 校验与账号权限；单条查询内存上限映射到 tidb_mem_quota_query，"
+    "超出后是否中止取决于全局 tidb_mem_oom_action（LOG 只记日志），采集时会检查并提示；"
     "TiDB 没有可读的集群 ID，不做实例变化检测；TIDB_TABLE_ID 在 TRUNCATE 后会变，表与视图按名称对应；"
     "DDL 作业记录不含执行用户，暂不支持 DDL 归因；2026-11-28 已实机验证 TiDB v8.5.4",
 )
@@ -295,6 +296,8 @@ TRINO = Engine(
     ),
     credential_free=("auth", ("NONE",)),
     note="一个数据源对应一个 Catalog；采集只读元数据，视图定义取 information_schema.views 的规范化文本解析血缘，"
+    "未写模式的表按 EXPLAIN (TYPE IO) 确定的建视图默认模式解析（采集账号需能对视图执行 EXPLAIN），"
+    "确定不了时不解析该视图，"
     "引用其他 Catalog 的表记为未采集来源；问数用专用查询账号，Trino 没有只读会话，"
     "只读依赖 SQL 校验与访问控制中只有 SELECT 的账号；"
     "超时与内存上限映射到会话属性 query_max_run_time、query_max_memory；不暴露主键与表 ID，表与视图按名称对应；"

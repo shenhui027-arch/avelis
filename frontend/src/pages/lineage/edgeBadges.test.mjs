@@ -48,6 +48,28 @@ assert.equal(b.lines.length, 6);
 assert.equal(b.more, 3);
 assert.deepEqual(b.kinds, ["computed"]);
 
+// #165：混合类型超过 max 时，先保证每种出现的徽章至少有一条代表明细，再按徽章顺序与原顺序补满余下名额；
+// lines 仍按徽章顺序分组输出，more 为未列出的条数
+b = m.edgeBadge([
+  ...Array.from({ length: 6 }, (_, i) => col(`m${i + 1}`, `t${i + 1}`, "value_aggregated", `SUM(m${i + 1})`)),
+  col("is_retest", null, "filter", "is_retest = false"),
+], 6);
+assert.deepEqual(b.kinds, ["aggregated", "filter"]);
+assert.equal(b.lines.length, 6);
+assert.equal(b.more, 1);
+assert.deepEqual(b.lines.map((l) => [l.kind, l.expression]), [
+  ["aggregated", "SUM(m1)"], ["aggregated", "SUM(m2)"], ["aggregated", "SUM(m3)"], ["aggregated", "SUM(m4)"],
+  ["aggregated", "SUM(m5)"], ["filter", "is_retest = false"],
+]);
+// 徽章种类多于名额时，按徽章顺序各取一条直到名额用完
+b = m.edgeBadge([
+  col("v", "t", "value_aggregated", "SUM(v)"), col("p", "q", "value_computed", "p+1"),
+  col("x", null, "filter", "x > 0"), col("k", null, "join_key", "a.k = b.k"), col("g", null, "group_by"),
+], 3);
+assert.deepEqual(b.lines.map((l) => l.kind), ["aggregated", "computed", "filter"]);
+assert.equal(b.more, 2);
+// 同类超过 max：照旧列前 max 条，more 记剩余（上面 9 条计算关系的用例同样适用）
+
 // 提示文字：每行 符号 源 → 目标：表达式；缺目标、缺源、缺表达式的写法；超出时末行
 const tip = m.badgeTip({
   kinds: ["aggregated", "filter", "group_by"],
