@@ -475,7 +475,7 @@ function Canvas() {
             emptyText={domainIds.length || focusAsset ? t("没有匹配的血缘") : t("暂无血缘")}
             emptyAction={domainIds.length || focusAsset ? <button type="button" className="av-btn av-btn--secondary" onClick={clearFilters}>{t("清除筛选")}</button> : <Link className="av-btn av-btn--primary" to="/lineage/import">{t("导入血缘")}</Link>}>
             {(data) => view === "table" ? (
-              <EdgeTable graph={data} pathEdges={traced ? traced.edgeKeys : null} pathCols={traced ? traced.cols : null} originLabel={(origin) => ORIGIN[origin] ?? origin}
+              <EdgeTable graph={data} pathEdges={traced ? traced.edgeKeys : null} pathColSteps={traced ? traced.colSteps : null} originLabel={(origin) => ORIGIN[origin] ?? origin}
                 onLocate={(id, col) => { setView("graph"); setSelected(id); setColumn(col ? `${id}::${col}` : null); setShowColumns(false); }} />
             ) : (
               <ErrorBoundary compact label={t("血缘画布渲染异常")}>

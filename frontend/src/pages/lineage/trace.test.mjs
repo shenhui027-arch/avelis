@@ -113,9 +113,39 @@ assert.deepEqual([rows.at(-1).edge, rows.at(-1).sourceId, rows.at(-1).targetId, 
 assert.deepEqual(m.edgeRows(graph, new Set(["A->B", "id:L1"])).map((x) => x.edge), ["A->B", "A->B", "id:L1"]);
 // 字段级“选中路径”：同一对表之间与所选字段无关的映射（a2→b2、b2→c2）、表级行与影响条件都不算
 r = m.trace(index, "B::b1", { level: "column", direction: "both", depth: null });
-assert.deepEqual(m.edgeRows(graph, r.edgeKeys, r.cols).map((x) => `${x.sourceId}.${x.sourceColumn}>${x.targetId}.${x.targetColumn}`),
+assert.deepEqual(m.edgeRows(graph, r.edgeKeys, r.colSteps).map((x) => `${x.sourceId}.${x.sourceColumn}>${x.targetId}.${x.targetColumn}`),
   ["A.a1>B.b1", "B.b1>C.c1", "C.c1>D.d1"]);
 assert.equal(m.edgeRows(graph, r.edgeKeys, new Set()).length, 5); // 空集合等同于只按边过滤
+// colSteps：实际走过的字段级关系，键为“源字段键->目标字段键”（按数据流方向，上游遍历也写成源→目标）；表级追溯为空集合
+assert.deepEqual(sorted(r.colSteps), ["A::a1->B::b1", "B::b1->C::c1", "C::c1->D::d1"]);
+assert.equal(m.trace(index, "B", { level: "table", direction: "both", depth: null }).colSteps.size, 0);
+
+// #161：有共同上游的分支——两端字段都在路径上，但这条关系本身没有在深度内走过，不算“选中路径”
+{
+  const g = {
+    nodes: [node("S", "s.s"), node("A", "s.a"), node("B", "s.b"), node("C", "s.c")],
+    edges: [
+      edge("S", "A", [col("x", "a0", "value_direct")]),
+      edge("S", "B", [col("x", "b1", "value_direct")]),
+      edge("S", "C", [col("x", "c0", "value_direct")]),
+      edge("C", "A", [col("c0", "a1", "value_direct")]),
+      edge("A", "B", [col("a0", "b0", "value_direct"), col("a1", "b1", "value_direct")]),
+    ],
+    identity_links: [],
+    joins: [],
+  };
+  const gi = m.buildFlowIndex(g);
+  const label = (x) => `${x.sourceId}.${x.sourceColumn}>${x.targetId}.${x.targetColumn}`;
+  const path = (depth) => {
+    const t = m.trace(gi, "S::x", { level: "column", direction: "down", depth });
+    return m.edgeRows(g, t.edgeKeys, t.colSteps).map(label).sort();
+  };
+  assert.deepEqual(path(2), ["A.a0>B.b0", "C.c0>A.a1", "S.x>A.a0", "S.x>B.b1", "S.x>C.c0"]);
+  assert.deepEqual(path(3), ["A.a0>B.b0", "A.a1>B.b1", "C.c0>A.a1", "S.x>A.a0", "S.x>B.b1", "S.x>C.c0"]);
+  // 上游方向：从 B.b1 往上 1 层只有 S.x→B.b1 与 A.a1→B.b1，键仍按源→目标书写
+  const up = m.trace(gi, "B::b1", { level: "column", direction: "up", depth: 1 });
+  assert.deepEqual(sorted(up.colSteps), ["A::a1->B::b1", "S::x->B::b1"]);
+}
 
 // 筛选：不分大小写，匹配表名、字段、表达式；按关系筛
 assert.deepEqual(m.filterRows(rows, { text: "B2", relation: "" }).map((x) => `${x.sourceColumn}>${x.targetColumn}`), ["a2>b2", "b2>c2"]);

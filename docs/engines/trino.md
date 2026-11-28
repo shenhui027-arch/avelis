@@ -21,9 +21,10 @@
 | 表与视图 | `<catalog>.information_schema.tables` 的 `table_type` 为 `BASE TABLE` / `VIEW` | 按 Catalog 与配置的模式采集；配置的模式在 `information_schema.schemata` 中不可见时整次采集失败 |
 | 列与列注释 | `information_schema.columns` 没有注释列；`system.jdbc.columns.remarks` 是列注释 | 列、类型、可空与注释取自 `system.jdbc.columns`，类型保留 Trino 原样（如 `decimal(18,2)`） |
 | 表注释 | `system.metadata.table_comments` | 取作资产注释 |
-| 视图定义 | `information_schema.views.view_definition` 是规范化后的查询文本，表名保持建视图时的写法：同 Catalog 的表可以不写 Catalog 与模式 | 按 `trino` 方言解析，默认 Catalog 与模式取视图所在位置 |
+| 视图定义 | `information_schema.views.view_definition` 是规范化后的查询文本，表名保持建视图时的写法：可以不写 Catalog 与模式。Trino 按建视图会话的默认 Catalog 与模式解析这些表，但这两个值不出现在 `information_schema.views` 与 `SHOW CREATE VIEW` 里；`EXPLAIN (TYPE IO, FORMAT JSON)` 列出实际读取的输入表（只做规划，不读数据） | 按 `trino` 方言解析。原文有不写模式的表时，采集与执行前核对用 `EXPLAIN (TYPE IO)` 确定建视图时的默认模式：与视图所在位置相同时原文不变，不同时补全表名；确定不了时不解析该视图的列级血缘并给出采集警告 |
 | 跨 Catalog 引用 | 视图可以引用其他 Catalog 的表（如 `pg.public.orders`） | 不在本数据源采集范围内：解析为 `partial` 并写明“未采集到的表”，已能确定的血缘边照常生成，来源记为未采集 |
 | 键与物理身份 | 不暴露主键、唯一约束与表 ID | 不报告键；表与视图按名称对应 |
+| 对象名 | 支持用双引号引用含连字符等字符的名称 | 采集与执行前核对按同一规则处理名称；名称只作为字面值写进元数据查询 |
 | 只读 | 没有只读会话，任何能连的用户都能 `INSERT` | 只读依赖 Avelis 的单条 SELECT 校验，以及访问控制中只有 SELECT 的查询账号 |
 | 超时 | 会话属性 `query_max_run_time`（含排队时间）由服务端强制，超时报 `EXCEEDED_TIME_LIMIT` | 映射到截止时间；客户端请求超时多留 15 秒作兜底；归为 `timeout` |
 | 内存上限 | 会话属性 `query_max_memory` 生效，超出报 `EXCEEDED_GLOBAL_MEMORY_LIMIT` | `mem_limit_bytes` 映射到它；归为 `other` |

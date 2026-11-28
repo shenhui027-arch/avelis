@@ -222,6 +222,27 @@ docker compose up -d --no-build --pull never
 
 `--no-build --pull never` 保证只使用已导入的镜像，缺镜像时直接报错，而不会尝试联网。服务器与 CPU 架构需一致（镜像默认按构建机架构构建；为 x86_64 服务器在其他架构上构建时加 `--platform linux/amd64`）。
 
+### 7.1 离线升级已有站点
+
+已有站点保留原来的 `deploy/docker` 目录与 `.env` 时，Compose 优先使用 `.env` 里非空的 `AVELIS_IMAGE`。早期版本的样例（如 v1.0.11）把它写死成当时的版本号，导入新镜像不会改变这一项：旧镜像还在本机时，服务会继续用旧镜像启动，健康检查照样通过；旧镜像已删除时则因缺镜像报错。停机前、启动后各检查一次：
+
+```bash
+cd deploy/docker
+# 停机前：在与正式启动相同的目录、环境和参数下，列出实际要用的镜像
+docker compose config --images
+# 结果里的 avelis 镜像应与本次导入的版本一致（如 avelis:1.2.0）。不一致时只改 .env 里的 AVELIS_IMAGE 这一行
+# （或删掉它，使用 Compose 的默认值），不要用样例覆盖整个 .env 或 avelis.toml
+
+docker compose up -d --no-build --pull never
+
+# 启动后：核对 app 与 worker 实际运行的镜像 ID，应与导入的镜像相同
+docker compose ps --format '{{.Service}} {{.Image}}'
+docker image inspect --format '{{.Id}}' avelis:1.2.0
+docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker)
+```
+
+最后在界面上手动采集一个数据源，确认 worker 能领取并执行任务。
+
 ## 8. 升级
 
 ```bash

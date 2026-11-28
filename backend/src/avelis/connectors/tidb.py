@@ -6,7 +6,8 @@
   历史读事务（START TRANSACTION READ ONLY AS OF TIMESTAMP …）虽然只读，但读的是过去时间点的表结构：
   刚执行过 DDL 或刚建的表在其中报 1146（表不存在），实测 AS OF NOW(6) 也只有 3/5 次成功，不能用于问数。
   只读因此依赖 Avelis 的单条 SELECT 校验与只读问数账号（只授予 SELECT 与 SHOW VIEW），与 Hive 相同。
-- 每查询内存上限有等价参数 tidb_mem_quota_query，mem_limit_bytes 映射到它。
+- 每查询内存上限有等价参数 tidb_mem_quota_query，mem_limit_bytes 映射到它。是否中止取决于全局
+  tidb_mem_oom_action（LOG 只记日志），采集时只读确认并提示。
 - information_schema.tables.TIDB_TABLE_ID 在 TRUNCATE 后会换新值，不能作物理身份（否则清空数据被当成删表重建）。
 - information_schema.ddl_jobs 有语句与时间但没有执行用户，暂不声明 DDL 归因。
 - 视图定义（information_schema.views.VIEW_DEFINITION）是补全库名、带反引号的规范文本，交 MySQL 方言解析。
@@ -82,6 +83,31 @@ class TiDBConnector(MySQLMetaConnector):
 
     def _physical_id(self, table_row: dict[str, Any]) -> str | None:
         return None  # TIDB_TABLE_ID 在 TRUNCATE 后会变，见模块说明
+
+    def _snapshot_warnings(self, cur) -> list[str]:
+        """内存上限是否中止查询取决于实例的 tidb_mem_oom_action（#176）：只读确认，不改全局设置。
+
+        - LOG：超出 tidb_mem_quota_query 只记日志、查询继续 → 提示内存上限不起保护作用；
+        - CANCEL（大小写不敏感）：不提示；
+        - 读不到（报错、无行、值为空）→ 提示“未知”。
+        """
+        try:
+            cur.execute("SELECT @@global.tidb_mem_oom_action AS action")
+            row = cur.fetchone()
+        except pymysql.MySQLError:
+            row = None
+
+        action = (row["action"] or "").strip().upper() if row else ""
+        if action == "CANCEL":
+            return []
+        if action == "LOG":
+            return [
+                gettext(
+                    "TiDB 的 tidb_mem_oom_action 为 LOG：单条查询超出内存上限时只记录日志、不会中止，"
+                    "问数的内存上限不起保护作用"
+                )
+            ]
+        return [gettext("无法读取 TiDB 的 tidb_mem_oom_action，问数的内存上限是否会中止查询未知")]
 
 
 __all__ = ["TIDB_MEMORY_QUOTA_ERRNO", "TIDB_PRIVILEGE_ERRNO", "TiDBConnector", "_query_error"]

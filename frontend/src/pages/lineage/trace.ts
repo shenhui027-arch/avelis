@@ -105,6 +105,8 @@ export interface TraceResult {
   nodes: Set<string>;
   /** 字段级时路径上的字段（含起点）；表级时为空 */
   cols: Set<ColKey>;
+  /** 字段级时路径上实际走过的字段关系（`${源字段键}->${目标字段键}`，按数据流方向书写）；表级时为空 */
+  colSteps: Set<string>;
   /** 路径经过的画布边键 */
   edgeKeys: Set<string>;
   /** 不受 depth 限制时实际可达的最大层数（按最短层数计），用于提示“上游 3 层 · 下游 2 层”；未请求的方向为 0 */
@@ -117,10 +119,11 @@ export interface TraceResult {
   sinks: Map<string, number>;
 }
 
-function bfsWalk(adj: Map<string, Step[]>, start: string, depth: number | null) {
+function bfsWalk(adj: Map<string, Step[]>, start: string, depth: number | null, stepDir: "up" | "down" | null) {
   const dist = new Map<string, number>([[start, 0]]);
   const kept = new Set<string>([start]);
   const edges = new Set<string>();
+  const colSteps = new Set<string>();
   const ends = new Map<string, number>();
   const queue: string[] = [start];
   let maxReach = 0;
@@ -144,30 +147,34 @@ function bfsWalk(adj: Map<string, Step[]>, start: string, depth: number | null) 
       if (withinDepth) {
         kept.add(step.to);
         edges.add(step.edge);
+        if (stepDir === "down") colSteps.add(`${cur}->${step.to}`);
+        else if (stepDir === "up") colSteps.add(`${step.to}->${cur}`);
       }
     }
   }
-  return { kept, edges, maxReach, ends };
+  return { kept, edges, colSteps, maxReach, ends };
 }
 
 /**
  * 从 start（表级为节点 id，字段级为 ColKey）出发按方向做广度优先遍历；“双向”为上、下游各自遍历的并集。
- * depth 只裁剪 nodes / cols / edgeKeys，不影响 reach、sources、sinks。图里可能有环，必须用 visited 防止死循环。
+ * depth 只裁剪 nodes / cols / colSteps / edgeKeys，不影响 reach、sources、sinks。图里可能有环，必须用 visited 防止死循环。
  */
 export function trace(index: FlowIndex, start: string, options: TraceOptions): TraceResult {
   const { level, direction, depth } = options;
   const upAdj = level === "column" ? index.colUp : index.tableUp;
   const downAdj = level === "column" ? index.colDown : index.tableDown;
 
-  const up = direction !== "down" ? bfsWalk(upAdj, start, depth) : null;
-  const down = direction !== "up" ? bfsWalk(downAdj, start, depth) : null;
+  const up = direction !== "down" ? bfsWalk(upAdj, start, depth, level === "column" ? "up" : null) : null;
+  const down = direction !== "up" ? bfsWalk(downAdj, start, depth, level === "column" ? "down" : null) : null;
 
   const items = new Set<string>([start]);
   const edgeKeys = new Set<string>();
+  const colSteps = new Set<string>();
   for (const part of [up, down]) {
     if (!part) continue;
     for (const item of part.kept) items.add(item);
     for (const edge of part.edges) edgeKeys.add(edge);
+    for (const step of part.colSteps) colSteps.add(step);
   }
 
   const cols = level === "column" ? items : new Set<ColKey>();
@@ -176,6 +183,7 @@ export function trace(index: FlowIndex, start: string, options: TraceOptions): T
   return {
     nodes,
     cols,
+    colSteps,
     edgeKeys,
     reach: { up: up?.maxReach ?? 0, down: down?.maxReach ?? 0 },
     sources: up?.ends ?? new Map(),
@@ -298,14 +306,15 @@ export interface EdgeRow {
 
 /**
  * 由图生成表格行。表名取节点 qualified；设计时节点（id 以 "ref:" 开头）去掉前缀。
- * onlyEdges 给出时只保留 edge 在集合内的行。onlyCols（字段级追溯结果）非空时再按字段过滤：列级行要求源、目标字段都在集合内，
- * 没有字段的行（表级关系、影响条件）不保留，身份映射行仍按 onlyEdges 保留——同一对表之间与所选字段无关的映射不算在路径里。
+ * onlyEdges 给出时只保留 edge 在集合内的行。onlyColSteps（字段级追溯实际走过的字段关系集合）非空时再按字段关系过滤：
+ * 列级行要求 `${e.source}::${source_column}->${e.target}::${target_column}` 在集合内，没有字段的行（表级关系、影响条件）不保留，
+ * 身份映射行仍按 onlyEdges 保留；空集合等同于只按边过滤。
  * 顺序：按 graph.edges 原顺序，列按原顺序，身份映射排在最后。
  */
-export function edgeRows(graph: Graph, onlyEdges?: ReadonlySet<string>, onlyCols?: ReadonlySet<ColKey>): EdgeRow[] {
-  const byColumn = !!onlyCols && onlyCols.size > 0;
+export function edgeRows(graph: Graph, onlyEdges?: ReadonlySet<string>, onlyColSteps?: ReadonlySet<string>): EdgeRow[] {
+  const byColumn = !!onlyColSteps && onlyColSteps.size > 0;
   const onColumnPath = (sourceId: string, source: string | null | undefined, targetId: string, target: string | null | undefined) =>
-    !!source && !!target && onlyCols!.has(`${sourceId}::${source}`) && onlyCols!.has(`${targetId}::${target}`);
+    !!source && !!target && onlyColSteps!.has(`${sourceId}::${source}->${targetId}::${target}`);
   const nodeById = new Map(graph.nodes.map((n) => [n.id, n]));
   const byQualified = new Map(graph.nodes.map((n) => [n.qualified, n]));
   const tableName = (id: string): string => {

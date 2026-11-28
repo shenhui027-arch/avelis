@@ -2962,8 +2962,8 @@ msgstr "No definition was read for TiDB view {name} (SHOW VIEW is required); col
 msgid "TiDB 的 DDL 作业记录不含执行用户，暂不支持 DDL 归因"
 msgstr "TiDB DDL job records do not include the executing user, so DDL attribution is not supported yet"
 
-msgid "采集账号需元数据可见性与 SHOW VIEW；问数使用专用只读账号（只授予 SELECT 与 SHOW VIEW），TiDB 的只读事务只有空实现，只读依赖 SQL 校验与账号权限；单条查询内存上限映射到 tidb_mem_quota_query；TiDB 没有可读的集群 ID，不做实例变化检测；TIDB_TABLE_ID 在 TRUNCATE 后会变，表与视图按名称对应；DDL 作业记录不含执行用户，暂不支持 DDL 归因；2026-11-28 已实机验证 TiDB v8.5.4"
-msgstr "The collection account needs metadata visibility and SHOW VIEW. Ask uses a dedicated read-only account (granted only SELECT and SHOW VIEW); TiDB's read-only transaction is a no-op, so read-only access relies on SQL validation and account privileges. The per-query memory limit maps to tidb_mem_quota_query. TiDB exposes no readable cluster ID, so instance changes are not detected. TIDB_TABLE_ID changes after TRUNCATE, so tables and views are matched by name. DDL job records do not include the executing user, so DDL attribution is not supported yet. Verified on TiDB v8.5.4 on 2026-11-28"
+msgid "采集账号需元数据可见性与 SHOW VIEW；问数使用专用只读账号（只授予 SELECT 与 SHOW VIEW），TiDB 的只读事务只有空实现，只读依赖 SQL 校验与账号权限；单条查询内存上限映射到 tidb_mem_quota_query，超出后是否中止取决于全局 tidb_mem_oom_action（LOG 只记日志），采集时会检查并提示；TiDB 没有可读的集群 ID，不做实例变化检测；TIDB_TABLE_ID 在 TRUNCATE 后会变，表与视图按名称对应；DDL 作业记录不含执行用户，暂不支持 DDL 归因；2026-11-28 已实机验证 TiDB v8.5.4"
+msgstr "The collection account needs metadata visibility and SHOW VIEW. Ask uses a dedicated read-only account (granted only SELECT and SHOW VIEW); TiDB's read-only transaction is a no-op, so read-only access relies on SQL validation and account privileges. The per-query memory limit maps to tidb_mem_quota_query; whether a query that exceeds it is cancelled depends on the global tidb_mem_oom_action (LOG only logs), which collection checks and reports. TiDB exposes no readable cluster ID, so instance changes are not detected. TIDB_TABLE_ID changes after TRUNCATE, so tables and views are matched by name. DDL job records do not include the executing user, so DDL attribution is not supported yet. Verified on TiDB v8.5.4 on 2026-11-28"
 
 msgid "查询超过 {seconds} 秒，已取消"
 msgstr "The query exceeded {seconds} seconds and was cancelled"
@@ -2971,8 +2971,8 @@ msgstr "The query exceeded {seconds} seconds and was cancelled"
 msgid "Trino 视图 {name} 未读取到定义；列级血缘不可用"
 msgstr "No definition was read for Trino view {name}; column-level lineage is unavailable"
 
-msgid "一个数据源对应一个 Catalog；采集只读元数据，视图定义取 information_schema.views 的规范化文本解析血缘，引用其他 Catalog 的表记为未采集来源；问数用专用查询账号，Trino 没有只读会话，只读依赖 SQL 校验与访问控制中只有 SELECT 的账号；超时与内存上限映射到会话属性 query_max_run_time、query_max_memory；不暴露主键与表 ID，表与视图按名称对应；物化视图未联调，按普通表采集；不报告数据新鲜度；2026-11-28 已实机验证 Trino 482"
-msgstr "One data source maps to one catalog. Collects metadata only; view lineage is parsed from the normalized text in information_schema.views, and tables in other catalogs are recorded as uncollected sources. Ask uses a dedicated query account; Trino has no read-only session, so read-only access relies on SQL validation and an account limited to SELECT by access control. Timeout and memory limits map to the session properties query_max_run_time and query_max_memory. Trino exposes no primary keys or table IDs, so tables and views are matched by name. Materialized views have not been verified and are collected as tables. Data freshness is not reported. Verified on Trino 482 on 2026-11-28"
+msgid "一个数据源对应一个 Catalog；采集只读元数据，视图定义取 information_schema.views 的规范化文本解析血缘，未写模式的表按 EXPLAIN (TYPE IO) 确定的建视图默认模式解析（采集账号需能对视图执行 EXPLAIN），确定不了时不解析该视图，引用其他 Catalog 的表记为未采集来源；问数用专用查询账号，Trino 没有只读会话，只读依赖 SQL 校验与访问控制中只有 SELECT 的账号；超时与内存上限映射到会话属性 query_max_run_time、query_max_memory；不暴露主键与表 ID，表与视图按名称对应；物化视图未联调，按普通表采集；不报告数据新鲜度；2026-11-28 已实机验证 Trino 482"
+msgstr "One data source maps to one catalog. Collects metadata only; view lineage is parsed from the normalized text in information_schema.views; tables without a schema are resolved against the default schema at view creation, determined with EXPLAIN (TYPE IO) (the collection account must be able to run EXPLAIN on views), and a view is not parsed when it cannot be determined; and tables in other catalogs are recorded as uncollected sources. Ask uses a dedicated query account; Trino has no read-only session, so read-only access relies on SQL validation and an account limited to SELECT by access control. Timeout and memory limits map to the session properties query_max_run_time and query_max_memory. Trino exposes no primary keys or table IDs, so tables and views are matched by name. Materialized views have not been verified and are collected as tables. Data freshness is not reported. Verified on Trino 482 on 2026-11-28"
 
 msgid "NONE 只传账号名（服务端未开启认证时）；PASSWORD 需账号与口令，且必须走 HTTPS"
 msgstr "NONE sends only the user name (when the server has no authentication); PASSWORD needs a user and password and must use HTTPS"
@@ -2982,3 +2982,12 @@ msgstr "Collects metadata through Spark Thrift Server (HiveServer2 protocol, bin
 
 msgid "当前认证方式需要口令，请填写密码"
 msgstr "This authentication mode requires a password; enter one"
+
+msgid "Trino 视图 {name} 无法确定建视图时的默认模式；未写模式的表引用不解析，列级血缘不可用"
+msgstr "The default schema used when Trino view {name} was created could not be determined; table references without a schema are not resolved, and column-level lineage is unavailable"
+
+msgid "TiDB 的 tidb_mem_oom_action 为 LOG：单条查询超出内存上限时只记录日志、不会中止，问数的内存上限不起保护作用"
+msgstr "TiDB's tidb_mem_oom_action is LOG: a query that exceeds the memory limit is only logged and not cancelled, so the Ask memory limit gives no protection"
+
+msgid "无法读取 TiDB 的 tidb_mem_oom_action，问数的内存上限是否会中止查询未知"
+msgstr "Could not read TiDB's tidb_mem_oom_action; whether the Ask memory limit cancels queries is unknown"

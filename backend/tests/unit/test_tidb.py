@@ -140,3 +140,55 @@ def test_stored_view_definition_parses_to_column_lineage():
         ("def.shop.orders", "amt", "value_aggregated")
     }
     assert {(i.ref.column, i.relation) for i in parsed.influences} == {("user_id", "group_by"), ("amt", "filter")}
+
+
+# --- #176：内存上限是否中止查询取决于实例的 tidb_mem_oom_action -------------------------------------------------
+#
+# TiDB v8.5 文档：tidb_mem_oom_action 为 LOG 时，单条查询超出 tidb_mem_quota_query 只记日志、查询继续；CANCEL（默认）
+# 时尝试中止。演示实例（2026-11-28，v8.5.4）为 CANCEL。采集时只读确认，不改全局设置。
+
+
+class _OneRow:
+    def __init__(self, row=None, error=None):
+        self.row, self.error, self.executed = row, error, []
+
+    def execute(self, sql, params=None):
+        self.executed.append(sql)
+        if self.error is not None:
+            raise self.error
+
+    def fetchone(self):
+        return self.row
+
+
+def test_oom_action_log_is_reported_as_not_enforced():
+    cur = _OneRow({"action": "LOG"})
+    (warning,) = connector()._snapshot_warnings(cur)
+    assert "LOG" in warning and "tidb_mem_oom_action" in warning
+    assert cur.executed == ["SELECT @@global.tidb_mem_oom_action AS action"]
+
+
+@pytest.mark.parametrize("action", ["CANCEL", "cancel"])
+def test_oom_action_cancel_has_no_warning(action):
+    assert connector()._snapshot_warnings(_OneRow({"action": action})) == []
+
+
+@pytest.mark.parametrize(
+    "cur",
+    [_OneRow(None), _OneRow({"action": None}), _OneRow(error=pymysql.err.OperationalError(1227, "denied"))],
+)
+def test_unreadable_oom_action_is_reported_as_unknown(cur):
+    (warning,) = connector()._snapshot_warnings(cur)
+    assert "未知" in warning and "tidb_mem_oom_action" in warning
+
+
+def test_mysql_has_no_extra_snapshot_warnings_and_snapshot_keeps_hook_output(monkeypatch):
+    from tests.unit.test_mysql_query_lineage import REWRITTEN, snapshot_connection
+    from tests.unit.test_mysql_query_lineage import connector as mysql_connector
+
+    adapter = mysql_connector()
+    assert adapter._snapshot_warnings(_OneRow({"action": "LOG"})) == []
+    connection = snapshot_connection(REWRITTEN)
+    monkeypatch.setattr(adapter, "_connect", lambda **kwargs: connection)
+    monkeypatch.setattr(adapter, "_snapshot_warnings", lambda cur: ["钩子警告"])
+    assert adapter.snapshot().warnings == ["钩子警告"]

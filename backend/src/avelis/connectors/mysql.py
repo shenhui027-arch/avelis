@@ -214,6 +214,10 @@ class MySQLMetaConnector:
         """子类可覆盖：information_schema.tables 一行对应的物理身份。MySQL 没有稳定的物理 ID。"""
         return None
 
+    def _snapshot_warnings(self, cur) -> list[str]:
+        """子类可覆盖：采集时额外的提示（在同一连接里只读查询）。MySQL 没有。"""
+        return []
+
     def snapshot(self) -> Snapshot:
         schemas = _checked(list(self.options.get("databases", [])), "库")
         if not schemas:
@@ -260,6 +264,7 @@ class MySQLMetaConnector:
                 f"WHERE TABLE_SCHEMA IN ({in_dbs})"
             )
             views = {(r["TABLE_SCHEMA"], r["TABLE_NAME"]): r["VIEW_DEFINITION"] for r in cur.fetchall()}
+            extra_warnings = self._snapshot_warnings(cur)
         finally:
             conn.close()
 
@@ -288,6 +293,7 @@ class MySQLMetaConnector:
                     properties={"create_time": str(t["CREATE_TIME"]) if t["CREATE_TIME"] else None},
                 )
             )
+        warnings.extend(extra_warnings)
         return Snapshot(server_identity=identity, assets=assets, warnings=warnings)
 
 

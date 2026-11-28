@@ -221,6 +221,27 @@ docker compose up -d --no-build --pull never
 
 `--no-build --pull never` makes Compose use only the loaded images and fail immediately if one is missing, instead of trying to download it. The server must have the same CPU architecture as the build (images are built for the build machine's architecture; add `--platform linux/amd64` when building for an x86_64 server on another architecture).
 
+### 7.1 Offline upgrade of an existing site
+
+When an existing site keeps its `deploy/docker` directory and `.env`, Compose uses a non-empty `AVELIS_IMAGE` from `.env` first. Samples from earlier versions (such as v1.0.11) pinned it to that version, and loading a new image does not change it: if the old image is still present, the services keep starting from it and the health check still passes; if the old image has been removed, startup fails with a missing image. Check once before stopping and once after starting:
+
+```bash
+cd deploy/docker
+# Before stopping: list the images that will actually be used, from the same directory, environment and arguments as the real start
+docker compose config --images
+# The avelis image must match the version you loaded (for example avelis:1.2.0). If it does not, change only the AVELIS_IMAGE
+# line in .env (or remove it to use the Compose default); do not overwrite the whole .env or avelis.toml with the samples
+
+docker compose up -d --no-build --pull never
+
+# After starting: the image IDs that app and worker actually run must match the loaded image
+docker compose ps --format '{{.Service}} {{.Image}}'
+docker image inspect --format '{{.Id}}' avelis:1.2.0
+docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker)
+```
+
+Finally, collect a data source manually in the UI to confirm that the worker picks up and runs jobs.
+
 ## 8. Upgrade
 
 ```bash
