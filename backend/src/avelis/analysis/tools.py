@@ -419,9 +419,13 @@ def _scan_key(args) -> str:
     )
 
 
-def repair_arguments(raw: str) -> dict | None:
+def repair_arguments(raw: str, allowed: set[str] | None = None) -> dict | None:
     """工具参数的 JSON 语法修复（开源 json_repair，ADR 0009 第 7 点第 10 条）：只修语法问题（字符串没加引号、多了或少了
-    逗号、括号没闭合等），修复结果必须是一个对象，否则算解析失败。字段与类型不在这里改，修复后照常严格校验。"""
+    逗号、括号没闭合等），修复结果必须是一个对象，否则算解析失败。字段与类型不在这里改，修复后照常严格校验。
+
+    allowed 给出工具接受的顶层字段名（含别名）时，修复结果里出现别的顶层字段，说明修复把结构拆错了（如嵌在没加引号的
+    字符串里的引用对象被拆成顶层字段、字符串被截断），也算解析失败，交给模型按出错位置重交。
+    """
     from json_repair import repair_json
 
     try:
@@ -430,7 +434,25 @@ def repair_arguments(raw: str) -> dict | None:
         return None
     if not isinstance(repaired, dict) or not repaired:
         return None
-    return repaired if all(_appears(v, raw) for v in _scalars(repaired)) else None
+    if not all(_appears(v, raw) for v in _scalars(repaired)):
+        return None
+    if allowed is not None and not allowed.issuperset(repaired.keys()):
+        return None
+    return repaired
+
+
+def _allowed_argument_names(tool: StructuredTool) -> set[str] | None:
+    """工具参数模型接受的顶层字段名（含字符串别名）；没有参数模型或模型允许额外字段时返回 None（不做字段检查）。"""
+    schema = getattr(tool, "args_schema", None)
+    if not isinstance(schema, type) or not issubclass(schema, BaseModel):
+        return None
+    if schema.model_config.get("extra") == "allow":
+        return None
+    fields = schema.model_fields
+    allowed = set(fields)
+    for info in fields.values():
+        allowed.update(alias for alias in (info.alias, info.validation_alias) if isinstance(alias, str))
+    return allowed
 
 
 def _scalars(value: Any):
@@ -1984,7 +2006,7 @@ class AnalysisToolbox:
         if not isinstance(
             args, dict
         ):  # 参数不是合法 JSON：先只修语法（ADR 0009 第 7 点第 10 条），修好后照常做严格的结构校验
-            repaired = repair_arguments(str(args))
+            repaired = repair_arguments(str(args), allowed=_allowed_argument_names(tool))
             if repaired is not None:
                 self._repair = {"repaired": True, "raw_excerpt": str(args)[:300]}
                 try:

@@ -1539,3 +1539,37 @@ def test_zero_is_a_neutral_constant_but_insensitive_inputs_are_still_rejected():
 
     assert Decimal(0) in measures.CONSTANTS
     assert measures.insensitive("a*0+99999", {"a": Decimal(5)}, evaluate_formula) == ["a"]
+
+
+# 2026-11-29 回归验证时 DeepSeek 的真实写法（摘自运行步骤的 raw_excerpt，略去后半）：
+# 标题没加引号，直接嵌了一个数值引用。
+# json_repair 把引用拆成了 dataset / column / row 三个顶层字段，标题被截成“…合计为 {”，原来照样通过了校验。
+MISPLACED_REF = (
+    '{"title": 各城市已支付订单金额合计为 {"dataset": "D4", "column": "total_amount", "row": 1}, '
+    '"summary": ["订单金额合计为 ", {"dataset": "D4", "column": "total_amount", "row": 1}, "。"], '
+    '"conclusion": "insufficient_evidence", "claims": []}'
+)
+
+
+def test_json_repair_that_invents_fields_is_a_parse_failure():
+    """修复只改语法、不改结构：修复结果里出现工具不接受的顶层字段，说明修复把结构拆错了，按解析失败处理。"""
+    allowed = {"title", "summary", "claims", "conclusion"}
+    assert tools.repair_arguments(MISPLACED_REF, allowed=allowed) is None
+    # 不给 allowed 时行为不变（只做“不编造值”的检查）
+    assert tools.repair_arguments(MISPLACED_REF)["title"] == "各城市已支付订单金额合计为 {"
+    # 正常的语法修复照常通过
+    assert tools.repair_arguments('{"title": 标题, "summary": "s", "claims": []}', allowed=allowed) == {
+        "title": "标题",
+        "summary": "s",
+        "claims": [],
+    }
+
+
+def test_submit_report_with_fields_invented_by_repair_asks_model_to_resubmit(monkeypatch):
+    """dispatch 用工具参数模型的字段（含别名）判断；拆错的修复不被接受，报告不落地，回传出错位置并允许重交。"""
+    box = make_box(budget=Budget(tool_calls=6), monkeypatch=monkeypatch)
+    result = json.loads(box.dispatch("submit_report", MISPLACED_REF))
+    assert "参数无法解析" in result["error"] and "还可以重交一次" in result["error"]
+    assert getattr(box, "report", None) in (None, {})
+    step = box.session.added[-1]
+    assert step.tool == "submit_report" and step.status == "error"
