@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [1.2.2] - 2026-11-29
+
+本版本修复问数报告标题在模型参数需要自动修复时可能被截断的问题（v1.2.1 的已知局限）。元数据库没有新的迁移。
+
 ### 修复
 
 - 模型提交的工具参数不是合法 JSON、自动修复后出现了该工具不接受的字段时（例如把嵌在未加引号的标题里的数值引用拆成了顶层字段），此前修坏的结果会被接受，问数报告标题因此被截断（如末尾残留 `{`）；现在按参数无法解析处理，回传出错位置并让模型重新提交。
@@ -492,7 +496,8 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.2.1...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.2.2...HEAD
+[1.2.2]: https://github.com/shenhui027-arch/avelis/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/shenhui027-arch/avelis/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/shenhui027-arch/avelis/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/shenhui027-arch/avelis/compare/v1.1.0...v1.1.1
