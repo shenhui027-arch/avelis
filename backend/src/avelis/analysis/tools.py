@@ -2455,6 +2455,15 @@ class AnalysisToolbox:
             )
         return out
 
+    def _asset_ref(self, asset: Asset) -> dict:
+        ref = {"object_type": "asset", "object_id": asset.id}
+        if (
+            asset.current_version_id
+            and (version := self.session.get(AssetVersion, asset.current_version_id)) is not None
+        ):
+            ref["version"] = version.version_no
+        return ref
+
     def _source_metadata(self, code: str) -> list[dict]:
         """所问口径来源闭包的元数据与血缘子图（ADR 0012 预检）：每张表的列（口径里用到的、有注释的排在前面）、字段注释、
         上游一层与视图定义摘要。读取照常经过权限核对并记录步骤；读不到的表跳过。"""
@@ -2485,17 +2494,7 @@ class AnalysisToolbox:
                     "table": qualified,
                     "kind": detail.get("kind"),
                     "comment": detail.get("comment"),
-                    "refs": [
-                        {
-                            "object_type": "asset",
-                            "object_id": asset.id,
-                            **(
-                                {"version": av.version_no}
-                                if (av := self.session.get(AssetVersion, asset.current_version_id)) is not None
-                                else {}
-                            ),
-                        }
-                    ],
+                    "refs": [self._asset_ref(asset)],
                     "columns": [
                         {"name": c["name"], "type": c.get("type"), "comment": (c.get("doc") or {}).get("comment")}
                         for c in columns

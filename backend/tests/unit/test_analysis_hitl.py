@@ -1473,3 +1473,51 @@ def test_followup_reports_inherited_experience_without_new_recall(monkeypatch):
     assert result["phase"] == "done" and box.experiences == []
     assert box.report["experience_versions"] == [{"id": "exp-a", "version": 2}]
     assert sum(s.get("content") == "请再次核对" for s in box.report["sources"]) == 1
+
+
+def test_tables_found_by_reference_retrieval_and_recalled_sql_can_back_proposal_items(monkeypatch):
+    """参考表与标准查询里的表作为候选引用交给提议：照抄表名或在 refs 里引用都会保留，并标出找到方式；
+    预检后失权的表不进入候选，也不能被引用（#194 评审）。"""
+    from avelis.governance import vqr as vqr_module
+
+    def asset(id_, name):
+        return Asset(
+            id=id_, datasource_id="ds", domain_id="dA", catalog_name="def", db_name="dw", name=name, status="active"
+        )
+
+    items = [
+        {"kind": "asset", "content": "def.dw.t_ref"},
+        {
+            "kind": "hypothesis",
+            "content": "用标准查询里的表核对",
+            "refs": [
+                {"object_type": "asset", "object_id": "a-vqr"},
+                {"object_type": "asset", "object_id": "a-hidden"},
+            ],
+        },
+    ]
+    box, model, config, state, _ = configured(
+        monkeypatch, [scope_reply(), reply("submit_proposal", {"items": items}, "p"), report_reply()]
+    )
+    for obj in (asset("a-ref", "t_ref"), asset("a-vqr", "t_vqr"), asset("a-hidden", "t_hidden")):
+        box.session.store[(Asset, obj.id)] = obj
+    via = [{"type": "shared_key", "columns": [{"from": "k", "to": "k"}], "clue": True}]
+    box.precheck_reference_asset_ids = {"def.dw.t_ref": "a-ref", "def.dw.t_hidden": "a-hidden"}
+    box.precheck_refs = [{"table": "def.dw.t_ref", "via": via}, {"table": "def.dw.t_hidden", "via": via}]
+    recalled = [{"id": "vq1", "dialect": "starrocks", "sql_text": "SELECT * FROM dw.t_vqr JOIN dw.t_ref ON 1=1"}]
+    monkeypatch.setattr(vqr_module, "recall_vqr", lambda *a, **k: recalled)
+    monkeypatch.setattr(box, "_visible_asset_id", {"dw.t_vqr": "a-vqr", "dw.t_ref": "a-ref"}.get)
+    monkeypatch.setattr(tools.access, "can_read_asset", lambda s, u, a, allowed=None: a.id != "a-hidden")
+    result = agent.build_graph(MemorySaver()).invoke(state, config)
+    asset_item, hypothesis = result["proposal"]["items"]
+    assert asset_item["refs"] == [{"object_type": "asset", "object_id": "a-ref"}]
+    assert asset_item["ref_origins"] == [{"found_by": "reference_table", "via": via}]
+    assert hypothesis["refs"] == [{"object_type": "asset", "object_id": "a-vqr"}]  # 失权的表被丢弃
+    assert hypothesis["ref_origins"] == [{"found_by": "vqr", "vqr_id": "vq1"}]
+    sent = model.seen[1][1].content
+    discovered = [
+        {"table": "def.dw.t_ref", "ref": {"object_type": "asset", "object_id": "a-ref"}, "found_by": "reference_table"},
+        {"table": "def.dw.t_vqr", "ref": {"object_type": "asset", "object_id": "a-vqr"}, "found_by": "vqr"},
+    ]
+    # 同时命中参考表与标准查询的只给一次（来源取参考表），失权的表不进候选
+    assert '"discovered_refs": ' + json.dumps(discovered, ensure_ascii=False) in sent

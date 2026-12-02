@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import json
+
 from avelis.analysis import evidence
 from avelis.governance import access
 from avelis.models import Asset, Datasource, Metric, MetricVersion, User
@@ -160,3 +162,21 @@ def test_structured_via_reasons_pass_through_unchanged(monkeypatch):
     )
     (out,) = evidence.describe_refs(session, user, annotated)
     assert out["found_by"] == "reference_table" and out["via"] == via
+
+
+def test_ref_origins_are_removed_from_every_returned_copy_but_rows_are_kept():
+    """命中理由只经 pending.items 的 evidence 按权限给出；提议、步骤输出与报告里的原值都不返回（#194 评审）。"""
+    from avelis.analysis import service
+
+    origin = {"found_by": "reference_table", "via": [{"type": "lineage", "columns": [], "clue": False}]}
+    item = {"id": "P1", "refs": [{"object_type": "asset", "object_id": "a9"}], "ref_origins": [origin]}
+    data = {
+        "proposal": {"items": [item]},
+        "confirmed_items": [item],
+        "steps": [{"output": {"proposal": {"items": [item]}, "rows": [{"ref_origins": "列值"}]}}],
+    }
+    out = service._without_ref_origins(data)
+    assert "ref_origins" not in json.dumps({k: v for k, v in out.items() if k != "steps"}, ensure_ascii=False)
+    assert "ref_origins" not in out["steps"][0]["output"]["proposal"]["items"][0]
+    assert out["steps"][0]["output"]["rows"] == [{"ref_origins": "列值"}]  # 查询结果行原样保留
+    assert data["proposal"]["items"][0]["ref_origins"] == [origin]  # 不改入参（检查点原值仍在）
