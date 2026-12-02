@@ -129,3 +129,29 @@ def test_describe_refs_tolerates_missing_objects(monkeypatch):
             "via": [],
         }
     ]
+
+
+def test_assets_from_vqr_resolves_tables_in_recalled_sql():
+    """召回的标准查询没有资产引用：解析其 SQL 里的表，再用回调对应到资产（#194 评审）。CTE 名不算表。"""
+    recalled = [
+        {"id": "v1", "dialect": "starrocks",
+         "sql_text": "WITH r AS (SELECT * FROM tpcds_dw.dwd_returns) SELECT * FROM tpcds_dw.dwd_sales s JOIN r ON 1=1"},
+        {"id": "v2", "dialect": "postgres", "sql_text": "SELECT * FROM unknown.tbl"},
+        {"id": "v3", "dialect": "postgres", "sql_text": "not sql at all ((("},
+    ]
+    index = {"tpcds_dw.dwd_sales": "a1", "tpcds_dw.dwd_returns": "a2"}
+    out = evidence.assets_from_vqr(recalled, lambda name: index.get(name))
+    assert out == {"a1": "v1", "a2": "v1"}
+
+
+def test_structured_via_reasons_pass_through_unchanged(monkeypatch):
+    """参考表的命中理由在实际运行中是结构化对象（类型、列配对、是否线索），原样传给前端格式化。"""
+    session, user = _session()
+    monkeypatch.setattr(access, "can_read_asset", lambda *a, **k: True)
+    monkeypatch.setattr(access, "domain_ids", lambda s, u: {"domain-a"})
+    via = [{"type": "shared_key", "columns": [{"from": "item_sk", "to": "item_sk"}], "clue": True}]
+    annotated = evidence.annotate_found_by(
+        [REFS[0]], closure_ids=set(), reference_tables={"a1": via}, vqr_asset_ids={}, experience_asset_ids={}
+    )
+    (out,) = evidence.describe_refs(session, user, annotated)
+    assert out["found_by"] == "reference_table" and out["via"] == via

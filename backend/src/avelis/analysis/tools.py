@@ -2538,6 +2538,7 @@ class AnalysisToolbox:
         lines: list[str] = []
         included: list[dict] = []
         omitted: list[tuple[str, dict]] = []
+        reference_block_omitted: list[dict] = []
         used = 0
 
         def add(text: str, limit: int) -> bool:
@@ -2639,16 +2640,22 @@ class AnalysisToolbox:
         if get_settings().analysis_retrieval and refs:
             included_chars: list[int] = []
             block = retrieval.reference_block(refs, limit=2500, included_chars=included_chars)
-            if omitted or not add(block, cap - reserve):
-                for table in refs:
-                    name = table["table"]
-                    chars = len(json.dumps(table, ensure_ascii=False, default=str, separators=(",", ":")))
-                    omitted.append((f"参考表 {name}", entry("reference_table", name, name, chars)))
-            else:
+            added = not omitted and add(block, cap - reserve)
+            kept = len(included_chars) if added else 0
+            if added:
                 included.extend(
                     entry("reference_table", table["table"], table["table"], chars)
                     for table, chars in zip(refs, included_chars)
                 )
+            for table in refs[kept:]:
+                name = table["table"]
+                chars = len(json.dumps(table, ensure_ascii=False, default=str, separators=(",", ":")))
+                item = entry("reference_table", name, name, chars)
+                if added:
+                    # 块内省略已经在参考块里注明，不触发整包的顺序截断。
+                    reference_block_omitted.append(item)
+                else:
+                    omitted.append((f"参考表 {name}", item))
         if domain_assets := getattr(self, "precheck_domain_assets", None):
             block = "同域可用资产（可用于 query_sql 补充证据）：" + _json(domain_assets)[:2500]
             label = "同域可用资产"
@@ -2673,7 +2680,7 @@ class AnalysisToolbox:
         text = sep.join(lines) or "（没有预检数据）"
         self.pack_manifest = {
             "included": included,
-            "omitted": [item for _, item in omitted],
+            "omitted": reference_block_omitted + [item for _, item in omitted],
             "candidates": {
                 "reference_tables": getattr(self, "precheck_ref_stats", None)
                 or {"found": len(refs), "kept": len(refs)},
@@ -2903,20 +2910,29 @@ class AnalysisToolbox:
 
         return self._guard("describe_metric", {"code": code}, run)
 
+    def _assets_named(self, parts: list[str]) -> list[Asset]:
+        statement = select(Asset).where(Asset.db_name == parts[-2], Asset.name == parts[-1], Asset.status == "active")
+        if len(parts) == 3:
+            statement = statement.where(Asset.catalog_name == parts[0])
+        return list(self.session.scalars(statement))
+
+    def _visible_asset_id(self, qualified: str) -> str | None:
+        """匹配 VQR 里的库.表或 Catalog.库.表，只接受唯一可见资产。"""
+        parts = qualified.split(".")
+        if len(parts) not in (2, 3):
+            return None
+        visible = [
+            asset.id
+            for asset in self._assets_named(parts)
+            if access.can_read_asset(self.session, self.user, asset, self._allowed)
+        ]
+        return visible[0] if len(visible) == 1 else None
+
     def _asset(self, qualified: str) -> Asset:
         parts = qualified.split(".")
         if len(parts) != 3:
             raise ValueError("资产全名应为 catalog.db.name")
-        found = list(
-            self.session.scalars(
-                select(Asset).where(
-                    Asset.catalog_name == parts[0],
-                    Asset.db_name == parts[1],
-                    Asset.name == parts[2],
-                    Asset.status == "active",
-                )
-            )
-        )
+        found = self._assets_named(parts)
         for a in found:
             if access.can_read_asset(self.session, self.user, a, self._allowed):
                 return a

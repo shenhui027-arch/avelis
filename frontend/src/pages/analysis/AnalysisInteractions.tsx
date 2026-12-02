@@ -15,8 +15,10 @@ import { t } from "../../i18n";
 
 type Ref = { object_type: string; object_id: string; version?: number | null };
 /** 后端按查看者权限解析的依据（v1.3）：无权或已不存在的对象 visible=false，不给名称 */
+/** 参考表的命中理由：元数据图里的一条边（类型、列配对、是否只是线索）；旧数据可能是字符串 */
+type ViaReason = string | { type?: string; columns?: { from?: string; to?: string }[]; clue?: boolean };
 type Evidence = Ref & {
-  visible: boolean; label: string | null; datasource: string | null; found_by: string; via: string[];
+  visible: boolean; label: string | null; datasource: string | null; found_by: string; via: ViaReason[];
   vqr_id?: string | null; experience_id?: string | null; experience_version?: number | null;
 };
 export type ProposalItem = { id: string; kind: string; content: string; source: string; refs?: Ref[];
@@ -57,6 +59,21 @@ const FOUND_BY: Record<string, string> = {
   experience: t("已保存的经验"), model_inferred: t("模型推断"), published_metric: t("已发布口径"),
 };
 
+const VIA_TYPE: Record<string, string> = {
+  lineage: t("血缘上下游"), metric_column: t("口径用到的列"), join_key: t("已批准的关联键"),
+  shared_key: t("同名列"), shared_value: t("取值重叠"),
+};
+
+/** 一条命中理由的文字：类型 + 列配对；同名列、取值重叠只是线索，明确标出“未确认” */
+function viaText(v: ViaReason): string {
+  if (typeof v === "string") return v;
+  const pairs = (v.columns ?? []).map((c) => (c.from && c.to && c.from !== c.to ? `${c.from} → ${c.to}` : c.from ?? c.to ?? ""))
+    .filter(Boolean).join(t("、"));
+  const head = VIA_TYPE[v.type ?? ""] ?? v.type ?? "";
+  const body = pairs ? `${head}（${pairs}）` : head;
+  return v.clue ? t("{{reason}}，只是线索、未确认", { reason: body }) : body;
+}
+
 function evidenceLink(e: Evidence): string | null {
   if (!e.visible) return null;
   if (e.object_type === "asset") return `/catalog/assets/${e.object_id}`;
@@ -84,7 +101,7 @@ function EvidenceDrawer({ item, onClose }: { item: ProposalItem; onClose: () => 
                 </div>
                 {e.datasource ? <span className="av-caption">{t("数据源：{{name}}", { name: e.datasource })}</span> : null}
                 <span className="av-caption">{t("找到方式：{{how}}", { how: FOUND_BY[e.found_by] ?? e.found_by })}</span>
-                {e.via.length ? <span className="av-caption">{t("命中原因：{{why}}", { why: e.via.join(t("、")) })}</span> : null}
+                {e.via.length ? <span className="av-caption">{t("命中原因：{{why}}", { why: e.via.map(viaText).join(t("；")) })}</span> : null}
                 {e.visible && e.vqr_id ? <Link className="av-caption" to={`/catalog/queries?id=${e.vqr_id}`}>{t("查看标准查询")}</Link> : null}
                 {e.visible && e.experience_id ? <Link className="av-caption" to="/analysis/experiences">{t("查看经验")}</Link> : null}
               </li>

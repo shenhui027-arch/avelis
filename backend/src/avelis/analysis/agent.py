@@ -1826,11 +1826,7 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
         for table in getattr(toolbox, "precheck_refs", None) or []
         if (asset_id := reference_asset_ids.get(table["table"]))
     }
-    vqr_asset_ids: dict[str, str] = {}
-    for query in toolbox.vqr_refs or []:
-        for ref in query.get("refs") or []:
-            if ref.get("object_type") == "asset" and ref.get("object_id"):
-                vqr_asset_ids.setdefault(ref["object_id"], query["id"])
+    vqr_asset_ids = evidence.assets_from_vqr(toolbox.vqr_refs or [], toolbox._visible_asset_id)
     experience_asset_ids: dict[str, tuple[str, int]] = {}
     for experience in toolbox.experiences:
         for ref in experience["refs"]:

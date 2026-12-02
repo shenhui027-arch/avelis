@@ -7,12 +7,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from sqlalchemy.orm import Session
+from sqlglot import exp, parse_one
+from sqlglot.errors import ParseError, TokenError
 
-from avelis.governance import access
+from avelis.governance import access, vqr
 from avelis.models import Asset, Datasource, Experience, Metric, MetricVersion, User, VerifiedQuery
 
 FOUND_BY = ("source_closure", "reference_table", "vqr", "experience", "model_inferred", "published_metric")
@@ -105,3 +107,36 @@ def describe_refs(session: Session, user: User, refs: Iterable[Mapping[str, Any]
                 if key in ref:
                     item[key] = ref[key]
     return described
+
+
+def assets_from_vqr(
+    recalled: Iterable[Mapping[str, Any]], resolve: Callable[[str], str | None]
+) -> dict[str, str]:
+    """召回的标准查询 → {资产 id: VQR 编号}。
+
+    recalled 是 recall_vqr 的结果（含 id、sql_text、dialect）；解析每条 SQL 引用的表（不含 CTE 名），
+    把“库.表”（有 Catalog 时也试“Catalog.库.表”）交给 resolve 换成资产 id，resolve 返回 None 的跳过；
+    同一资产被多条命中时取先出现的那条。解析失败的条目跳过，不抛异常。
+    """
+    assets: dict[str, str] = {}
+    for query in recalled:
+        if not (query_id := query.get("id")) or not (sql := query.get("sql_text")):
+            continue
+        dialect = (query.get("dialect") or "").strip().lower() or "postgres"
+        try:
+            statement = parse_one(sql, read=vqr._DIALECT_ALIASES.get(dialect, dialect))
+        except (ParseError, TokenError, ValueError):
+            continue
+        if not isinstance(statement, exp.Query):
+            continue
+        for table in statement.find_all(exp.Table):
+            # CTE 引用没有库名前缀，无法确定库的实体表同样跳过。
+            if not table.db or not isinstance(table.this, exp.Identifier):
+                continue
+            name = f"{table.db}.{table.name}"
+            asset_id = resolve(f"{table.catalog}.{name}") if table.catalog else None
+            if asset_id is None:
+                asset_id = resolve(name)
+            if asset_id is not None:
+                assets.setdefault(asset_id, query_id)
+    return assets

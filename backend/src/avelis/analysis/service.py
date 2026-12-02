@@ -1395,9 +1395,10 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
     )
     candidates_restricted |= report_candidates_restricted
     pending = checkpoint.get("pending")
-    if user is not None and isinstance(pending, dict):
+    # 只有待确认的提议项带依据；澄清等其他待办的 items 是候选取值，原样返回。
+    if user is not None and isinstance(pending, dict) and pending.get("kind") == "assumptions":
         items = pending.get("items")
-        if items is None and pending.get("kind") == "assumptions":
+        if items is None:
             items = (checkpoint.get("proposal") or {}).get("items")
         if isinstance(items, list):
             projected_items = []

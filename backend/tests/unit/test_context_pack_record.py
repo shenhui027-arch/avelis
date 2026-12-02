@@ -72,3 +72,20 @@ def test_reference_tables_not_found_vs_not_kept(monkeypatch):
     box.context_pack()
     assert box.pack_manifest["candidates"]["reference_tables"] == {"found": 0, "kept": 0}
     assert not [i for i in box.pack_manifest["included"] if i["kind"] == "reference_table"]
+
+
+def test_reference_tables_cut_by_the_block_limit_are_recorded_as_omitted(monkeypatch):
+    """参考块自己有 2500 字上限：块内没放下的参考表也要记为放不下（#194 评审）。"""
+    box = make_box(budget=Budget(), monkeypatch=monkeypatch)
+    box.precheck_refs = [
+        {"table": f"c.dw.t{i}", "via": [{"type": "lineage", "columns": [], "clue": False}],
+         "columns": [{"name": "x" * 60, "comment": "y" * 200}] * 4}
+        for i in range(8)
+    ]
+    box.precheck_ref_stats = {"found": 8, "kept": 8}
+    box.context_pack()
+    m = box.pack_manifest
+    shown = [i["ref"] for i in m["included"] if i["kind"] == "reference_table"]
+    left = [i["ref"] for i in m["omitted"] if i["kind"] == "reference_table"]
+    assert shown and left, (shown, left)
+    assert sorted(shown + left) == sorted(f"c.dw.t{i}" for i in range(8))  # 每张参考表要么放入、要么记为放不下

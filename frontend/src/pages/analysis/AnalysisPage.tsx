@@ -98,6 +98,18 @@ function windowBody(kind: WindowKind, fixed: { start: string; end: string; cs: s
   return { kind, start: fixed.start, end: fixed.end, compare_start: fixed.cs || undefined, compare_end: fixed.ce || undefined };
 }
 
+/** 确认卡用检查点里的提议项；依据（evidence）由运行视图按查看者权限解析后挂在 pending.items 上，按编号合并 */
+function withEvidence(items: ProposalItem[], pending: unknown): ProposalItem[] {
+  const list = (pending as { items?: unknown } | null | undefined)?.items;
+  if (!Array.isArray(list)) return items;
+  const byId = new Map<string, ProposalItem["evidence"]>();
+  for (const entry of list) {
+    const e = entry as { id?: unknown; evidence?: unknown };
+    if (typeof e.id === "string" && Array.isArray(e.evidence)) byId.set(e.id, e.evidence as ProposalItem["evidence"]);
+  }
+  return items.map((item) => (byId.has(item.id) ? { ...item, evidence: byId.get(item.id) } : item));
+}
+
 export function AnalysisPage() {
   const { runId, section } = useParams();
   const view = section === "tasks" || section === "experiences" || section === "archived" ? section : "runs";
@@ -962,7 +974,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       {r.status === "waiting" && hitl.pending?.kind === "clarify" ? <ClarifyPanel key={r.id} runId={r.id} question={hitl.pending.question ?? ""} items={hitl.pending.items ?? (hitl.pending.options?.length && hitl.pending.dimension
           ? [{ dimension: hitl.pending.dimension, original: "", options: hitl.pending.options }] : undefined)} /> : null}
       {r.status === "waiting" && hitl.pending?.kind !== "clarify"
-        ? <ConfirmPanel key={r.id} runId={r.id} items={hitl.proposal?.items ?? []} /> : null}
+        ? <ConfirmPanel key={r.id} runId={r.id} items={withEvidence(hitl.proposal?.items ?? [], hitl.pending)} /> : null}
       {done ? <FilterAlignmentNote items={(r as Run & { filter_alignment?: Parameters<typeof FilterAlignmentNote>[0]["items"] }).filter_alignment} /> : null}
       {done && lookup && answer ? <>
         <LookupAnswer a={answer} run={r} onContinue={onContinue} />
