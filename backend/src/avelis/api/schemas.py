@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from avelis.charts import MAX_PANELS
 from avelis.i18n import gettext
@@ -1522,6 +1522,7 @@ class AnalysisConversationOut(Out):
     title: str
     display_title: str | None = None
     question: str
+    trigger: str = "manual"
     latest_run_id: str
     status: str
     turn_count: int
@@ -1956,5 +1957,5 @@ class McpSettingsOut(BaseModel):
 
 
 class McpSettingsIn(BaseModel):
-    context: bool | None = None
-    delegation: bool | None = None
+    context: StrictBool | None = None
+    delegation: StrictBool | None = None

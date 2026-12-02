@@ -2940,78 +2940,31 @@ class AnalysisToolbox:
         raise ValueError(f"资产 {qualified} 不存在")
 
     def search_assets(self, keyword: str = "") -> str:
-        from avelis.retrieval_hybrid import SearchDocument, hybrid_rank, tokenize
+        from avelis.analysis.retrieval import search_readable_assets
 
-        def run():
-            allowed = access.domain_ids(self.session, self.user)
-            query = (keyword or "").strip()
-            q_tokens = set(tokenize(query))
-            docs: list[SearchDocument] = []
-            candidates: dict[str, dict[str, Any]] = {}
-            out = []
-            for a in self.session.scalars(
-                select(Asset).where(Asset.status == "active").order_by(Asset.catalog_name, Asset.db_name, Asset.name)
-            ):
-                if not access.can_read_asset(self.session, self.user, a, allowed) or a.kind == "catalog_table":
-                    continue
-                name = f"{a.catalog_name}.{a.db_name}.{a.name}"
-                cols = (
-                    list(
-                        self.session.scalars(
-                            select(ColumnVersion).where(ColumnVersion.asset_version_id == a.current_version_id)
-                        )
-                    )
-                    if a.current_version_id
-                    else []
-                )
-                hit = [
-                    c.name
-                    for c in cols
-                    if query
-                    and (
-                        query.casefold() in c.name.casefold()
-                        or query.casefold() in (c.comment or "").casefold()
-                        or bool(q_tokens & set(tokenize(f"{c.name} {c.comment or ''}")))
-                    )
-                ]
-                comment = self.session.get(AssetVersion, a.current_version_id).comment if a.current_version_id else None
-                entry = {
-                    "qualified": name,
-                    "kind": a.kind,
-                    "comment": comment,
-                    "matched_columns": hit[:10],
-                    **self._source_info(a.datasource_id),
+        def run() -> tuple[dict, None, str]:
+            hits, fallback = search_readable_assets(self.session, self.user, keyword, limit=40, fallback_limit=15)
+            assets = [
+                {
+                    **{key: hit[key] for key in ("qualified", "kind", "comment", "matched_columns")},
+                    **self._source_info(hit["datasource_id"]),
                 }
-                if not query:
-                    out.append(entry)
-                    if len(out) >= 40:
-                        break
-                    continue
-                col_text = " ".join(f"{c.name} {c.comment or ''}" for c in cols[:40])
-                docs.append(
-                    SearchDocument(
-                        key=a.id,
-                        fields=[(3.0, name), (2.0, comment or ""), (1.5, col_text)],
-                        semantic_text=" ".join(p for p in (name, comment or "", col_text) if p),
-                    )
+                for hit in hits
+            ]
+            if fallback:
+                return (
+                    {
+                        "assets": assets,
+                        "fallback": True,
+                        "note": (
+                            "未找到名称或注释直接匹配该关键词的资产，已列出当前可见业务资产供参考；"
+                            "字段注释见 describe_asset"
+                        ),
+                    },
+                    None,
+                    "ok",
                 )
-                candidates[a.id] = entry
-            if query and docs:
-                out = [candidates[key] for key, score in hybrid_rank(query, docs) if score > 0.0][:40]
-                if not out:
-                    return (
-                        {
-                            "assets": list(candidates.values())[:15],
-                            "fallback": True,
-                            "note": (
-                                "未找到名称或注释直接匹配该关键词的资产，已列出当前可见业务资产供参考；"
-                                "字段注释见 describe_asset"
-                            ),
-                        },
-                        None,
-                        "ok",
-                    )
-            return {"assets": out, "note": "字段的数据库注释与状态见 describe_asset"}, None, "ok"
+            return {"assets": assets, "note": "字段的数据库注释与状态见 describe_asset"}, None, "ok"
 
         return self._guard("search_assets", {"keyword": keyword}, run)
 
@@ -3533,7 +3486,6 @@ class AnalysisToolbox:
         """探索查询：计数 → 按资产路由数据源与档案 → 允许清单校验与绑定（标准 SQL → 目标方言）→ 物理身份核对 →
         权限复核 → 执行 → 交付前权限复核 → 保存为 explore 数据集。拒绝时不发到数据库；每次都记审计。"""
         from avelis.analysis import exploration
-        from avelis.engines import query_connector
 
         with self._lock():
             exhausted = self.budget.queries_exhausted()
@@ -3546,82 +3498,53 @@ class AnalysisToolbox:
             self.budget.used_explore += 1
             self.budget.used_queries += 1
             step = self.budget.used_explore
-        source, validated, sent, result = None, None, False, None
+        attempt = exploration.ExploreAttempt()
         max_rows = max_rows or get_settings().query_max_rows
         limits = {"max_rows": max_rows, "mem_limit_bytes": self.EXPLORE_MEM_LIMIT}
-        try:
-            source = exploration.route(self.session, self.user, sql_text)
+
+        def before_validate() -> None:
             if self.budget.remaining() <= self.SUBQUERY_RESERVE_SECONDS:
                 raise exploration.ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
-            validated = exploration.validate(
-                sql_text, source.profile, exploration.resolver(self.session, self.user, source), max_rows=max_rows
-            )
-            connector = query_connector(self.session, source.datasource)
-            check_timeout = int(min(self.EXPLORE_MAX_SECONDS, self.budget.remaining() - 5))
-            if check_timeout <= 0:
-                raise exploration.ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
-            exploration.live_check(connector, validated, timeout_seconds=check_timeout)
-            self._authorize()
-            exploration.recheck_access(self.session, self.user, validated)
-            # 派发前重新检查截止时间：执行前核对可能已耗时；超时值 ≤ 0 时 statement_timeout = 0 等于不限时，必须拒绝
-            timeout = int(min(self.EXPLORE_MAX_SECONDS, self.budget.remaining() - 5))
-            limits["timeout_seconds"] = timeout
-            if timeout <= 0:
-                raise exploration.ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
-            sent = True
-            query_started = time.perf_counter()
-            try:
-                result = connector.execute_explore(
-                    validated.sql,
-                    timeout_seconds=timeout,
-                    max_rows=max_rows,
-                    mem_limit_bytes=self.EXPLORE_MEM_LIMIT,
-                    timezone=get_settings().business_timezone,
-                )
-            except QueryError as exc:
-                from avelis.observability import METRICS
 
-                METRICS.observe_datasource_query(
-                    getattr(source.datasource, "kind", "unknown"),
-                    exc.code or "error",
-                    time.perf_counter() - query_started,
-                )
-                raise
-            from avelis.observability import METRICS
+        def timeout_for() -> int:
+            return int(min(self.EXPLORE_MAX_SECONDS, self.budget.remaining() - 5))
 
-            METRICS.observe_datasource_query(
-                getattr(source.datasource, "kind", "unknown"), "ok", time.perf_counter() - query_started
+        try:
+            execution = exploration.execute_query(
+                self.session,
+                self.user,
+                sql_text,
+                attempt,
+                limits=limits,
+                timezone_for=lambda: get_settings().business_timezone,
+                timeout_for=timeout_for,
+                before_validate=before_validate,
+                authorize=self._authorize,
             )
-            self._authorize()  # 交付前再核对：撤权后不再交付结果
-            exploration.recheck_access(self.session, self.user, validated)
-            if list(result.columns) != [c.name for c in validated.columns]:
-                raise exploration.ExploreRejected(
-                    "evidence", "columns_mismatch", "数据库返回的列与校验结果不一致，不交付"
-                )
         except exploration.ExploreRejected as e:
             exploration.record(
                 self.session,
                 self.user,
                 self.run.id,
                 step=step,
-                source=source,
+                source=attempt.source,
                 purpose=purpose,
-                outcome="withheld" if sent else "rejected",
-                validated=validated,
+                outcome="withheld" if attempt.sent else "rejected",
+                validated=attempt.validated,
                 error=e,
                 limits=limits,
             )
-            return e.view() | ({"sent_to_database": True, "note": "结果未交付"} if sent else {}), None, "error"
+            return e.view() | ({"sent_to_database": True, "note": "结果未交付"} if attempt.sent else {}), None, "error"
         except QueryError as e:
             exploration.record(
                 self.session,
                 self.user,
                 self.run.id,
                 step=step,
-                source=source,
+                source=attempt.source,
                 purpose=purpose,
                 outcome="failed",
-                validated=validated,
+                validated=attempt.validated,
                 error=e,
                 limits=limits,
             )
@@ -3634,14 +3557,17 @@ class AnalysisToolbox:
                 self.user,
                 self.run.id,
                 step=step,
-                source=source,
+                source=attempt.source,
                 purpose=purpose,
-                outcome="withheld" if sent else "rejected",
-                validated=validated,
+                outcome="withheld" if attempt.sent else "rejected",
+                validated=attempt.validated,
                 error=exploration.ExploreRejected("binding", "permission_lost", e.message),
                 limits=limits,
             )
             return {"error": f"{e.message}：之后的取数与上下文一律拒绝，分析停止", "status": "denied"}, None, "denied"
+        source, validated = attempt.source, attempt.validated
+        assert source is not None and validated is not None and execution is not None
+        result, col_policy_specs = execution
         exploration.record(
             self.session,
             self.user,
@@ -3655,22 +3581,7 @@ class AnalysisToolbox:
             limits=limits,
             identity=exploration.execution_identity(self.session, source.datasource),
         )
-        from avelis.governance import access, data_policy
-
-        pii_lookup = {
-            f"{t.qualified}.{col_lower}".casefold(): (cls, strategy, exempt)
-            for t in validated.tables
-            for col_lower, cls, strategy, exempt in t.pii_columns
-        }
-        col_policy_specs: dict[int, tuple[str, str, tuple[str, ...]]] = {}
-        if pii_lookup:
-            for idx, col_out in enumerate(validated.columns):
-                matched = [pii_lookup[dep.casefold()] for dep in col_out.deps if dep.casefold() in pii_lookup]
-                if not matched:
-                    continue
-                chosen_cls, chosen_strat, _ = max(matched, key=lambda m: data_policy.STRATEGY_RANK.get(m[1], 0))
-                common_exempt = tuple(sorted(set.intersection(*(set(m[2]) for m in matched))))
-                col_policy_specs[idx] = (chosen_cls, chosen_strat, common_exempt)
+        from avelis.governance import data_policy
 
         user_roles = access.roles_of(self.session, self.user)
         dataset_rows, pii_applied = data_policy.apply_pii_masking(

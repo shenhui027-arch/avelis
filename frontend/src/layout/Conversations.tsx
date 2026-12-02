@@ -204,7 +204,7 @@ export function RecentConversations() {
                   >
                     <span className="av-row__main">
                       <span className="av-row__title">{titleOf(c)}</span>
-                      <span className="av-row__meta">{t("{{count}} 轮", { count: c.turn_count })}</span>
+                      <span className="av-row__meta">{t("{{count}} 轮", { count: c.turn_count })}{c.trigger === "mcp" ? t(" · 来自 MCP") : ""}</span>
                     </span>
                     <Dot tone={c.status === "succeeded" ? "ok" : RUN_TONE[c.status] ?? ""} label={statusOf(c.status)[1]} />
                   </Link>

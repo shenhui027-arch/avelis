@@ -13,6 +13,9 @@ const SCOPE_LABEL: Record<string, string> = {
   "metrics:read": t("查看已发布的口径定义"),
   "lineage:read": t("查看资产血缘与结构变化"),
   "ask:execute": t("按口径查询数据（不能提交 SQL）"),
+  "context:read": t("查看资产、标准查询与业务经验"),
+  "query:execute": t("在治理校验下执行只读探索查询"),
+  "analysis:run": t("以你的名义发起和跟进分析（费用计入你的用量）"),
 };
 
 export function OAuthConsent() {

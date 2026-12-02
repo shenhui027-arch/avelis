@@ -934,6 +934,7 @@ def conversation_view(
         "title": root.display_title or title or root.question,
         "display_title": root.display_title,
         "question": root.question,
+        "trigger": root.trigger,
         "latest_run_id": latest.id,
         "status": latest.status,
         "turn_count": turn_count,

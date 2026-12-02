@@ -15,6 +15,7 @@ from avelis.models import User
 
 router = APIRouter(prefix="/api", tags=["MCP"])
 
+
 def settings_view(session: Session, user: User) -> dict:
     current = modes.load(session)
     return {

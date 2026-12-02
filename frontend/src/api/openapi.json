@@ -10579,6 +10579,76 @@
     }
    }
   },
+  "/api/mcp/settings": {
+   "get": {
+    "tags": [
+     "MCP"
+    ],
+    "summary": "Get Mcp Settings",
+    "operationId": "get_mcp_settings_api_mcp_settings_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/McpSettingsOut"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   },
+   "put": {
+    "tags": [
+     "MCP"
+    ],
+    "summary": "Update Mcp Settings",
+    "operationId": "update_mcp_settings_api_mcp_settings_put",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/McpSettingsIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/McpSettingsOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
   "/api/skills/summary": {
    "get": {
     "tags": [
@@ -12057,6 +12127,11 @@
       "type": "string",
       "title": "Question"
      },
+     "trigger": {
+      "type": "string",
+      "title": "Trigger",
+      "default": "manual"
+     },
      "latest_run_id": {
       "type": "string",
       "title": "Latest Run Id"
@@ -12157,6 +12232,11 @@
      "question": {
       "type": "string",
       "title": "Question"
+     },
+     "trigger": {
+      "type": "string",
+      "title": "Trigger",
+      "default": "manual"
      },
      "latest_run_id": {
       "type": "string",
@@ -21189,6 +21269,119 @@
      "reason"
     ],
     "title": "ManualEdge"
+   },
+   "McpModesOut": {
+    "properties": {
+     "context": {
+      "type": "boolean",
+      "title": "Context"
+     },
+     "delegation": {
+      "type": "boolean",
+      "title": "Delegation"
+     }
+    },
+    "type": "object",
+    "required": [
+     "context",
+     "delegation"
+    ],
+    "title": "McpModesOut"
+   },
+   "McpSettingsIn": {
+    "properties": {
+     "context": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context"
+     },
+     "delegation": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Delegation"
+     }
+    },
+    "type": "object",
+    "title": "McpSettingsIn"
+   },
+   "McpSettingsOut": {
+    "properties": {
+     "service_enabled": {
+      "type": "boolean",
+      "title": "Service Enabled"
+     },
+     "modes": {
+      "$ref": "#/components/schemas/McpModesOut"
+     },
+     "can_edit": {
+      "type": "boolean",
+      "title": "Can Edit"
+     },
+     "tools": {
+      "items": {
+       "$ref": "#/components/schemas/McpToolOut"
+      },
+      "type": "array",
+      "title": "Tools"
+     }
+    },
+    "type": "object",
+    "required": [
+     "service_enabled",
+     "modes",
+     "can_edit",
+     "tools"
+    ],
+    "title": "McpSettingsOut"
+   },
+   "McpToolOut": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "mode": {
+      "type": "string",
+      "enum": [
+       "context",
+       "delegation"
+      ],
+      "title": "Mode"
+     },
+     "scope": {
+      "type": "string",
+      "title": "Scope"
+     },
+     "read_only": {
+      "type": "boolean",
+      "title": "Read Only"
+     },
+     "enabled": {
+      "type": "boolean",
+      "title": "Enabled"
+     }
+    },
+    "type": "object",
+    "required": [
+     "name",
+     "mode",
+     "scope",
+     "read_only",
+     "enabled"
+    ],
+    "title": "McpToolOut"
    },
    "MemberOut": {
     "properties": {

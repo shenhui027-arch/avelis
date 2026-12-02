@@ -19,6 +19,7 @@ from avelis import cache
 from avelis.ask import service
 from avelis.governance import access
 from avelis.models import Asset, AssetVersion, ColumnVersion, JoinPath, LineageEdge, Metric, MetricVersion, User
+from avelis.retrieval_hybrid import SearchDocument, hybrid_rank, tokenize
 
 Relation = Literal["lineage", "metric_column", "join_key", "shared_key", "shared_value"]
 Direction = Literal["both", "in", "out"]
@@ -47,6 +48,77 @@ class PathArgs(BaseModel):
 
 def qualified(asset: Asset) -> str:
     return f"{asset.catalog_name}.{asset.db_name}.{asset.name}"
+
+
+def search_readable_assets(
+    session: Session,
+    user: User,
+    keyword: str,
+    *,
+    domain_id: str | None = None,
+    limit: int,
+    fallback_limit: int = 0,
+) -> tuple[list[dict], bool]:
+    """返回可读资产与是否使用无匹配时的可选回退列表。"""
+    allowed = access.domain_ids(session, user)
+    stmt = select(Asset).where(Asset.status == "active").order_by(Asset.catalog_name, Asset.db_name, Asset.name)
+    if domain_id is not None:
+        if domain_id not in allowed:
+            return [], False
+        stmt = stmt.where(Asset.domain_id == domain_id)
+
+    query = (keyword or "").strip()
+    folded = query.casefold()
+    q_tokens = set(tokenize(query))
+    docs: list[SearchDocument] = []
+    candidates: dict[str, dict] = {}
+    for asset in session.scalars(stmt):
+        if not access.can_read_asset(session, user, asset, allowed) or asset.kind == "catalog_table":
+            continue
+        name = qualified(asset)
+        version = session.get(AssetVersion, asset.current_version_id) if asset.current_version_id else None
+        comment = version.comment if version is not None else None
+        cols = (
+            list(
+                session.scalars(select(ColumnVersion).where(ColumnVersion.asset_version_id == asset.current_version_id))
+            )
+            if query and asset.current_version_id
+            else []
+        )
+        hit = [
+            c.name
+            for c in cols
+            if folded in c.name.casefold()
+            or folded in (c.comment or "").casefold()
+            or bool(q_tokens & set(tokenize(f"{c.name} {c.comment or ''}")))
+        ]
+        candidates[asset.id] = {
+            "id": asset.id,
+            "qualified": name,
+            "kind": asset.kind,
+            "datasource_id": asset.datasource_id,
+            "domain_id": asset.domain_id,
+            "comment": comment,
+            "matched_columns": hit[:10],
+        }
+        if not query:
+            if len(candidates) >= limit:
+                break
+            continue
+        col_text = " ".join(f"{c.name} {c.comment or ''}" for c in cols[:40])
+        docs.append(
+            SearchDocument(
+                key=asset.id,
+                fields=[(3.0, name), (2.0, comment or ""), (1.5, col_text)],
+                semantic_text=" ".join(p for p in (name, comment or "", col_text) if p),
+            )
+        )
+    if not query:
+        return list(candidates.values()), False
+    ranked = [candidates[key] for key, score in hybrid_rank(query, docs) if score > 0.0] if docs else []
+    if not ranked and candidates and fallback_limit:
+        return list(candidates.values())[:fallback_limit], True
+    return ranked[:limit], False
 
 
 def normalized_type(value: str) -> str:

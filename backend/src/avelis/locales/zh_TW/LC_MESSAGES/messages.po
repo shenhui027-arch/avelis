@@ -3020,3 +3020,60 @@ msgstr "問題不能超過 4000 字"
 
 msgid "来源过长：生成的备注不能超过 2000 字"
 msgstr "來源過長：產生的備註不能超過 2000 字"
+
+msgid "未知的 MCP 模式"
+msgstr "未知的 MCP 模式"
+
+msgid "MCP 模式开关必须是布尔值"
+msgstr "MCP 模式開關必須是布林值"
+
+msgid "此模式未启用"
+msgstr "此模式未啟用"
+
+msgid "limit 须为 1 到 50"
+msgstr "limit 須為 1 到 50"
+
+msgid "sql 须为 1 到 20000 个字符"
+msgstr "sql 須為 1 到 20000 個字元"
+
+msgid "purpose 须为 1 到 500 个字符"
+msgstr "purpose 須為 1 到 500 個字元"
+
+msgid "max_rows 须为 1 到 {limit}"
+msgstr "max_rows 須為 1 到 {limit}"
+
+msgid "无法核对探索查询的数据源"
+msgstr "無法核對探索查詢的資料來源"
+
+msgid "探索查询执行失败"
+msgstr "探索查詢執行失敗"
+
+msgid "数据外发已关闭，探索查询仅完成校验"
+msgstr "資料外傳已關閉，探索查詢僅完成驗證"
+
+msgid "探索查询（未经口径审核）：结果仅供探索分析参考"
+msgstr "探索查詢（未經口徑審核）：結果僅供探索分析參考"
+
+msgid "分析问题须为 2 到 2000 个字符"
+msgstr "分析問題須為 2 到 2000 個字元"
+
+msgid "本期的开始日期和结束日期必须同时提供"
+msgstr "本期的開始日期和結束日期必須同時提供"
+
+msgid "对比期须提供完整日期，并同时提供本期日期"
+msgstr "對比期須提供完整日期，並同時提供本期日期"
+
+msgid "provider_id 和 model_id 必须同时提供"
+msgstr "provider_id 和 model_id 必須同時提供"
+
+msgid "wait_seconds 须为 0 到 20"
+msgstr "wait_seconds 須為 0 到 20"
+
+msgid "用 answer_analysis 的 decisions 逐项 confirmed/rejected，可加 supplement"
+msgstr "用 answer_analysis 的 decisions 逐項 confirmed/rejected，可加 supplement"
+
+msgid "用 answer_analysis 的 answer 回答"
+msgstr "用 answer_analysis 的 answer 回答"
+
+msgid "分析确认参数无效"
+msgstr "分析確認參數無效"

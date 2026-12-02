@@ -24,6 +24,7 @@ from starlette.routing import Route
 from avelis import db
 from avelis.governance.errors import GovernanceError
 from avelis.i18n import gettext, translate
+from avelis.mcp import modes
 from avelis.mcp.auth import (
     MAX_BODY_BYTES,
     SCOPES,
@@ -33,7 +34,6 @@ from avelis.mcp.auth import (
     audit_tool_call,
     audited_tool_call,
 )
-from avelis.mcp import modes
 from avelis.mcp.tools import ToolService
 from avelis.models import User
 from avelis.oauth.urls import request_settings
