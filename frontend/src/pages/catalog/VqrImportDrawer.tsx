@@ -13,8 +13,10 @@ type ImportResult = components["schemas"]["VerifiedQueryImportOut"];
 type ImportRow = ImportResult["rows"][number];
 
 const MAX_BYTES = 2_000_000;
+// 模板只用中性占位，不写具体行业词（ADR 0010）
 const TEMPLATE = "question,sql,source,title,dialect,tags\n"
-  + "\"各门店上月销售额\",\"SELECT store_id, SUM(amount) AS sales FROM dw.orders GROUP BY store_id\",\"月度经营报表 第 3 页\",\"门店销售额\",,\"经营;门店\"\n";
+  + "\"<业务问题>\",\"SELECT <维度列>, SUM(<度量列>) AS <别名> FROM <库>.<表> GROUP BY <维度列>\","
+  + "\"<报表名称或链接>\",\"<短标题>\",,\"<标签1>;<标签2>\"\n";
 
 const ROW_STATUS: Record<ImportRow["status"], [Tone, string]> = {
   would_create: ["info", t("将新建")],
