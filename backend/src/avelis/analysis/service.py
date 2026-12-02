@@ -1178,11 +1178,37 @@ def _notify(session: Session, user_id: str, kind: str, title: str, body: str | N
 TASKS_LINK = "/analysis/tasks"
 
 
-def _pause(session: Session, task: AnalysisTask, reason: str) -> None:
+def _report_ready(
+    session: Session, task: AnalysisTask, *, status: str, trigger: str, run: AnalysisRun | None = None
+) -> None:
+    """报告就绪事件（ADR 0024）：只带运行与任务编号、状态、触发方式和链接，不带报告、结果、SQL 或报错原文。
+
+    status：succeeded | unverified | failed | paused。可供任务选择的订阅只收选中它的任务的事件。"""
+    path = f"/analysis/runs/{run.id}" if run is not None else TASKS_LINK
+    base = (get_settings().public_url or "").rstrip("/")
+    audit.record(
+        session,
+        None,
+        "analysis.report_ready",
+        "analysis_task",
+        task.id,
+        run_id=run.id if run is not None else None,
+        task_id=task.id,
+        status=status,
+        trigger=trigger,
+        link=f"{base}{path}",
+        delivery_targets=list((task.delivery or {}).get("webhook_ids") or []),
+    )
+
+
+def _pause(
+    session: Session, task: AnalysisTask, reason: str, *, trigger: str, run: AnalysisRun | None = None
+) -> None:
     task.status, task.paused_reason, task.next_run_at = "paused", reason, None
     task.updated_at = utcnow()
     _notify(session, task.owner_id, "analysis_paused", f"分析任务已暂停：{task.title}", reason, TASKS_LINK)
     audit.record(session, None, "analysis_task.pause", "analysis_task", task.id, reason=reason)
+    _report_ready(session, task, status="paused", trigger=trigger, run=run)
 
 
 def _paused_by(run: AnalysisRun) -> str | None:
@@ -1200,21 +1226,24 @@ def _finish_task(session: Session, task_id: str, run: AnalysisRun) -> dict[str, 
     reason = _paused_by(run)
     if reason:
         # 明确的权限拒绝：不能用“还能看到别的口径”代替“有执行这个任务的权限”
-        _pause(session, task, f"执行中被拒绝访问：{reason}")
+        _pause(session, task, f"执行中被拒绝访问：{reason}", trigger=run.trigger, run=run)
         return {"status": "paused", "run_status": run.status, "reason": reason}
     if run.status == "waiting":
         return _outcome(run)
     if run.status == "clarify":  # 定时任务无人回答追问：暂停任务并通知，等任务所有者改写问题后再启用
         question = (run.report or {}).get("summary") or "问题需要澄清"
-        _pause(session, task, f"需要澄清：{question}")
+        _pause(session, task, f"需要澄清：{question}", trigger=run.trigger, run=run)
         return {"status": "paused", "run_status": run.status, "reason": question}
+    # 站内通知只写状态，不放报告摘要：报告在运行页按访问者权限查看（ADR 0024）
     if run.status != "succeeded":
-        title, body = f"分析运行失败：{task.title}", run.error
+        title, body, status = f"分析运行失败：{task.title}", run.error, "failed"
     elif not verification.get("ok", False):
-        title = f"分析完成，有 {verification.get('unverified', 0)} 条结论未核实：{task.title}"
-        body = (run.report or {}).get("summary")
+        unverified = verification.get("unverified", 0)
+        title = f"分析完成，有 {unverified} 条结论未核实：{task.title}"
+        body, status = f"报告已生成，有 {unverified} 条结论未核实，请打开运行页查看。", "unverified"
     else:
-        title, body = f"分析完成：{task.title}", (run.report or {}).get("summary")
+        title, body, status = f"分析完成：{task.title}", "报告已生成，请打开运行页查看。", "succeeded"
+    _report_ready(session, task, status=status, trigger=run.trigger, run=run)
     _notify(
         session,
         task.owner_id,
@@ -1257,7 +1286,7 @@ def run_task(task_id: str, trigger: str, job_id: str, attempt: int) -> dict[str,
         owner = session.get(User, task.owner_id, populate_existing=True)
         problem = identity_problem(session, owner)
         if problem:
-            _pause(session, task, problem)
+            _pause(session, task, problem, trigger=trigger)
             return _close_job(job, {"status": "paused", "reason": problem})
         try:
             usage.check_quota(session, owner)
@@ -1265,7 +1294,7 @@ def run_task(task_id: str, trigger: str, job_id: str, attempt: int) -> dict[str,
             detail = exc.detail.get("detail") if isinstance(exc.detail, dict) else exc.detail
             reason = str(detail or "已达到模型用量配额上限")
             if trigger == "schedule":
-                _pause(session, task, reason)
+                _pause(session, task, reason, trigger=trigger)
                 return _close_job(job, {"status": "paused", "reason": reason})
             return _close_job(job, {"status": "failed", "reason": reason})
         warm_up()
@@ -1282,7 +1311,7 @@ def run_task(task_id: str, trigger: str, job_id: str, attempt: int) -> dict[str,
                 reasoning_effort=task.reasoning_effort,
             )
         except GovernanceError as exc:
-            _pause(session, task, exc.message)
+            _pause(session, task, exc.message, trigger=trigger)
             return _close_job(job, {"status": "paused", "reason": exc.message})
         task.last_run_id = run.id
         if task.schedule_cron and trigger == "schedule":
@@ -1720,4 +1749,5 @@ def task_view(task: AnalysisTask) -> dict[str, Any]:
         "last_run_id": task.last_run_id,
         "next_run_at": task.next_run_at.isoformat() if task.next_run_at else None,
         "created_at": task.created_at.isoformat(),
+        "delivery": {"webhook_ids": list((task.delivery or {}).get("webhook_ids") or [])},
     }
