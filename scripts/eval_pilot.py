@@ -96,10 +96,13 @@ def _plain(value):
 # ---------- 判分 ----------
 
 
-def report_text(run: dict) -> str:
+def report_text(run: dict, *, headline: bool = False) -> str:
+    """报告文字：headline=True 只取标题与摘要（判断“答的是什么”），否则再加结论与未解释部分（找数字）。"""
     report = run.get("report") or {}
-    parts = [report.get("title"), report.get("summary"), report.get("unexplained")]
-    parts += [c.get("text") for c in report.get("claims") or [] if isinstance(c, dict)]
+    parts = [report.get("title"), report.get("summary")]
+    if not headline:
+        parts.append(report.get("unexplained"))
+        parts += [c.get("text") for c in report.get("claims") or [] if isinstance(c, dict)]
     return "\n".join(p if isinstance(p, str) else json.dumps(p, ensure_ascii=False) for p in parts if p)
 
 
@@ -188,7 +191,8 @@ def grade(q: dict, truth_rows: list, run: dict | None) -> dict:
 class App:
     def __init__(self, base_url: str, accounts: dict[str, str]):
         self.base, self.accounts = base_url.rstrip("/"), accounts
-        self.client = httpx.Client(timeout=120)
+        # 不复用连接：轮询间隔与服务端的空闲连接超时（uvicorn 默认 5 秒）相近时，复用的连接可能刚被关掉
+        self.client = httpx.Client(timeout=120, limits=httpx.Limits(max_keepalive_connections=0))
 
     def login(self, username: str) -> dict:
         resp = self.client.post(
@@ -198,7 +202,14 @@ class App:
         return {"Authorization": f"Bearer {resp.json()['access_token']}"}
 
     def call(self, headers, method, path, **kw):
-        resp = self.client.request(method, f"{self.base}{path}", headers=headers, **kw)
+        for attempt in range(3):  # 只读请求遇到传输层错误时重试；写请求不重试
+            try:
+                resp = self.client.request(method, f"{self.base}{path}", headers=headers, **kw)
+                break
+            except httpx.TransportError:
+                if method != "GET" or attempt == 2:
+                    raise
+                time.sleep(2)
         resp.raise_for_status()
         return resp.json() if resp.content else None
 
@@ -242,6 +253,8 @@ def run_eval(args) -> int:
     accounts = json.loads(Path(args.accounts).read_text(encoding="utf-8"))
     app = App(args.base_url, accounts)
     started = datetime.now()
+    partial = OUT / f"pilot-{started:%Y%m%d-%H%M%S}.partial.json"
+    partial.parent.mkdir(parents=True, exist_ok=True)
     results, runs, spent = [], [], 0.0
     for attempt in range(1, args.repeat + 1):
         for q in questions:
@@ -264,9 +277,12 @@ def run_eval(args) -> int:
                 "seconds": seconds,
                 "usd": round(usd, 6),
                 "model_requests": ((run.get("budget") or {}).get("used") or {}).get("model_requests"),
+                "error": run.get("error"),
             }
             results.append(result)
             runs.append({"id": q["id"], "repeat": attempt, "run": run})
+            # 每跑完一题落盘一次：中途出错也保留已跑的运行与费用
+            partial.write_text(json.dumps({"results": results, "runs": runs}, ensure_ascii=False, default=str), "utf-8")
             verdict = "答对" if result["passed"] else "未答对"
             hit = "命中" if result["evidence_hit"] else "未命中"
             print(
@@ -296,7 +312,7 @@ def rescore(path: Path) -> int:
     results = []
     for item in saved["runs"]:
         prev = old[(item["id"], item["repeat"])]
-        keep = {k: prev[k] for k in ("repeat", "run_id", "seconds", "usd", "model_requests")}
+        keep = {k: prev.get(k) for k in ("repeat", "run_id", "seconds", "usd", "model_requests", "error")}
         results.append({**grade(questions[item["id"]], truth[item["id"]], item["run"]), **keep})
     meta = {**saved["meta"], "grader": GRADER, "rescored_from": path.name}
     return write(meta, results, saved["runs"], path.with_name(path.stem + "-rescored"))
