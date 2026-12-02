@@ -95,9 +95,17 @@ export function AnswerFeedback({ answer, onUpdated }: { answer: Answer; onUpdate
     setError(null);
   }, [answer.id]);
 
+  // 说明框打开时用户可能正在输入：同一回答的服务端更新不覆盖正在编辑的说明，换了回答才重置。
+  const noteOpenRef = useRef(noteOpen);
+  useEffect(() => {
+    noteOpenRef.current = noteOpen;
+  }, [noteOpen]);
+  const syncedAnswerId = useRef(answer.id);
   useEffect(() => {
     setRating(answer.feedback_rating ?? null);
-    setNote(answer.feedback_note ?? "");
+    const switched = syncedAnswerId.current !== answer.id;
+    syncedAnswerId.current = answer.id;
+    if (switched || !noteOpenRef.current) setNote(answer.feedback_note ?? "");
   }, [answer.id, answer.feedback_rating, answer.feedback_note]);
 
   const closeNote = () => {
@@ -129,8 +137,11 @@ export function AnswerFeedback({ answer, onUpdated }: { answer: Answer; onUpdate
       {
         onSuccess: (updated) => {
           setRating(updated.feedback_rating ?? nextRating);
-          setNote(updated.feedback_note ?? "");
-          if (!keepOpen) setNoteOpen(false);
+          // 打开说明框的那次请求返回时，用户可能已经开始输入，不清空
+          if (!keepOpen) {
+            setNote(updated.feedback_note ?? "");
+            setNoteOpen(false);
+          }
           onUpdated?.(updated);
         },
         onError: (err) => setError(errorText(err)),
