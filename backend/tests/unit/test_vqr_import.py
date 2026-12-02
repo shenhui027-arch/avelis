@@ -160,3 +160,44 @@ def test_unquoted_commas_make_the_row_invalid_instead_of_guessing(gov_state):  #
     result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=text, dry_run=True)
     (row,) = result["rows"]
     assert row["status"] == "invalid" and "引号" in row["reason"]
+
+
+def test_rows_exceeding_editor_limits_are_rejected(gov_state):  # noqa: F811
+    """导入的草稿必须能在编辑器里继续保存：超出编辑器字段上限的行判为不导入（#192 评审）。"""
+    s, creator, *_ = gov_state
+    long_question = "问" * 4001
+    long_sql = "SELECT '" + "x" * 20001 + "' AS v"
+    many_tags = ";".join(f"t{i}" for i in range(20))  # 加上自动的“导入”标签共 21 个
+    text = (
+        "question,sql,source,tags\n"
+        f"{long_question},SELECT 1,报表,\n"
+        f'长 SQL,"{long_sql}",报表,\n'
+        f"标签太多,SELECT 2,报表,{many_tags}\n"
+        "正常,SELECT 3,报表,a;b\n"
+    )
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=text, dry_run=True)
+    assert [row["status"] for row in result["rows"]] == ["invalid", "invalid", "invalid", "would_create"]
+    reasons = [row["reason"] for row in result["rows"][:3]]
+    assert "4000" in reasons[0] and "20000" in reasons[1] and "20" in reasons[2]
+
+
+def test_row_reasons_follow_the_request_language(gov_state):  # noqa: F811
+    from avelis.i18n import locale_context
+
+    s, creator, *_ = gov_state
+    with locale_context("en"):
+        result = vqr.import_vqr(
+            s, creator, domain_id="domain-a", csv_text="question,sql,source\nq,SELECT 1,\n", dry_run=True
+        )
+    assert result["rows"][0]["reason"] == "The source must not be empty"
+
+
+def test_committing_imports_lock_the_domain_row_first(gov_state):  # noqa: F811
+    """同一业务域的正式导入串行执行：读取已有条目前先锁住业务域行，并发重试不会各建一份草稿。预览不加锁。"""
+    from avelis.models import Domain
+
+    s, creator, *_ = gov_state
+    vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=True)
+    assert (Domain, "domain-a") not in s.locks
+    vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=False)
+    assert (Domain, "domain-a") in s.locks

@@ -3003,3 +3003,12 @@ msgstr "The source must not be empty"
 
 msgid "问题不能为空"
 msgstr "The question must not be empty"
+
+msgid "SQL 不能超过 20000 字"
+msgstr "SQL must not exceed 20,000 characters"
+
+msgid "标签不能超过 20 个（含自动添加的“导入”标签）"
+msgstr "No more than 20 tags are allowed, including the automatically added import tag"
+
+msgid "问题不能超过 4000 字"
+msgstr "The question must not exceed 4,000 characters"

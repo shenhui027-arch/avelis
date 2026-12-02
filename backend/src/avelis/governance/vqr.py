@@ -18,6 +18,7 @@ from avelis import audit
 from avelis.db import new_id, utcnow
 from avelis.governance import access
 from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
+from avelis.i18n import translate
 from avelis.models import AnalysisRun, Answer, AuditEvent, Datasource, Domain, VerifiedQuery
 from avelis.retrieval_hybrid import SearchDocument, hybrid_rank
 from avelis.sql_guard import banned_constructs
@@ -305,9 +306,10 @@ def import_vqr(
       title/标题、dialect/方言、tags/标签（可选，标签用分号分隔）。去掉 BOM；
       空文件、缺必需列、数据行超过 IMPORT_MAX_ROWS 时整份拒绝（Invalid）。
     - 权限与单条创建相同（create_vqr 的角色、业务域维护权限与数据源存在性检查），在逐行处理之前检查。
+      正式导入在查重前锁住业务域，预览不加锁。
     - 逐行结果（index 为从 1 开始的数据行号）：
-      * invalid：列数与表头不一致、问题为空、SQL 为空、来源为空，或 validate_vqr_sql 不通过；
-        reason 写明原因（沿用 Invalid 的文案）。
+      * invalid：列数与表头不一致、必填字段为空、问题/SQL/标签超过编辑器上限，或 validate_vqr_sql 不通过；
+        reason 按当前请求语言翻译 Invalid 的文案。
       * duplicate：规范化 SQL 与本文件更早的有效行相同（duplicate_of="row N"），或与同域内未归档的已有 VQR 相同
         （duplicate_of=该 VQR 的 id）。规范化：按该行方言用 sqlglot 解析后重新生成（统一大小写与空白、去注释）再取哈希；
         解析失败的行已在 invalid 里处理。
@@ -327,6 +329,9 @@ def import_vqr(
         raise Invalid("引用数据源不存在")
 
     csv_rows = _read_vqr_import_csv(csv_text)
+    if not dry_run and session.get(Domain, domain_id, with_for_update=True) is None:
+        raise NotFound("业务域不存在")
+
     existing: dict[str, str] = {}
     stmt = select(VerifiedQuery).where(VerifiedQuery.domain_id == domain_id).order_by(VerifiedQuery.id)
     for vq in session.scalars(stmt):
@@ -361,12 +366,21 @@ def import_vqr(
                 raise Invalid("列数与表头不一致：含逗号的字段需要用双引号括起来")
             if not question:
                 raise Invalid("问题不能为空")
+            if len(question) > 4000:
+                raise Invalid("问题不能超过 4000 字")
             if not source:
                 raise Invalid("来源不能为空")
-            sql_text = validate_vqr_sql(fields.get("sql", ""), row_dialect)
+            sql_text = fields.get("sql", "")
+            if len(sql_text) > 20000:
+                raise Invalid("SQL 不能超过 20000 字")
+            row_tags = [tag.strip() for tag in fields.get("tags", "").split(";") if tag.strip()]
+            tags = list(dict.fromkeys([*row_tags, IMPORT_TAG]))
+            if len(tags) > 20:
+                raise Invalid("标签不能超过 20 个（含自动添加的“导入”标签）")
+            sql_text = validate_vqr_sql(sql_text, row_dialect)
             fingerprint = _vqr_sql_fingerprint(sql_text, row_dialect)
         except Invalid as exc:
-            result["reason"] = exc.message
+            result["reason"] = translate(exc.message)
         else:
             duplicate_of = first_rows.get(fingerprint) or existing.get(fingerprint)
             first_rows.setdefault(fingerprint, f"row {index}")
@@ -375,7 +389,6 @@ def import_vqr(
             elif dry_run:
                 result["status"] = "would_create"
             else:
-                tags = [tag.strip() for tag in fields.get("tags", "").split(";") if tag.strip()]
                 now = utcnow()
                 vq = VerifiedQuery(
                     id=new_id(),
@@ -387,7 +400,7 @@ def import_vqr(
                     dialect=row_dialect,
                     datasource_id=datasource_id,
                     metric_codes=[],
-                    tags=list(dict.fromkeys([*tags, IMPORT_TAG])),
+                    tags=tags,
                     notes=f"来源：{source}",
                     source_answer_id=None,
                     source_run_id=None,
