@@ -1930,3 +1930,31 @@ class VerifiedQueryOut(Out):
     reviewed_at: str | None = None
     review_note: str | None = None
     approved_at: str | None = None
+
+
+# --- MCP 模式（ADR 0023）--------------------------------------------------------------
+
+
+class McpModesOut(BaseModel):
+    context: bool
+    delegation: bool
+
+
+class McpToolOut(BaseModel):
+    name: str
+    mode: Literal["context", "delegation"]
+    scope: str
+    read_only: bool
+    enabled: bool
+
+
+class McpSettingsOut(BaseModel):
+    service_enabled: bool
+    modes: McpModesOut
+    can_edit: bool
+    tools: list[McpToolOut]
+
+
+class McpSettingsIn(BaseModel):
+    context: bool | None = None
+    delegation: bool | None = None

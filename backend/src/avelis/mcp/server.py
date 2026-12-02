@@ -8,6 +8,8 @@ from functools import wraps
 from typing import get_type_hints
 from urllib.parse import urlsplit
 
+import anyio
+from fastapi import HTTPException
 from mcp.server.auth.handlers.metadata import ProtectedResourceMetadataHandler
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.routes import build_resource_metadata_url, cors_middleware
@@ -31,6 +33,7 @@ from avelis.mcp.auth import (
     audit_tool_call,
     audited_tool_call,
 )
+from avelis.mcp import modes
 from avelis.mcp.tools import ToolService
 from avelis.models import User
 from avelis.oauth.urls import request_settings
@@ -46,7 +49,66 @@ DESCRIPTIONS = {
     ),
     "lineage_neighbors": "读取有权访问的资产或列的上下游血缘。Read authorized lineage neighbors.",
     "list_changes": "读取资产或口径近期的结构变化与影响。Read authorized structural changes and impacts.",
+    "search_assets": "检索有权访问的表与视图，可按字段名和注释匹配。Search permitted tables and views.",
+    "get_asset": (
+        "读取一张表的字段、说明、上下游与使用它的口径；参数为资产 id 或 catalog.db.name。"
+        "Read a permitted table's columns, notes, neighbors and metrics."
+    ),
+    "search_verified_queries": (
+        "检索已批准的标准查询（问题与 SQL），作为写查询的参考。Search approved verified queries as references."
+    ),
+    "search_experiences": (
+        "检索本人与所属业务域已批准的业务经验（口径约定、纠正与否定）。Search permitted business experiences."
+    ),
+    "query_data": (
+        "在治理校验下执行一条只读 SELECT：允许清单校验、来源与行级权限、脱敏，最多 200 行、60 秒；"
+        "被拒时返回原因与修改提示。数据源须开启探索查询。"
+        "Run one governed read-only SELECT through the exploration allow-list; returns reasons when rejected."
+    ),
+    "start_analysis": (
+        "把一个问题交给 Avelis 做整次分析，立即返回 run_id；之后用 get_analysis 查询进度。"
+        "Delegate a full analysis to Avelis and return a run_id."
+    ),
+    "get_analysis": (
+        "查询分析进度与结果；可等待最多 20 秒。等待确认时返回待确认事项，完成后返回 Markdown 报告。"
+        "Get analysis status, pending confirmations or the report; may wait up to 20 seconds."
+    ),
+    "answer_analysis": (
+        "回答分析中的确认：逐项 confirmed/rejected，或回答澄清问题，可附补充说明。"
+        "Answer a pending confirmation or clarification of your own analysis."
+    ),
+    "cancel_analysis": "停止一次进行中或等待确认的分析。Stop your running or waiting analysis.",
 }
+
+
+class ModeAwareServer(MCPServer):
+    """tools/list 只列出当前已开启模式的工具（ADR 0023）。"""
+
+    def __init__(self, *args, session_maker, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._session_maker = session_maker
+
+    async def list_tools(self):
+        def enabled():
+            with self._session_maker() as session:
+                return modes.enabled_tools(session)
+
+        names = await anyio.to_thread.run_sync(enabled)
+        return [tool for tool in await super().list_tools() if tool.name in names]
+
+
+def _rate_limit_error(exc: HTTPException) -> ToolError:
+    detail = exc.detail if isinstance(exc.detail, dict) else {"detail": str(exc.detail)}
+    return ToolError(
+        json.dumps(
+            {
+                "error": detail.get("code") or "http_error",
+                "retry_after": detail.get("retry_after"),
+                "error_description": detail.get("detail") or detail.get("message") or str(exc.detail),
+            },
+            ensure_ascii=False,
+        )
+    )
 
 
 def protected_resource_routes(settings):
@@ -70,10 +132,11 @@ def protected_resource_routes(settings):
 
 def create_mcp_app(settings, session_maker=None):
     session_maker = session_maker or (lambda: db.session_factory()())
-    server = MCPServer(
+    server = ModeAwareServer(
         "Avelis",
         version="1.3.0",
         subscriptions=False,
+        session_maker=session_maker,
     )
     tool_arguments = {}
 
@@ -96,22 +159,38 @@ def create_mcp_app(settings, session_maker=None):
                     json.dumps({"error": "insufficient_scope", "error_description": f"Required scope: {required}"})
                 )
             with session_maker() as session:
+                if not modes.tool_enabled(session, name):
+                    raise ToolError(gettext("此模式未启用"))
                 user = session.get(User, token.subject)
                 if user is None or not user.is_active:
                     raise ToolError(gettext("用户不存在或已停用"))
                 if user.must_change_password:
                     raise ToolError(gettext("首次登录或密码重置后必须修改密码"))
+                resource = token.resource or ""
+                web_base = resource[: -len("/mcp")] if resource.endswith("/mcp") else resource
+                service = ToolService(session, user, settings, web_base=web_base)
                 try:
-                    result = getattr(ToolService(session, user, settings), name)(**arguments)
+                    result = getattr(service, name)(**arguments)
                     session.commit()
-                    return result
                 except GovernanceError as exc:
                     session.rollback()
                     raise ToolError(translate(exc.message)) from exc
+                except HTTPException as exc:  # 限流与配额（usage.enforce_llm_preflight）
+                    session.rollback()
+                    raise _rate_limit_error(exc) from exc
+            # 唤醒 worker、实时通知必须在提交之后，否则 worker 可能读不到刚提交的运行
+            for callback in service.after_commit:
+                callback()
+            return result
 
         invoke.__signature__ = signature.replace(parameters=parameters)
         invoke.__annotations__ = get_type_hints(method)
-        server.add_tool(invoke, name=name, description=DESCRIPTIONS[name], annotations={"readOnlyHint": True})
+        annotations = (
+            {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False}
+            if name in modes.WRITE_TOOLS
+            else {"readOnlyHint": True}
+        )
+        server.add_tool(invoke, name=name, description=DESCRIPTIONS[name], annotations=annotations)
 
     for name in TOOL_SCOPES:
         register(name)

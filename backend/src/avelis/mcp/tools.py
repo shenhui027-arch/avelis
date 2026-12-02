@@ -16,6 +16,8 @@ from avelis.ask.alignment import AlignmentResult, align_filters, candidate_sourc
 from avelis.ask.intent import MAX_LIMIT, MAX_METRICS, DimensionFilter, Intent
 from avelis.governance import access, metrics
 from avelis.governance.errors import GovernanceError, Invalid, NotFound
+from avelis.mcp.context import ContextTools
+from avelis.mcp.delegation import DelegationTools
 from avelis.models import (
     Answer,
     Asset,
@@ -135,9 +137,11 @@ def _align_metric_filters(
     return AlignmentResult(filters=aligned, explanations=explanations, unresolved=unresolved, unknown=unknown)
 
 
-class ToolService:
-    def __init__(self, session: Session, user: User, settings):
+class ToolService(ContextTools, DelegationTools):
+    def __init__(self, session: Session, user: User, settings, *, web_base: str = ""):
         self.session, self.user, self.settings = session, user, settings
+        self.web_base = web_base.rstrip("/")  # 令牌资源地址去掉 /mcp，即网页对外地址
+        self.after_commit: list = []  # 事务提交后才执行的回调（唤醒 Job、实时通知）
 
     def _metric(self, code: str) -> tuple[Metric, MetricVersion]:
         access.require_role(self.session, self.user, "analyst", "steward", "reviewer")

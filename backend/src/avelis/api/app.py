@@ -30,6 +30,7 @@ from avelis.api import (
     history,
     imports,
     interchange,
+    mcp_settings,
     model_settings,
     skills,
     workbench,
@@ -309,6 +310,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
         system_settings,
         imports,
         interchange,
+        mcp_settings,
         skills,
         workbench,
     ):
