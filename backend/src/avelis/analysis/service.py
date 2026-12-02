@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from avelis import audit, modelcfg, usage
 from avelis.analysis import agent as analysis_agent
-from avelis.analysis import live
+from avelis.analysis import evidence, live
 from avelis.analysis.tools import AnalysisToolbox, Budget, PermissionLost
 from avelis.ask import service as ask_service
 from avelis.ask.intent import business_today
@@ -1394,7 +1394,33 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         session, user, run.report or {}
     )
     candidates_restricted |= report_candidates_restricted
-    data["pending"] = checkpoint.get("pending")
+    pending = checkpoint.get("pending")
+    if user is not None and isinstance(pending, dict):
+        items = pending.get("items")
+        if items is None and pending.get("kind") == "assumptions":
+            items = (checkpoint.get("proposal") or {}).get("items")
+        if isinstance(items, list):
+            projected_items = []
+            for item in items:
+                projected = dict(item)
+                refs = projected.get("refs") or []
+                origins = projected.pop("ref_origins", None)
+                if not isinstance(origins, list) or len(origins) != len(refs):
+                    origins = [
+                        {
+                            "found_by": (
+                                "published_metric"
+                                if ref.get("object_type") in ("metric", "metric_version")
+                                else "model_inferred"
+                            )
+                        }
+                        for ref in refs
+                    ]
+                annotated_refs = [{**ref, **origin} for ref, origin in zip(refs, origins)]
+                projected["evidence"] = evidence.describe_refs(session, user, annotated_refs)
+                projected_items.append(projected)
+            pending = {**pending, "items": projected_items}
+    data["pending"] = pending
     alignment_restricted = (
         candidates_restricted
         or user is not None

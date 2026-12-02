@@ -46,7 +46,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from avelis import charts, modelcfg, usage
-from avelis.analysis import conversation_context, investigation, live
+from avelis.analysis import conversation_context, evidence, investigation, live
 from avelis.analysis.tools import CONCURRENT_READ_ONLY_TOOLS, AnalysisToolbox, ChartArgs, Scope, SkillScope
 from avelis.analysis.verify import ground_report
 from avelis.ask import service
@@ -1776,7 +1776,7 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
                         "question": state["question"],
                         "scope": state.get("scope"),
                         "upstream_refs": refs,
-                        "context_pack": toolbox.context_pack(),
+                        "context_pack": toolbox.record_context_pack(),
                         "inherited": inherited,
                     },
                     ensure_ascii=False,
@@ -1819,6 +1819,23 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
         json.dumps(r, sort_keys=True) for e in toolbox.experiences for r in e["refs"]
     }
     assets = {table["table"]: table.get("refs") or [] for table in getattr(toolbox, "precheck_meta", None) or []}
+    closure_ids = {ref["object_id"] for ref in refs if ref.get("object_type") == "asset" and ref.get("object_id")}
+    reference_asset_ids = getattr(toolbox, "precheck_reference_asset_ids", None) or {}
+    reference_tables = {
+        asset_id: table.get("via") or []
+        for table in getattr(toolbox, "precheck_refs", None) or []
+        if (asset_id := reference_asset_ids.get(table["table"]))
+    }
+    vqr_asset_ids: dict[str, str] = {}
+    for query in toolbox.vqr_refs or []:
+        for ref in query.get("refs") or []:
+            if ref.get("object_type") == "asset" and ref.get("object_id"):
+                vqr_asset_ids.setdefault(ref["object_id"], query["id"])
+    experience_asset_ids: dict[str, tuple[str, int]] = {}
+    for experience in toolbox.experiences:
+        for ref in experience["refs"]:
+            if ref.get("object_type") == "asset" and ref.get("object_id"):
+                experience_asset_ids.setdefault(ref["object_id"], (experience["id"], experience["version"]))
     inherited_content = {" ".join(item["content"].split()).casefold() for item in inherited.get("items") or []}
     items, seen = [], set()
     for item in proposal["items"]:
@@ -1831,6 +1848,17 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
             item["source"] = "inferred"
             item["refs"] = [r for r in item["refs"] if json.dumps(r, sort_keys=True) in supplied_refs]
             item["experience_id"], item["experience_version"] = None, None
+        annotated_refs = evidence.annotate_found_by(
+            item["refs"],
+            closure_ids=closure_ids,
+            reference_tables=reference_tables,
+            vqr_asset_ids=vqr_asset_ids,
+            experience_asset_ids=experience_asset_ids,
+        )
+        item["ref_origins"] = [
+            {key: value for key, value in ref.items() if key not in ("object_type", "object_id", "version")}
+            for ref in annotated_refs
+        ]
         content = " ".join(item["content"].split()).casefold()
         key = (
             ("experience", item["experience_id"], item["experience_version"])
@@ -1943,7 +1971,7 @@ def reason(state: AnalysisState, config) -> dict[str, Any]:
         f"用户问题：{state['question']}",
         "系统理解出的范围（scope）："
         + (json.dumps(scope, ensure_ascii=False) if scope else "没有确定，请自己检索口径"),
-        "系统预检的上下文包：\n" + toolbox.context_pack(),
+        "系统预检的上下文包：\n" + toolbox.record_context_pack(),
     ]
     lines.append(
         "假设提议与来源（未确认的推断不能写成已证实结论）："

@@ -14,8 +14,13 @@ import { ContextMeter, ModelPicker, useModelChoice, type ModelChoice } from "./M
 import { t } from "../../i18n";
 
 type Ref = { object_type: string; object_id: string; version?: number | null };
+/** 后端按查看者权限解析的依据（v1.3）：无权或已不存在的对象 visible=false，不给名称 */
+type Evidence = Ref & {
+  visible: boolean; label: string | null; datasource: string | null; found_by: string; via: string[];
+  vqr_id?: string | null; experience_id?: string | null; experience_version?: number | null;
+};
 export type ProposalItem = { id: string; kind: string; content: string; source: string; refs?: Ref[];
-  experience_id?: string | null; experience_version?: number | null };
+  experience_id?: string | null; experience_version?: number | null; evidence?: Evidence[] };
 type SourceItem = ProposalItem & { status?: string; inherited?: boolean };
 type Candidate = { kind: string; content: string; refs: Ref[];
   source: { run_id: string; checkpoint: string; user_text?: string } };
@@ -47,6 +52,50 @@ function refsTitle(refs?: Ref[]) {
     .join("\n");
 }
 
+const FOUND_BY: Record<string, string> = {
+  source_closure: t("口径的来源表"), reference_table: t("元数据图中的相关表"), vqr: t("标准查询引用"),
+  experience: t("已保存的经验"), model_inferred: t("模型推断"), published_metric: t("已发布口径"),
+};
+
+function evidenceLink(e: Evidence): string | null {
+  if (!e.visible) return null;
+  if (e.object_type === "asset") return `/catalog/assets/${e.object_id}`;
+  if (e.object_type === "metric") return `/catalog/metrics/${e.object_id}`;
+  return null;
+}
+
+/** 一个提议项的依据：引用了哪些对象、在哪个数据源、是怎么找到的；无权查看的只说明有一项无权查看。 */
+function EvidenceDrawer({ item, onClose }: { item: ProposalItem; onClose: () => void }) {
+  const list = item.evidence ?? [];
+  return (
+    <Drawer title={t("第 {{id}} 项的依据", { id: item.id })} width={520} onClose={onClose}>
+      <div className="av-evidence">
+        <p className="av-evidence__item">{item.content}</p>
+        <ul className="av-evidence__list">
+          {list.map((e, i) => {
+            const link = evidenceLink(e);
+            const name = e.visible ? e.label ?? e.object_id : t("无权查看的对象");
+            return (
+              <li key={`${e.object_type}:${e.object_id}:${i}`} className="av-evidence__row">
+                <div className="av-evidence__name">
+                  <Pill tone="">{e.object_type === "metric" ? t("口径") : t("表")}</Pill>
+                  {link ? <Link to={link} className="av-mono">{name}</Link> : <span className="av-mono">{name}</span>}
+                  {e.version ? <span className="av-caption">{t("版本 {{n}}", { n: e.version })}</span> : null}
+                </div>
+                {e.datasource ? <span className="av-caption">{t("数据源：{{name}}", { name: e.datasource })}</span> : null}
+                <span className="av-caption">{t("找到方式：{{how}}", { how: FOUND_BY[e.found_by] ?? e.found_by })}</span>
+                {e.via.length ? <span className="av-caption">{t("命中原因：{{why}}", { why: e.via.join(t("、")) })}</span> : null}
+                {e.visible && e.vqr_id ? <Link className="av-caption" to={`/catalog/queries?id=${e.vqr_id}`}>{t("查看标准查询")}</Link> : null}
+                {e.visible && e.experience_id ? <Link className="av-caption" to="/analysis/experiences">{t("查看经验")}</Link> : null}
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    </Drawer>
+  );
+}
+
 /** 预检之后的等待卡片：逐项确认或否决模型提出的表、关联与假设，可附补充，然后继续分析。 */
 export function ConfirmPanel({ runId, items }: { runId: string; items: ProposalItem[] }) {
   // 有元数据或经验依据的项默认确认；模型推断必须由用户逐项决定
@@ -54,6 +103,7 @@ export function ConfirmPanel({ runId, items }: { runId: string; items: ProposalI
     Object.fromEntries(items.map((i) => [i.id, i.source === "inferred" ? "" : "confirmed"])));
   const [supplement, setSupplement] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [showing, setShowing] = useState<ProposalItem | null>(null);
   const resume = useAction(() => unwrap(api.POST("/api/analysis/runs/{run_id}/resume", {
     params: { path: { run_id: runId } },
     body: { decisions: items.map((i) => ({ item_id: i.id, decision: decisions[i.id] })), supplement } as never })),
@@ -75,6 +125,10 @@ export function ConfirmPanel({ runId, items }: { runId: string; items: ProposalI
             <Pill tone="">{ITEM_KIND[i.kind] ?? i.kind}</Pill>
             <ItemContent item={i} />
             <SourcePill source={i.source} />
+            {i.evidence?.length ? (
+              <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setShowing(i)}
+                aria-label={t("查看第 {{id}} 项的依据", { id: i.id })}>{t("依据")}</button>
+            ) : null}
             <Seg<Decision> label={t("第 {{id}} 项", { id: i.id })} value={decisions[i.id] ?? ""}
               options={[{ value: "confirmed", label: t("确认") }, { value: "rejected", label: t("否决") }]}
               onChange={(v) => setDecisions({ ...decisions, [i.id]: v })} />
@@ -98,6 +152,7 @@ export function ConfirmPanel({ runId, items }: { runId: string; items: ProposalI
         <button className="av-btn av-btn--primary" type="submit" disabled={resume.isPending || pending > 0}>
           <Icon name="play" />{resume.isPending ? t("提交中…") : t("继续分析")}</button>
       </form>
+      {showing ? <EvidenceDrawer item={showing} onClose={() => setShowing(null)} /> : null}
     </section>
   );
 }

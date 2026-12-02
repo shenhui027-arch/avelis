@@ -81,6 +81,8 @@ class MetadataGraph:
     def __init__(self, session: Session, user: User, allowed: set[str], *, metric_sources):
         self.session, self.user, self.allowed = session, user, allowed
         self.metric_sources = metric_sources
+        self.reference_table_stats: dict[str, int] | None = None
+        self.reference_asset_ids: dict[str, str] = {}
 
     def _rows(self, statement):
         """按页读取候选，匹配数再多也不把整个目录放进内存。"""
@@ -634,6 +636,8 @@ def reference_tables(
 ) -> list:
     """只展开来源闭包的直接邻居，优先补充不同来源且能对齐时间窗口的表。"""
     k = min(12, max(0, k))
+    graph.reference_table_stats = {"found": 0, "kept": 0}
+    graph.reference_asset_ids = {}
     if not k:
         return []
     base_ids = {v.base_asset_id for v in versions if v.base_asset_id}
@@ -689,6 +693,7 @@ def reference_tables(
     for node in sources:
         candidates.setdefault(node, {"distance": 0, "reasons": [], "connected": set()})
     ranked = []
+    found = 0
     for node, entry in candidates.items():
         resolved = graph._resolve(node)
         if resolved is None:
@@ -711,6 +716,7 @@ def reference_tables(
             )
         if asset is None or asset.id in base_ids:
             continue
+        found += 1
         reasons = sorted(entry["reasons"], key=lambda r: (r["type"], str(r["columns"])))
         connected = entry["connected"]
         internal = node in sources
@@ -733,6 +739,7 @@ def reference_tables(
         ranked.append(
             (
                 rank,
+                asset.id,
                 {
                     "table": name,
                     "comment": resolved["comment"],
@@ -744,10 +751,12 @@ def reference_tables(
         )
         ranked.sort(key=lambda item: item[0])
         del ranked[k:]
-    return [table for _, table in ranked]
+    graph.reference_table_stats = {"found": found, "kept": len(ranked)}
+    graph.reference_asset_ids = {table["table"]: asset_id for _, asset_id, table in ranked}
+    return [table for _, _, table in ranked]
 
 
-def reference_block(refs: list[dict], limit: int = 2500) -> str:
+def reference_block(refs: list[dict], limit: int = 2500, *, included_chars: list[int] | None = None) -> str:
     """参考表独立文字上限包含标题、线索说明和省略数；按整张表截断。"""
     limit = min(2500, max(0, limit))
     if not refs or not limit:
@@ -762,4 +771,6 @@ def reference_block(refs: list[dict], limit: int = 2500) -> str:
             block = "\n".join([*lines, marker])
             return block if len(block) <= limit else marker if len(marker) <= limit else ""
         lines.append(text)
+        if included_chars is not None:
+            included_chars.append(len(text))
     return "\n".join(lines)

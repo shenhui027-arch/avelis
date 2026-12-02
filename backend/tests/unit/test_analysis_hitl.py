@@ -653,6 +653,7 @@ def test_followup_drops_normalized_inherited_content_before_numbering(monkeypatc
                 "content": content,
                 "source": "inferred",
                 "refs": [],
+                "ref_origins": [],  # v1.3：与 refs 等长的来源信息
                 "experience_id": None,
                 "experience_version": None,
             }

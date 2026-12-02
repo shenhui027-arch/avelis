@@ -1,0 +1,131 @@
+"""v1.3 T4-B：确认卡上每个提议项的依据。
+
+提议项的 refs 只有对象编号。生成提议时标出每个引用是怎么找到的（found_by），返回运行视图时再按当前查看者的
+权限解析为名称、数据源与版本；无权查看的对象不泄露名称。
+"""
+
+from __future__ import annotations
+
+from avelis.analysis import evidence
+from avelis.governance import access
+from avelis.models import Asset, Datasource, Metric, MetricVersion, User
+from tests.unit.test_experiences import MemorySession
+
+REFS = [
+    {"object_type": "asset", "object_id": "a1"},
+    {"object_type": "asset", "object_id": "a9"},
+    {"object_type": "asset", "object_id": "a5"},
+    {"object_type": "asset", "object_id": "a7"},
+    {"object_type": "metric", "object_id": "m1", "version": 2},
+]
+
+
+def test_found_by_distinguishes_where_each_reference_came_from():
+    out = evidence.annotate_found_by(
+        REFS,
+        closure_ids={"a1"},
+        reference_tables={"a9": ["共享键 item_sk", "上游"]},
+        vqr_asset_ids={"a5": "v1"},
+        experience_asset_ids={},
+    )
+    by_id = {r["object_id"]: r for r in out}
+    assert by_id["a1"]["found_by"] == "source_closure"
+    assert by_id["a9"]["found_by"] == "reference_table" and by_id["a9"]["via"] == ["共享键 item_sk", "上游"]
+    assert by_id["a5"]["found_by"] == "vqr" and by_id["a5"]["vqr_id"] == "v1"
+    assert by_id["a7"]["found_by"] == "model_inferred"
+    assert by_id["m1"]["found_by"] == "published_metric"
+    assert REFS[0] == {"object_type": "asset", "object_id": "a1"}  # 不改入参
+
+
+def test_found_by_prefers_source_closure_over_other_paths():
+    out = evidence.annotate_found_by(
+        [{"object_type": "asset", "object_id": "a1"}],
+        closure_ids={"a1"},
+        reference_tables={"a1": ["上游"]},
+        vqr_asset_ids={"a1": "v1"},
+        experience_asset_ids={"a1": ("e1", 3)},
+    )
+    assert out[0]["found_by"] == "source_closure"
+    exp = evidence.annotate_found_by(
+        [{"object_type": "asset", "object_id": "a2"}],
+        closure_ids=set(),
+        reference_tables={},
+        vqr_asset_ids={},
+        experience_asset_ids={"a2": ("e1", 3)},
+    )
+    assert exp[0]["found_by"] == "experience" and exp[0]["experience_id"] == "e1" and exp[0]["experience_version"] == 3
+
+
+def _session():
+    user = User(id="u1", username="analyst", is_active=True)
+    ds = Datasource(id="ds1", name="试点数仓", kind="starrocks", host="h", port=9030, options={})
+    visible = Asset(
+        id="a1",
+        datasource_id="ds1",
+        domain_id="domain-a",
+        catalog_name="def",
+        db_name="tpcds_dw",
+        name="dwd_sales",
+        status="active",
+    )
+    hidden = Asset(
+        id="a9",
+        datasource_id="ds1",
+        domain_id="domain-b",
+        catalog_name="def",
+        db_name="tpcds",
+        name="secret_tbl",
+        status="active",
+    )
+    metric = Metric(
+        id="m1", code="return_rate", name="退货率", domain_id="domain-a", owner_id="u1", aliases=[], ai_context={}
+    )
+    version = MetricVersion(id="mv2", metric_id="m1", version_no=2, status="published", description="退货率")
+    return MemorySession([user, ds, visible, hidden, metric, version]), user
+
+
+def test_describe_refs_resolves_visible_objects_and_hides_the_rest(monkeypatch):
+    session, user = _session()
+    monkeypatch.setattr(access, "can_read_asset", lambda s, u, asset, allowed=None: asset.id == "a1")
+    monkeypatch.setattr(access, "domain_ids", lambda s, u: {"domain-a"})
+    annotated = evidence.annotate_found_by(
+        [REFS[0], REFS[1], REFS[4]],
+        closure_ids={"a1"},
+        reference_tables={"a9": ["共享键 item_sk"]},
+        vqr_asset_ids={},
+        experience_asset_ids={},
+    )
+    out = evidence.describe_refs(session, user, annotated)
+    a1, a9, m1 = out
+    assert a1["visible"] is True and a1["label"] == "tpcds_dw.dwd_sales" and a1["datasource"] == "试点数仓"
+    assert a1["found_by"] == "source_closure"
+    assert a9 == {
+        "object_type": "asset",
+        "object_id": "a9",
+        "visible": False,
+        "label": None,
+        "datasource": None,
+        "found_by": "reference_table",
+        "via": [],
+    }  # 无权：不给名称、数据源和命中理由
+    assert m1["visible"] is True and m1["label"] == "退货率（return_rate）" and m1["version"] == 2
+
+
+def test_describe_refs_tolerates_missing_objects(monkeypatch):
+    session, user = _session()
+    monkeypatch.setattr(access, "can_read_asset", lambda *a, **k: True)
+    monkeypatch.setattr(access, "domain_ids", lambda s, u: {"domain-a"})
+    out = evidence.describe_refs(
+        session, user, [{"object_type": "asset", "object_id": "gone", "found_by": "model_inferred"}]
+    )
+    assert out == [
+        {
+            "object_type": "asset",
+            "object_id": "gone",
+            "visible": False,
+            "label": None,
+            "datasource": None,
+            "found_by": "model_inferred",
+            "via": [],
+        }
+    ]
