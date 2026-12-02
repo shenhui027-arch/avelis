@@ -611,6 +611,24 @@ def test_clickhouse_dialect_rewrites_frame_and_intervals():
     assert "toIntervalDay(7)" in v.sql and "toIntervalWeek(1)" in v.sql
 
 
+@pytest.mark.parametrize("engine", sorted(ENGINES))
+def test_is_not_null_survives_regeneration_on_every_engine(engine):
+    """标准 SQL 按 postgres 解析，x IS NOT NULL 保留为“取反的 IS”；其他方言解析时规范成 NOT x IS NULL。
+    生成目标方言后再解析的结果必须与生成结果一致，WHERE 与 CASE WHEN 里的写法都不能被判为 regenerate_unstable。"""
+    v = ok(
+        engine,
+        "SELECT region, SUM(CASE WHEN qty IS NOT NULL THEN 1 ELSE 0 END) AS filled, "
+        "SUM(CASE WHEN qty IS NULL THEN 1 ELSE 0 END) AS missing "
+        "FROM d1.facts WHERE amount IS NOT NULL AND region IS NOT NULL GROUP BY region",
+    )
+    got = {c.name: (c.kind, c.eligible) for c in v.columns}
+    assert got["filled"] == ("count", True) and got["missing"] == ("count", True)
+    if engine == "postgres":
+        assert v.sql.count("IS NOT NULL") == 3
+    else:
+        assert "IS NOT NULL" not in v.sql and v.sql.count("IS NULL") == 4  # 三处取反、一处原样
+
+
 def test_oracle_weekly_trunc_survives_regeneration():
     import sqlglot
 

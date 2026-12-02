@@ -51,8 +51,10 @@ dev = [
 # + Hive 按周 / 按天截断（Hive 的 TRUNC 只认年 / 季 / 月，且没有 DATE_TRUNC；上游主题分支 fix/hive-date-trunc，PR 待提交）；
 # + Presto / Trino 的 QUARTER 间隔改写为 3 个月的倍数（Trino 没有 QUARTER 单位；上游主题分支 fix/presto-quarter-interval，PR 待提交）；
 # + Hive / Spark 的整数 QUARTER 间隔改写为月（两者都没有 QUARTER 单位；上游主题分支 fix/hive-spark-quarter-interval，PR 待提交）；
-# 2026-11-28 复核：上游 v30.35.0 仍未合入上述各项，继续锁定 fork 提交
-sqlglot = { git = "https://github.com/shenhui027-arch/sqlglot", rev = "69bf020e88da57398970814ff0708ce047699108" }
+# + PostgreSQL 保留的 x IS NOT NULL 在其他方言下生成 NOT x IS NULL，与这些方言的解析结果一致、往返稳定
+#   （上游 #7938 只让 PostgreSQL 保留该写法，生成侧未跟进；只在 fork 上修，上游 PR 暂停）；
+# 2026-11-28 复核：上游 v30.35.0 仍未合入上述各项，继续锁定 fork 提交；2026-12-03 复核：上游 main 仍未处理 IS NOT NULL 往返
+sqlglot = { git = "https://github.com/shenhui027-arch/sqlglot", rev = "fa80ef8621ec7f648e2481d4fb164edbbb360c00" }
 
 [build-system]
 requires = ["hatchling"]

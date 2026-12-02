@@ -201,7 +201,7 @@ requires-dist = [
     { name = "redis", specifier = "==8.1.0" },
     { name = "reportlab", specifier = ">=4.2" },
     { name = "sqlalchemy", specifier = "==2.1.6" },
-    { name = "sqlglot", git = "https://github.com/shenhui027-arch/sqlglot?rev=69bf020e88da57398970814ff0708ce047699108" },
+    { name = "sqlglot", git = "https://github.com/shenhui027-arch/sqlglot?rev=fa80ef8621ec7f648e2481d4fb164edbbb360c00" },
     { name = "trino", specifier = ">=0.340" },
     { name = "uvicorn", specifier = "==0.54.0" },
 ]
@@ -1476,8 +1476,8 @@ wheels = [
 
 [[package]]
 name = "sqlglot"
-version = "30.35.1.dev8"
-source = { git = "https://github.com/shenhui027-arch/sqlglot?rev=69bf020e88da57398970814ff0708ce047699108#69bf020e88da57398970814ff0708ce047699108" }
+version = "30.35.1.dev9"
+source = { git = "https://github.com/shenhui027-arch/sqlglot?rev=fa80ef8621ec7f648e2481d4fb164edbbb360c00#fa80ef8621ec7f648e2481d4fb164edbbb360c00" }
 
 [[package]]
 name = "sse-starlette"

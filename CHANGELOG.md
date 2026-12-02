@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+### 修复
+
+- 分析中的探索查询在 PostgreSQL 以外的数据源（StarRocks、Doris、MySQL、TiDB、Hive、Spark、Trino、Oracle、SQL Server、ClickHouse）上，`WHERE` 或 `CASE WHEN` 中带 `IS NOT NULL` 的条件此前会被判为“重新生成的 SQL 与校验结果不一致”而不执行；现在可以正常执行，发往这些数据源的 SQL 写作等价的 `NOT 列 IS NULL`（ClickHouse 为 `NOT (列 IS NULL)`）。此项为 1.3.0 已知局限的第一条。
+
 ## [1.3.0] - 2026-12-03
 
 本版本打通“发现依据 → 用户确认 → 报告核查”：确认分析依据时可以查看每一项的来源，分析过程记录装配上下文的内容；历史 SQL 可以批量导入为标准查询，作为新数仓的冷启动材料。元数据库没有新的迁移。
