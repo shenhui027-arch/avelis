@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.3.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.3.0)
+[![version](https://img.shields.io/badge/version-v1.4.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.4.0)
 
 [Highlights](#highlights) · [What's new](#whats-new) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 | Version | Added |
 |---|---|
+| **v1.4.0** | MCP dual mode: AI tools can search assets, verified queries and business experiences and run governed read-only exploration queries (context mode), or hand a whole analysis to Avelis, poll its progress, answer confirmations and retrieve the report (delegation mode); administrators can switch each mode on or off; fix: exploration queries with `IS NOT NULL` were rejected on data sources other than PostgreSQL |
 | **v1.3.0** | Checkable analysis basis: when confirming the analysis basis you can see, for each item, the referenced tables or metric definitions, their data source and how they were found; the analysis process records what was assembled into the context, and query steps show the number of returned rows and whether results were truncated; verified queries can be bulk-imported from CSV as drafts and published after review; fix: after a clarification was answered, the analysis basis no longer skipped confirmation |
 | **v1.2.2** | Fix: when the model submits malformed report arguments and automatic repair breaks their structure, the broken result is no longer accepted (previously the Ask report title could be truncated); the error position is returned and the model resubmits |
 | **v1.2.1** | Fixes: Trino views resolve tables without a schema against the default schema at view creation, and are left unparsed with a warning when it cannot be determined; Trino table names with hyphens and similar characters pass pre-execution checks; TiDB collection checks the memory-limit policy; "Add to collection scope and collect" commits the scope and the job in one transaction; the lineage table's selected path lists only traversed column relations; badge previews show at least one line per badge. The deployment guide adds image checks for offline upgrades |

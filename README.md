@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8C%81%E7%9A%84%E6%95%B0%E6%8D%AE%E5%BA%93)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
-[![version](https://img.shields.io/badge/version-v1.3.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.3.0)
+[![version](https://img.shields.io/badge/version-v1.4.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.4.0)
 
 [功能亮点](#功能亮点) · [最近更新](#最近更新) · [截图](#截图) · [支持的数据库](#支持的数据库) · [快速开始](#快速开始) · [文档](#文档) · [路线图](#路线图) · [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [更新日志](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 | 版本 | 新增 |
 |---|---|
+| **v1.4.0** | MCP 双模式：外部 AI 工具可检索资产、标准查询与业务经验，并在治理校验下执行只读探索查询（上下文模式），或把整次分析交给 Avelis、查询进度、回答确认并取回报告（委派模式）；管理员可分别开关两种模式；修复探索查询在 PostgreSQL 以外的数据源上带 `IS NOT NULL` 被拒 |
 | **v1.3.0** | 分析依据可查：确认分析依据时可查看每项引用的表或口径、所在数据源与找到它的方式；分析过程记录装配进上下文的内容，查询步骤直接显示返回行数与是否截断；标准查询支持 CSV 批量导入为草稿、复核后上架；修复回答澄清后分析依据未等待确认 |
 | **v1.2.2** | 修复：模型提交的报告参数格式有误、自动修复把结构拆错时，不再接受修坏的结果（此前问数报告标题可能被截断），改为回传出错位置并让模型重新提交 |
 | **v1.2.1** | 修复：Trino 视图按建视图时的默认模式解析未写模式的表，确定不了时不解析并给出警告；Trino 带连字符等字符的表名可通过执行前核对；TiDB 采集检查内存上限策略；“加入采集范围并采集”范围与任务同一事务提交；血缘表格“选中路径”只列实际走过的字段关系；徽章预览保证每种至少一条。部署指南新增离线升级的镜像检查 |
