@@ -206,7 +206,8 @@ The full index is in [docs/README.en.md](docs/README.en.md). Design decision rec
 
 The four phases for authentication security, interface and accessibility, agent capabilities, and data compliance and observability shipped in v1.1.0. Planned next (without dates); see the [development roadmap](docs/roadmap.en.md) for scope and boundaries:
 
-- **Large-scale catalog and high availability**: sharded hash chains with streaming purge, incremental 10k-table collection and search indexes, multi-slot workers with cross-replica SSE, object storage and Helm deployment.
+- **Product phases before M5** (in order): v1.3 evidence discovery and cold start (evidence path, bulk import of historical SQL into the verified query library, one evaluation on a complex pilot warehouse) → v1.4 MCP dual mode (context search and governed read-only queries, whole-analysis delegation) → v1.5 experience deduplication and conflict arbitration, scheduled report delivery through generic webhooks → v1.6 shared dashboards (cards, sharing, copies, versions and scheduled refresh).
+- **Large-scale catalog and high availability (M5, last)**: sharded hash chains with streaming purge, incremental 10k-table collection and search indexes, multi-slot workers with cross-replica SSE, object storage and Helm deployment.
 - **Ongoing directions**: external catalogs and materialized views for more engines; richer Ask expressions (nested derived metrics, week and month grains, share of total).
 
 Changes are recorded in the [changelog](CHANGELOG.md).

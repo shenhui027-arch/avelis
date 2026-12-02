@@ -4,6 +4,8 @@ English | [简体中文](roadmap.md) | [繁體中文](roadmap.zh-TW.md)
 
 This roadmap is for Avelis developers and contributors. It records the five-phase development roadmap (`M1` through `M5`) built on the `v1.0.11` baseline, together with its strict execution order, engineering boundaries and acceptance criteria. **As of `v1.1.0` (`main` `ce1fee4`), `M1` through `M4` (including PR `#156` auth hardening for `#149`–`#155` and `0032_username_ci_unique`) are Completed, and `M5` is Next (Planned)** with no target dates; see [Architecture and governance](architecture.en.md), [Observability guide](observability.en.md) and the [Development guide](development.en.md) for system internals.
 
+> **Adjusted on 2026-12-02**: after `v1.2.2`, informed by comparable products and pilot needs, four product phases `v1.3 → v1.4 → v1.5 → v1.6` will be completed before `M5`, which moves to the end. See "Product phases before M5" below.
+
 ## Execution order and hard boundaries
 
 ### Strict execution order
@@ -15,6 +17,8 @@ The five phases follow the strict sequence `M1 → M2 → M3 → M4 → M5`. **`
 3. **M3 (Agent intelligence, evaluation and MCP / Skills, Completed)**: Layered hybrid retrieval, domain-shared experiences, Verified Query Repository (VQR), multi-provider SSE streaming with a cost ledger, analysis sandbox and MCP / Skill security on top of the complete UI.
 4. **M4 (Data security compliance, observability and CI, Completed)**: Added transport security and read-only session controls across all eight connectors, dual-key rotation, PII masking, row-level security, audit verification UI, structured observability and database-backed CI.
 5. **M5 (10k-table scale and multi-replica HA, Next / Planned)**: Entry gate `M1`–`M4` satisfied; replaces the global hash-chain row lock, adds incremental 10k-table collection and search indexes, scales workers and cross-replica SSE, adds object storage and delivers cloud-native zero-downtime deployment.
+
+**Order after the 2026-12-02 adjustment**: `M1`–`M4` (Completed) → `v1.3` Evidence discovery and cold start → `v1.4` MCP dual mode → `v1.5` Experience governance and report delivery → `v1.6` Shared dashboards → `M5` (last). Each phase ships as its own release and follows "merge → verify in a real environment → release → remove the verification environment". DingTalk, Feishu and WeCom private SDKs are still out of scope; report delivery uses generic webhooks only.
 
 ### Hard boundaries and compliance constraints
 
@@ -32,7 +36,11 @@ The five phases follow the strict sequence `M1 → M2 → M3 → M4 → M5`. **`
 | M2 | UI/UX, motion, accessibility and frontend performance | Completed | M1 | Fix cross-page parameter loss, retry loops and scheduled-task / data-source CRUD, bring all semantic tokens to WCAG AA, fix overlay/keyboard A11y, streamline motion and cut main bundle size by ≥ 50% |
 | M3 | Agent intelligence, evaluation and MCP / Skills | Completed | M2 | Deliver hybrid retrieval, domain-reviewed experiences and VQR, decouple model providers for SSE streaming and cost quotas, harden the sandbox, MCP negotiation and Skill review (live LLM `scripts/eval_analysis.py` run on demand) |
 | M4 | Data security compliance, observability and CI | Completed | M3 | Add TLS / CA and read-only sessions across all 8 connectors, `MultiFernet` key rotation, PII masking, RLS, audit & hash-chain UI, JSON logs, `/metrics`, Postgres + Valkey CI and `sqlglot` convergence |
-| M5 | 10k-table scale and multi-replica HA | Next (Planned) | M1–M4 (satisfied) | Remove the global row lock for batch or sharded hash chains with streaming cursor purge, add incremental 10k-table collection with `pg_trgm` / GIN indexes, multi-slot workers, cross-replica SSE Pub/Sub, object storage and Helm zero-downtime ops |
+| v1.3 | Evidence discovery and cold start | Planned (next) | M4 | Connect "find evidence → user confirms → check the report", bulk-import historical SQL into the verified query library, and run one E2 evaluation on a complex pilot warehouse |
+| v1.4 | MCP dual mode | Planned | v1.3 | Add context-mode search and governed read-only queries to the existing tools, plus whole-analysis delegation (submit, check status, answer confirmations, cancel) |
+| v1.5 | Experience governance and report delivery | Planned | v1.4 | Detect duplicate and conflicting experiences for human arbitration; deliver report-ready events from scheduled analyses through generic webhooks and in-app notifications |
+| v1.6 | Shared dashboards | Planned | v1.5 | Pin analysis results as dashboard cards with layout, sharing to users or business domains, copying, version restore and scheduled refresh; readers see data under their own permissions |
+| M5 | 10k-table scale and multi-replica HA | Final phase (Planned) | v1.3–v1.6 | Remove the global row lock for batch or sharded hash chains with streaming cursor purge, add incremental 10k-table collection with `pg_trgm` / GIN indexes, multi-slot workers, cross-replica SSE Pub/Sub, object storage and Helm zero-downtime ops |
 
 ## M1: Auth security baseline and commercial login redesign (Completed)
 
@@ -116,6 +124,37 @@ In the `v1.0.11` baseline, leaving `initial_admin_password` unset falls back to 
 
 - **Logs, metrics and tracing**: Add structured JSON logging, a Prometheus `/metrics` endpoint and optional OpenTelemetry integration.
 - **Full integration CI and `sqlglot` convergence**: Extend `.github/workflows/ci.yml` with PostgreSQL and Valkey service containers to run `backend/tests/db` and `backend/tests/metadb`, Docker smoke tests, security vulnerability scans and Playwright E2E; converge the personal `sqlglot` fork in `backend/pyproject.toml`.
+
+## Product phases before M5 (Planned, decided on 2026-12-02)
+
+The four phases run in order, each shipped as its own release. All of them build on the existing metrics, permissions, run records and event mechanisms instead of adding a second semantic or permission system.
+
+### First pilot warehouse
+
+The pilot uses the TPC-DS multi-channel retail model: sales and returns fact tables for the store, catalog and web channels, an inventory snapshot, and a snowflake of 17 dimension tables (24 tables, about 425 columns), loaded into the demo StarRocks. A layer of detail, summary and application views is built on top to produce multi-level lineage and change impact, and the complex queries shipped with TPC-DS serve as historical SQL for the cold start. Data and queries are generated with DuckDB's TPC-DS extension when the pilot is set up and are not stored in the repository; results are not presented as TPC-DS benchmark results. Pilot scripts and question sets live only in `scripts/` and the evaluation directories, never in `src` (ADR 0010).
+
+### v1.3: Evidence discovery and cold start (Planned)
+
+- **Evidence path**: when confirming assumptions, users can see the source and match reason of each candidate asset, join and reference query; conclusions, causes and charts in a report link straight to their dataset, SQL and metric version; analysis step summaries show returned rows and truncation. Run records distinguish "not found", "found but not put into context" and "shown".
+- **Bulk import of historical SQL**: the verified query library imports a CSV as drafts with per-row preview and feedback (valid, duplicate, invalid, unclear source); re-importing does not create duplicate drafts. Entries are used by Ask and analysis only after review, and actual queries still go through the governed query pipeline.
+- **One E2 evaluation**: freeze the question set, ground truth, model and grader on the pilot warehouse and run once, within 20 RMB in total. Record evidence hits, first answers, follow-up questions, refusals, time and cost; unmet targets go into known limitations.
+
+### v1.4: MCP dual mode (Planned)
+
+- **Context mode**: on top of the existing `search_metrics`, `get_metric`, `ask_metric`, `lineage_neighbors` and `list_changes`, add asset and dossier search, verified query and experience search, and governed read-only exploratory queries (reusing SQL validation, source-closure checks and row-level security, with row and timeout limits).
+- **Whole-analysis delegation**: an external client can submit a full analysis, check progress and results, answer confirmation questions raised during the analysis, and cancel the run. Runs reuse the existing asynchronous analysis, model selection, budget and step records and can be reviewed on the web. Permissions follow the user the token represents, and costs are charged to that user.
+- The MCP settings page can enable the two modes separately and shows the tools actually exposed.
+
+### v1.5: Experience governance and report delivery (Planned)
+
+- **Experience deduplication and conflict arbitration**: detect duplicate or conflicting experiences by asset, metric and scope, show the original wording, source and conditions side by side, and let a person merge, keep different scopes or reject. Merging creates a traceable new version; conflicts are never overwritten automatically before arbitration; sharing to a business domain still requires review by someone else.
+- **Weekly report delivery**: scheduled analyses emit a report-ready event when they succeed, fail or pause, delivered through generic webhooks (signed, retried, redeliverable) and in-app notifications. Messages carry only the status and a link; they contain no result rows, SQL or attachments, and opening the link checks the visitor's own permissions.
+
+### v1.6: Shared dashboards (Planned)
+
+- **Dashboard objects**: pin charts, key figures and tables from analysis results as cards with layout, titles and notes. Cards keep their metric version, query intent and dataset source so the evidence can be opened directly.
+- **Sharing and collaboration**: share with specific users or business domains; readers see data under their own permissions, and cards they cannot access show no data. Dashboards can be copied as a personal copy and have version history with restore.
+- **Scheduled refresh**: re-query card data on a schedule against the current structure and metrics, with visible results and refresh status; a finished refresh can reuse the v1.5 report delivery. MCP context mode gains tools to create and update dashboards.
 
 ## M5: 10k-table scale and multi-replica HA (Planned, final phase)
 
