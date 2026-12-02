@@ -14,7 +14,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from avelis.config import Settings
-from avelis.models import AuditEvent, OAuthClient, OAuthGrant, OAuthToken, User
+from avelis.models import AppSetting, AuditEvent, OAuthClient, OAuthGrant, OAuthToken, User
 from avelis.oauth.repository import SCOPES, credential_hash
 
 BASE = "https://mcp.example"
@@ -26,6 +26,32 @@ TOOL_SCOPES = {
     "ask_metric": "ask:execute",
     "lineage_neighbors": "lineage:read",
     "list_changes": "lineage:read",
+    "search_assets": "context:read",
+    "get_asset": "context:read",
+    "search_verified_queries": "context:read",
+    "search_experiences": "context:read",
+    "query_data": "query:execute",
+    "start_analysis": "analysis:run",
+    "get_analysis": "analysis:run",
+    "answer_analysis": "analysis:run",
+    "cancel_analysis": "analysis:run",
+}
+LIST_TOOLS = ("search_metrics", "list_changes", "search_assets", "search_verified_queries", "search_experiences")
+ARGUMENTS = {
+    "search_metrics": {},
+    "get_metric": {"metric": "boundary-code"},
+    "ask_metric": {"metric": "boundary-code", "start_date": "2026-01-01", "end_date": "2026-01-02"},
+    "lineage_neighbors": {"asset_id": "boundary-asset"},
+    "list_changes": {"object_type": "asset", "object_id": "boundary-asset"},
+    "search_assets": {"keyword": "private-query-marker"},
+    "get_asset": {"asset": "boundary-asset"},
+    "search_verified_queries": {"keyword": "private-query-marker"},
+    "search_experiences": {"keyword": "private-query-marker"},
+    "query_data": {"sql": "SELECT private_query_marker FROM t", "purpose": "private-query-marker"},
+    "start_analysis": {"question": "private-query-marker"},
+    "get_analysis": {"run_id": "boundary-run"},
+    "answer_analysis": {"run_id": "boundary-run", "supplement": "private-query-marker"},
+    "cancel_analysis": {"run_id": "boundary-run"},
 }
 
 
@@ -42,7 +68,7 @@ def resource_app(request):
     )
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     metadata = MetaData()
-    for model in (User, OAuthClient, OAuthGrant, OAuthToken, AuditEvent):
+    for model in (User, OAuthClient, OAuthGrant, OAuthToken, AuditEvent, AppSetting):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
             if isinstance(column.type, JSONB):
@@ -271,15 +297,9 @@ def test_prefixed_tool_call_succeeds_and_is_audited_once(resource_app, monkeypat
 
     def stub(self, **kwargs):
         seen.append(self.user.id)
-        return [] if name in ("search_metrics", "list_changes") else {}
+        return [] if name in LIST_TOOLS else {}
 
-    arguments = {
-        "search_metrics": {},
-        "get_metric": {"metric": "boundary-code"},
-        "ask_metric": {"metric": "boundary-code", "start_date": "2026-01-01", "end_date": "2026-01-02"},
-        "lineage_neighbors": {"asset_id": "boundary-asset"},
-        "list_changes": {"object_type": "asset", "object_id": "boundary-asset"},
-    }[name]
+    arguments = ARGUMENTS[name]
     seed_token(resource_app, scope=scope)
     monkeypatch.setattr(ToolService, name, stub)
     response = resource_app.client.post(
@@ -344,20 +364,14 @@ async def test_direct_tool_wrapper_checks_scope_and_audits(resource_app, monkeyp
 def test_each_tool_accepts_its_own_scope(resource_app, monkeypatch, name, scope):
     from avelis.mcp.tools import ToolService
 
-    arguments = {
-        "search_metrics": {"keyword": "private-query-marker"},
-        "get_metric": {"metric": "boundary-code"},
-        "ask_metric": {"metric": "boundary-code", "start_date": "2026-01-01", "end_date": "2026-01-02"},
-        "lineage_neighbors": {"asset_id": "boundary-asset"},
-        "list_changes": {"object_type": "asset", "object_id": "boundary-asset"},
-    }[name]
+    arguments = {**ARGUMENTS, "search_metrics": {"keyword": "private-query-marker"}}[name]
     seen = []
     private_result = "private-result-row-marker"
 
     def stub(service, **kwargs):
         seen.append((service.user.id, kwargs))
         rows = [{"value": private_result}]
-        return rows if name in ("search_metrics", "list_changes") else {"rows": rows}
+        return rows if name in LIST_TOOLS else {"rows": rows}
 
     monkeypatch.setattr(ToolService, name, stub)
     seed_token(resource_app, scope=scope)
@@ -905,3 +919,110 @@ def test_initialize_with_explicit_header_matches_negotiated_body(resource_app, h
     assert response.status_code == 200, response.text
     assert response.json()["result"]["protocolVersion"] == (expected or "2024-11-05")
     assert response.headers.get("mcp-protocol-version") == expected
+
+
+# --- ADR 0023：模式开关、写工具注解、提交后回调 ---------------------------------------------------
+
+
+def _set_modes(state, **values):
+    with state.maker.begin() as session:
+        session.merge(AppSetting(key="mcp_modes", value=values))
+
+
+def _list_tool_names(state):
+    response = state.client.post("/mcp", json=modern_message(), headers=request_headers())
+    assert response.status_code == 200, response.text
+    return {tool["name"]: tool for tool in response.json()["result"]["tools"]}
+
+
+def test_tools_list_follows_enabled_modes(resource_app):
+    from avelis.mcp.modes import TOOL_MODES
+
+    seed_token(resource_app)
+    assert set(_list_tool_names(resource_app)) == set(TOOL_MODES)
+    _set_modes(resource_app, context=True, delegation=False)
+    assert set(_list_tool_names(resource_app)) == {n for n, m in TOOL_MODES.items() if m == "context"}
+    _set_modes(resource_app, context=False, delegation=True)
+    assert set(_list_tool_names(resource_app)) == {n for n, m in TOOL_MODES.items() if m == "delegation"}
+
+
+def test_disabled_mode_tool_is_refused_before_running(resource_app, monkeypatch):
+    from avelis.mcp.tools import ToolService
+
+    seen = []
+    monkeypatch.setattr(ToolService, "start_analysis", lambda self, **kwargs: seen.append(kwargs) or {})
+    seed_token(resource_app)
+    _set_modes(resource_app, context=True, delegation=False)
+    response = call(resource_app, "start_analysis", ARGUMENTS["start_analysis"])
+    assert response.status_code == 200, response.text
+    result = response.json()["result"]
+    assert result["isError"] is True and "此模式未启用" in result["content"][0]["text"]
+    assert seen == []
+    with resource_app.maker() as session:
+        assert [e.action for e in session.scalars(select(AuditEvent))] == ["mcp.start_analysis"]
+
+
+def test_write_tools_are_annotated_as_not_read_only(resource_app):
+    from avelis.mcp.modes import WRITE_TOOLS
+
+    seed_token(resource_app)
+    tools = _list_tool_names(resource_app)
+    for name, tool in tools.items():
+        assert tool["annotations"]["readOnlyHint"] is (name not in WRITE_TOOLS), name
+
+
+def test_after_commit_callbacks_run_only_after_a_successful_commit(resource_app, monkeypatch):
+    from avelis.governance.errors import Invalid
+    from avelis.mcp.tools import ToolService
+
+    observed = []
+
+    def visible_in_new_session():
+        with resource_app.maker() as other:
+            observed.append(other.get(AppSetting, "marker") is not None)
+
+    def succeed(self, **kwargs):
+        self.session.add(AppSetting(key="marker", value={"ok": True}))
+        self.after_commit.append(visible_in_new_session)
+        return {"run_id": "boundary-run"}
+
+    def fail(self, **kwargs):
+        self.after_commit.append(lambda: observed.append("must-not-run"))
+        raise Invalid("请输入要分析的问题")
+
+    seed_token(resource_app)
+    monkeypatch.setattr(ToolService, "start_analysis", succeed)
+    assert call(resource_app, "start_analysis", ARGUMENTS["start_analysis"]).json()["result"]["isError"] is False
+    assert observed == [True]
+    monkeypatch.setattr(ToolService, "start_analysis", fail)
+    assert call(resource_app, "start_analysis", ARGUMENTS["start_analysis"]).json()["result"]["isError"] is True
+    assert observed == [True]
+
+
+def test_rate_limit_becomes_a_tool_error_with_retry_after(resource_app, monkeypatch):
+    import json
+
+    from fastapi import HTTPException
+
+    from avelis.mcp.tools import ToolService
+
+    def limited(self, **kwargs):
+        raise HTTPException(429, detail={"code": "rate_limited", "retry_after": 60, "detail": "请求过于频繁"})
+
+    seed_token(resource_app)
+    monkeypatch.setattr(ToolService, "start_analysis", limited)
+    result = call(resource_app, "start_analysis", ARGUMENTS["start_analysis"]).json()["result"]
+    assert result["isError"] is True
+    # SDK 在工具错误前加 "Error executing tool <name>: " 前缀，其后是我们的 JSON
+    payload = json.loads(result["content"][0]["text"].split(": ", 1)[1])
+    assert payload["error"] == "rate_limited" and payload["retry_after"] == 60
+
+
+def test_web_base_comes_from_the_token_resource(resource_app, monkeypatch):
+    from avelis.mcp.tools import ToolService
+
+    bases = []
+    monkeypatch.setattr(ToolService, "get_analysis", lambda self, **kwargs: bases.append(self.web_base) or {})
+    seed_token(resource_app)
+    assert call(resource_app, "get_analysis", ARGUMENTS["get_analysis"]).json()["result"]["isError"] is False
+    assert bases == [BASE]

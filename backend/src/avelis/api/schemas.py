@@ -6,7 +6,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
 from avelis.charts import MAX_PANELS
 from avelis.i18n import gettext
@@ -1522,6 +1522,7 @@ class AnalysisConversationOut(Out):
     title: str
     display_title: str | None = None
     question: str
+    trigger: str = "manual"
     latest_run_id: str
     status: str
     turn_count: int
@@ -1930,3 +1931,31 @@ class VerifiedQueryOut(Out):
     reviewed_at: str | None = None
     review_note: str | None = None
     approved_at: str | None = None
+
+
+# --- MCP 模式（ADR 0023）--------------------------------------------------------------
+
+
+class McpModesOut(BaseModel):
+    context: bool
+    delegation: bool
+
+
+class McpToolOut(BaseModel):
+    name: str
+    mode: Literal["context", "delegation"]
+    scope: str
+    read_only: bool
+    enabled: bool
+
+
+class McpSettingsOut(BaseModel):
+    service_enabled: bool
+    modes: McpModesOut
+    can_edit: bool
+    tools: list[McpToolOut]
+
+
+class McpSettingsIn(BaseModel):
+    context: StrictBool | None = None
+    delegation: StrictBool | None = None

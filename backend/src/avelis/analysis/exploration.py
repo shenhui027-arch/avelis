@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -40,6 +42,13 @@ class ExploreSource:
     datasource: Datasource
     profile: ExploreProfile
     default_catalog: str
+
+
+@dataclass
+class ExploreAttempt:
+    source: ExploreSource | None = None
+    validated: Validated | None = None
+    sent: bool = False
 
 
 def explore_source(session: Session, ref: str) -> ExploreSource:
@@ -274,6 +283,85 @@ def recheck_access(session: Session, user: User, validated: Validated) -> None:
                 )
 
 
+def execute_query(
+    session: Session,
+    user: User,
+    sql_text: str,
+    attempt: ExploreAttempt,
+    *,
+    limits: dict[str, int],
+    timezone_for: Callable[[], str],
+    timeout_for: Callable[[], int],
+    before_validate: Callable[[], None] | None = None,
+    authorize: Callable[[], None] | None = None,
+    may_execute: Callable[[], bool] | None = None,
+) -> tuple[QueryResult, dict[int, tuple[str, str, tuple[str, ...]]]] | None:
+    """共用查询管线；保留已完成的阶段供调用方审计，校验后停止时返回 None。"""
+    from avelis.engines import query_connector
+    from avelis.observability import METRICS
+
+    source = attempt.source = route(session, user, sql_text)
+    if before_validate is not None:
+        before_validate()
+    max_rows = limits["max_rows"]
+    validated = validate(sql_text, source.profile, resolver(session, user, source), max_rows=max_rows)
+    attempt.validated = validated
+    if may_execute is not None and not may_execute():
+        return None
+
+    connector = query_connector(session, source.datasource)
+    check_timeout = timeout_for()
+    if check_timeout <= 0:
+        raise ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
+    live_check(connector, validated, timeout_seconds=check_timeout)
+    if authorize is not None:
+        authorize()
+    recheck_access(session, user, validated)
+    # 核对可能耗尽剩余时间；不能把 0 传给数据库，否则会解除超时限制。
+    timeout = limits["timeout_seconds"] = timeout_for()
+    if timeout <= 0:
+        raise ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
+
+    attempt.sent = True
+    started = time.perf_counter()
+    try:
+        result = connector.execute_explore(
+            validated.sql,
+            timeout_seconds=timeout,
+            max_rows=max_rows,
+            mem_limit_bytes=limits["mem_limit_bytes"],
+            timezone=timezone_for(),
+        )
+    except QueryError as exc:
+        METRICS.observe_datasource_query(
+            getattr(source.datasource, "kind", "unknown"), exc.code or "error", time.perf_counter() - started
+        )
+        raise
+    METRICS.observe_datasource_query(getattr(source.datasource, "kind", "unknown"), "ok", time.perf_counter() - started)
+
+    if authorize is not None:
+        authorize()
+    recheck_access(session, user, validated)
+    if list(result.columns) != [c.name for c in validated.columns]:
+        raise ExploreRejected("evidence", "columns_mismatch", "数据库返回的列与校验结果不一致，不交付")
+
+    pii_lookup = {
+        f"{t.qualified}.{col_lower}".casefold(): (cls, strategy, exempt)
+        for t in validated.tables
+        for col_lower, cls, strategy, exempt in t.pii_columns
+    }
+    specs: dict[int, tuple[str, str, tuple[str, ...]]] = {}
+    if pii_lookup:
+        for idx, column in enumerate(validated.columns):
+            matched = [pii_lookup[dep.casefold()] for dep in column.deps if dep.casefold() in pii_lookup]
+            if not matched:
+                continue
+            cls, strategy, _ = max(matched, key=lambda m: data_policy.STRATEGY_RANK.get(m[1], 0))
+            common_exempt = tuple(sorted(set.intersection(*(set(m[2]) for m in matched))))
+            specs[idx] = (cls, strategy, common_exempt)
+    return result, specs
+
+
 def units(columns: list[OutputColumn]) -> dict[str, dict]:
     """有效量纲只由后端按表达式推断；探索数据没有口径单位。"""
     return {c.name: {"kind": c.kind} for c in columns if c.kind != "text"}
@@ -310,9 +398,9 @@ def digest(result: QueryResult) -> str:
 def record(
     session: Session,
     user: User,
-    run_id: str,
+    run_id: str | None,
     *,
-    step: int,
+    step: int | None = None,
     source: ExploreSource | None,
     purpose: str,
     outcome: str,
@@ -321,13 +409,14 @@ def record(
     result: QueryResult | None = None,
     limits: dict | None = None,
     identity: str | None = None,
+    channel: str = "analysis",
 ) -> None:
     detail: dict[str, Any] = {
         "run_id": run_id,
         "step": step,
         "purpose": purpose,
         "outcome": outcome,
-        "sent_to_database": outcome in ("ok", "failed"),
+        "sent_to_database": outcome in ("ok", "failed") or (run_id is None and outcome == "withheld"),
     }
     if source is not None:
         detail.update(
@@ -376,13 +465,18 @@ def record(
         detail["limits"] = limits
     if identity:
         detail["execution_identity"] = identity
-    audit.record(session, user, "analysis.explore", "analysis_run", run_id, **detail)
+    if run_id is None:
+        audit.record(session, user, "analysis.explore", "mcp_tool", "query_data", channel=channel, **detail)
+    else:
+        audit.record(session, user, "analysis.explore", "analysis_run", run_id, **detail)
 
 
 __all__ = [
+    "ExploreAttempt",
     "ExploreRejected",
     "ExploreSource",
     "evidence",
+    "execute_query",
     "explore_source",
     "live_check",
     "record",

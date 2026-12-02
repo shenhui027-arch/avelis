@@ -145,10 +145,26 @@ These paths are exposed by default:
 - `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`, and `/oauth/register`: authorization, code exchange and refresh, token revocation, and dynamic registration for older clients.
 - `/api/oauth/consent/{ticket}` and its `/approve` and `/deny` endpoints: read and confirm consent using an existing Avelis Bearer sign-in token; `/oauth/authorize` sends the client request to the frontend `/oauth/consent?ticket=…` route with a ticket valid for 5 minutes and one use.
 - `/api/oauth/authorizations` and `/api/oauth/authorizations/{id}`: view and revoke the current user's grants; `/api/oauth/clients` and `/api/oauth/clients/{id}/revoke`: administrators view and disable clients.
+- `/api/mcp/settings`: view both modes and the exposed tools; administrators switch modes with `PUT`.
 
 By default, CIMD fetches only HTTPS documents whose resolved addresses are all public, pinning connections to a checked IP. The total timeout is 3 seconds, the document limit is 5 KiB, and redirects, compression, and proxies are rejected. `cimd_allowed_urls` permits HTTP and loopback access only for the listed local development URLs; all other fetch limits still apply. Authorization codes, consent tickets, and tokens are stored only as hashes in the database. Revoking a grant, disabling a client, or detecting authorization code or refresh token replay invalidates the corresponding tokens.
 
-MCP tools use the represented user's existing business domain permissions, restricted by the granted `metrics:read`, `lineage:read`, and `ask:execute` scopes. `ask_metric` uses the same compiler, query timeout, and row limit as the Ask page, returning at most 200 rows by default. It follows the existing data egress setting (`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`); when disabled, it returns only the metric definition and compiled query explanation, without data rows.
+MCP tools use the represented user's existing business domain permissions, restricted by the granted scopes. Tools belong to two modes (ADR 0023) that administrators switch separately under Settings → MCP; both are on by default. Tools of a disabled mode are not listed and calls to them are refused:
+
+| Mode | Tools | Scope |
+|---|---|---|
+| Context | `search_metrics`, `get_metric` | `metrics:read` |
+| Context | `ask_metric` | `ask:execute` |
+| Context | `lineage_neighbors`, `list_changes` | `lineage:read` |
+| Context | `search_assets`, `get_asset`, `search_verified_queries`, `search_experiences` | `context:read` |
+| Context | `query_data` | `query:execute` |
+| Delegated analysis | `start_analysis`, `get_analysis`, `answer_analysis`, `cancel_analysis` | `analysis:run` |
+
+- `ask_metric` uses the same compiler, query timeout, and row limit as the Ask page, returning at most 200 rows by default.
+- `query_data` goes through the same allow-list, source and row-level permissions, masking, and audit as the analysis agent's exploration queries; the data source must allow exploration. Each call returns at most 200 rows within 60 seconds, and a rejection comes back with the reason and hints.
+- Delegated runs use the same model choice, budget, quotas, and rate limits as analyses started in the web app; costs count toward the authorizing user, and runs can be reviewed under Analysis. `get_analysis` can wait up to 20 seconds.
+- When the data egress setting (`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`) is off, `ask_metric` returns only the metric definition and compiled query explanation, `query_data` validates without executing, and `get_analysis` returns only the status, pending confirmations, and the web link, without the report text.
+- Tokens issued before the upgrade lack `context:read`, `query:execute`, and `analysis:run`; calling a new tool returns an insufficient-scope challenge, and re-authorizing the client fixes it.
 
 ### Bootstrap `[bootstrap]`
 

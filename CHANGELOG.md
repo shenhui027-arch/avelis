@@ -4,6 +4,18 @@
 
 ## [未发布]
 
+### 新增
+
+- **MCP 上下文模式**：外部 AI 工具除了原有的口径、血缘与按口径问数，还可以检索资产并读取字段与说明（`search_assets`、`get_asset`），检索已批准的标准查询与业务经验（`search_verified_queries`、`search_experiences`），以及在治理校验下执行只读探索查询（`query_data`）。探索查询与分析智能体使用同一套允许清单、来源与行级权限、脱敏和审计，单次最多 200 行、60 秒，被拒时返回原因与修改提示。新增权限范围 `context:read`、`query:execute`。
+- **MCP 整次分析委派**：外部 AI 工具可以把一个问题交给 Avelis 完成整次分析——提交（`start_analysis`）、查询进度与 Markdown 报告（`get_analysis`，可等待最多 20 秒）、回答确认或澄清（`answer_analysis`）、停止（`cancel_analysis`）。运行沿用分析页面的模型选择、预算、配额与限流，费用计入授权用户，可在“分析”中回看并标有“来自 MCP”。新增权限范围 `analysis:run`。
+- **MCP 模式开关**：“设置 → MCP 接入”新增“开放模式”，列出两种模式各自的工具与所需权限；管理员可分别开关，缺省都开启，关闭后该模式的工具不再出现在工具列表中。新增接口 `GET/PUT /api/mcp/settings`，修改写审计（`mcp.settings.update`）。
+
+### 变更
+
+- 数据外发设置关闭时，`query_data` 只校验不执行，`get_analysis` 只返回状态、待确认事项与网页链接，不返回报告正文。
+- 升级前签发的 MCP 令牌没有新的权限范围，调用新工具会收到权限不足的质询，在客户端重新授权即可；升级前注册时只登记了部分范围的客户端，重新授权仍只得到登记过的范围，需要在客户端移除后重新连接（重新注册）。
+- MCP 客户端申请的权限范围超出其登记范围时，授权改为只授予登记过的部分，确认页只列出这些范围（此前整体拒绝）；申请的范围都不在登记范围内时仍然拒绝。
+
 ### 修复
 
 - 分析中的探索查询在 PostgreSQL 以外的数据源（StarRocks、Doris、MySQL、TiDB、Hive、Spark、Trino、Oracle、SQL Server、ClickHouse）上，`WHERE` 或 `CASE WHEN` 中带 `IS NOT NULL` 的条件此前会被判为“重新生成的 SQL 与校验结果不一致”而不执行；现在可以正常执行，发往这些数据源的 SQL 写作等价的 `NOT 列 IS NULL`（ClickHouse 为 `NOT (列 IS NULL)`）。此项为 1.3.0 已知局限的第一条。

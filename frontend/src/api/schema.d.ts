@@ -2878,6 +2878,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/mcp/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Mcp Settings */
+        get: operations["get_mcp_settings_api_mcp_settings_get"];
+        /** Update Mcp Settings */
+        put: operations["update_mcp_settings_api_mcp_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/skills/summary": {
         parameters: {
             query?: never;
@@ -3390,6 +3408,11 @@ export interface components {
             display_title?: string | null;
             /** Question */
             question: string;
+            /**
+             * Trigger
+             * @default manual
+             */
+            trigger?: string;
             /** Latest Run Id */
             latest_run_id: string;
             /** Status */
@@ -3421,6 +3444,11 @@ export interface components {
             display_title?: string | null;
             /** Question */
             question: string;
+            /**
+             * Trigger
+             * @default manual
+             */
+            trigger?: string;
             /** Latest Run Id */
             latest_run_id: string;
             /** Status */
@@ -6503,6 +6531,46 @@ export interface components {
             reason: string;
             /** Lines */
             lines?: number[] | null;
+        };
+        /** McpModesOut */
+        McpModesOut: {
+            /** Context */
+            context: boolean;
+            /** Delegation */
+            delegation: boolean;
+        };
+        /** McpSettingsIn */
+        McpSettingsIn: {
+            /** Context */
+            context?: boolean | null;
+            /** Delegation */
+            delegation?: boolean | null;
+        };
+        /** McpSettingsOut */
+        McpSettingsOut: {
+            /** Service Enabled */
+            service_enabled: boolean;
+            modes: components["schemas"]["McpModesOut"];
+            /** Can Edit */
+            can_edit: boolean;
+            /** Tools */
+            tools: components["schemas"]["McpToolOut"][];
+        };
+        /** McpToolOut */
+        McpToolOut: {
+            /** Name */
+            name: string;
+            /**
+             * Mode
+             * @enum {string}
+             */
+            mode: "context" | "delegation";
+            /** Scope */
+            scope: string;
+            /** Read Only */
+            read_only: boolean;
+            /** Enabled */
+            enabled: boolean;
         };
         /** MemberOut */
         MemberOut: {
@@ -14732,6 +14800,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OssieImportReport"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_mcp_settings_api_mcp_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettingsOut"];
+                };
+            };
+        };
+    };
+    update_mcp_settings_api_mcp_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["McpSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["McpSettingsOut"];
                 };
             };
             /** @description Validation Error */

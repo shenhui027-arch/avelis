@@ -1261,7 +1261,14 @@ class OAuthClient(Base):
         return self.redirect_uris[0] if self.redirect_uris else None
 
     def get_allowed_scope(self, scope):
-        return self.scope if scope is None else (scope if set(scope.split()) <= set(self.scope.split()) else None)
+        # RFC 6749 §3.3：只授予客户端登记过的那部分，不超出登记范围；申请的范围一项都不在登记范围内才拒绝。
+        # MCP 客户端按受保护资源元数据申请全部范围，服务端新增范围后，按旧范围登记的客户端仍能授权旧范围。
+        if scope is None:
+            return self.scope
+        allowed = set(self.scope.split())
+        requested = list(dict.fromkeys(scope.split()))
+        granted = [item for item in requested if item in allowed]
+        return None if requested and not granted else " ".join(granted)
 
     def check_redirect_uri(self, redirect_uri):
         return redirect_uri in self.redirect_uris

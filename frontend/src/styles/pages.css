@@ -1245,6 +1245,20 @@ button.av-runlog__toggle:hover .av-runlog__title { color: var(--accent-text); }
 .av-mcp__body { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
 .av-mcp__endpoint { display: flex; align-items: center; gap: var(--space-2); }
 .av-mcp__endpoint .av-code { padding: 6px 10px; }
+/* 开放模式（ADR 0023）：两张等高卡片并排，开启时顶部是模块色条；窄屏单列 */
+.av-mcp__modes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); padding: var(--space-4); }
+.av-mcp__mode { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4);
+  border: 1px solid var(--line-subtle); border-top: 3px solid var(--line-subtle); border-radius: var(--radius-lg); background: var(--bg-raised); }
+.av-mcp__mode[data-on] { border-top-color: var(--tone-solid); }
+.av-mcp__mode-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+.av-mcp__mode-hd h3 { margin: 0; color: var(--tone); font: var(--type-title); }
+.av-mcp__mode:not([data-on]) .av-mcp__mode-hd h3 { color: var(--text-secondary); }
+.av-mcp__mode-switch { display: inline-flex; align-items: center; gap: var(--space-2); }
+.av-mcp__mode-text { margin: 0; color: var(--text-secondary); font: var(--type-body-compact); }
+.av-mcp__tools { display: flex; flex-direction: column; gap: 6px; margin: var(--space-1) 0 0; padding: 0; list-style: none; }
+.av-mcp__tools li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.av-mcp__tools code { color: var(--text-primary); font-size: 12px; }
+@media (max-width: 900px) { .av-mcp__modes { grid-template-columns: minmax(0, 1fr); } }
 /* 通知订阅（ADR 0018）：左栏统一 280px 并去掉单卡内多余间隙，窄屏改为单列堆叠 */
 .av-fill:has(> .av-webhooks) { height: 100%; min-height: 0; }
 .av-webhooks { display: grid; flex: 1; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); min-height: 0; }

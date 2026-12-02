@@ -145,10 +145,26 @@ AS 元数据、受保护资源元数据（PRM）、授权响应的 `iss`、前�
 - `/oauth/authorize`、`/oauth/token`、`/oauth/revoke`、`/oauth/register`：授权、换码与刷新、令牌撤销，以及兼容旧客户端的动态注册。
 - `/api/oauth/consent/{ticket}` 及其 `/approve`、`/deny`：使用现有 Avelis Bearer 登录令牌读取并确认授权；`/oauth/authorize` 将客户端请求转到前端 `/oauth/consent?ticket=…`，确认票据有效期为 5 分钟且只能使用一次。
 - `/api/oauth/authorizations`、`/api/oauth/authorizations/{id}`：查看、撤销当前用户自己的授权；`/api/oauth/clients`、`/api/oauth/clients/{id}/revoke`：管理员查看、禁用客户端。
+- `/api/mcp/settings`：查看两种模式与开放的工具；管理员用 `PUT` 切换模式。
 
 CIMD 默认只拉取 HTTPS 文档，所有解析地址都须为公网地址，并固定连接到已检查的 IP；总超时 3 秒，文档上限 5 KiB，拒绝重定向、压缩和代理。`cimd_allowed_urls` 只为列出的本机开发地址放行 HTTP 与回环地址，不放宽其他拉取限制。授权码、确认票据与令牌在数据库中只保存哈希；授权撤销、客户端禁用或检测到授权码／刷新令牌重放后，相应令牌失效。
 
-MCP 工具使用令牌所代表用户的现有业务域权限，并受授权的 `metrics:read`、`lineage:read`、`ask:execute` 范围约束。`ask_metric` 复用页面问数的编译器、查询超时与行数上限，默认最多返回 200 行；遵循现有数据外发设置（`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`），关闭时只返回口径定义和编译后的查询说明，不返回数据行。
+MCP 工具使用令牌所代表用户的现有业务域权限，并受授权范围约束。工具分两种模式（ADR 0023），管理员在“设置 → MCP 接入”分别开关，缺省都开启；关闭的模式不出现在工具列表里，调用会被拒绝：
+
+| 模式 | 工具 | 权限范围 |
+|---|---|---|
+| 上下文模式 | `search_metrics`、`get_metric` | `metrics:read` |
+| 上下文模式 | `ask_metric` | `ask:execute` |
+| 上下文模式 | `lineage_neighbors`、`list_changes` | `lineage:read` |
+| 上下文模式 | `search_assets`、`get_asset`、`search_verified_queries`、`search_experiences` | `context:read` |
+| 上下文模式 | `query_data` | `query:execute` |
+| 整次分析委派 | `start_analysis`、`get_analysis`、`answer_analysis`、`cancel_analysis` | `analysis:run` |
+
+- `ask_metric` 复用页面问数的编译器、查询超时与行数上限，默认最多返回 200 行。
+- `query_data` 走分析智能体探索查询的同一套允许清单、来源与行级权限、脱敏和审计，数据源须开启“允许探索查询”；单次最多 200 行、60 秒，被拒时返回原因与修改提示。
+- 委派运行和网页发起的分析一样使用模型选择、预算、配额与限流，费用计入授权用户，可在“分析”里回看；`get_analysis` 可等待最多 20 秒。
+- 数据外发设置（`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`）关闭时：`ask_metric` 只返回口径定义和编译后的查询说明；`query_data` 只校验、不执行；`get_analysis` 只返回状态、待确认事项和网页链接，不返回报告正文。
+- 升级前签发的令牌没有 `context:read`、`query:execute`、`analysis:run`，调用新工具会收到权限不足的质询，客户端重新授权即可。
 
 ### 初始化 `[bootstrap]`
 

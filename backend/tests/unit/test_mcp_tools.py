@@ -9,6 +9,7 @@ import sqlglot
 from sqlalchemy import JSON, MetaData, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
 
 from avelis.ask import service
 from avelis.ask.intent import DimensionFilter
@@ -44,7 +45,8 @@ END = date(2026, 1, 31)
 
 @pytest.fixture
 def toolbox(monkeypatch):
-    engine = create_engine("sqlite://")
+    # StaticPool：设置接口测试经 TestClient 在其他线程访问同一个内存库。
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
     metadata = MetaData()
     for original in Base.metadata.tables.values():
         table = original.to_metadata(metadata)

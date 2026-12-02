@@ -18,16 +18,22 @@ import io
 import json
 import os
 import re
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from avelis.analysis.dataset_projection import dataset_meta
 from avelis.analysis.figures import category_omission_note, report_figures
 from avelis.analysis.figures import reference_counts as _reference_counts
 from avelis.analysis.grounding import _unit, compact, display, number
 from avelis.charts import category_label
 from avelis.i18n import gettext
+from avelis.models import AnalysisDataset, AnalysisRun, Asset, ColumnVersion, Metric, MetricVersion, User
 
 TYPE_LABEL = {"fact": "事实", "calc": "计算", "inference": "推断", "recommendation": "建议"}
 DATA_SOURCE_LABEL = {"governed": "指标口径", "explore": "临时查询，未经口径审核", "calc": "计算"}
@@ -122,6 +128,80 @@ CALC_PERIOD_LABELS = {
     "previous_year": "去年同期",
     "custom": "对比期",
 }
+
+
+def _export_metadata(session: Session, user: User, meta: dict) -> dict:
+    """只为本次导出补齐名称，沿用数据集保存的版本，不改写历史元数据。"""
+    versions = meta.get("versions") or {}
+    version_ids = list(versions.values()) or meta.get("metric_version_ids") or []
+    metric_codes = meta.get("metric_codes") or list(versions)
+    labels: dict[str, Any] = {"metric_names": [], "dimensions": [], "column_docs": dict(meta.get("column_docs") or {})}
+    can_see = None
+    for version_id in dict.fromkeys(version_ids):
+        version = session.get(MetricVersion, version_id)
+        metric = session.get(Metric, version.metric_id) if version else None
+        if metric is None or (metric_codes and metric.code not in metric_codes):
+            continue
+        if metric.name not in labels["metric_names"]:
+            labels["metric_names"].append(metric.name)
+        for dimension in version.dimensions or []:
+            labels["dimensions"].append(dict(dimension))
+            name, ref = dimension.get("name"), dimension.get("column") or ""
+            if not name or not ref or labels["column_docs"].get(name, {}).get("comment"):
+                continue
+            alias, column = ref.split(".", 1) if "." in ref else ("b", ref)
+            dependency = next(
+                (
+                    d
+                    for d in version.dependency or []
+                    if d.get("role") == "dimension" and d.get("alias") == alias and d.get("column") == column
+                ),
+                None,
+            )
+            if dependency is None:
+                continue
+            asset_id = dependency.get("asset_id")
+            snapshot = (version.asset_versions or {}).get(asset_id) or {}
+            if not snapshot.get("version_id"):
+                continue
+            asset = session.get(Asset, asset_id)
+            if can_see is None:
+                from avelis.governance.column_docs import visible_to
+
+                can_see = visible_to(session, user)
+            if asset is None or not can_see(asset):
+                continue
+            comment = session.scalar(
+                select(ColumnVersion.comment).where(
+                    ColumnVersion.asset_version_id == snapshot["version_id"], ColumnVersion.name == column
+                )
+            )
+            if comment and comment.strip() and comment.strip().lower() != column.lower():
+                labels["column_docs"][name] = {"comment": comment.strip()}
+    return {**meta, "export_labels": labels}
+
+
+def attach_dataset_rows(
+    session: Session,
+    user: User,
+    run: AnalysisRun,
+    view: dict,
+    *,
+    saved: dict[str, AnalysisDataset] | None = None,
+    metadata_for: Callable[[Session, User, dict], dict] = _export_metadata,
+) -> None:
+    """给本次导出的视图补齐可读数据集，不改写历史数据。"""
+    if saved is None:
+        stmt = select(AnalysisDataset).where(AnalysisDataset.run_id == run.id)
+        saved = {f"D{d.seq}": d for d in session.scalars(stmt)}
+    for dataset in view["datasets"]:
+        if dataset.get("restricted"):
+            continue
+        d = saved[dataset["ref"]]
+        dataset.update(rows=d.rows, meta=metadata_for(session, user, dataset_meta(session, d)))
+        if "units" not in (d.meta or {}):
+            # 早期运行没有数值列元数据，导出仍使用原来的选轴回退。
+            dataset.pop("column_roles", None)
 
 
 def resolve_audience(audience: Audience | None = None, appendix: bool | None = None) -> Audience:

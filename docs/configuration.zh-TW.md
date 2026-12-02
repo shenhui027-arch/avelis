@@ -145,10 +145,26 @@ AS 中繼資料、受保護資源中繼資料（PRM）、授權回應的 `iss`�
 - `/oauth/authorize`、`/oauth/token`、`/oauth/revoke`、`/oauth/register`：授權、兌換授權碼與更新權杖、權杖撤銷，以及相容舊用戶端的動態註冊。
 - `/api/oauth/consent/{ticket}` 及其 `/approve`、`/deny`：使用現有 Avelis Bearer 登入權杖讀取並確認授權；`/oauth/authorize` 將用戶端請求轉到前端 `/oauth/consent?ticket=…`，確認票據有效期為 5 分鐘且只能使用一次。
 - `/api/oauth/authorizations`、`/api/oauth/authorizations/{id}`：檢視、撤銷目前使用者自己的授權；`/api/oauth/clients`、`/api/oauth/clients/{id}/revoke`：管理員檢視、停用用戶端。
+- `/api/mcp/settings`：檢視兩種模式與開放的工具；管理員以 `PUT` 切換模式。
 
 CIMD 預設只擷取 HTTPS 文件，所有解析地址都須為公網地址，並固定連線到已檢查的 IP；總逾時 3 秒，文件上限 5 KiB，拒絕重新導向、壓縮與代理。`cimd_allowed_urls` 只為列出的本機開發地址放行 HTTP 與回環地址，不放寬其他擷取限制。授權碼、確認票據與權杖在資料庫中只儲存雜湊；授權撤銷、用戶端停用或偵測到授權碼／更新權杖重放後，相應權杖失效。
 
-MCP 工具使用權杖所代表使用者的現有業務域權限，並受授權的 `metrics:read`、`lineage:read`、`ask:execute` 範圍約束。`ask_metric` 複用頁面問數的編譯器、查詢逾時與行數上限，預設最多回傳 200 行；遵循現有資料外送設定（`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`），關閉時只回傳口徑定義與編譯後的查詢說明，不回傳資料行。
+MCP 工具使用權杖所代表使用者的現有業務域權限，並受授權範圍約束。工具分兩種模式（ADR 0023），管理員在「設定 → MCP 接入」分別開關，預設皆開啟；關閉的模式不會出現在工具清單中，呼叫會被拒絕：
+
+| 模式 | 工具 | 權限範圍 |
+|---|---|---|
+| 上下文模式 | `search_metrics`、`get_metric` | `metrics:read` |
+| 上下文模式 | `ask_metric` | `ask:execute` |
+| 上下文模式 | `lineage_neighbors`、`list_changes` | `lineage:read` |
+| 上下文模式 | `search_assets`、`get_asset`、`search_verified_queries`、`search_experiences` | `context:read` |
+| 上下文模式 | `query_data` | `query:execute` |
+| 整次分析委派 | `start_analysis`、`get_analysis`、`answer_analysis`、`cancel_analysis` | `analysis:run` |
+
+- `ask_metric` 複用頁面問數的編譯器、查詢逾時與行數上限，預設最多回傳 200 行。
+- `query_data` 走分析智能體探索查詢的同一套允許清單、來源與列級權限、遮罩和稽核，資料來源須開啟「允許探索查詢」；單次最多 200 行、60 秒，被拒時回傳原因與修改提示。
+- 委派執行與網頁發起的分析一樣使用模型選擇、預算、配額與限流，費用計入授權使用者，可在「分析」中回看；`get_analysis` 可等待最多 20 秒。
+- 資料外送設定（`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`）關閉時：`ask_metric` 只回傳口徑定義與編譯後的查詢說明；`query_data` 只校驗、不執行；`get_analysis` 只回傳狀態、待確認事項與網頁連結，不回傳報告正文。
+- 升級前簽發的權杖沒有 `context:read`、`query:execute`、`analysis:run`，呼叫新工具會收到權限不足的質詢，用戶端重新授權即可。
 
 ### 初始化 `[bootstrap]`
 

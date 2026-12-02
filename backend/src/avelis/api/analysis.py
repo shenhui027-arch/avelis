@@ -19,6 +19,7 @@ from avelis.analysis import export, live
 from avelis.analysis import service as analysis
 from avelis.analysis.dataset_access import require_dataset_access
 from avelis.analysis.dataset_projection import build_column_roles, dataset_meta
+from avelis.analysis.export import _export_metadata
 from avelis.analysis.rerun import rerun_dataset
 from avelis.api import schemas as S
 from avelis.api.deps import ACCESS_COOKIE, current_user, get_session
@@ -32,11 +33,7 @@ from avelis.models import (
     AnalysisDataset,
     AnalysisRun,
     AnalysisTask,
-    Asset,
-    ColumnVersion,
     Job,
-    Metric,
-    MetricVersion,
     Notification,
     PersonalAccessToken,
     User,
@@ -749,57 +746,6 @@ def dataset_csv(
     )
 
 
-def _export_metadata(session: Session, user: User, meta: dict) -> dict:
-    """只为本次导出补齐名称，沿用数据集保存的版本，不改写历史元数据。"""
-    versions = meta.get("versions") or {}
-    version_ids = list(versions.values()) or meta.get("metric_version_ids") or []
-    metric_codes = meta.get("metric_codes") or list(versions)
-    labels: dict[str, Any] = {"metric_names": [], "dimensions": [], "column_docs": dict(meta.get("column_docs") or {})}
-    can_see = None
-    for version_id in dict.fromkeys(version_ids):
-        version = session.get(MetricVersion, version_id)
-        metric = session.get(Metric, version.metric_id) if version else None
-        if metric is None or (metric_codes and metric.code not in metric_codes):
-            continue
-        if metric.name not in labels["metric_names"]:
-            labels["metric_names"].append(metric.name)
-        for dimension in version.dimensions or []:
-            labels["dimensions"].append(dict(dimension))
-            name, ref = dimension.get("name"), dimension.get("column") or ""
-            if not name or not ref or labels["column_docs"].get(name, {}).get("comment"):
-                continue
-            alias, column = ref.split(".", 1) if "." in ref else ("b", ref)
-            dependency = next(
-                (
-                    d
-                    for d in version.dependency or []
-                    if d.get("role") == "dimension" and d.get("alias") == alias and d.get("column") == column
-                ),
-                None,
-            )
-            if dependency is None:
-                continue
-            asset_id = dependency.get("asset_id")
-            snapshot = (version.asset_versions or {}).get(asset_id) or {}
-            if not snapshot.get("version_id"):
-                continue
-            asset = session.get(Asset, asset_id)
-            if can_see is None:
-                from avelis.governance.column_docs import visible_to
-
-                can_see = visible_to(session, user)
-            if asset is None or not can_see(asset):
-                continue
-            comment = session.scalar(
-                select(ColumnVersion.comment).where(
-                    ColumnVersion.asset_version_id == snapshot["version_id"], ColumnVersion.name == column
-                )
-            )
-            if comment and comment.strip() and comment.strip().lower() != column.lower():
-                labels["column_docs"][name] = {"comment": comment.strip()}
-    return {**meta, "export_labels": labels}
-
-
 @router.get("/analysis/runs/{run_id}/export")
 def export_run(
     run_id: str,
@@ -836,14 +782,7 @@ def export_run(
     if hasattr(session, "commit"):
         session.commit()
     if format in ("md", "pdf", "html"):
-        for dataset in view["datasets"]:
-            if dataset.get("restricted"):
-                continue
-            d = saved[dataset["ref"]]
-            dataset.update(rows=d.rows, meta=_export_metadata(session, user, dataset_meta(session, d)))
-            if "units" not in (d.meta or {}):
-                # 早期运行没有数值列元数据，导出仍使用原来的选轴回退。
-                dataset.pop("column_roles", None)
+        export.attach_dataset_rows(session, user, run, view, saved=saved, metadata_for=_export_metadata)
     if format == "md":
         return Response(
             export.to_markdown(view, audience=resolved_audience, datasets=selected).encode("utf-8"),

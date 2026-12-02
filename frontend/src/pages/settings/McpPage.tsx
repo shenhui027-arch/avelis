@@ -1,16 +1,27 @@
-// MCP 接入（ADR 0019）：外部 AI 工具的连接地址、我授权过的应用；管理员另看全部客户端并可禁用。
+// MCP 接入（ADR 0019、0023）：连接地址、两种开放模式与工具、我授权过的应用；管理员可切换模式、查看全部客户端并禁用。
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import { api, ApiError, apiFetch, unwrap } from "../../api/client";
-import { useAction, useTimeZone } from "../../api/hooks";
-import { Banner, ConfirmDialog, Crumbs, Empty, Hint, Pager, PaneHeader, Pill, QueryState, useMessage } from "../../components/ui";
+import { errorText, useAction, useTimeZone } from "../../api/hooks";
+import { Banner, ConfirmDialog, Crumbs, Empty, Hint, Pager, PaneHeader, Pill, QueryState, Switch, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
 import { SettingsTabs, useRoles } from "../../layout/Shell";
 
 const CLIENT_PAGE = 50;
 const SOURCE_LABEL: Record<string, string> ={ cimd: t("元数据文档"), dynamic: t("动态注册"), pre_registered: t("预登记") };
+type Mode = "context" | "delegation";
+const MODES: { mode: Mode; tone: string; title: string; text: string }[] = [
+  { mode: "context", tone: "tone-catalog", title: t("上下文模式"),
+    text: t("外部工具读取口径、资产、标准查询与业务经验，按口径问数，或在治理校验下执行只读探索查询，由外部工具自己完成分析。") },
+  { mode: "delegation", tone: "tone-ask", title: t("整次分析委派"),
+    text: t("外部工具把整个问题交给 Avelis 分析，跟进进度、回答确认并取回报告；运行与费用记在授权用户名下，可在“分析”中回看。") },
+];
+const SCOPE_LABEL: Record<string, string> = {
+  "metrics:read": t("读口径"), "lineage:read": t("读血缘"), "ask:execute": t("按口径问数"),
+  "context:read": t("读上下文"), "query:execute": t("探索查询"), "analysis:run": t("委派分析"),
+};
 
 export function McpPage() {
   const roles = useRoles();
@@ -42,6 +53,10 @@ export function McpPage() {
       return (await resp.json()) as { resource: string };
     } });
   const endpoint = resource.data?.resource ?? `${window.location.origin}/mcp`;
+  const modes = useQuery({ queryKey: ["mcp-settings"], enabled: !disabled, retry: false,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/mcp/settings", { signal })) });
+  const toggle = useAction((change: Partial<Record<Mode, boolean>>) => unwrap(api.PUT("/api/mcp/settings", { body: change })),
+    ["mcp-settings"]);
 
   return (
     <div className="av-fill">
@@ -52,7 +67,7 @@ export function McpPage() {
       <div className="av-workspace av-mcp">
         <section className="av-pane">
           <PaneHeader title={<>{t("连接地址")} <Hint text={`${t("在支持 MCP 的 AI 工具里添加远程服务器，填入这个地址；首次连接会跳到这里登录并确认授权")}
-${t("外部工具只能读取口径与血缘，或按已发布口径查询数据；不能提交 SQL，也不能修改任何内容。每次调用都记入审计。")}`} /></>}>
+${t("外部工具按授权用户的权限读取上下文、查询数据或委派分析，不能修改口径、资产或经验。每次调用都记入审计。")}`} /></>}>
             {disabled ? <Pill tone="warn">{t("已关闭")}</Pill> : mine.isSuccess ? <Pill tone="ok">{t("已开启")}</Pill> : null}
           </PaneHeader>
           <div className="av-pane__body av-mcp__body">
@@ -67,6 +82,41 @@ ${t("外部工具只能读取口径与血缘，或按已发布口径查询数据
             <Banner message={message} />
           </div>
         </section>
+
+        {disabled ? null : <section className="av-pane">
+          <PaneHeader title={<>{t("开放模式")} <Hint text={t("关闭某个模式后，外部工具看不到也调用不了该模式的工具；已授权的应用不受影响，重新开启后立即恢复")} /></>} />
+          <div className="av-pane__body">
+            <QueryState query={modes} rows={2}>
+              {(data) => <div className="av-mcp__modes">{MODES.map(({ mode, tone, title, text }) => {
+                const on = data.modes[mode];
+                const tools = data.tools.filter((tool) => tool.mode === mode);
+                return <div key={mode} className={`av-mcp__mode ${tone}`} data-on={on || undefined}>
+                  <div className="av-mcp__mode-hd">
+                    <h3>{title}</h3>
+                    {data.can_edit
+                      ? <label className="av-mcp__mode-switch"><span className="av-caption">{on ? t("已开启") : t("已关闭")}</span>
+                        <Switch checked={on} disabled={toggle.isPending} label={t("开启{{title}}", { title })}
+                          onChange={async (value) => {
+                            try {
+                              await toggle.mutateAsync({ [mode]: value });
+                              setMessage({ ok: true, text: value ? t("已开启{{title}}", { title }) : t("已关闭{{title}}", { title }) });
+                            } catch (error) {
+                              setMessage({ ok: false, text: errorText(error) });
+                            }
+                          }} /></label>
+                      : <Pill tone={on ? "ok" : "warn"}>{on ? t("已开启") : t("已关闭")}</Pill>}
+                  </div>
+                  <p className="av-mcp__mode-text">{text}</p>
+                  <ul className="av-mcp__tools">{tools.map((tool) => <li key={tool.name}>
+                    <code className="av-mono">{tool.name}</code>
+                    <span className="av-tag" title={tool.scope}>{SCOPE_LABEL[tool.scope] ?? tool.scope}</span>
+                    {tool.read_only ? null : <span className="av-caption">{t("会发起或改变运行")}</span>}
+                  </li>)}</ul>
+                </div>;
+              })}</div>}
+            </QueryState>
+          </div>
+        </section>}
 
         <section className="av-pane">
           <PaneHeader title={t("我授权的应用")} count={mine.data?.length} />

@@ -33,6 +33,17 @@ TOOL_SCOPES = {
     "ask_metric": "ask:execute",
     "lineage_neighbors": "lineage:read",
     "list_changes": "lineage:read",
+    # ADR 0023 上下文模式
+    "search_assets": "context:read",
+    "get_asset": "context:read",
+    "search_verified_queries": "context:read",
+    "search_experiences": "context:read",
+    "query_data": "query:execute",
+    # ADR 0023 整次分析委派
+    "start_analysis": "analysis:run",
+    "get_analysis": "analysis:run",
+    "answer_analysis": "analysis:run",
+    "cancel_analysis": "analysis:run",
 }
 SCOPES = tuple(dict.fromkeys(TOOL_SCOPES.values()))
 audited_tool_call: ContextVar[tuple[AccessToken, str] | None] = ContextVar("mcp_audited_tool_call", default=None)
@@ -58,6 +69,22 @@ ARGUMENT_NAMES = frozenset(
         "depth",
         "object_type",
         "object_id",
+        # ADR 0023
+        "asset",
+        "sql",
+        "purpose",
+        "max_rows",
+        "question",
+        "confirmation_mode",
+        "provider_id",
+        "model_id",
+        "reasoning_effort",
+        "skills",
+        "run_id",
+        "wait_seconds",
+        "decisions",
+        "answer",
+        "supplement",
     }
 )
 
@@ -130,6 +157,7 @@ def argument_summary(arguments) -> dict:
         "unknown_argument_count": sum(name not in ARGUMENT_NAMES for name in arguments),
         "dimensions_count": len(arguments["dimensions"]) if isinstance(arguments.get("dimensions"), list) else 0,
         "filters_count": len(arguments["filters"]) if isinstance(arguments.get("filters"), list) else 0,
+        "decisions_count": len(arguments["decisions"]) if isinstance(arguments.get("decisions"), list) else 0,
     }
 
 

@@ -859,6 +859,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
             {win?.start ? <span className="av-mono">{win.start} ~ {win.end}{win.compare_start ? t("　对比 {{compare_start}} ~ {{compare_end}}", { compare_start: win.compare_start, compare_end: win.compare_end }) : ""}</span> : null}
             <span>{formatTime(r.created_at, tz)}</span>
             {total > 1 ? <span className="av-turn__no">{t("第 {{turn}} 轮", { turn })}</span> : null}
+            {r.trigger === "mcp" ? <span className="av-tag" title={t("由外部 AI 工具通过 MCP 发起，确认也可以在这里完成")}>{t("来自 MCP")}</span> : null}
           </p>
         </div>
         <div className="av-doc__actions">

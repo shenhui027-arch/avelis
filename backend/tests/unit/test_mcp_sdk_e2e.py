@@ -21,6 +21,7 @@ from sqlalchemy import JSON, MetaData, create_engine, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 
+from avelis.mcp.modes import TOOL_MODES
 from tests.unit.mcp_helpers import make_local_tls, tcp_server
 from tests.unit.oauth_helpers import CounterRedis
 
@@ -234,7 +235,10 @@ async def test_real_sdk_oauth_discover_call_refresh_revoke(
                     assert consent.status_code == 200, consent.text
                     view = consent.json()
                     assert view["client_id"] == authorization["client_id"][0]
-                    assert {item["scope"] for item in view["scopes"]} == set(requested_scope.split())
+                    # SDK 按受保护资源元数据申请全部范围：CIMD 文档只声明了部分范围时收窄到声明的部分，
+                    # 动态注册时 SDK 以同样的全部范围注册，确认页显示全部。
+                    expected_scopes = authorization["scope"][0] if registration == "dcr" else requested_scope
+                    assert {item["scope"] for item in view["scopes"]} == set(expected_scopes.split())
                     assert view["source"] == ("cimd" if registration == "cimd" else "dynamic")
                     assert [domain["id"] for domain in view["domains"]] == [sdk_database.domain_id]
                     approved = await browser.post(consent_path + "/approve", headers=bearer)
@@ -276,13 +280,8 @@ async def test_real_sdk_oauth_discover_call_refresh_revoke(
                         assert "2026-07-28" in discovery.supported_versions
                         assert session.initialize_result is None
                         tools = await session.list_tools()
-                        assert {tool.name for tool in tools.tools} == {
-                            "search_metrics",
-                            "get_metric",
-                            "ask_metric",
-                            "lineage_neighbors",
-                            "list_changes",
-                        }
+                        # 两种模式缺省都开启：工具列表不按令牌范围过滤，缺范围的调用走权限不足质询
+                        assert {tool.name for tool in tools.tools} == set(TOOL_MODES)
                         result = await session.call_tool("search_metrics", {})
                         assert not result.is_error
                         assert all(not item.text.strip() or json.loads(item.text) == [] for item in result.content)
