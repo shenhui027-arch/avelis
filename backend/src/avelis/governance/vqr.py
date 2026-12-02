@@ -279,7 +279,12 @@ def _read_vqr_import_csv(csv_text: str) -> list[dict[str, str] | None]:
     return rows
 
 
+# 同一引擎的不同写法。StarRocks、Doris、TiDB 只是借用 MySQL 的解析规则，函数语义各异，去重时不与 MySQL 合并。
+_SAME_ENGINE = {"postgresql": "postgres", "postgresql+psycopg": "postgres", "sqlserver": "tsql", "mssql": "tsql"}
+
+
 def _vqr_sql_fingerprint(sql_text: str, dialect: str) -> str:
+    """去重指纹 = 引擎 + 按其解析规则规范化的 SQL：同样的文本在不同引擎里可能含义不同（#192 评审）。"""
     name = (dialect or "").strip().lower() or "postgres"
     sql_dialect = _DIALECT_ALIASES.get(name, name)
     try:
@@ -288,7 +293,8 @@ def _vqr_sql_fingerprint(sql_text: str, dialect: str) -> str:
         normalized = tree.sql(dialect=sql_dialect, comments=False)
     except (sqlglot.errors.SqlglotError, ValueError) as exc:
         raise Invalid(f"验证查询 SQL 语法无效：{exc}") from None
-    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+    engine = _SAME_ENGINE.get(name, name)
+    return hashlib.sha256(f"{engine}\n{normalized}".encode()).hexdigest()
 
 
 def import_vqr(
