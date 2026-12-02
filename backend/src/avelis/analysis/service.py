@@ -805,7 +805,7 @@ def resume_run(session: Session, user: User, run_id: str, feedback: dict) -> Ana
             refs=_scope_metric_refs(session, checkpoint),
         )
     checkpoint.pop("pending")
-    checkpoint.update(feedback=feedback, resume_pending=True)
+    checkpoint.update(feedback=feedback, resume_pending=True, resume_kind=pending["kind"])
     checkpoint["candidates"] = [*(checkpoint.get("candidates") or []), *candidates]
     claimed = session.execute(
         update(AnalysisRun)
