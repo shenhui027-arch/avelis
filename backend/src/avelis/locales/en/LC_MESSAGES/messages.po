@@ -2991,3 +2991,15 @@ msgstr "TiDB's tidb_mem_oom_action is LOG: a query that exceeds the memory limit
 
 msgid "无法读取 TiDB 的 tidb_mem_oom_action，问数的内存上限是否会中止查询未知"
 msgstr "Could not read TiDB's tidb_mem_oom_action; whether the Ask memory limit cancels queries is unknown"
+
+msgid "CSV 不能为空"
+msgstr "The CSV must not be empty"
+
+msgid "列数与表头不一致：含逗号的字段需要用双引号括起来"
+msgstr "The number of columns does not match the header: wrap fields that contain commas in double quotes"
+
+msgid "来源不能为空"
+msgstr "The source must not be empty"
+
+msgid "问题不能为空"
+msgstr "The question must not be empty"

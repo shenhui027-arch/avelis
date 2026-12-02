@@ -13,6 +13,7 @@ import {
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
 import { VqrEditorDrawer, VqrReviewDrawer } from "./VqrDrawer";
+import { VqrImportDrawer } from "./VqrImportDrawer";
 
 type VqrStatusFilter = "" | "approved" | "pending_review" | "draft" | "rejected";
 
@@ -35,6 +36,7 @@ export function VerifiedQueries() {
   });
 
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [editing, setEditing] = useState<VerifiedQuery | null>(null);
   const [reviewing, setReviewing] = useState<VerifiedQuery | null>(null);
   const [archiving, setArchiving] = useState<VerifiedQuery | null>(null);
@@ -80,6 +82,11 @@ export function VerifiedQueries() {
       <Icon name="plus" />{t("新建标准查询")}
     </button>
   ) : undefined;
+  const importButton = canCreate ? (
+    <button type="button" className="av-btn av-btn--secondary" onClick={() => setImporting(true)}>
+      {t("批量导入")}
+    </button>
+  ) : null;
 
   return (
     <div className="av-pane__body av-join-root">
@@ -89,7 +96,7 @@ export function VerifiedQueries() {
             <h1>{t("标准查询")}</h1>
             <Hint text={t("经审核的只读 SQL 模板；问数与分析会按问题召回作口径参考，仍经由受治理引擎执行")} />
           </div>
-          <div className="av-actions">{addButton}</div>
+          <div className="av-actions">{importButton}{addButton}</div>
         </div>
 
         <div className="av-vqr-toolbar">
@@ -221,6 +228,16 @@ export function VerifiedQueries() {
               ok: true,
               text: submitted ? t("已保存「{{title}}」并提交审核", { title: saved.title }) : t("已保存草稿「{{title}}」", { title: saved.title }),
             });
+          }}
+        />
+      ) : null}
+
+      {importing ? (
+        <VqrImportDrawer
+          onClose={() => setImporting(false)}
+          onImported={(created) => {
+            setStatusFilter("draft");
+            setMessage({ ok: true, text: t("已导入 {{count}} 条草稿，提交审核后才会被问数与分析引用", { count: created }) });
           }}
         />
       ) : null}

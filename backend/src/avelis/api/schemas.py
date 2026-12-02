@@ -1858,6 +1858,38 @@ class VerifiedQueryCreateIn(BaseModel):
     source_run_id: str | None = Field(default=None, max_length=64)
 
 
+class VerifiedQueryImportIn(BaseModel):
+    domain_id: str = Field(min_length=1, max_length=64)
+    csv_text: str = Field(max_length=2_000_000)
+    dialect: str = Field(default="postgres", min_length=1, max_length=32)
+    datasource_id: str | None = Field(default=None, max_length=64)
+    dry_run: bool = True
+
+
+class VerifiedQueryImportRowOut(Out):
+    index: int
+    status: Literal["would_create", "created", "duplicate", "invalid"]
+    reason: str | None = None
+    vqr_id: str | None = None
+    duplicate_of: str | None = None
+    title: str | None = None
+    question: str | None = None
+
+
+class VerifiedQueryImportSummaryOut(Out):
+    total: int
+    created: int
+    would_create: int
+    duplicate: int
+    invalid: int
+
+
+class VerifiedQueryImportOut(Out):
+    dry_run: bool
+    summary: VerifiedQueryImportSummaryOut
+    rows: list[VerifiedQueryImportRowOut]
+
+
 class VerifiedQueryUpdateIn(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=200, pattern=r"\S")
     question: str | None = Field(default=None, min_length=1, max_length=4000, pattern=r"\S")

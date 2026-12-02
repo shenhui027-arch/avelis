@@ -2996,3 +2996,15 @@ msgstr "TiDB 的 tidb_mem_oom_action 為 LOG：單條查詢超出記憶體上限
 
 msgid "无法读取 TiDB 的 tidb_mem_oom_action，问数的内存上限是否会中止查询未知"
 msgstr "無法讀取 TiDB 的 tidb_mem_oom_action，問數的記憶體上限是否會中止查詢未知"
+
+msgid "CSV 不能为空"
+msgstr "CSV 不能為空"
+
+msgid "列数与表头不一致：含逗号的字段需要用双引号括起来"
+msgstr "欄數與表頭不一致：含逗號的欄位需要用雙引號括起來"
+
+msgid "来源不能为空"
+msgstr "來源不能為空"
+
+msgid "问题不能为空"
+msgstr "問題不能為空"

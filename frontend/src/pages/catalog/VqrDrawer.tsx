@@ -21,7 +21,7 @@ export type VqrPrefill = {
   source_run_id?: string;
 };
 
-const DIALECTS = [
+export const DIALECTS = [
   { value: "postgres", label: "PostgreSQL" },
   { value: "starrocks", label: "StarRocks" },
   { value: "doris", label: "Doris" },

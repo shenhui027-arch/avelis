@@ -1,0 +1,162 @@
+"""v1.3：历史 SQL 批量导入已核验查询库（VQR）草稿。
+
+一个业务域把可信报表背后的“问题 + SQL + 来源”整理成 CSV，批量导入为草稿：逐行给出结果（新建 / 重复 / 非法），
+预览模式不写库，重复导入不重复建草稿；导入只产生草稿，复核与召回沿用现有流程（问数与分析只引用已批准的条目）。
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from fastapi.testclient import TestClient
+
+from avelis.api import governance as governance_api
+from avelis.api.deps import current_user, get_session
+from avelis.governance import vqr
+from avelis.governance.errors import Forbidden, GovernanceError, Invalid
+from avelis.models import AuditEvent, VerifiedQuery
+from tests.unit.test_m3a_vqr_and_experiences import gov_state  # noqa: F401 - pytest 夹具
+
+CSV_TEXT = (
+    "﻿question,sql,source,title,dialect,tags\n"
+    '各门店上月销售额,"SELECT store_id, SUM(amount) AS sales FROM dw.orders GROUP BY store_id",'
+    "月度经营报表 第 3 页,门店销售额,,经营;门店\n"
+    '门店销售额（同一 SQL，写法不同）,"select store_id ,  sum(amount) as sales from dw.orders group by store_id",'
+    "月度经营报表 附录,,,\n"
+    "删除测试,DELETE FROM dw.orders,运维脚本,,,\n"
+    '没有来源的问题,"SELECT COUNT(*) FROM dw.orders",,,,\n'
+    ",SELECT 1,问题为空,,,\n"
+    "按月订单数,\"SELECT DATE_TRUNC('month', created_at) AS m, COUNT(*) FROM dw.orders GROUP BY 1\","
+    "周报 SQL 仓库 q12,,postgres,\n"
+)
+
+
+def _statuses(result):
+    return [(row["index"], row["status"]) for row in result["rows"]]
+
+
+def _vqrs(session):
+    return [row for (cls, _), row in session.store.items() if cls is VerifiedQuery]
+
+
+def test_dry_run_reports_every_row_and_writes_nothing(gov_state):  # noqa: F811
+    s, creator, *_ = gov_state
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dialect="postgres", dry_run=True)
+    assert result["dry_run"] is True
+    assert _statuses(result) == [
+        (1, "would_create"),
+        (2, "duplicate"),
+        (3, "invalid"),
+        (4, "invalid"),
+        (5, "invalid"),
+        (6, "would_create"),
+    ]
+    rows = {row["index"]: row for row in result["rows"]}
+    assert rows[2]["duplicate_of"] == "row 1"  # 同一文件内：规范化后的 SQL 相同
+    assert "禁止" in rows[3]["reason"] or "SELECT" in rows[3]["reason"]
+    assert "来源" in rows[4]["reason"]
+    assert "问题" in rows[5]["reason"]
+    assert rows[1]["title"] == "门店销售额" and rows[6]["title"] == "按月订单数"  # 没写标题时取问题
+    assert result["summary"] == {"total": 6, "created": 0, "would_create": 2, "duplicate": 1, "invalid": 3}
+    assert _vqrs(s) == []
+
+
+def test_commit_creates_drafts_once_and_reimport_is_idempotent(gov_state):  # noqa: F811
+    s, creator, *_ = gov_state
+    first = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=False)
+    assert first["summary"]["created"] == 2 and first["summary"]["would_create"] == 0
+    created = [row for row in first["rows"] if row["status"] == "created"]
+    assert all(row["vqr_id"] for row in created)
+    drafts = _vqrs(s)
+    assert len(drafts) == 2 and {d.status for d in drafts} == {"draft"}
+    store = next(d for d in drafts if d.question == "各门店上月销售额")
+    assert store.created_by == creator.id and store.domain_id == "domain-a"
+    assert "来源：月度经营报表 第 3 页" in (store.notes or "")
+    assert {"经营", "门店", "导入"} <= set(store.tags)
+    imports = [e for (cls, _), e in s.store.items() if cls is AuditEvent and e.action == "vqr.import"]
+    assert len(imports) == 1 and imports[0].detail["created"] == 2
+
+    again = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=False)
+    assert again["summary"]["created"] == 0
+    dup = {row["index"]: row for row in again["rows"] if row["status"] == "duplicate"}
+    assert dup[1]["duplicate_of"] == store.id  # 跨批次：同域内已有的未归档条目
+    assert len(_vqrs(s)) == 2
+
+
+def test_archived_entries_do_not_block_reimport(gov_state):  # noqa: F811
+    s, creator, *_ = gov_state
+    vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=False)
+    for draft in _vqrs(s):
+        draft.status = "archived"
+    again = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=True)
+    assert [row["status"] for row in again["rows"]][:2] == ["would_create", "duplicate"]
+
+
+def test_permissions_match_single_create(gov_state):  # noqa: F811
+    s, creator, reviewer, viewer, outsider = gov_state
+    with pytest.raises(Forbidden):
+        vqr.import_vqr(s, viewer, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=True)  # 只有 analyst 角色
+    with pytest.raises(Forbidden):
+        vqr.import_vqr(s, outsider, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=True)  # 不在该业务域
+
+
+@pytest.mark.parametrize(
+    ("csv_text", "message"),
+    [
+        ("title,source\nx,y\n", "question"),  # 缺必需列
+        ("question,sql,source\n" + "q,SELECT 1,s\n" * 501, "500"),  # 超过行数上限
+        ("", "CSV"),
+    ],
+)
+def test_malformed_files_are_rejected_as_a_whole(gov_state, csv_text, message):  # noqa: F811
+    s, creator, *_ = gov_state
+    with pytest.raises(Invalid) as caught:
+        vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=csv_text, dry_run=True)
+    assert message in str(caught.value)
+
+
+def test_chinese_headers_and_row_dialect_override(gov_state):  # noqa: F811
+    s, creator, *_ = gov_state
+    text = "问题,SQL,来源,方言\n按月订单数,SELECT TOP 5 id FROM dw.orders,BI 报表,tsql\n"
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=text, dialect="postgres", dry_run=False)
+    assert _statuses(result) == [(1, "created")]
+    (draft,) = _vqrs(s)
+    assert draft.dialect == "tsql"
+
+
+def test_import_api(gov_state):  # noqa: F811
+    s, creator, *_ = gov_state
+    app = FastAPI()
+
+    @app.exception_handler(GovernanceError)
+    async def governance_error(_request, exc: GovernanceError):
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.message, **exc.detail})
+
+    app.include_router(governance_api.router)
+    app.dependency_overrides[current_user] = lambda: creator
+    app.dependency_overrides[get_session] = lambda: s
+    with TestClient(app) as client:
+        preview = client.post(
+            "/api/verified-queries/import",
+            json={"domain_id": "domain-a", "csv_text": CSV_TEXT, "dialect": "postgres", "dry_run": True},
+        )
+        assert preview.status_code == 200, preview.text
+        assert preview.json()["summary"]["would_create"] == 2 and _vqrs(s) == []
+        commit = client.post(
+            "/api/verified-queries/import", json={"domain_id": "domain-a", "csv_text": CSV_TEXT, "dry_run": False}
+        )
+        assert commit.status_code == 200 and commit.json()["summary"]["created"] == 2
+        too_big = client.post(
+            "/api/verified-queries/import", json={"domain_id": "domain-a", "csv_text": "x" * 2_000_001, "dry_run": True}
+        )
+        assert too_big.status_code == 422
+
+
+def test_unquoted_commas_make_the_row_invalid_instead_of_guessing(gov_state):  # noqa: F811
+    """字段里有逗号却没加双引号时，列数和表头对不上：整行判为不导入并说明原因，不猜哪些逗号属于哪一列。"""
+    s, creator, *_ = gov_state
+    text = "question,sql,source\n按门店汇总,SELECT store_id, SUM(amount) FROM dw.orders GROUP BY store_id,报表\n"
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=text, dry_run=True)
+    (row,) = result["rows"]
+    assert row["status"] == "invalid" and "引号" in row["reason"]

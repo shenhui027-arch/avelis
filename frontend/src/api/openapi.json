@@ -5050,6 +5050,53 @@
     }
    }
   },
+  "/api/verified-queries/import": {
+   "post": {
+    "tags": [
+     "口径与变更"
+    ],
+    "summary": "Import Verified Queries",
+    "description": "CSV 批量导入为草稿；dry_run 只预览逐行结果，不写库。",
+    "operationId": "import_verified_queries_api_verified_queries_import_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/VerifiedQueryImportIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/VerifiedQueryImportOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
   "/api/verified-queries/{vqr_id}": {
    "get": {
     "tags": [
@@ -26970,6 +27017,191 @@
      "sql_text"
     ],
     "title": "VerifiedQueryCreateIn"
+   },
+   "VerifiedQueryImportIn": {
+    "properties": {
+     "domain_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Domain Id"
+     },
+     "csv_text": {
+      "type": "string",
+      "maxLength": 2000000,
+      "title": "Csv Text"
+     },
+     "dialect": {
+      "type": "string",
+      "maxLength": 32,
+      "minLength": 1,
+      "title": "Dialect",
+      "default": "postgres"
+     },
+     "datasource_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Datasource Id"
+     },
+     "dry_run": {
+      "type": "boolean",
+      "title": "Dry Run",
+      "default": true
+     }
+    },
+    "type": "object",
+    "required": [
+     "domain_id",
+     "csv_text"
+    ],
+    "title": "VerifiedQueryImportIn"
+   },
+   "VerifiedQueryImportOut": {
+    "properties": {
+     "dry_run": {
+      "type": "boolean",
+      "title": "Dry Run"
+     },
+     "summary": {
+      "$ref": "#/components/schemas/VerifiedQueryImportSummaryOut"
+     },
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/VerifiedQueryImportRowOut"
+      },
+      "type": "array",
+      "title": "Rows"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "dry_run",
+     "summary",
+     "rows"
+    ],
+    "title": "VerifiedQueryImportOut"
+   },
+   "VerifiedQueryImportRowOut": {
+    "properties": {
+     "index": {
+      "type": "integer",
+      "title": "Index"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "would_create",
+       "created",
+       "duplicate",
+       "invalid"
+      ],
+      "title": "Status"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     },
+     "vqr_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Vqr Id"
+     },
+     "duplicate_of": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Duplicate Of"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "question": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Question"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "index",
+     "status"
+    ],
+    "title": "VerifiedQueryImportRowOut"
+   },
+   "VerifiedQueryImportSummaryOut": {
+    "properties": {
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "created": {
+      "type": "integer",
+      "title": "Created"
+     },
+     "would_create": {
+      "type": "integer",
+      "title": "Would Create"
+     },
+     "duplicate": {
+      "type": "integer",
+      "title": "Duplicate"
+     },
+     "invalid": {
+      "type": "integer",
+      "title": "Invalid"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "total",
+     "created",
+     "would_create",
+     "duplicate",
+     "invalid"
+    ],
+    "title": "VerifiedQueryImportSummaryOut"
    },
    "VerifiedQueryOut": {
     "properties": {
