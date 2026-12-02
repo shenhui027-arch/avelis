@@ -180,3 +180,20 @@ def test_ref_origins_are_removed_from_every_returned_copy_but_rows_are_kept():
     assert "ref_origins" not in out["steps"][0]["output"]["proposal"]["items"][0]
     assert out["steps"][0]["output"]["rows"] == [{"ref_origins": "列值"}]  # 查询结果行原样保留
     assert data["proposal"]["items"][0]["ref_origins"] == [origin]  # 不改入参（检查点原值仍在）
+
+
+def test_assets_from_vqr_does_not_fall_back_from_an_explicit_catalog():
+    """SQL 写明 Catalog 时只按全名对应；该 Catalog 里没有就跳过，不去匹配别的 Catalog 里同名的表（#194 评审）。"""
+    index = {"catalog_b.dw.sales": "a-b", "dw.sales": "a-b", "dw.items": "a-i"}
+    recalled = [{"id": "v1", "dialect": "trino", "sql_text": "SELECT * FROM catalog_a.dw.sales JOIN dw.items ON 1=1"}]
+    assert evidence.assets_from_vqr(recalled, index.get) == {"a-i": "v1"}
+
+
+def test_metric_version_evidence_links_to_its_metric(monkeypatch):
+    """已发布口径的引用是口径版本：依据带上所属口径编号，前端据此链接到口径页（#194 评审）。"""
+    session, user = _session()
+    monkeypatch.setattr(access, "domain_ids", lambda s, u: {"domain-a"})
+    ref = {"object_type": "metric_version", "object_id": "mv2", "version": 2, "found_by": "published_metric"}
+    (out,) = evidence.describe_refs(session, user, [ref])
+    assert out["visible"] is True and out["metric_id"] == "m1" and out["version"] == 2
+    assert out["label"] == "退货率（return_rate）"

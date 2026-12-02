@@ -57,7 +57,8 @@ def describe_refs(session: Session, user: User, refs: Iterable[Mapping[str, Any]
     资产：access.can_read_asset 为真时 visible=True、label=“库.表”（db_name.name）、datasource=数据源名、
     保留 found_by 与 via；否则（无权或对象不存在）只返回 object_type、object_id、visible=False、label=None、
     datasource=None、found_by、via=[]。口径：所属业务域在 access.domain_ids 内时 label=“名称（编码）”、
-    version 取引用里的版本号；否则同样隐藏。其余键（vqr_id、experience_id…）只在可见时保留。
+    metric_id 为所属口径（口径版本引用据此链接到口径页）、version 取引用里的版本号；否则同样隐藏。
+    其余键（vqr_id、experience_id…）只在可见时保留。
     """
     described = []
     allowed = None
@@ -92,7 +93,7 @@ def describe_refs(session: Session, user: User, refs: Iterable[Mapping[str, Any]
             metric_id = object_id if object_type == "metric" else (version.metric_id if version else None)
             metric = session.get(Metric, metric_id) if metric_id else None
             if metric is not None and metric.domain_id in allowed:
-                item.update(visible=True, label=f"{metric.name}（{metric.code}）")
+                item.update(visible=True, label=f"{metric.name}（{metric.code}）", metric_id=metric.id)
                 if version is not None:
                     item["version"] = version.version_no
         elif object_type == "experience" and access.can_see_object(session, user, object_type, object_id, allowed):
@@ -113,7 +114,7 @@ def assets_from_vqr(recalled: Iterable[Mapping[str, Any]], resolve: Callable[[st
     """召回的标准查询 → {资产 id: VQR 编号}。
 
     recalled 是 recall_vqr 的结果（含 id、sql_text、dialect）；解析每条 SQL 引用的表（不含 CTE 名），
-    把“库.表”（有 Catalog 时也试“Catalog.库.表”）交给 resolve 换成资产 id，resolve 返回 None 的跳过；
+    把“库.表”（写明 Catalog 时只用“Catalog.库.表”）交给 resolve 换成资产 id，resolve 返回 None 的跳过；
     同一资产被多条命中时取先出现的那条。解析失败的条目跳过，不抛异常。
     """
     assets: dict[str, str] = {}
@@ -131,10 +132,9 @@ def assets_from_vqr(recalled: Iterable[Mapping[str, Any]], resolve: Callable[[st
             # CTE 引用没有库名前缀，无法确定库的实体表同样跳过。
             if not table.db or not isinstance(table.this, exp.Identifier):
                 continue
+            # 写明 Catalog 的只按全名对应，找不到就跳过，不退回“库.表”去匹配别的 Catalog 里的同名表。
             name = f"{table.db}.{table.name}"
-            asset_id = resolve(f"{table.catalog}.{name}") if table.catalog else None
-            if asset_id is None:
-                asset_id = resolve(name)
+            asset_id = resolve(f"{table.catalog}.{name}" if table.catalog else name)
             if asset_id is not None:
                 assets.setdefault(asset_id, query_id)
     return assets

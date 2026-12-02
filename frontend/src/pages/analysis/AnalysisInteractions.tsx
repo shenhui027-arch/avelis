@@ -20,6 +20,8 @@ type ViaReason = string | { type?: string; columns?: { from?: string; to?: strin
 type Evidence = Ref & {
   visible: boolean; label: string | null; datasource: string | null; found_by: string; via: ViaReason[];
   vqr_id?: string | null; experience_id?: string | null; experience_version?: number | null;
+  /** 口径或口径版本所属的口径，用于链接到口径页 */
+  metric_id?: string | null;
 };
 export type ProposalItem = { id: string; kind: string; content: string; source: string; refs?: Ref[];
   experience_id?: string | null; experience_version?: number | null; evidence?: Evidence[] };
@@ -77,8 +79,16 @@ function viaText(v: ViaReason): string {
 function evidenceLink(e: Evidence): string | null {
   if (!e.visible) return null;
   if (e.object_type === "asset") return `/catalog/assets/${e.object_id}`;
-  if (e.object_type === "metric") return `/catalog/metrics/${e.object_id}`;
+  if (isMetric(e)) {
+    const metricId = e.metric_id ?? (e.object_type === "metric" ? e.object_id : null);
+    return metricId ? `/catalog/metrics/${metricId}` : null;
+  }
   return null;
+}
+
+/** 已发布口径的引用是口径版本（metric_version），与口径同样按口径展示 */
+function isMetric(e: Ref): boolean {
+  return e.object_type === "metric" || e.object_type === "metric_version";
 }
 
 /** 一个提议项的依据：引用了哪些对象、在哪个数据源、是怎么找到的；无权查看的只说明有一项无权查看。 */
@@ -95,7 +105,7 @@ function EvidenceDrawer({ item, onClose }: { item: ProposalItem; onClose: () => 
             return (
               <li key={`${e.object_type}:${e.object_id}:${i}`} className="av-evidence__row">
                 <div className="av-evidence__name">
-                  <Pill tone="">{e.object_type === "metric" ? t("口径") : t("表")}</Pill>
+                  <Pill tone="">{isMetric(e) ? t("口径") : t("表")}</Pill>
                   {link ? <Link to={link} className="av-mono">{name}</Link> : <span className="av-mono">{name}</span>}
                   {e.version ? <span className="av-caption">{t("版本 {{n}}", { n: e.version })}</span> : null}
                 </div>
