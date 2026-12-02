@@ -2,19 +2,24 @@
 
 from __future__ import annotations
 
+import csv
+import hashlib
 import json
 from collections.abc import Iterable
+from io import StringIO
 from typing import Any
 
 import sqlglot
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlglot import exp
+from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from avelis import audit
 from avelis.db import new_id, utcnow
 from avelis.governance import access
 from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
+from avelis.i18n import translate
 from avelis.models import AnalysisRun, Answer, AuditEvent, Datasource, Domain, VerifiedQuery
 from avelis.retrieval_hybrid import SearchDocument, hybrid_rank
 from avelis.sql_guard import banned_constructs
@@ -241,6 +246,192 @@ def create_vqr(
     session.flush()
     audit.record(session, actor, "vqr.create", "verified_query", vq.id, domain_id=domain_id, title=vq.title)
     return vqr_view(vq)
+
+
+IMPORT_MAX_ROWS = 500
+IMPORT_TAG = "导入"
+
+
+def _read_vqr_import_csv(csv_text: str) -> list[dict[str, str] | None]:
+    aliases = {"问题": "question", "来源": "source", "标题": "title", "方言": "dialect", "标签": "tags"}
+    text = csv_text.lstrip("\ufeff")
+    if not text.strip():
+        raise Invalid("CSV 不能为空")
+    reader = csv.reader(StringIO(text, newline=""), strict=True)
+    try:
+        names = [name.strip().lower() for name in next((row for row in reader if row), [])]
+        headers = [aliases.get(name, name) for name in names]
+        missing = [name for name in ("question", "sql", "source") if name not in headers]
+        if missing:
+            raise Invalid(f"CSV 缺少必需列：{', '.join(missing)}")
+        rows: list[dict[str, str] | None] = []
+        for cells in reader:
+            if not cells:
+                continue
+            if len(rows) == IMPORT_MAX_ROWS:
+                raise Invalid(f"CSV 数据行不能超过 {IMPORT_MAX_ROWS} 行")
+            if len(cells) != len(headers):
+                rows.append(None)
+            else:
+                rows.append(dict(zip(headers, (cell.strip() for cell in cells))))
+    except csv.Error as exc:
+        raise Invalid(f"CSV 格式无效：{exc}") from None
+    return rows
+
+
+def _vqr_sql_fingerprint(sql_text: str, dialect: str) -> str:
+    name = (dialect or "").strip().lower() or "postgres"
+    sql_dialect = _DIALECT_ALIASES.get(name, name)
+    try:
+        tree = sqlglot.parse_one(sql_text, read=sql_dialect)
+        tree = normalize_identifiers(tree, dialect=sql_dialect)
+        normalized = tree.sql(dialect=sql_dialect, comments=False)
+    except (sqlglot.errors.SqlglotError, ValueError) as exc:
+        raise Invalid(f"验证查询 SQL 语法无效：{exc}") from None
+    return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
+
+
+def import_vqr(
+    session: Session,
+    actor,
+    *,
+    domain_id: str,
+    csv_text: str,
+    dialect: str = "postgres",
+    datasource_id: str | None = None,
+    dry_run: bool = True,
+) -> dict[str, Any]:
+    """把“问题 + SQL + 来源”的 CSV 批量导入为该业务域的 VQR 草稿（v1.3 冷启动）。
+
+    - 表头不分大小写，中英文均可：question/问题、sql/SQL、source/来源（必需）；
+      title/标题、dialect/方言、tags/标签（可选，标签用分号分隔）。去掉 BOM；
+      空文件、缺必需列、数据行超过 IMPORT_MAX_ROWS 时整份拒绝（Invalid）。
+    - 权限与单条创建相同（create_vqr 的角色、业务域维护权限与数据源存在性检查），在逐行处理之前检查。
+      正式导入在查重前锁住业务域，预览不加锁。
+    - 逐行结果（index 为从 1 开始的数据行号）：
+      * invalid：列数与表头不一致、必填字段为空、问题/SQL/标签/生成的备注超过编辑器上限，或 validate_vqr_sql 不通过；
+        reason 按当前请求语言翻译 Invalid 的文案。
+      * duplicate：规范化 SQL 与本文件更早的有效行相同（duplicate_of="row N"），或与同域内未归档的已有 VQR 相同
+        （duplicate_of=该 VQR 的 id）。按该行方言解析并规范化标识符，重新生成去注释的 SQL 后取哈希；
+        解析失败的行已在 invalid 里处理。
+      * would_create（dry_run）/ created（写库，带 vqr_id）。
+    - 写库时每个有效行按 create_vqr 的字段建草稿：title 缺省取问题（截断到 200 字），dialect 缺省取参数，notes 写
+      “来源：<source>”，tags 为行内标签加 IMPORT_TAG（去重、保序）；整批记一条审计 vqr.import（domain_id、total、
+      created、duplicate、invalid）。dry_run 不写库、不记审计。
+    - 返回 {"dry_run", "summary": {total, created, would_create, duplicate, invalid}, "rows": [{index, status, reason,
+      vqr_id, duplicate_of, title, question}]}。
+    """
+    access.require_role(session, actor, "steward", "reviewer")
+    if session.get(Domain, domain_id) is None:
+        raise NotFound("业务域不存在")
+    if not _can_manage_domain_vqr(session, actor, domain_id):
+        raise Forbidden("需要该业务域的维护或管理权限")
+    if datasource_id and session.get(Datasource, datasource_id) is None:
+        raise Invalid("引用数据源不存在")
+
+    csv_rows = _read_vqr_import_csv(csv_text)
+    if not dry_run and session.get(Domain, domain_id, with_for_update=True) is None:
+        raise NotFound("业务域不存在")
+
+    existing: dict[str, str] = {}
+    stmt = select(VerifiedQuery).where(VerifiedQuery.domain_id == domain_id).order_by(VerifiedQuery.id)
+    for vq in session.scalars(stmt):
+        if vq.status == "archived":
+            continue
+        try:
+            fingerprint = _vqr_sql_fingerprint(vq.sql_text, vq.dialect)
+        except Invalid:
+            continue
+        existing.setdefault(fingerprint, vq.id)
+
+    first_rows: dict[str, str] = {}
+    summary = {"total": len(csv_rows), "created": 0, "would_create": 0, "duplicate": 0, "invalid": 0}
+    rows: list[dict[str, Any]] = []
+    for index, csv_row in enumerate(csv_rows, 1):
+        fields = csv_row or {}
+        question = fields.get("question", "")
+        title = (fields.get("title") or question)[:200]
+        source = fields.get("source", "")
+        row_dialect = (fields.get("dialect") or dialect or "postgres").strip().lower() or "postgres"
+        result: dict[str, Any] = {
+            "index": index,
+            "status": "invalid",
+            "reason": None,
+            "vqr_id": None,
+            "duplicate_of": None,
+            "title": title or None,
+            "question": question or None,
+        }
+        try:
+            if csv_row is None:
+                raise Invalid("列数与表头不一致：含逗号的字段需要用双引号括起来")
+            if not question:
+                raise Invalid("问题不能为空")
+            if len(question) > 4000:
+                raise Invalid("问题不能超过 4000 字")
+            if not source:
+                raise Invalid("来源不能为空")
+            notes = f"来源：{source}"
+            if len(notes) > 2000:
+                raise Invalid("来源过长：生成的备注不能超过 2000 字")
+            sql_text = fields.get("sql", "")
+            if len(sql_text) > 20000:
+                raise Invalid("SQL 不能超过 20000 字")
+            row_tags = [tag.strip() for tag in fields.get("tags", "").split(";") if tag.strip()]
+            tags = list(dict.fromkeys([*row_tags, IMPORT_TAG]))
+            if len(tags) > 20:
+                raise Invalid("标签不能超过 20 个（含自动添加的“导入”标签）")
+            sql_text = validate_vqr_sql(sql_text, row_dialect)
+            fingerprint = _vqr_sql_fingerprint(sql_text, row_dialect)
+        except Invalid as exc:
+            result["reason"] = translate(exc.message)
+        else:
+            duplicate_of = first_rows.get(fingerprint) or existing.get(fingerprint)
+            first_rows.setdefault(fingerprint, f"row {index}")
+            if duplicate_of is not None:
+                result.update(status="duplicate", duplicate_of=duplicate_of)
+            elif dry_run:
+                result["status"] = "would_create"
+            else:
+                now = utcnow()
+                vq = VerifiedQuery(
+                    id=new_id(),
+                    domain_id=domain_id,
+                    title=title,
+                    question=question,
+                    question_variants=[],
+                    sql_text=sql_text,
+                    dialect=row_dialect,
+                    datasource_id=datasource_id,
+                    metric_codes=[],
+                    tags=tags,
+                    notes=notes,
+                    source_answer_id=None,
+                    source_run_id=None,
+                    status="draft",
+                    created_by=actor.id,
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(vq)
+                result.update(status="created", vqr_id=vq.id)
+        summary[result["status"]] += 1
+        rows.append(result)
+
+    if not dry_run:
+        audit.record(
+            session,
+            actor,
+            "vqr.import",
+            "domain",
+            domain_id,
+            total=summary["total"],
+            created=summary["created"],
+            duplicate=summary["duplicate"],
+            invalid=summary["invalid"],
+        )
+        session.flush()
+    return {"dry_run": dry_run, "summary": summary, "rows": rows}
 
 
 def update_vqr(session: Session, actor, vqr_id: str, **fields: Any) -> dict[str, Any]:

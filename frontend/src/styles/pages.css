@@ -1366,6 +1366,10 @@ button.av-runlog__toggle:hover .av-runlog__title { color: var(--accent-text); }
 .av-vqr-card__question { margin: 0; color: var(--text-secondary); font: var(--type-body-compact); }
 .av-vqr-card__note { margin: 0; color: var(--text-tertiary); }
 .av-vqr-form, .av-vqr-review { display: flex; flex-direction: column; gap: var(--space-4); }
+.av-vqr-import__intro { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
+.av-vqr-import__intro .av-caption { margin: 0; }
+.av-vqr-import__result { display: flex; flex-direction: column; gap: var(--space-3); }
+.av-vqr-import__summary { flex-wrap: wrap; align-items: center; }
 .av-vqr-review__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .av-vqr-tags { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .av-vqr-review__sql { display: flex; flex-direction: column; gap: var(--space-2); }
