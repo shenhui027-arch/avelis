@@ -688,6 +688,20 @@ def create_verified_query(
     return result
 
 
+@router.post("/verified-queries/import", response_model=S.VerifiedQueryImportOut)
+def import_verified_queries(
+    body: S.VerifiedQueryImportIn, user: User = Depends(current_user), session: Session = Depends(get_session)
+) -> dict:
+    """CSV 批量导入为草稿；dry_run 只预览逐行结果，不写库。"""
+    result = vqr.import_vqr(session, user, **body.model_dump())
+    if body.dry_run:
+        if hasattr(session, "rollback"):
+            session.rollback()
+    else:
+        session.commit()
+    return result
+
+
 @router.get("/verified-queries/{vqr_id}", response_model=S.VerifiedQueryOut)
 def get_verified_query(
     vqr_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)

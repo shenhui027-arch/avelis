@@ -1496,6 +1496,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/verified-queries/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Verified Queries
+         * @description CSV 批量导入为草稿；dry_run 只预览逐行结果，不写库。
+         */
+        post: operations["import_verified_queries_api_verified_queries_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/verified-queries/{vqr_id}": {
         parameters: {
             query?: never;
@@ -8400,6 +8420,72 @@ export interface components {
             /** Source Run Id */
             source_run_id?: string | null;
         };
+        /** VerifiedQueryImportIn */
+        VerifiedQueryImportIn: {
+            /** Domain Id */
+            domain_id: string;
+            /** Csv Text */
+            csv_text: string;
+            /**
+             * Dialect
+             * @default postgres
+             */
+            dialect?: string;
+            /** Datasource Id */
+            datasource_id?: string | null;
+            /**
+             * Dry Run
+             * @default true
+             */
+            dry_run?: boolean;
+        };
+        /** VerifiedQueryImportOut */
+        VerifiedQueryImportOut: {
+            /** Dry Run */
+            dry_run: boolean;
+            summary: components["schemas"]["VerifiedQueryImportSummaryOut"];
+            /** Rows */
+            rows: components["schemas"]["VerifiedQueryImportRowOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** VerifiedQueryImportRowOut */
+        VerifiedQueryImportRowOut: {
+            /** Index */
+            index: number;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "would_create" | "created" | "duplicate" | "invalid";
+            /** Reason */
+            reason?: string | null;
+            /** Vqr Id */
+            vqr_id?: string | null;
+            /** Duplicate Of */
+            duplicate_of?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Question */
+            question?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** VerifiedQueryImportSummaryOut */
+        VerifiedQueryImportSummaryOut: {
+            /** Total */
+            total: number;
+            /** Created */
+            created: number;
+            /** Would Create */
+            would_create: number;
+            /** Duplicate */
+            duplicate: number;
+            /** Invalid */
+            invalid: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** VerifiedQueryOut */
         VerifiedQueryOut: {
             /** Id */
@@ -11624,6 +11710,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["VerifiedQueryOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_verified_queries_api_verified_queries_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifiedQueryImportIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifiedQueryImportOut"];
                 };
             };
             /** @description Validation Error */
