@@ -117,7 +117,7 @@ test.describe("M3A Ask Flywheel, Domain Experiences & VQR Flows", () => {
     // 2. Thumbs up & Thumbs down with optional reason bar + Esc close
     await firstCard.getByRole("button", { name: "有帮助" }).click();
     await expect(firstCard.getByRole("button", { name: "有帮助" })).toHaveAttribute("aria-pressed", "true");
-    expect(feedbackBodies[0]).toEqual({ rating: "up", note: null });
+    await expect.poll(() => feedbackBodies[0]).toEqual({ rating: "up", note: null });
 
     await firstCard.getByRole("button", { name: "待改进" }).click();
     const reasonRegion = firstCard.getByRole("region", { name: "反馈说明" });
@@ -131,7 +131,8 @@ test.describe("M3A Ask Flywheel, Domain Experiences & VQR Flows", () => {
     await firstCard.getByLabel("说明哪里不准确或缺少什么").fill("口径时间范围有偏差");
     await firstCard.getByRole("button", { name: "提交说明" }).click();
     await expect(firstCard.getByRole("region", { name: "反馈说明" })).toBeHidden();
-    expect(feedbackBodies.at(-1)).toEqual({ rating: "down", note: "口径时间范围有偏差" });
+    // 说明框提交后立即收起，请求体由路由回调异步记录，需等它到达再断言。
+    await expect.poll(() => feedbackBodies.at(-1)).toEqual({ rating: "down", note: "口径时间范围有偏差" });
 
     // 3. Thread compaction button + collapsible summary banner
     await page.getByRole("button", { name: "压缩上下文" }).click();
