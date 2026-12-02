@@ -46,7 +46,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from avelis import charts, modelcfg, usage
-from avelis.analysis import conversation_context, investigation, live
+from avelis.analysis import conversation_context, evidence, investigation, live, retrieval
 from avelis.analysis.tools import CONCURRENT_READ_ONLY_TOOLS, AnalysisToolbox, ChartArgs, Scope, SkillScope
 from avelis.analysis.verify import ground_report
 from avelis.ask import service
@@ -264,6 +264,7 @@ PROPOSAL_PROMPT = """读本次范围和系统预检的上下文包，只调用�
 列出准备使用的资产（asset）、关联键（join，content 中写出两端资产与列）和待检验假设（hypothesis）。
 每项 content 不超过 80 个字，refs 只用输入提供的引用。asset 项的 content 照抄 precheck_meta 中的完整 table 名；
 其余项的表名用“库.表”短名，关联写成“表A.列 = 表B.列”。content 不写数字结论，数字只出现在报告里，并且按引用渲染。
+discovered_refs 是参考表或已核验查询中的候选表，asset 项可照抄其中的 table，refs 可使用对应的 ref。
 join 项尽量同时填写 join 结构：left_asset、right_asset 用 catalog.db.name 全名，left_columns、right_columns
 为按等值条件一一对应的非空列名列表，两侧数量一致；只用上下文中已有的资产和列，不确定时保留文字。
 使用给定个人经验时，填写对应的 experience_id 与 experience_version，系统按该版本取内容与引用。
@@ -1736,6 +1737,34 @@ def _upstream_refs(toolbox: AnalysisToolbox, scope: Scope | None) -> list[dict]:
     return refs
 
 
+def _proposal_discovery(toolbox: AnalysisToolbox, closure_ids: set[str]) -> tuple[list[dict], dict, dict[str, str]]:
+    reference_asset_ids = getattr(toolbox, "precheck_reference_asset_ids", None) or {}
+    reference_via = {table["table"]: table.get("via") or [] for table in getattr(toolbox, "precheck_refs", None) or []}
+    reference_tables = {asset_id: reference_via.get(name, []) for name, asset_id in reference_asset_ids.items()}
+    vqr_asset_ids = evidence.assets_from_vqr(toolbox.vqr_refs or [], toolbox._visible_asset_id)
+    discovered = []
+    for asset_id in dict.fromkeys([*reference_tables, *vqr_asset_ids]):
+        if asset_id in closure_ids:
+            continue
+        asset = toolbox.session.get(Asset, asset_id)
+        if (
+            asset is None
+            or asset.status != "active"
+            or not access.can_read_asset(toolbox.session, toolbox.user, asset, toolbox._allowed)
+        ):
+            reference_tables.pop(asset_id, None)
+            vqr_asset_ids.pop(asset_id, None)
+            continue
+        discovered.append(
+            {
+                "table": retrieval.qualified(asset),
+                "ref": toolbox._asset_ref(asset),
+                "found_by": "reference_table" if asset_id in reference_tables else "vqr",
+            }
+        )
+    return discovered, reference_tables, vqr_asset_ids
+
+
 def propose(state: AnalysisState, config) -> dict[str, Any]:
     """提议只请求一次结构化输出；在独立节点暂停，因此恢复不会再次取数或再次请求提议。"""
     toolbox, model = _ctx(config)
@@ -1760,6 +1789,8 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
     toolbox.recall_experiences(state["question"], scope)
     toolbox.recall_vqr(state["question"], scope)
     refs = _upstream_refs(toolbox, scope)
+    closure_ids = {ref["object_id"] for ref in refs if ref.get("object_type") == "asset" and ref.get("object_id")}
+    discovered_refs, reference_tables, vqr_asset_ids = _proposal_discovery(toolbox, closure_ids)
     proposal, problem = None, None
     tool = StructuredTool.from_function(
         lambda **kw: "",
@@ -1776,7 +1807,8 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
                         "question": state["question"],
                         "scope": state.get("scope"),
                         "upstream_refs": refs,
-                        "context_pack": toolbox.context_pack(),
+                        "discovered_refs": discovered_refs,
+                        "context_pack": toolbox.record_context_pack(),
                         "inherited": inherited,
                     },
                     ensure_ascii=False,
@@ -1815,15 +1847,25 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
             ]
         }
     known_experiences = {(e["id"], e["version"]): e for e in toolbox.experiences}
-    supplied_refs = {json.dumps(r, sort_keys=True) for r in refs} | {
-        json.dumps(r, sort_keys=True) for e in toolbox.experiences for r in e["refs"]
-    }
+    supplied_refs = (
+        {json.dumps(r, sort_keys=True) for r in refs}
+        | {json.dumps(entry["ref"], sort_keys=True) for entry in discovered_refs}
+        | {json.dumps(r, sort_keys=True) for e in toolbox.experiences for r in e["refs"]}
+    )
     assets = {table["table"]: table.get("refs") or [] for table in getattr(toolbox, "precheck_meta", None) or []}
+    for entry in discovered_refs:
+        assets.setdefault(entry["table"], [entry["ref"]])
+    experience_asset_ids: dict[str, tuple[str, int]] = {}
+    for experience in toolbox.experiences:
+        for ref in experience["refs"]:
+            if ref.get("object_type") == "asset" and ref.get("object_id"):
+                experience_asset_ids.setdefault(ref["object_id"], (experience["id"], experience["version"]))
     inherited_content = {" ".join(item["content"].split()).casefold() for item in inherited.get("items") or []}
     items, seen = [], set()
     for item in proposal["items"]:
         validate_proposal_join(toolbox.session, toolbox.user, item)
         if item["kind"] == "asset" and item["content"] in assets:
+            # source 沿用已有提议契约，具体发现路径由引用的 found_by 表达。
             item["source"], item["refs"] = "upstream", assets[item["content"]]
         elif experience := known_experiences.get((item["experience_id"], item["experience_version"])):
             item["source"], item["content"], item["refs"] = "experience", experience["content"], experience["refs"]
@@ -1831,6 +1873,17 @@ def propose(state: AnalysisState, config) -> dict[str, Any]:
             item["source"] = "inferred"
             item["refs"] = [r for r in item["refs"] if json.dumps(r, sort_keys=True) in supplied_refs]
             item["experience_id"], item["experience_version"] = None, None
+        annotated_refs = evidence.annotate_found_by(
+            item["refs"],
+            closure_ids=closure_ids,
+            reference_tables=reference_tables,
+            vqr_asset_ids=vqr_asset_ids,
+            experience_asset_ids=experience_asset_ids,
+        )
+        item["ref_origins"] = [
+            {key: value for key, value in ref.items() if key not in ("object_type", "object_id", "version")}
+            for ref in annotated_refs
+        ]
         content = " ".join(item["content"].split()).casefold()
         key = (
             ("experience", item["experience_id"], item["experience_version"])
@@ -1943,7 +1996,7 @@ def reason(state: AnalysisState, config) -> dict[str, Any]:
         f"用户问题：{state['question']}",
         "系统理解出的范围（scope）："
         + (json.dumps(scope, ensure_ascii=False) if scope else "没有确定，请自己检索口径"),
-        "系统预检的上下文包：\n" + toolbox.context_pack(),
+        "系统预检的上下文包：\n" + toolbox.record_context_pack(),
     ]
     lines.append(
         "假设提议与来源（未确认的推断不能写成已证实结论）："

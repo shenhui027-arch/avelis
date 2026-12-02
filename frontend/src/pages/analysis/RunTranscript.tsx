@@ -78,6 +78,14 @@ function describe(s: Step): { icon: string; title: string; detail?: string; code
       return { icon: "fit", title: o.reason === "manual" ? t("按你的要求压缩了上下文") : t("上下文接近上限，已自动压缩"),
         detail: t("{{v1}} → {{v2}} · 早期 {{v3}} 条过程换成数据集清单与步骤摘要", { v1: kt(o.before_tokens), v2: kt(o.after_tokens), v3: o.summarized_messages ?? "?" }) };
     }
+    case "context_pack": {
+      const included = (o.included as PackItem[] | undefined) ?? [];
+      const omitted = (o.omitted as PackItem[] | undefined) ?? [];
+      return { icon: "fit", title: t("装配上下文"),
+        detail: omitted.length
+          ? t("放入 {{count}} 项，放不下 {{omitted}} 项", { count: included.length, omitted: omitted.length })
+          : t("放入 {{count}} 项", { count: included.length }) };
+    }
     case "submit_report": return { icon: "check", title: t("提交报告"),
       detail: typeof a.title === "string" ? a.title : undefined };
     case "model": {
@@ -100,6 +108,49 @@ const TOOL_NAME: Record<string, string> = { query_metric: t("受治理查询"), 
 
 type Live = Schemas["AnalysisLiveOut"];
 type Dataset = NonNullable<Run["datasets"]>[number];
+/** 上下文装配步骤（context_pack）里的一项：只有编号、名称与长度，没有正文 */
+type PackItem = { kind: string; ref: string; label: string; chars: number };
+
+const PACK_KIND: Record<string, string> = {
+  metric: t("口径"), experience: t("经验"), vqr: t("标准查询"), dataset: t("数据集"), distribution: t("分布特征"),
+  source_table: t("来源表"), reference_table: t("参考表"), domain_assets: t("同域资产"), notes: t("预检说明"),
+};
+
+function PackList({ label, items }: { label: string; items: PackItem[] }) {
+  if (!items.length) return null;
+  return (
+    <div className="av-runlog__pack">
+      <span className="av-caption">{label}</span>
+      <ul>
+        {items.map((item, i) => (
+          <li key={`${item.kind}:${item.ref}:${i}`}>
+            <span className="av-tag">{PACK_KIND[item.kind] ?? item.kind}</span>
+            <span className="av-mono">{item.ref}</span>
+            {item.label && item.label !== item.ref ? <span className="av-caption">{item.label}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PackBody({ o }: { o: Record<string, unknown> }) {
+  const included = (o.included as PackItem[] | undefined) ?? [];
+  const omitted = (o.omitted as PackItem[] | undefined) ?? [];
+  const cand = (o.candidates ?? {}) as { reference_tables?: { found?: number; kept?: number }; experiences?: number; vqr?: number };
+  const refs = cand.reference_tables;
+  return <>
+    <div className="av-runlog__desc">
+      {join(
+        refs ? t("参考表：找到 {{found}} 张，保留 {{kept}} 张", { found: refs.found ?? 0, kept: refs.kept ?? 0 }) : "",
+        cand.experiences !== undefined ? t("经验 {{count}} 条", { count: cand.experiences }) : "",
+        cand.vqr !== undefined ? t("标准查询 {{count}} 条", { count: cand.vqr }) : "",
+      )}
+    </div>
+    <PackList label={t("已放入上下文")} items={included} />
+    <PackList label={t("放不下，需要时由工具读取")} items={omitted} />
+  </>;
+}
 
 const reducedMotion = () => typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 const secs = (ms: unknown) => (Number(ms ?? 0) / 1000).toFixed(1);
@@ -220,7 +271,14 @@ function StepRow({ s, runId, datasets }: { s: Step; runId: string; datasets: Dat
     return <Item mark={bad ? "bad" : s.status === "skipped" ? "skip" : "think"} title={thinking ? t("已思考") : t("推理")}
       detail={firstLine(thinking) || firstLine(text) || d.detail} time={time} body={body} />;
   }
+  if (s.tool === "context_pack") {
+    return <Item mark={bad ? "bad" : "ok"} title={d.title} detail={d.detail} time={time} body={<><PackBody o={o} />{error}</>} />;
+  }
   const dataset = s.dataset ? datasets.find((x) => x.ref === s.dataset) : undefined;
+  // 折叠行就能看到返回了多少行；没有数据集记录时不显示行数
+  const rowsNote = dataset
+    ? join(t("{{ref}} · {{count}} 行", { ref: dataset.ref, count: dataset.row_count }), dataset.truncated ? t("已截断") : "")
+    : "";
   const result: [string, string][] = dataset
     ? [[t("数据集"), `${dataset.ref} · ${dataset.title}`], [t("行数"), String(dataset.row_count)]]
     : fields(o, ["error", "message", "dataset"]);
@@ -232,7 +290,8 @@ function StepRow({ s, runId, datasets }: { s: Step; runId: string; datasets: Dat
     <Fields label={t("结果")} rows={result} />
     {error}
   </>;
-  return <Item mark={bad ? "bad" : s.status === "skipped" ? "skip" : "ok"} title={d.title} detail={d.detail ?? s.reason ?? undefined}
+  return <Item mark={bad ? "bad" : s.status === "skipped" ? "skip" : "ok"} title={d.title}
+    detail={join(d.detail ?? s.reason ?? "", rowsNote) || undefined}
     time={time} body={body} extra={s.dataset ? <EvidenceLink runId={runId} refId={s.dataset} /> : null} />;
 }
 

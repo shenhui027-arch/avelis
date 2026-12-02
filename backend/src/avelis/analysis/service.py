@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session
 
 from avelis import audit, modelcfg, usage
 from avelis.analysis import agent as analysis_agent
-from avelis.analysis import live
+from avelis.analysis import evidence, live
 from avelis.analysis.tools import AnalysisToolbox, Budget, PermissionLost
 from avelis.ask import service as ask_service
 from avelis.ask.intent import business_today
@@ -1328,6 +1328,19 @@ def schedule_due() -> list[str]:
     return queued
 
 
+def _without_ref_origins(value: Any) -> Any:
+    """从对外副本移除内部来源字段，包括步骤和报告里嵌套的提议项。查询结果行原样保留（列名可能恰好同名，也避免逐行复制）。"""
+    if isinstance(value, dict):
+        return {
+            key: item if key == "rows" else _without_ref_origins(item)
+            for key, item in value.items()
+            if key != "ref_origins"
+        }
+    if isinstance(value, list):
+        return [_without_ref_origins(item) for item in value]
+    return value
+
+
 def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: User | None = None) -> dict[str, Any]:
     from avelis.analysis.dataset_access import can_read_dataset
     from avelis.analysis.dataset_projection import (
@@ -1394,7 +1407,34 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         session, user, run.report or {}
     )
     candidates_restricted |= report_candidates_restricted
-    data["pending"] = checkpoint.get("pending")
+    pending = checkpoint.get("pending")
+    # 只有待确认的提议项带依据；澄清等其他待办的 items 是候选取值，原样返回。
+    if user is not None and isinstance(pending, dict) and pending.get("kind") == "assumptions":
+        items = pending.get("items")
+        if items is None:
+            items = (checkpoint.get("proposal") or {}).get("items")
+        if isinstance(items, list):
+            projected_items = []
+            for item in items:
+                projected = dict(item)
+                refs = projected.get("refs") or []
+                origins = projected.pop("ref_origins", None)
+                if not isinstance(origins, list) or len(origins) != len(refs):
+                    origins = [
+                        {
+                            "found_by": (
+                                "published_metric"
+                                if ref.get("object_type") in ("metric", "metric_version")
+                                else "model_inferred"
+                            )
+                        }
+                        for ref in refs
+                    ]
+                annotated_refs = [{**ref, **origin} for ref, origin in zip(refs, origins)]
+                projected["evidence"] = evidence.describe_refs(session, user, annotated_refs)
+                projected_items.append(projected)
+            pending = {**pending, "items": projected_items}
+    data["pending"] = pending
     alignment_restricted = (
         candidates_restricted
         or user is not None
@@ -1416,7 +1456,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
             data["title"] = restrict_report(run.report or {}, restricted_refs).get("title")
             if restricted_refs:
                 data["filter_alignment"] = []
-        return data
+        return _without_ref_origins(data)
     lookup_restricted = False
     if user is not None and (run.report or {}).get("kind") == "lookup":
         from avelis.api.ask import answer_view
@@ -1651,7 +1691,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
                 for f in report["figures"]
             ],
         }
-    return data
+    return _without_ref_origins(data)
 
 
 def _ref(session: Session, dataset_id: str | None) -> str | None:
