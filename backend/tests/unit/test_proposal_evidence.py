@@ -134,8 +134,13 @@ def test_describe_refs_tolerates_missing_objects(monkeypatch):
 def test_assets_from_vqr_resolves_tables_in_recalled_sql():
     """召回的标准查询没有资产引用：解析其 SQL 里的表，再用回调对应到资产（#194 评审）。CTE 名不算表。"""
     recalled = [
-        {"id": "v1", "dialect": "starrocks",
-         "sql_text": "WITH r AS (SELECT * FROM tpcds_dw.dwd_returns) SELECT * FROM tpcds_dw.dwd_sales s JOIN r ON 1=1"},
+        {
+            "id": "v1",
+            "dialect": "starrocks",
+            "sql_text": (
+                "WITH r AS (SELECT * FROM tpcds_dw.dwd_returns) SELECT * FROM tpcds_dw.dwd_sales s JOIN r ON 1=1"
+            ),
+        },
         {"id": "v2", "dialect": "postgres", "sql_text": "SELECT * FROM unknown.tbl"},
         {"id": "v3", "dialect": "postgres", "sql_text": "not sql at all ((("},
     ]

@@ -109,9 +109,7 @@ def describe_refs(session: Session, user: User, refs: Iterable[Mapping[str, Any]
     return described
 
 
-def assets_from_vqr(
-    recalled: Iterable[Mapping[str, Any]], resolve: Callable[[str], str | None]
-) -> dict[str, str]:
+def assets_from_vqr(recalled: Iterable[Mapping[str, Any]], resolve: Callable[[str], str | None]) -> dict[str, str]:
     """召回的标准查询 → {资产 id: VQR 编号}。
 
     recalled 是 recall_vqr 的结果（含 id、sql_text、dialect）；解析每条 SQL 引用的表（不含 CTE 名），

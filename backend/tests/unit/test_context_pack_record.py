@@ -78,8 +78,11 @@ def test_reference_tables_cut_by_the_block_limit_are_recorded_as_omitted(monkeyp
     """参考块自己有 2500 字上限：块内没放下的参考表也要记为放不下（#194 评审）。"""
     box = make_box(budget=Budget(), monkeypatch=monkeypatch)
     box.precheck_refs = [
-        {"table": f"c.dw.t{i}", "via": [{"type": "lineage", "columns": [], "clue": False}],
-         "columns": [{"name": "x" * 60, "comment": "y" * 200}] * 4}
+        {
+            "table": f"c.dw.t{i}",
+            "via": [{"type": "lineage", "columns": [], "clue": False}],
+            "columns": [{"name": "x" * 60, "comment": "y" * 200}] * 4,
+        }
         for i in range(8)
     ]
     box.precheck_ref_stats = {"found": 8, "kept": 8}
