@@ -670,11 +670,22 @@ def test_invalid_client_or_redirect_never_redirects(oauth_api, changes):
     assert not stored_rows(oauth_api, oauth_api.OAuthConsentTicket)
 
 
-def test_authorization_cannot_exceed_client_allowed_scopes(oauth_api):
+def test_authorization_is_narrowed_to_client_allowed_scopes(oauth_api):
     client = oauth_api.session.scalar(select(oauth_api.OAuthClient))
     client.scope = "metrics:read"
     oauth_api.session.commit()
     response = oauth_api.client.get("/oauth/authorize", params=authorization_params(scope="metrics:read lineage:read"))
+    assert response.status_code == 302, response.text
+    ticket = parse_qs(urlsplit(response.headers["location"]).query)["ticket"][0]
+    consent = oauth_api.client.get(f"/api/oauth/consent/{ticket}")
+    assert [item["scope"] for item in consent.json()["scopes"]] == ["metrics:read"]
+
+
+def test_authorization_outside_client_allowed_scopes_is_rejected(oauth_api):
+    client = oauth_api.session.scalar(select(oauth_api.OAuthClient))
+    client.scope = "metrics:read"
+    oauth_api.session.commit()
+    response = oauth_api.client.get("/oauth/authorize", params=authorization_params(scope="lineage:read"))
     params = callback_params(response)
     assert params["error"] == ["invalid_scope"]
     assert params["state"] == ["test-state"]
