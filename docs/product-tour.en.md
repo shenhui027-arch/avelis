@@ -49,6 +49,22 @@ Open “Thought for N s” to see the analysis as a timeline, one row per reason
 
 ![Thinking and steps](images/en/analysis-process.png)
 
+### Checking the analysis basis
+
+Before it fetches data, an analysis lists the tables, joins and assumptions it plans to use under “Confirm analysis basis”. When confirmation is set to “Always”, or when the basis contains model inferences, the analysis stops here for you to confirm. “Basis” next to each item opens a drawer that lists the tables or metric definitions the item refers to:
+
+- the name, its data source and version;
+- how it was found: source table of the metric, related table in the metadata graph (with the reason it matched, such as a shared key or upstream/downstream lineage), referenced by a verified query (with a link to that query), saved experience, published metric, or inferred by the model.
+
+Objects you cannot view appear only as “An object you cannot view”, without their names or match reasons. Confirm or reject each item and choose “Continue analysis”; confirmed joins are submitted as join paths pending approval.
+
+A complete check can go like this, using “Which product category had the highest return rate in 2001?” on the pilot warehouse as the example:
+
+1. Open “Basis” for a table on the confirmation card. For example, `tpcds.store_sales` shows “Found through: Referenced by a verified query”, and “View verified query” shows which reviewed historical query uses it; an inferred join lists the tables on both sides.
+2. Expand “Thought” and look at the “Assembled context” step: the metric definitions, experiences, verified queries, datasets and reference tables included in the context, the items left out (read with tools when needed), and how many candidates of each kind were recalled. This tells “not found” apart from “found but left out” and “included in the context”.
+3. Query steps in the timeline show the number of returned rows while collapsed, such as “D1 · 11 rows”; truncated results are marked “Truncated”.
+4. Numbers in the report carry a dataset marker (such as D1); open it to go to the dataset view and check the conclusion against the query SQL and the rows.
+
 ### Export
 
 Reports export to PDF, HTML or Markdown. The default is a brief for decision makers; tick “Include basis” to export the full report with data sources and query details.
