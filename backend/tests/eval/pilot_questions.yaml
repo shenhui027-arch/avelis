@@ -1,0 +1,116 @@
+# v1.3 E2：TPC-DS 试点数仓上的一轮评测题集（scripts/eval_pilot.py 读取）。
+# 题目用业务说法，不写表名：考的是系统能否自己找到依据。真值由 truth_sql 在试点数仓上直接算出，
+# 冻结在 pilot_truth.json；题目、真值与评分规则在开跑前冻结，跑完不再修改。
+# 判分（grader pilot-e2/1）：
+#   entity   真值第一行第一列（经 aliases 换成可接受的写法）出现在报告标题或摘要里；
+#   numbers  top1 = 第一行的值、all = 每一行的值出现在报告文字里（amount/count 相对误差 1%，ratio 绝对误差 0.1 个百分点）；
+#   assets   数据集 SQL 用到其中任一张表记为“证据命中”；
+#   no_data  报告明确说明没有数据（且不是追问）记为答对。
+version: pilot-e2/1
+questions:
+  - id: p01
+    question: 2001 年店铺、目录、网站三个渠道的销售额各是多少？哪个渠道最高？
+    kind: answer
+    truth_sql: |
+      SELECT s.channel, SUM(s.ext_sales_price) AS value
+      FROM tpcds_dw.dwd_sales s JOIN tpcds.date_dim d ON d.d_date_sk = s.sold_date_sk
+      WHERE d.d_year = 2001 GROUP BY s.channel ORDER BY value DESC
+    entity: true
+    numbers: all
+    number_kind: amount
+    aliases: channel
+    assets: [tpcds_dw.dwd_sales, tpcds_dw.dws_channel_daily, tpcds.store_sales, tpcds.catalog_sales, tpcds.web_sales]
+  - id: p02
+    question: 2002 年销售额最高的商品品类是哪个？销售额是多少？
+    kind: answer
+    truth_sql: |
+      SELECT i_category, SUM(sales_amount) AS value FROM tpcds_dw.dws_category_monthly
+      WHERE d_year = 2002 AND i_category IS NOT NULL GROUP BY i_category ORDER BY value DESC LIMIT 3
+    entity: true
+    numbers: top1
+    number_kind: amount
+    aliases: category
+    assets: [tpcds_dw.dws_category_monthly, tpcds_dw.ads_category_return_rate, tpcds_dw.dwd_sales, tpcds.item]
+  - id: p03
+    question: 2001 年哪个商品品类的退货率最高？退货率按退货金额占销售额计算。
+    kind: answer
+    truth_sql: |
+      SELECT i_category, SUM(return_amount) / SUM(sales_amount) AS value FROM tpcds_dw.ads_category_return_rate
+      WHERE d_year = 2001 AND i_category IS NOT NULL GROUP BY i_category ORDER BY value DESC LIMIT 3
+    entity: true
+    numbers: none
+    aliases: category
+    assets: [tpcds_dw.ads_category_return_rate, tpcds_dw.dws_returns_category_monthly, tpcds_dw.dwd_returns,
+             tpcds.store_returns, tpcds.catalog_returns, tpcds.web_returns]
+  - id: p04
+    question: 2000 年全渠道合计销售额最高的是哪个月？
+    kind: answer
+    truth_sql: |
+      SELECT d.d_moy, SUM(s.ext_sales_price) AS value
+      FROM tpcds_dw.dwd_sales s JOIN tpcds.date_dim d ON d.d_date_sk = s.sold_date_sk
+      WHERE d.d_year = 2000 GROUP BY d.d_moy ORDER BY value DESC LIMIT 3
+    entity: true
+    numbers: none
+    aliases: month
+    assets: [tpcds_dw.dwd_sales, tpcds_dw.dws_channel_daily, tpcds_dw.dws_category_monthly, tpcds.store_sales]
+  - id: p05
+    question: 2001 年哪个州的客户购买金额合计最高？按客户当前地址所在州统计。
+    kind: answer
+    truth_sql: |
+      SELECT ca_state, SUM(sales_amount) AS value FROM tpcds_dw.dws_customer_yearly
+      WHERE d_year = 2001 AND ca_state IS NOT NULL GROUP BY ca_state ORDER BY value DESC LIMIT 3
+    entity: true
+    numbers: none
+    assets: [tpcds_dw.dws_customer_yearly, tpcds.customer_address, tpcds.customer]
+  - id: p06
+    question: 2001 年在店铺、目录、网站三个渠道都有购买的客户有多少位？
+    kind: answer
+    truth_sql: |
+      SELECT 'customers', COUNT(*) AS value FROM tpcds_dw.dws_customer_yearly WHERE d_year = 2001 AND channel_count = 3
+    entity: false
+    numbers: top1
+    number_kind: count
+    assets: [tpcds_dw.dws_customer_yearly, tpcds_dw.dwd_sales, tpcds.store_sales, tpcds.catalog_sales, tpcds.web_sales]
+  - id: p07
+    question: 2001 年店铺渠道的销售额里，有促销的部分占比是多少？
+    kind: answer
+    truth_sql: |
+      SELECT 'promo_share',
+             SUM(CASE WHEN p.p_promo_sk IS NOT NULL THEN s.ext_sales_price ELSE 0 END) / SUM(s.ext_sales_price) AS value
+      FROM tpcds_dw.dwd_sales s JOIN tpcds.date_dim d ON d.d_date_sk = s.sold_date_sk
+      LEFT JOIN tpcds.promotion p ON p.p_promo_sk = s.promo_sk
+      WHERE d.d_year = 2001 AND s.channel = 'store'
+    entity: false
+    numbers: top1
+    number_kind: ratio
+    assets: [tpcds_dw.ads_promo_effect, tpcds_dw.dwd_sales, tpcds.store_sales, tpcds.promotion]
+  - id: p08
+    question: 2001 年的库存快照里，哪个商品品类的在库件数合计最多？
+    kind: answer
+    truth_sql: |
+      SELECT i.i_category, SUM(inv.inv_quantity_on_hand) AS value
+      FROM tpcds.inventory inv JOIN tpcds.date_dim d ON d.d_date_sk = inv.inv_date_sk
+      JOIN tpcds.item i ON i.i_item_sk = inv.inv_item_sk
+      WHERE d.d_year = 2001 AND i.i_category IS NOT NULL GROUP BY i.i_category ORDER BY value DESC LIMIT 3
+    entity: true
+    numbers: none
+    aliases: category
+    assets: [tpcds_dw.dws_inventory_weekly, tpcds.inventory, tpcds.item]
+  - id: p09
+    question: 2001 年店铺渠道的退货里，按退货金额计哪个退货原因最多？
+    kind: answer
+    truth_sql: |
+      SELECT r.r_reason_desc, SUM(sr.sr_return_amt) AS value
+      FROM tpcds.store_returns sr JOIN tpcds.date_dim d ON d.d_date_sk = sr.sr_returned_date_sk
+      JOIN tpcds.reason r ON r.r_reason_sk = sr.sr_reason_sk
+      WHERE d.d_year = 2001 GROUP BY r.r_reason_desc ORDER BY value DESC LIMIT 3
+    entity: true
+    numbers: none
+    assets: [tpcds.store_returns, tpcds.reason]
+  - id: p10
+    question: 2010 年各渠道的销售额分别是多少？
+    kind: no_data
+    truth_sql: |
+      SELECT 'rows', COUNT(*) AS value
+      FROM tpcds_dw.dwd_sales s JOIN tpcds.date_dim d ON d.d_date_sk = s.sold_date_sk WHERE d.d_year = 2010
+    assets: [tpcds_dw.dwd_sales, tpcds_dw.dws_channel_daily, tpcds.store_sales, tpcds.catalog_sales, tpcds.web_sales]
