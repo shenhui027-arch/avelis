@@ -201,3 +201,23 @@ def test_committing_imports_lock_the_domain_row_first(gov_state):  # noqa: F811
     assert (Domain, "domain-a") not in s.locks
     vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=CSV_TEXT, dry_run=False)
     assert (Domain, "domain-a") in s.locks
+
+
+def test_source_must_fit_the_generated_notes(gov_state):  # noqa: F811
+    """备注写成“来源：<来源>”，整体不能超过编辑器的 2000 字上限（#192 评审）。"""
+    s, creator, *_ = gov_state
+    text = f"question,sql,source\nq1,SELECT 1,{'源' * 1998}\nq2,SELECT 2,{'源' * 1997}\n"
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=text, dry_run=True)
+    assert [row["status"] for row in result["rows"]] == ["invalid", "would_create"]
+    assert "2000" in result["rows"][0]["reason"]
+
+
+def test_fingerprint_respects_identifier_case_rules_of_each_dialect(gov_state):  # noqa: F811
+    """去重按方言的标识符规则规范化：大小写敏感的引擎里 A 与 a 是不同的列，大小写不敏感的仍算重复（#192 评审）。"""
+    s, creator, *_ = gov_state
+    ch = "question,sql,source,dialect\nq1,SELECT A FROM t,报表,clickhouse\nq2,SELECT a FROM t,报表,clickhouse\n"
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=ch, dry_run=True)
+    assert [row["status"] for row in result["rows"]] == ["would_create", "would_create"]
+    pg = "question,sql,source,dialect\nq1,SELECT A FROM t,报表,postgres\nq2,select a from t,报表,postgres\n"
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=pg, dry_run=True)
+    assert [row["status"] for row in result["rows"]] == ["would_create", "duplicate"]

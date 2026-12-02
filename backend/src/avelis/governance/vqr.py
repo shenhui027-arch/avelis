@@ -13,6 +13,7 @@ import sqlglot
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from sqlglot import exp
+from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from avelis import audit
 from avelis.db import new_id, utcnow
@@ -282,9 +283,9 @@ def _vqr_sql_fingerprint(sql_text: str, dialect: str) -> str:
     name = (dialect or "").strip().lower() or "postgres"
     sql_dialect = _DIALECT_ALIASES.get(name, name)
     try:
-        normalized = sqlglot.parse_one(sql_text, read=sql_dialect).sql(
-            dialect=sql_dialect, normalize=True, comments=False
-        )
+        tree = sqlglot.parse_one(sql_text, read=sql_dialect)
+        tree = normalize_identifiers(tree, dialect=sql_dialect)
+        normalized = tree.sql(dialect=sql_dialect, comments=False)
     except (sqlglot.errors.SqlglotError, ValueError) as exc:
         raise Invalid(f"验证查询 SQL 语法无效：{exc}") from None
     return hashlib.sha256(normalized.encode("utf-8")).hexdigest()
@@ -308,10 +309,10 @@ def import_vqr(
     - 权限与单条创建相同（create_vqr 的角色、业务域维护权限与数据源存在性检查），在逐行处理之前检查。
       正式导入在查重前锁住业务域，预览不加锁。
     - 逐行结果（index 为从 1 开始的数据行号）：
-      * invalid：列数与表头不一致、必填字段为空、问题/SQL/标签超过编辑器上限，或 validate_vqr_sql 不通过；
+      * invalid：列数与表头不一致、必填字段为空、问题/SQL/标签/生成的备注超过编辑器上限，或 validate_vqr_sql 不通过；
         reason 按当前请求语言翻译 Invalid 的文案。
       * duplicate：规范化 SQL 与本文件更早的有效行相同（duplicate_of="row N"），或与同域内未归档的已有 VQR 相同
-        （duplicate_of=该 VQR 的 id）。规范化：按该行方言用 sqlglot 解析后重新生成（统一大小写与空白、去注释）再取哈希；
+        （duplicate_of=该 VQR 的 id）。按该行方言解析并规范化标识符，重新生成去注释的 SQL 后取哈希；
         解析失败的行已在 invalid 里处理。
       * would_create（dry_run）/ created（写库，带 vqr_id）。
     - 写库时每个有效行按 create_vqr 的字段建草稿：title 缺省取问题（截断到 200 字），dialect 缺省取参数，notes 写
@@ -370,6 +371,9 @@ def import_vqr(
                 raise Invalid("问题不能超过 4000 字")
             if not source:
                 raise Invalid("来源不能为空")
+            notes = f"来源：{source}"
+            if len(notes) > 2000:
+                raise Invalid("来源过长：生成的备注不能超过 2000 字")
             sql_text = fields.get("sql", "")
             if len(sql_text) > 20000:
                 raise Invalid("SQL 不能超过 20000 字")
@@ -401,7 +405,7 @@ def import_vqr(
                     datasource_id=datasource_id,
                     metric_codes=[],
                     tags=tags,
-                    notes=f"来源：{source}",
+                    notes=notes,
                     source_answer_id=None,
                     source_run_id=None,
                     status="draft",
