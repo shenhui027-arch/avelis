@@ -221,3 +221,20 @@ def test_fingerprint_respects_identifier_case_rules_of_each_dialect(gov_state): 
     pg = "question,sql,source,dialect\nq1,SELECT A FROM t,报表,postgres\nq2,select a from t,报表,postgres\n"
     result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=pg, dry_run=True)
     assert [row["status"] for row in result["rows"]] == ["would_create", "duplicate"]
+
+
+def test_same_sql_in_different_engines_is_not_a_duplicate(gov_state):  # noqa: F811
+    """同样的 SQL 在不同引擎里含义可能不同（如 LENGTH 按字符还是按字节），去重带上引擎。
+
+    同一引擎的别名仍算重复（#192 评审）。
+    """
+    s, creator, *_ = gov_state
+    text = (
+        "question,sql,source,dialect\n"
+        "q1,SELECT LENGTH(name) FROM t,报表,postgres\n"
+        "q2,SELECT LENGTH(name) FROM t,报表,mysql\n"
+        "q3,SELECT LENGTH(name) FROM t,报表,starrocks\n"
+        "q4,SELECT LENGTH(name) FROM t,报表,postgresql\n"
+    )
+    result = vqr.import_vqr(s, creator, domain_id="domain-a", csv_text=text, dry_run=True)
+    assert [row["status"] for row in result["rows"]] == ["would_create", "would_create", "would_create", "duplicate"]
