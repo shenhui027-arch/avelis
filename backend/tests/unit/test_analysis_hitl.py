@@ -15,6 +15,7 @@ from avelis import config as app_config
 from avelis.analysis import agent, service, tools
 from avelis.analysis.tools import Budget, PermissionDenied, PermissionLost
 from avelis.api.schemas import AnalysisResumeIn, AnalysisRunOut
+from avelis.ask.service import Catalog
 from avelis.governance import experiences
 from avelis.governance.errors import Conflict, Invalid, NotFound
 from avelis.models import AnalysisRun, AnalysisTask, Asset, AssetVersion, Job, Metric, MetricVersion, Notification
@@ -1521,3 +1522,48 @@ def test_tables_found_by_reference_retrieval_and_recalled_sql_can_back_proposal_
     ]
     # 同时命中参考表与标准查询的只给一次（来源取参考表），失权的表不进候选
     assert '"discovered_refs": ' + json.dumps(discovered, ensure_ascii=False) in sent
+
+
+@pytest.mark.parametrize("mode", ["always", "auto"])
+def test_answering_a_clarification_still_pauses_for_the_new_proposal(monkeypatch, mode):
+    """先澄清、后确认：回答澄清恢复的是理解阶段，之后新生成的提议照常在假设检查点暂停等用户确认，
+    不能拿澄清暂停时保存的（当时还没有的）提议顶替，把新提议丢掉（v1.3 真实环境验证发现）。"""
+    session, user, run, _ = waiting_run(monkeypatch)
+    run.confirmation_mode = mode
+    run.checkpoint["pending"] = {"kind": "clarify", "question": "请确认退货率的计算口径？"}
+    run.checkpoint["proposal"] = {}  # 澄清发生在提议之前：服务层保存的是空提议
+    service.resume_run(session, user, run.id, {"answer": "按退货金额除以销售额"})
+    box = tools.AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+    monkeypatch.setattr(box, "check_resume_permissions", lambda: None)
+    paused = []
+
+    def interrupt(value):
+        paused.append(value)
+        return {"decisions": [{"item_id": "P1", "decision": "confirmed"}]}
+
+    monkeypatch.setattr(agent, "interrupt", interrupt)
+    fresh = {"items": [{"id": "P1", "kind": "hypothesis", "source": "inferred", "content": "新提议", "refs": []}]}
+    result = agent.checkpoint(
+        {"proposal": fresh, "unattended": False, "confirmation_mode": mode},
+        {"configurable": {"toolbox": box, "model": None}},
+    )
+    assert paused == [{"kind": "assumptions"}]
+    assert [item["content"] for item in result["proposal"]["items"]] == ["新提议"]
+    assert [item["content"] for item in result["confirmed_items"]] == ["新提议"]
+
+
+def test_answering_the_assumptions_checkpoint_keeps_using_the_saved_proposal(monkeypatch):
+    """确认后恢复：检查点节点重跑时仍以服务层保存（并已校验）的提议为准，不用图状态里的旧副本。"""
+    session, user, run, _ = waiting_run(monkeypatch)
+    run.confirmation_mode = "always"
+    service.resume_run(session, user, run.id, {"decisions": [{"item_id": "P1", "decision": "confirmed"}]})
+    box = tools.AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+    monkeypatch.setattr(box, "check_resume_permissions", lambda: None)
+    monkeypatch.setattr(agent, "interrupt", lambda value: run.checkpoint["feedback"])
+    stale = {"items": [{"id": "P1", "kind": "hypothesis", "source": "inferred", "content": "旧副本", "refs": []}]}
+    result = agent.checkpoint(
+        {"proposal": stale, "unattended": False, "confirmation_mode": "always"},
+        {"configurable": {"toolbox": box, "model": None}},
+    )
+    saved = run.checkpoint["proposal"]["items"][0]["content"]
+    assert [item["content"] for item in result["confirmed_items"]] == [saved] != ["旧副本"]
