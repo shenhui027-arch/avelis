@@ -194,3 +194,12 @@ Further down is “Column sources”: each column lists its source columns, the 
 Data sources, models, users, business calendar, notifications and MCP access. The data source page shows the connection, endpoint aliases, collection scope and interval, and the result of each collection run.
 
 ![Settings: data sources](images/en/settings.png)
+
+### MCP access
+
+**Settings → MCP access** shows the connection address and lists the exposed tools and required scopes for two modes:
+
+- **Context mode**: external AI tools search metrics, assets, verified queries and business experiences, ask by metric, or run governed read-only exploration queries, and organize the analysis themselves.
+- **Whole-analysis delegation**: external AI tools hand a question to Avelis, poll its progress, answer confirmations or clarifications and retrieve a Markdown report; the run and its cost belong to the authorizing user and can be reviewed under **Ask**, marked “Via MCP”.
+
+Administrators can switch each mode on or off; tools of a disabled mode no longer appear in the tool list. When data sharing is off, exploration queries are only validated, not executed, and delegated analyses do not return the report text.
