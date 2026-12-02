@@ -1911,7 +1911,9 @@ def checkpoint(state: AnalysisState, config) -> dict[str, Any]:
     """仅处理等待与用户反馈；所有有副作用的预检、提议调用已在前一个节点完成。"""
     toolbox, _ = _ctx(config)
     saved = getattr(toolbox.run, "checkpoint", None) or {}
-    proposal = (saved.get("proposal") if saved.get("resume_pending") else state.get("proposal")) or {"items": []}
+    # 旧检查点没有恢复类型时，沿用假设确认的恢复逻辑。
+    resume_assumptions = saved.get("resume_pending") and saved.get("resume_kind", "assumptions") == "assumptions"
+    proposal = (saved.get("proposal") if resume_assumptions else state.get("proposal")) or {"items": []}
     items = [dict(item) for item in proposal["items"]]
     for item in items:
         validate_proposal_join(toolbox.session, toolbox.user, item)
