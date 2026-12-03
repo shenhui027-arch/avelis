@@ -38,4 +38,21 @@ assert.equal(columnTotals({ ...base, additive: {} }), null);
 assert.deepEqual(columnTotals({ ...base, dimensions: 0, columns: ["amount"], rows: [[1], [2]], roles: { amount: "measure" }, additive: { amount: true } }),
   { values: [3], label: -1 });
 
+
+// 跨期合计：可加只说明跨成员可加；有时间列时只有跨期聚合为 sum 的列合计，存量（取期末、平均）与未知的不合计
+const monthly = {
+  columns: ["month", "region", "sales", "balance"],
+  rows: [["2026-08", "A", 10, 100], ["2026-09", "A", 20, 120]],
+  dimensions: 2,
+  roles: { month: "time", region: "dimension", sales: "measure", balance: "measure" },
+  additive: { sales: true, balance: true },
+  timeAggregations: { sales: "sum", balance: "last" },
+};
+assert.deepEqual(columnTotals(monthly)?.values, [null, null, 30, null]);
+assert.equal(columnTotals({ ...monthly, timeAggregations: undefined }), null);
+// 只有一期时，已知聚合方式的存量列也可以跨成员合计
+const onePeriod = { ...monthly, rows: [["2026-09", "A", 10, 100], ["2026-09", "B", 20, 120]] };
+assert.deepEqual(columnTotals(onePeriod)?.values, [null, null, 30, 220]);
+assert.equal(columnTotals({ ...onePeriod, timeAggregations: {} }), null);
+
 console.log("tableFormat: ok");

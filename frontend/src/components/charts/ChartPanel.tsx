@@ -91,6 +91,34 @@ export function SpecTable({ spec }: { spec: ChartSpec }) {
       </table></div>
     );
   }
+  // 桑基图的值在流向里，矩形树图的第二层在 tree 里，仪表盘只有一个值：按各自结构铺成表格
+  const unit = spec.series[0]?.unit;
+  const name = spec.series[0]?.name ?? "";
+  const rows: [string, string, number | null][] | null = spec.kind === "sankey" && spec.flow
+    ? spec.flow.links.map((l) => [l.source, l.target, l.value])
+    : spec.kind === "treemap" && spec.tree?.some((n) => n.children?.length)
+      ? spec.tree.flatMap((n) => n.children?.length ? n.children.map((c): [string, string, number] => [n.name, c.name, c.value]) : [[n.name, "", n.value]])
+      : null;
+  if (rows) {
+    return (
+      <div className="av-table-wrap"><table className="av-table av-spec-table">
+        <thead><tr><th>{spec.kind === "sankey" ? t("来源") : spec.x?.label ?? ""}</th><th>{spec.kind === "sankey" ? t("去向") : t("细分")}</th>
+          <th className="av-spec-table__num">{name}</th></tr></thead>
+        <tbody>{rows.map(([a, b, v], i) => <tr key={i}><td>{a}</td><td>{b || "—"}</td>
+          <td className="av-spec-table__num">{formatValue(v, unit, style)}</td></tr>)}</tbody>
+      </table></div>
+    );
+  }
+  if (spec.kind === "gauge" && spec.gauge) {
+    const g = spec.gauge;
+    return (
+      <div className="av-table-wrap"><table className="av-table av-spec-table">
+        <thead><tr><th>{g.label}</th><th className="av-spec-table__num">{t("下限")}</th><th className="av-spec-table__num">{t("上限")}</th></tr></thead>
+        <tbody><tr><td>{formatValue(g.value, g.unit, style)}</td><td className="av-spec-table__num">{formatValue(g.min, g.unit, style)}</td>
+          <td className="av-spec-table__num">{formatValue(g.max, g.unit, style)}</td></tr></tbody>
+      </table></div>
+    );
+  }
   return (
     <div className="av-table-wrap"><table className="av-table av-spec-table">
       <thead><tr><th>{spec.x?.label ?? ""}</th>{spec.series.map((s, i) => <th key={i} className="av-spec-table__num">{s.name}</th>)}</tr></thead>
@@ -140,8 +168,10 @@ function omitted(spec: ChartSpec, fullTable: boolean): string {
 }
 
 /** 差额的量纲：比率之差显示为“个百分点”，其余沿用原单位。 */
+/** 差额沿用本期值的单位；无单位的比率、占比、变化率之差用百分点（与后端 measures.like 一致）。 */
 function deltaUnit(unit: ChartKpi["unit"]): ChartKpi["unit"] {
-  return unit.kind === "ratio" && !unit.unit ? { kind: "delta", of_ratio: true } : { ...unit, kind: "delta" };
+  const ofRatio = ["ratio", "share", "rate_change"].includes(String(unit.kind)) && !unit.unit;
+  return ofRatio ? { kind: "delta", of_ratio: true } : { ...unit, kind: "delta" };
 }
 
 /** 指标卡：本期值为主，有对比期时给出对比值、差额与变化率；颜色只看期望方向，未知时不着色。有走势时在底部画迷你折线。 */

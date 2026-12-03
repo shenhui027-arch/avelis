@@ -242,6 +242,10 @@ function visible(component) {
 const relaxedLine = mod.chartOption(smallLine, "cn", theme, wide);
 assert.ok(visible(relaxedLine.legend));
 assert.equal(relaxedLine.series[0].endLabel.show, true);
+// 数据缩放后末端标签落在可见窗口的最后一点，数值取该点而不是整列最后一期
+const endText = relaxedLine.series[0].endLabel.formatter;
+assert.ok(endText({ value: 1234 }).includes("1234") || endText({ value: 1234 }).includes("1,234"));
+assert.notEqual(endText({ value: 1234 }), endText({}));
 assert.ok(render("bar").series[0].showBackground);
 for (const size of [{ width: 359, height: 360 }, { width: 800, height: 199 }, { width: 320, height: 180 }]) {
   const line = mod.chartOption(smallLine, "cn", theme, size);

@@ -457,6 +457,7 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
       columns, rows: result.rows ?? [], dimensions: dimensions.length, truncated: result.truncated,
       roles: Object.fromEntries(columns.map((c) => [c, columnRole(result, c)])),
       additive: Object.fromEntries(columns.map((c) => [c, result.units?.[c]?.additive === true])),
+      timeAggregations: result.time_aggregations,
     };
     return { bars: barScales(input), totals: columnTotals(input) };
   }, [result, columns, dimensions.length]);

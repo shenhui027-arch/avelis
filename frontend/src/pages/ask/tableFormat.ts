@@ -1,5 +1,6 @@
 // 结果表格的条件格式：单元格内条形与合计行。纯函数、不依赖其他模块，便于单测。
-// 条形只画在“量”上（不画变化、变化率、时间与维度），且整列非负；合计只对登记为可加的列求和，结果被截断时不算。
+// 条形只画在“量”上（不画变化、变化率、时间与维度），且整列非负；合计只对登记为可加的列求和，
+// 有时间列时还要求跨期聚合为求和（与 ask/insights.py 一致），结果被截断时不算。
 
 export type TableInput = {
   columns: string[];
@@ -8,6 +9,8 @@ export type TableInput = {
   dimensions: number;
   roles: Record<string, string | undefined>;
   additive: Record<string, boolean | undefined>;
+  /** 度量跨期的聚合方式；可加只说明跨成员可加，跨期还要看它（存量指标取期末或平均，不能跨期相加）。 */
+  timeAggregations?: Record<string, string | null | undefined>;
   truncated?: boolean;
 };
 
@@ -46,8 +49,17 @@ export function barRatio(value: unknown, max: number | null): number | null {
  */
 export function columnTotals(input: TableInput): { values: (number | null)[]; label: number } | null {
   if (input.rows.length < 2 || input.truncated) return null;
+  // 与后端 ask/insights.py 一致：有时间列时，只有跨期聚合为 sum 的列可以合计；只有一期时任何已知的聚合方式都可以
+  const time = input.columns.findIndex((column) => input.roles[column] === "time");
+  const onePeriod = time >= 0 && input.rows[0][time] != null && input.rows.every((row) => row[time] === input.rows[0][time]);
+  const acrossTime = (column: string) => {
+    if (time < 0) return true;
+    const aggregation = input.timeAggregations?.[column];
+    return aggregation === "sum" || (aggregation != null && onePeriod);
+  };
   const values = input.columns.map((column, index) => {
     if (index < input.dimensions || input.additive[column] !== true || NOT_MAGNITUDE.has(input.roles[column] ?? "")) return null;
+    if (!acrossTime(column)) return null;
     const present = input.rows.map((row) => numeric(row[index])).filter((v): v is number => v != null);
     return present.length ? present.reduce((sum, v) => sum + v, 0) : null;
   });

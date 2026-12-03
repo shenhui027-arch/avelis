@@ -9,6 +9,8 @@ export type AskResult = { columns?: string[]; rows?: unknown[][]; row_count?: nu
   column_docs?: Record<string, import("../../components/ui").ColumnDoc>;
   // 列契约（ADR 0014）：角色与期望方向来自后端元数据；旧答案没有时退回按列名后缀判断
   column_roles?: Record<string, ColumnRole>; polarity?: Record<string, Polarity>; units?: Record<string, UnitMeta>;
+  // 度量跨期的聚合方式（sum / last / avg …）；旧答案没有时，带时间列的结果不给跨期合计
+  time_aggregations?: Record<string, string | null | undefined>;
   // 图表规格（后端 charts.recommend）：第一个为默认图，其余为同一份数据的候选
   charts?: ChartSpec[];
   // 确定性要点（后端 ask/insights.py）：合计、变化、最高最低、集中度、差距

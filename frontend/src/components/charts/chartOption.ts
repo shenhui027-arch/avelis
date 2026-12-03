@@ -173,7 +173,9 @@ function lineAppearance(spec: ChartSpec, index: number, style: NumberStyle, them
     showSymbol: !compact || data.some((point) => point.symbolSize > 0), showAllSymbol: true,
     endLabel: { show: showEnd, color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 11,
       width: compact ? 60 : 88, overflow: "truncate",
-      formatter: () => `${s.name}${compact ? "\n" : "  "}${formatValue(s.values[last], s.unit, style)}` },
+      // 末端标签画在可见窗口的最后一点上（数据缩放后不一定是整列最后一期），数值取 ECharts 给出的这一点
+      formatter: (p?: { value?: unknown }) =>
+        `${s.name}${compact ? "\n" : "  "}${formatValue(typeof p?.value === "number" ? p.value : s.values[last], s.unit, style)}` },
     labelLayout: { moveOverlap: "shiftY" }, emphasis: { focus: "series" },
     blur: { lineStyle: { opacity: 0.2 }, itemStyle: { opacity: 0.2 }, areaStyle: { opacity: 0.06 } } };
 }

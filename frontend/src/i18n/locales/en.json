@@ -2703,5 +2703,9 @@
   "雷达图": "Radar chart",
   "图种": "Chart type",
   "候选按这张卡片的数据给出；所选图种不适用于之后的数据时按数据自动选择": "Options come from this card's data. If the chosen type no longer fits later data, the chart is chosen automatically.",
-  "按数据自动选择": "Choose automatically"
+  "按数据自动选择": "Choose automatically",
+  "去向": "Target",
+  "细分": "Breakdown",
+  "下限": "Min",
+  "上限": "Max"
 }
