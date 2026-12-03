@@ -9,9 +9,11 @@ from fastapi.testclient import TestClient
 
 from avelis.api import analysis as analysis_api
 from avelis.api.deps import current_user, get_session
+from avelis.api.schemas import ExperienceOut
 from avelis.governance import experience_conflicts as ec
 from avelis.governance import experiences
 from avelis.governance.errors import Conflict, Forbidden, GovernanceError, Invalid, NotFound
+from avelis.i18n import locale_context
 from avelis.models import (
     AnalysisRun,
     Asset,
@@ -176,6 +178,33 @@ def resolve(session, actor, item, decision, **kwargs):
 
 def candidates(session, actor, scope="personal", domain_id=None):
     return ec.list_candidates(session, actor, scope=scope, domain_id=domain_id)["items"]
+
+
+@pytest.fixture
+def domain_keep_both(pool):
+    session, users = pool
+    shared(session, users, WINDOW_A)
+    second = save(session, users["u1"], WINDOW_B)
+    experiences.submit_experience(session, users["u1"], second["id"], domain_id="domain-a")
+    # 模拟启用冲突检测前就已共享的两条经验。
+    session.get(Experience, second["id"]).review_status = "approved"
+    [item] = candidates(session, users["u2"], "domain", "domain-a")
+    result = resolve(session, users["u2"], item, "keep_both", applies_when_a="按月", applies_when_b="按周")
+    return item, result
+
+
+def audit_events(session, action):
+    return [row for row in session.added if isinstance(row, AuditEvent) and row.action == action]
+
+
+def assert_originals_active(session, reader, pair):
+    originals = [pair["a"], pair["b"]]
+    for old in originals:
+        row = session.get(Experience, old["id"])
+        assert (row.status, row.review_status) == ("active", "approved")
+        assert session.get(ExperienceVersion, old["version_id"]).superseded_by is None
+    recalled = experiences.recall(session, reader, metric_codes=["metric_a"])
+    assert {row["id"] for row in recalled} == {old["id"] for old in originals}
 
 
 def test_personal_merge_supersedes_both_and_the_pair_disappears(pool):
@@ -385,12 +414,115 @@ def test_domain_keep_both_creates_two_reviews_and_applies_after_both_approvals(p
     assert all(view["review_status"] == "pending" and view["version"] == 1 for view in created.values())
     # 裁决生成的待复核经验与它要替代的原经验、与另一方之间不算未裁决
     experiences.approve_experience(session, users["u3"], created[first["id"]]["id"])
-    assert session.get(Experience, first["id"]).status == "superseded"
+    assert session.get(Experience, first["id"]).status == "active"
     assert session.get(ExperienceArbitration, result["id"]).status == "pending_review"
     experiences.approve_experience(session, users["u3"], created[second["id"]]["id"])
     assert session.get(Experience, second["id"]).status == "superseded"
     assert session.get(ExperienceArbitration, result["id"]).status == "applied"
     assert candidates(session, users["u2"], "domain", "domain-a") == []
+
+
+def test_domain_keep_both_holds_first_approval_then_replaces_both(pool, domain_keep_both):
+    session, users = pool
+    pair, result = domain_keep_both
+    first, second = result["experiences"]
+    arbitration = session.get(ExperienceArbitration, result["id"])
+
+    approved = experiences.approve_experience(session, users["u3"], first["id"], note="按月可用")
+    assert ExperienceOut.model_validate(approved).status == "held"
+    assert (session.get(Experience, first["id"]).status, approved["review_status"]) == ("held", "approved")
+    assert (approved["reviewed_by"], approved["review_note"]) == ("u3", "按月可用")
+    assert approved["reviewed_at"] and approved["superseded_by"] is None
+    assert session.get(Experience, second["id"]).review_status == "pending"
+    assert arbitration.status == "pending_review"
+    assert_originals_active(session, users["u1"], pair)
+    [event] = [e for e in audit_events(session, "experience.approve") if e.object_id == first["id"]]
+    assert (event.actor_id, event.detail["note"]) == ("u3", "按月可用")
+    assert audit_events(session, "experience.replace") == []
+
+    last = experiences.approve_experience(session, users["u3"], second["id"])
+    assert (last["status"], arbitration.status) == ("active", "applied")
+    for old, new in ((pair["a"], first), (pair["b"], second)):
+        assert new["replaces"] == [old["id"]]
+        assert session.get(Experience, new["id"]).status == "active"
+        assert session.get(Experience, old["id"]).status == "superseded"
+        assert session.get(ExperienceVersion, old["version_id"]).superseded_by == new["version_id"]
+    replaced = audit_events(session, "experience.replace")
+    assert len(replaced) == 2
+    assert {(e.object_id, e.detail["replacement_id"], e.detail["superseded_by"]) for e in replaced} == {
+        (pair["a"]["id"], first["id"], first["version_id"]),
+        (pair["b"]["id"], second["id"], second["version_id"]),
+    }
+    recalled = experiences.recall(session, users["u1"], metric_codes=["metric_a"])
+    assert {row["id"] for row in recalled} == {first["id"], second["id"]}
+
+
+def test_domain_keep_both_rejecting_second_withdraws_held_and_reopens_pair(pool, domain_keep_both):
+    session, users = pool
+    pair, result = domain_keep_both
+    first, second = result["experiences"]
+    approved = experiences.approve_experience(session, users["u3"], first["id"], note="按月可用")
+    rejected = experiences.reject_experience(session, users["u3"], second["id"], note="按周不适用")
+    assert (rejected["review_status"], rejected["review_note"]) == ("rejected", "按周不适用")
+    withdrawn = session.get(Experience, first["id"])
+    assert (withdrawn.status, withdrawn.review_status) == ("revoked", "approved")
+    assert (withdrawn.reviewed_by, withdrawn.review_note) == ("u3", "按月可用")
+    assert withdrawn.reviewed_at.isoformat() == approved["reviewed_at"]
+    assert session.get(ExperienceArbitration, result["id"]).status == "rejected"
+    [event] = audit_events(session, "experience.withdraw")
+    assert (event.object_id, event.detail["arbitration_id"], event.detail["rejected_id"]) == (
+        first["id"],
+        result["id"],
+        second["id"],
+    )
+    assert event.detail["reason"] == "同一裁决中的另一条经验已被驳回"
+    assert audit_events(session, "experience.replace") == []
+    assert_originals_active(session, users["u1"], pair)
+    [again] = candidates(session, users["u2"], "domain", "domain-a")
+    assert again == pair
+    retry = resolve(session, users["u2"], again, "keep_both", applies_when_a="工作日", applies_when_b="周末")
+    assert retry["id"] != result["id"] and retry["status"] == "pending_review"
+
+
+def test_domain_keep_both_rejecting_first_withdraws_pending_sibling(pool, domain_keep_both):
+    session, users = pool
+    pair, result = domain_keep_both
+    first, second = result["experiences"]
+    experiences.reject_experience(session, users["u3"], first["id"], note="需重新裁决")
+    assert session.get(ExperienceArbitration, result["id"]).status == "rejected"
+    sibling = session.get(Experience, second["id"])
+    assert (sibling.review_status, sibling.review_note) == ("rejected", "同一裁决中的另一条经验已被驳回")
+    for locale, reason in (
+        ("en", "Another experience in the same arbitration was rejected."),
+        ("zh-TW", "同一裁決中的另一條經驗已被駁回"),
+    ):
+        with locale_context(locale):
+            rows = experiences.list_experiences(session, users["u2"], scope="domain", review_status="rejected")
+            assert {row["id"]: row["review_note"] for row in rows} == {first["id"]: "需重新裁决", second["id"]: reason}
+    [event] = audit_events(session, "experience.withdraw")
+    assert event.object_id == sibling.id and event.detail["reason"] == sibling.review_note
+    assert event.detail["arbitration_id"] == result["id"]
+    for new in (first, second):
+        with pytest.raises(Conflict):
+            experiences.approve_experience(session, users["u3"], new["id"])
+        with pytest.raises(Conflict):
+            experiences.submit_experience(session, users["u2"], new["id"], domain_id="domain-a")
+    assert_originals_active(session, users["u1"], pair)
+    assert candidates(session, users["u2"], "domain", "domain-a") == [pair]
+
+
+def test_domain_keep_both_rejection_restores_legacy_early_replacement(pool, domain_keep_both):
+    session, users = pool
+    pair, result = domain_keep_both
+    first, second = result["experiences"]
+    # 升级时尚待复核的旧裁决：第一条已经替代了原经验。
+    session.get(Experience, first["id"]).review_status = "approved"
+    session.get(Experience, pair["a"]["id"]).status = "superseded"
+    session.get(ExperienceVersion, pair["a"]["version_id"]).superseded_by = first["version_id"]
+    experiences.reject_experience(session, users["u3"], second["id"], note="重新划分条件")
+    assert session.get(Experience, first["id"]).status == "revoked"
+    assert_originals_active(session, users["u1"], pair)
+    assert candidates(session, users["u2"], "domain", "domain-a") == [pair]
 
 
 def test_keep_both_on_identical_text_survives_approval_dedup_and_recall(pool):

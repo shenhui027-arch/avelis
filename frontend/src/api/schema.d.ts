@@ -6817,7 +6817,7 @@ export interface components {
              * Status
              * @enum {string}
              */
-            status: "active" | "revoked" | "superseded";
+            status: "active" | "held" | "revoked" | "superseded";
             /** Created At */
             created_at: string;
             /** Version Id */

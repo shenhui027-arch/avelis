@@ -14,13 +14,14 @@ from avelis import audit
 from avelis.db import new_id, utcnow
 from avelis.governance import access, joins
 from avelis.governance.errors import Conflict, Forbidden, GovernanceError, Invalid, NotFound
-from avelis.i18n import Msg
+from avelis.i18n import Msg, gettext
 from avelis.models import (
     AnalysisRun,
     Asset,
     AssetVersion,
     Domain,
     Experience,
+    ExperienceArbitration,
     ExperienceVersion,
     JoinPath,
     Metric,
@@ -32,6 +33,7 @@ from avelis.retrieval_hybrid import SearchDocument, hybrid_rank
 CONTENT_CHARS = 4000
 MAX_REFS = 50
 RECALL_SCAN = 200
+GROUP_REJECTION_NOTE = "同一裁决中的另一条经验已被驳回"
 
 
 def _require_user(session: Session, actor: User) -> None:
@@ -177,6 +179,9 @@ def _source(session: Session, actor: User, source: dict) -> dict:
 def _view(experience: Experience, version: ExperienceVersion) -> dict[str, Any]:
     submitted_at = getattr(experience, "submitted_at", None)
     reviewed_at = getattr(experience, "reviewed_at", None)
+    review_note = getattr(experience, "review_note", None)
+    if review_note == GROUP_REJECTION_NOTE and experience.reviewed_by is None:
+        review_note = gettext(GROUP_REJECTION_NOTE)
     return {
         "id": experience.id,
         "owner_id": experience.owner_id,
@@ -187,7 +192,7 @@ def _view(experience: Experience, version: ExperienceVersion) -> dict[str, Any]:
         "submitted_at": submitted_at.isoformat() if submitted_at else None,
         "reviewed_by": getattr(experience, "reviewed_by", None),
         "reviewed_at": reviewed_at.isoformat() if reviewed_at else None,
-        "review_note": getattr(experience, "review_note", None),
+        "review_note": review_note,
         "current_version": experience.current_version,
         "status": experience.status,
         "created_at": experience.created_at.isoformat(),
@@ -410,6 +415,8 @@ def submit_experience(session: Session, actor: User, experience_id: str, *, doma
     if domain_id not in access.domain_ids(session, actor):
         raise Forbidden("只能共享到自己所属的业务域")
     version = _current(session, experience)
+    if experience.replaces and experience.review_status == "rejected":
+        _require_open_group(_result_arbitration(session, version))
     if not version.refs:
         raise Invalid("共享到业务域的经验至少需要引用一个资产或口径")
     _resolve_refs(session, actor, version.refs, domain_id=domain_id)
@@ -435,13 +442,43 @@ def submit_experience(session: Session, actor: User, experience_id: str, *, doma
     return _view(experience, version)
 
 
-def approve_experience(session: Session, actor: User, experience_id: str, *, note: str | None = None) -> dict:
-    """批准共享到业务域的经验；严格禁止所有者或提交人自审。"""
-    _require_user(session, actor)
+def _result_arbitration(
+    session: Session, version: ExperienceVersion, *, lock: bool = False
+) -> ExperienceArbitration | None:
+    arbitration_id = (version.source or {}).get("arbitration_id")
+    if not arbitration_id:
+        return None
+    row = session.get(ExperienceArbitration, arbitration_id, with_for_update=lock, populate_existing=True)
+    if row is not None and any(result["experience_id"] == version.experience_id for result in row.results):
+        return row
+    return None
+
+
+def _require_open_group(arbitration: ExperienceArbitration | None) -> None:
+    if arbitration is not None and arbitration.status == "rejected" and len(arbitration.results) > 1:
+        raise Conflict("该裁决已驳回，请重新裁决原经验")
+
+
+def _lock_for_review(
+    session: Session, actor: User, experience_id: str
+) -> tuple[Experience, ExperienceArbitration | None]:
+    # 同组审批都先锁裁决再锁经验，避免两个请求各持一条结果的锁后互等。
+    candidate = session.get(Experience, experience_id)
+    arbitration = None
+    if candidate is not None and candidate.replaces:
+        arbitration = _result_arbitration(session, _current(session, candidate), lock=True)
     experience = session.get(Experience, experience_id, with_for_update=True, populate_existing=True)
     if experience is None or experience.scope != "domain" or not experience.domain_id:
         raise NotFound("业务域待审经验不存在")
     access.require_domain_maintainer(session, actor, experience.domain_id)
+    _require_open_group(arbitration)
+    return experience, arbitration if arbitration is not None and arbitration.status == "pending_review" else None
+
+
+def approve_experience(session: Session, actor: User, experience_id: str, *, note: str | None = None) -> dict:
+    """批准共享到业务域的经验；严格禁止所有者或提交人自审。"""
+    _require_user(session, actor)
+    experience, arbitration = _lock_for_review(session, actor, experience_id)
     if actor.id in (experience.owner_id, experience.submitted_by):
         raise Forbidden("禁止自审：经验所有者或提交人不能审批同一经验")
     if experience.status != "active" or experience.review_status != "pending":
@@ -484,7 +521,7 @@ def approve_experience(session: Session, actor: User, experience_id: str, *, not
         domain_id=experience.domain_id,
         note=experience.review_note,
     )
-    experience_conflicts.on_approved(session, actor, experience, version)
+    experience_conflicts.on_approved(session, actor, experience, version, arbitration)
     session.flush()
     return _view(experience, version)
 
@@ -495,10 +532,7 @@ def reject_experience(session: Session, actor: User, experience_id: str, *, note
     if not reason:
         raise Invalid("驳回必须填写原因")
     _require_user(session, actor)
-    experience = session.get(Experience, experience_id, with_for_update=True, populate_existing=True)
-    if experience is None or experience.scope != "domain" or not experience.domain_id:
-        raise NotFound("业务域待审经验不存在")
-    access.require_domain_maintainer(session, actor, experience.domain_id)
+    experience, arbitration = _lock_for_review(session, actor, experience_id)
     if actor.id in (experience.owner_id, experience.submitted_by):
         raise Forbidden("禁止自审：经验所有者或提交人不能驳回同一经验")
     if experience.status != "active" or experience.review_status != "pending":
@@ -516,10 +550,11 @@ def reject_experience(session: Session, actor: User, experience_id: str, *, note
         experience.id,
         domain_id=experience.domain_id,
         note=reason,
+        **({"arbitration_id": arbitration.id} if arbitration is not None and len(arbitration.results) > 1 else {}),
     )
     from avelis.governance import experience_conflicts
 
-    experience_conflicts.on_rejected(session, actor, experience)
+    experience_conflicts.on_rejected(session, actor, experience, arbitration)
     session.flush()
     return _view(experience, version)
 

@@ -1238,7 +1238,7 @@ class ExperienceOut(Out):
     reviewed_at: str | None = None
     review_note: str | None = None
     current_version: int
-    status: Literal["active", "revoked", "superseded"]
+    status: Literal["active", "held", "revoked", "superseded"]
     created_at: str
     version_id: str
     version: int

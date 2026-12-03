@@ -2781,5 +2781,8 @@
   "最早排队": "Oldest queued",
   "没有排队或执行中的作业": "No queued or running jobs",
   "长作业最多占用每个 worker 的 {{count}} 个槽位_one": "Long jobs use at most {{count}} slot per worker",
-  "长作业最多占用每个 worker 的 {{count}} 个槽位_other": "Long jobs use at most {{count}} slots per worker"
+  "长作业最多占用每个 worker 的 {{count}} 个槽位_other": "Long jobs use at most {{count}} slots per worker",
+  "等待同组经验全部批准后生效": "Takes effect once every experience in its group is approved",
+  "已生成两条待复核的经验，两条都批准后一起替代原经验": "Created two experiences for review; they replace the originals together once both are approved",
+  "会生成两条待复核的新经验：两条都批准后一起替代原经验，任一条被驳回则两条一并撤回；在此之前原经验照常生效。": "This creates two new experiences for review. They replace the originals together once both are approved; if either is rejected, both are withdrawn. Until then, the originals stay in effect."
 }

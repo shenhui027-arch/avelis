@@ -1,7 +1,7 @@
 """经验重复与冲突的确定性检测与人工裁决（ADR 0024）。
 
 检测只用经验正文、类型、引用与适用条件，不读业务数据、不调模型；裁决由人做，个人经验立即生效，
-业务域经验的合并与各自保留生成待复核经验，另一位维护人批准后才替代原经验。
+业务域经验的合并与各自保留生成待复核经验，裁决结果全部通过复核后才替代原经验。
 """
 
 from __future__ import annotations
@@ -680,18 +680,7 @@ def blocking_for_approval(session: Session, experience: Experience, version: Exp
     )
 
 
-def _pending_arbitration(session: Session, version: ExperienceVersion) -> ExperienceArbitration | None:
-    arbitration_id = (version.source or {}).get("arbitration_id")
-    if not arbitration_id:
-        return None
-    row = session.get(ExperienceArbitration, arbitration_id, with_for_update=True, populate_existing=True)
-    return row if row is not None and row.status == "pending_review" else None
-
-
-def on_approved(session: Session, actor: User, experience: Experience, version: ExperienceVersion) -> None:
-    """业务域经验批准后调用（同一事务）：把 replaces 里仍有效的经验标为 superseded、
-    其当前版本 superseded_by=version.id，每条写审计 experience.replace（replacement_id、from_status、to_status）；
-    若它来自某条 pending_review 裁决，且该裁决 results 里的经验都已批准，把裁决 status 改为 applied。"""
+def _replace_originals(session: Session, actor: User, experience: Experience, version: ExperienceVersion) -> None:
     for replaced_id in sorted(experience.replaces or []):
         replaced = session.get(Experience, replaced_id, with_for_update=True, populate_existing=True)
         if replaced is None or replaced.id == experience.id or replaced.status != "active":
@@ -711,22 +700,84 @@ def on_approved(session: Session, actor: User, experience: Experience, version: 
             from_status="active",
             to_status="superseded",
         )
-    arbitration = _pending_arbitration(session, version)
+
+
+def _other_results(
+    session: Session, arbitration: ExperienceArbitration, experience: Experience
+) -> Iterable[Experience]:
+    for result in arbitration.results:
+        if result["experience_id"] == experience.id:
+            continue
+        peer = session.get(Experience, result["experience_id"], with_for_update=True, populate_existing=True)
+        if peer is None:
+            raise NotFound("经验不存在")
+        yield peer
+
+
+def on_approved(
+    session: Session,
+    actor: User,
+    experience: Experience,
+    version: ExperienceVersion,
+    arbitration: ExperienceArbitration | None,
+) -> None:
+    """审批结论立即留存。裁决的所有结果都批准后，在本事务一起替代原经验。"""
+    if arbitration is not None:
+        peers = list(_other_results(session, arbitration, experience))
+        if any(peer.review_status != "approved" or peer.status not in ("held", "active") for peer in peers):
+            experience.status = "held"
+            return
+        for peer in peers:
+            peer.status = "active"
+            _replace_originals(session, actor, peer, experiences._current(session, peer))
+    _replace_originals(session, actor, experience, version)
+    if arbitration is not None:
+        arbitration.status = "applied"
+
+
+def _restore_early_replacements(session: Session, peer: Experience) -> None:
+    """兼容旧版提前生效的组员，只还原仍指向该版本的替代关系。"""
+    peer_version = experiences._current(session, peer)
+    for original_id in sorted(peer.replaces or []):
+        original = session.get(Experience, original_id, with_for_update=True, populate_existing=True)
+        if original is None or original.status != "superseded":
+            continue
+        original_version = experiences._current(session, original)
+        if original_version.superseded_by == peer_version.id:
+            original.status = "active"
+            original_version.superseded_by = None
+
+
+def on_rejected(
+    session: Session, actor: User, experience: Experience, arbitration: ExperienceArbitration | None
+) -> None:
+    """整组撤回，保留每个审批人的原始结论，释放原候选对。"""
     if arbitration is None:
         return
-    for result in arbitration.results or []:
-        result_id = str(result.get("experience_id"))
-        row = experience if result_id == experience.id else session.get(Experience, result_id)
-        if row is None or row.review_status != "approved":
-            return
-    arbitration.status = "applied"
-
-
-def on_rejected(session: Session, actor: User, experience: Experience) -> None:
-    """业务域经验驳回后调用（同一事务）：它所在的 pending_review 裁决改为 rejected（候选对重新出现），原经验不变。"""
-    arbitration = _pending_arbitration(session, experiences._current(session, experience))
-    if arbitration is not None:
-        arbitration.status = "rejected"
+    arbitration.status = "rejected"
+    for peer in _other_results(session, arbitration, experience):
+        if peer.review_status == "pending":
+            peer.review_status = "rejected"
+            peer.review_note = experiences.GROUP_REJECTION_NOTE
+            # 自动撤回没有单独的复核人，触发撤回的操作者记在审计里。
+            peer.reviewed_at = experience.reviewed_at
+        elif peer.status == "held":
+            peer.status = "revoked"
+        elif peer.status == "active" and peer.review_status == "approved":
+            _restore_early_replacements(session, peer)
+            peer.status = "revoked"
+        else:
+            continue
+        audit.record(
+            session,
+            actor,
+            "experience.withdraw",
+            "experience",
+            peer.id,
+            arbitration_id=arbitration.id,
+            rejected_id=experience.id,
+            reason=experiences.GROUP_REJECTION_NOTE,
+        )
 
 
 def arbitration_view(row: ExperienceArbitration, experiences: list[dict] | None = None) -> dict[str, Any]:

@@ -37,7 +37,9 @@ export function ExperienceConflicts() {
     body: pairBody(item, "dismiss") })), [KEY, "analysis-experiences"]);
 
   const done = (out: Arbitration) => setMessage({ ok: true, text: out.status === "pending_review"
-    ? t("已生成待复核的经验，另一位维护人批准后替代原经验")
+    ? out.decision === "keep_both"
+      ? t("已生成两条待复核的经验，两条都批准后一起替代原经验")
+      : t("已生成待复核的经验，另一位维护人批准后替代原经验")
     : out.decision === "dismiss" ? t("已记录：这两条不再列出") : t("已裁决") });
 
   return (
@@ -191,7 +193,9 @@ function ArbitrateDrawer({ item, decision, onClose, onDone }: {
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
       {domainView && (decision === "merge" || decision === "keep_both") ? (
         <div className="av-banner av-banner--info" role="status">
-          {t("业务域经验的裁决会生成待复核的新经验；另一位维护人批准前，原经验照常生效。")}
+          {decision === "keep_both"
+            ? t("会生成两条待复核的新经验：两条都批准后一起替代原经验，任一条被驳回则两条一并撤回；在此之前原经验照常生效。")
+            : t("业务域经验的裁决会生成待复核的新经验；另一位维护人批准前，原经验照常生效。")}
         </div>
       ) : null}
       {decision === "merge" ? (
