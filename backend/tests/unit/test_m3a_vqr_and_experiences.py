@@ -113,7 +113,8 @@ def test_migration_0029_postgresql_ddl_sqlite_roundtrip_and_model_parity(monkeyp
                 migration.upgrade()
             insp = inspect(conn)
             assert "verified_query" in insp.get_table_names()
-            later = {"experience": {"replaces"}}  # 0033（ADR 0024）新增的待批准替代关系
+            # 后续迁移新增：0033（ADR 0024）的待批准替代关系；0034（ADR 0025）的回答来源与看板复用键
+            later = {"experience": {"replaces"}, "answer": {"origin", "origin_key"}}
             for model in (VerifiedQuery, Experience, Answer):
                 table = model.__table__
                 skipped = later.get(table.name, set())
