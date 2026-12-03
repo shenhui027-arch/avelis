@@ -100,7 +100,7 @@ def test_three_collection_attempts_finish_each_linked_run_before_wake(queue, mon
     with session_scope() as session:
         job = session.get(Job, job_id)
         assert job.status == "failed" and job.result["abandoned_governance"] == "done"
-        assert "执行它的进程已退出（租约" in job.error and job.lease_until is None
+        assert "执行它的进程已退出或失联，租约已到期" in job.error and job.lease_until is None
         assert session.get(CollectionRun, job.result["run_id"]).status == "failed"
 
 

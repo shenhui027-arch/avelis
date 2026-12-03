@@ -461,7 +461,7 @@ def abandoned_jobs(older_than_seconds: int | None = None) -> list[str]:
         for job in session.scalars(locked):
             ids.append(job.id)
             reason = (
-                f"执行它的进程已退出（租约 {get_settings().worker_lease_seconds} 秒未续）"
+                "执行它的进程已退出或失联，租约已到期"
                 if job.lease_until is not None
                 else f"旧作业运行超过 {older_than_seconds} 秒，执行它的进程已退出"
             )
@@ -503,7 +503,7 @@ def abandoned_jobs(older_than_seconds: int | None = None) -> list[str]:
             ),
         )
     for job_id in ids:
-        log.warning("任务 %s 运行超时，已回收并核对业务终态", job_id)
+        log.warning("任务 %s 租约到期或运行超时，已回收并核对业务终态", job_id)
     return ids
 
 
