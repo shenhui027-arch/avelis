@@ -34,6 +34,10 @@ export const WIDTH_OPTIONS: { value: string; label: string }[] = [
 export const HEIGHT_OPTIONS: { value: string; label: string }[] = [
   { value: "3", label: t("矮") }, { value: "6", label: t("中") }, { value: "9", label: t("高") }, { value: "12", label: t("特高") },
 ];
+// 文字卡片还可以只占一行（小节标题、分隔线）
+export const TEXT_HEIGHT_OPTIONS: { value: string; label: string }[] = [
+  { value: "1", label: t("单行") }, ...HEIGHT_OPTIONS.slice(0, 3),
+];
 
 export const canEdit = (role: Dashboard["role"] | undefined) => role === "owner" || role === "editor";
 

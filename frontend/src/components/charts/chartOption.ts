@@ -771,7 +771,8 @@ function dumbbellOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
         data: s.values.map((v, j) => {
           const other = spec.series[1 - i].values[j];
           const left = v == null || other == null || v === other ? i === 0 : v < other;
-          return { name: category(spec.categories[j]), value: [v, j], label: { position: left ? "left" : "right" },
+          // 窄卡片里标签放在点上方：朝左的标签会压到类目轴文字上
+          return { name: category(spec.categories[j]), value: [v, j], label: { position: compact ? "top" : left ? "left" : "right" },
             itemStyle: { opacity: dimmed(spec, j) ? DIM : 1,
               ...(labels.extrema.has(j) ? { borderColor: theme.text, borderWidth: 3 } : {}) } };
         }),

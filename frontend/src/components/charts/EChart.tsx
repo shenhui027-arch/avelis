@@ -94,7 +94,9 @@ async function withNote(url: string, note: string, background: string, theme: Ch
   return canvas.toDataURL("image/png");
 }
 
-const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; label: string }>(function EChart({ spec, style, label }, ref) {
+// fill：高度由容器决定（看板卡片、放大查看），否则按规格的推荐高度
+const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; label: string; fill?: boolean }>(function EChart(
+  { spec, style, label, fill = false }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
@@ -144,7 +146,8 @@ const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; l
     },
   }), [theme]);
 
-  return <div ref={host} className="av-echart" role="img" aria-label={label} style={{ height: chartHeight(spec) }} />;
+  return <div ref={host} className={`av-echart${fill ? " av-echart--fill" : ""}`} role="img" aria-label={label}
+    style={fill ? undefined : { height: chartHeight(spec) }} />;
 });
 
 export default EChart;
