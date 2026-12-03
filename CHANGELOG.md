@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [1.5.0] - 2026-12-03
+
+本版本让经验库能发现并处理重复与冲突的经验，并把定时分析的结果状态投递到外部系统。经验库新增“重复与冲突”，按确定性规则找出说的是同一件事、或针对同一对象说法不同的经验，由人合并、各自保留并写明适用条件、保留一条或标为不处理；业务域经验的裁决需要另一位维护人批准后才生效。定时任务可以选择管理员开放的通知订阅，运行完成、失败或暂停时投递只含状态与链接的报告就绪事件。元数据库新增迁移 `0033_exp_arbitration_delivery`。
+
 ### 新增
 
 - **经验重复与冲突裁决**：经验库新增“重复与冲突”，按确定性规则（类型、正文相似度、引用对象与适用条件，不调模型）找出说的是同一件事的经验，以及针对同一对象说法不同的经验，两条并排展示，由人选择合并、各自保留（写明适用条件）、保留一条或标为不处理。个人经验的裁决立即生效；业务域经验由维护人裁决，合并与各自保留生成待复核的新经验，另一位维护人批准后才替代原经验。已裁决的一对不再列出，任一方有了新版本后重新参与比较。新增接口 `GET /api/analysis/experiences/conflicts`、`POST /api/analysis/experiences/conflicts/resolve`，裁决写审计（`experience.arbitrate`）。
@@ -557,7 +561,10 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.2.2...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/shenhui027-arch/avelis/compare/v1.4.0...v1.5.0
+[1.4.0]: https://github.com/shenhui027-arch/avelis/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/shenhui027-arch/avelis/compare/v1.2.2...v1.3.0
 [1.2.2]: https://github.com/shenhui027-arch/avelis/compare/v1.2.1...v1.2.2
 [1.2.1]: https://github.com/shenhui027-arch/avelis/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/shenhui027-arch/avelis/compare/v1.1.1...v1.2.0
