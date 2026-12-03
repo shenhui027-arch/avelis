@@ -14296,6 +14296,50 @@
       "type": "string",
       "title": "Trigger"
      },
+     "deliverable": {
+      "type": "string",
+      "enum": [
+       "report",
+       "dashboard"
+      ],
+      "title": "Deliverable",
+      "default": "report"
+     },
+     "deliverable_options": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Deliverable Options"
+     },
+     "dashboard_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dashboard Id"
+     },
+     "dashboard": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dashboard"
+     },
      "title": {
       "anyOf": [
        {
@@ -19006,6 +19050,18 @@
       ],
       "title": "Answer Id"
      },
+     "explore": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Explore"
+     },
      "columns": {
       "items": {
        "type": "string"
@@ -19348,6 +19404,16 @@
        }
       ]
      },
+     "query": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardCardQueryOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "intent": {
       "anyOf": [
        {
@@ -19407,13 +19473,55 @@
     "title": "DashboardCardOut",
     "description": "卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。"
    },
+   "DashboardCardQueryOut": {
+    "properties": {
+     "datasource_id": {
+      "type": "string",
+      "title": "Datasource Id"
+     },
+     "datasource": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Datasource"
+     },
+     "engine": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Engine"
+     },
+     "sql": {
+      "type": "string",
+      "title": "Sql"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "datasource_id",
+     "sql"
+    ],
+    "title": "DashboardCardQueryOut"
+   },
    "DashboardCardSource": {
     "properties": {
      "type": {
       "type": "string",
       "enum": [
        "answer",
-       "dataset"
+       "dataset",
+       "explore"
       ],
       "title": "Type"
      },
@@ -19459,7 +19567,7 @@
      "type"
     ],
     "title": "DashboardCardSource",
-    "description": "固定来源：问数回答，或分析运行里的受治理数据集（序号 = D1、D2… 的数字）。"
+    "description": "固定来源：问数回答，或分析运行里的受治理、探索数据集（序号 = D1、D2… 的数字）。"
    },
    "DashboardCardWindow": {
     "properties": {
@@ -19548,6 +19656,31 @@
     ],
     "title": "DashboardCreateIn"
    },
+   "DashboardDeliverableIn": {
+    "properties": {
+     "refresh_cron": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Cron"
+     },
+     "max_cards": {
+      "type": "integer",
+      "maximum": 30.0,
+      "minimum": 4.0,
+      "title": "Max Cards",
+      "default": 12
+     }
+    },
+    "type": "object",
+    "title": "DashboardDeliverableIn"
+   },
    "DashboardDeliveryIn": {
     "properties": {
      "webhook_ids": {
@@ -19587,6 +19720,17 @@
      },
      "owner": {
       "$ref": "#/components/schemas/UserRefOut"
+     },
+     "origin_run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Origin Run Id"
      },
      "role": {
       "type": "string",
@@ -19798,7 +19942,7 @@
      "source"
     ],
     "title": "DashboardPinIn",
-    "description": "固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。"
+    "description": "固定自己的问数回答、受治理数据集或已执行的探索查询，追加到画布底部。"
    },
    "DashboardRefreshJobOut": {
     "properties": {
@@ -20066,6 +20210,17 @@
      },
      "owner": {
       "$ref": "#/components/schemas/UserRefOut"
+     },
+     "origin_run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Origin Run Id"
      },
      "role": {
       "type": "string",
@@ -27268,6 +27423,25 @@
        }
       ],
       "title": "Reasoning Effort"
+     },
+     "deliverable": {
+      "type": "string",
+      "enum": [
+       "report",
+       "dashboard"
+      ],
+      "title": "Deliverable",
+      "default": "report"
+     },
+     "dashboard": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardDeliverableIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",

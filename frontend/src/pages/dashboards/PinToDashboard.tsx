@@ -58,7 +58,7 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
     }
     await unwrap(api.POST("/api/dashboards/{dashboard_id}/cards", {
       params: { path: { dashboard_id: id! } },
-      body: { source: source as never, kind, title: title.trim() || null, window_mode: explore ? "fixed" : mode },
+      body: { source, kind, title: title.trim() || null, window_mode: explore ? "fixed" : mode },
     }));
     return { id: id!, title: name };
   }, ["dashboards", "dashboard"]);

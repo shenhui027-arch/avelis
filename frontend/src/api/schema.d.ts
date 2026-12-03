@@ -4118,6 +4118,22 @@ export interface components {
             status: string;
             /** Trigger */
             trigger: string;
+            /**
+             * Deliverable
+             * @default report
+             * @enum {string}
+             */
+            deliverable?: "report" | "dashboard";
+            /** Deliverable Options */
+            deliverable_options?: {
+                [key: string]: unknown;
+            } | null;
+            /** Dashboard Id */
+            dashboard_id?: string | null;
+            /** Dashboard */
+            dashboard?: {
+                [key: string]: unknown;
+            } | null;
             /** Title */
             title?: string | null;
             /** Verified */
@@ -5600,6 +5616,10 @@ export interface components {
             message?: string | null;
             /** Answer Id */
             answer_id?: string | null;
+            /** Explore */
+            explore?: {
+                [key: string]: unknown;
+            } | null;
             /** Columns */
             columns?: string[];
             /** Rows */
@@ -5737,6 +5757,7 @@ export interface components {
             /** Text */
             text?: string | null;
             source?: components["schemas"]["DashboardCardSource"] | null;
+            query?: components["schemas"]["DashboardCardQueryOut"] | null;
             /** Intent */
             intent?: {
                 [key: string]: unknown;
@@ -5755,16 +5776,29 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** DashboardCardQueryOut */
+        DashboardCardQueryOut: {
+            /** Datasource Id */
+            datasource_id: string;
+            /** Datasource */
+            datasource?: string | null;
+            /** Engine */
+            engine?: string | null;
+            /** Sql */
+            sql: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * DashboardCardSource
-         * @description 固定来源：问数回答，或分析运行里的受治理数据集（序号 = D1、D2… 的数字）。
+         * @description 固定来源：问数回答，或分析运行里的受治理、探索数据集（序号 = D1、D2… 的数字）。
          */
         DashboardCardSource: {
             /**
              * Type
              * @enum {string}
              */
-            type: "answer" | "dataset";
+            type: "answer" | "dataset" | "explore";
             /** Answer Id */
             answer_id?: string | null;
             /** Run Id */
@@ -5806,6 +5840,16 @@ export interface components {
             /** Description */
             description?: string | null;
         };
+        /** DashboardDeliverableIn */
+        DashboardDeliverableIn: {
+            /** Refresh Cron */
+            refresh_cron?: string | null;
+            /**
+             * Max Cards
+             * @default 12
+             */
+            max_cards?: number;
+        };
         /** DashboardDeliveryIn */
         DashboardDeliveryIn: {
             /** Webhook Ids */
@@ -5820,6 +5864,8 @@ export interface components {
             /** Description */
             description?: string | null;
             owner: components["schemas"]["UserRefOut"];
+            /** Origin Run Id */
+            origin_run_id?: string | null;
             /**
              * Role
              * @enum {string}
@@ -5855,7 +5901,7 @@ export interface components {
         };
         /**
          * DashboardPinIn
-         * @description 固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。
+         * @description 固定自己的问数回答、受治理数据集或已执行的探索查询，追加到画布底部。
          */
         DashboardPinIn: {
             source: components["schemas"]["DashboardCardSource"];
@@ -5984,6 +6030,8 @@ export interface components {
             /** Description */
             description?: string | null;
             owner: components["schemas"]["UserRefOut"];
+            /** Origin Run Id */
+            origin_run_id?: string | null;
             /**
              * Role
              * @enum {string}
@@ -8503,6 +8551,13 @@ export interface components {
             model?: components["schemas"]["AnalysisModelIn"] | null;
             /** Reasoning Effort */
             reasoning_effort?: string | null;
+            /**
+             * Deliverable
+             * @default report
+             * @enum {string}
+             */
+            deliverable?: "report" | "dashboard";
+            dashboard?: components["schemas"]["DashboardDeliverableIn"] | null;
         };
         /** RunOut */
         RunOut: {

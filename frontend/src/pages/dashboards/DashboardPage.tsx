@@ -111,7 +111,7 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
     return () => { window.clearInterval(poll); window.clearTimeout(stop); };
   }, [waiting, r.last_refreshed_at, d.id, qc]);
   const state = r.status;
-  const origin = typeof d.origin_run_id === "string" ? d.origin_run_id : null;
+  const origin = d.origin_run_id ?? null;
   return (
     <header className="av-dash__hd">
       <div className="av-dash__hd-main">
@@ -168,7 +168,7 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
 }
 
 /** 探索查询卡片（ADR 0027）：固定的是一条 SQL，每次以读者本人身份重放；没有口径与时间窗口。 */
-const isExplore = (c: DashboardCard) => (c.source?.type as string | undefined) === "explore";
+const isExplore = (c: DashboardCard) => c.source?.type === "explore";
 
 function windowText(w: unknown): string {
   const win = (w ?? {}) as { start?: string; end?: string; compare_start?: string; compare_end?: string };
