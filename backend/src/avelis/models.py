@@ -1158,6 +1158,14 @@ class AnalysisRun(Base):
     __tablename__ = "analysis_run"
     __table_args__ = (
         Index("ix_analysis_run_user", "user_id", "created_at"),
+        Index(
+            "uq_analysis_run_request_key",
+            "user_id",
+            "request_key",
+            unique=True,
+            postgresql_where=sa_text("request_key IS NOT NULL"),
+            sqlite_where=sa_text("request_key IS NOT NULL"),
+        ),
         CheckConstraint("deliverable IN ('report', 'dashboard')", name="deliverable"),
     )
     id: Mapped[str] = pk()
@@ -1174,6 +1182,8 @@ class AnalysisRun(Base):
     display_title: Mapped[str | None] = mapped_column(String(80))
     archived_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     user_id: Mapped[str] = fk("app_user.id", index=False)
+    request_key: Mapped[str | None] = mapped_column(String(128))
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
     question: Mapped[str] = mapped_column(Text, nullable=False)
     trigger: Mapped[str] = mapped_column(String(16), nullable=False)  # manual | schedule
     deliverable: Mapped[str] = mapped_column(String(16), default="report", server_default="report", nullable=False)

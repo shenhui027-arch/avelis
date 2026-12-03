@@ -241,6 +241,8 @@ def create_run(
     skills: list[str] | None = None,
     deliverable: str = "report",
     deliverable_options: dict | None = None,
+    request_key: str | None = None,
+    request_fingerprint: str | None = None,
 ) -> AnalysisRun:
     access.require_role(session, user, "analyst", "steward", "reviewer")
     if not question.strip():
@@ -266,6 +268,8 @@ def create_run(
     run = AnalysisRun(
         task_id=task.id if task else None,
         user_id=user.id,
+        request_key=request_key,
+        request_fingerprint=request_fingerprint,
         question=question.strip(),
         trigger=trigger,
         status="queued",

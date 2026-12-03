@@ -5,7 +5,7 @@ from __future__ import annotations
 import inspect
 import json
 from functools import wraps
-from typing import get_type_hints
+from typing import Annotated, get_type_hints
 from urllib.parse import urlsplit
 
 import anyio
@@ -17,7 +17,7 @@ from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.shared.auth import ProtectedResourceMetadata
-from pydantic import AnyHttpUrl
+from pydantic import AnyHttpUrl, Field, ValidateAs
 from starlette.middleware import Middleware
 from starlette.routing import Route
 
@@ -37,6 +37,14 @@ from avelis.mcp.auth import (
 from avelis.mcp.tools import ToolService
 from avelis.models import User
 from avelis.oauth.urls import request_settings
+
+# MCP SDK 会对非 str 字段中的字符串尝试 JSON 解码。让它原样传递 "null" 等请求键，
+# 再由 Pydantic 按 str | None 校验，保留显式 JSON null 和省略参数的语义。
+RequestKeyInput = Annotated[
+    str,
+    ValidateAs(str | None, lambda value: value),
+    Field(description="同一调用方用同一个键重试会返回第一次创建的运行，不会重复分析。更改参数时请换一个键。"),
+]
 
 DESCRIPTIONS = {
     "search_metrics": "检索有权访问的已发布口径摘要。Search published metric metadata.",
@@ -75,7 +83,9 @@ DESCRIPTIONS = {
     ),
     "start_analysis": (
         "把一个问题交给 Avelis 做整次分析，立即返回 run_id；之后用 get_analysis 查询进度。"
-        "Delegate a full analysis to Avelis and return a run_id."
+        "可用 request_key 重试同一次分析。Delegate a full analysis to Avelis and return a run_id. "
+        "Retries by the same caller with the same request_key return the original run without repeating the analysis. "
+        "Use a new key when changing arguments."
     ),
     "get_analysis": (
         "查询分析进度与结果；可等待最多 20 秒。等待确认时返回待确认事项，完成后返回 Markdown 报告。"
@@ -152,6 +162,8 @@ def create_mcp_app(settings, session_maker=None):
         method = getattr(ToolService, name)
         signature = inspect.signature(method, eval_str=True)
         parameters = [p for key, p in signature.parameters.items() if key != "self"]
+        if name == "start_analysis":
+            parameters = [p.replace(annotation=RequestKeyInput) if p.name == "request_key" else p for p in parameters]
         tool_arguments[name] = {p.name for p in parameters}
 
         @wraps(method)

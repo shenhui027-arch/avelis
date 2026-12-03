@@ -101,8 +101,8 @@ def test_metric_time_migration_and_model_defaults(monkeypatch):
 def test_metric_time_migration_is_the_single_head_after_conversations():
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
-    # M5 的三个迁移依次相接（历史分片 → 万表索引 → 作业租约），迁移链仍只有一个 head。
-    assert scripts.get_heads() == ["0038_job_leases"]
+    assert scripts.get_heads() == ["0039_analysis_request_key"]
+    assert scripts.get_revision("0039_analysis_request_key").down_revision == "0038_job_leases"
     assert scripts.get_revision("0038_job_leases").down_revision == "0037_catalog_scale"
     assert scripts.get_revision("0037_catalog_scale").down_revision == "0036_history_shards"
     assert scripts.get_revision("0036_history_shards").down_revision == "0035_ai_dashboards"

@@ -1,25 +1,33 @@
 """MCP 双模式（ADR 0023）：模式开关、设置接口、上下文工具与整次分析委派的契约。"""
 
 import json
+from datetime import date
+from unittest.mock import Mock
 
 import pytest
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
+from avelis import jobs, usage
+from avelis.analysis import service as analysis
 from avelis.api import mcp_settings
 from avelis.api.deps import current_user, get_session
 from avelis.db import utcnow
 from avelis.governance.errors import Forbidden, GovernanceError, Invalid, NotFound
 from avelis.mcp import modes
 from avelis.mcp.auth import TOOL_SCOPES
+from avelis.mcp.tools import ToolService
 from avelis.models import (
+    AnalysisRun,
     AppSetting,
     AuditEvent,
     Datasource,
     Experience,
     ExperienceVersion,
+    Job,
     User,
     UserRole,
     VerifiedQuery,
@@ -268,7 +276,6 @@ def test_query_data_only_validates_when_results_may_not_leave(toolbox, monkeypat
 
 def _delegate(api_fixture, **policy):
     from avelis.config import get_settings
-    from avelis.mcp.tools import ToolService
 
     _, session, user, run, queued, wakes = api_fixture
     session.store[(AppSetting, "model_policy")] = AppSetting(
@@ -333,8 +340,6 @@ def test_start_analysis_creates_an_mcp_run_and_defers_the_wake(api, monkeypatch)
         with pytest.raises(Invalid):
             tool.start_analysis(**kwargs)
     assert queued == []
-    from datetime import date
-
     result = tool.start_analysis(
         "检查指标变化", start_date=date(2026, 1, 1), end_date=date(2026, 1, 31), confirmation_mode="always"
     )
@@ -346,3 +351,139 @@ def test_start_analysis_creates_an_mcp_run_and_defers_the_wake(api, monkeypatch)
     for callback in tool.after_commit:
         callback()
     assert len(wakes) == 1
+
+
+@pytest.fixture
+def submit_analysis(toolbox, monkeypatch):
+    preflight, wake = Mock(), Mock()
+    monkeypatch.setattr(usage, "enforce_llm_preflight", preflight)
+    monkeypatch.setattr(jobs, "_wake", wake)
+    monkeypatch.setattr(analysis, "warm_up", lambda: None)
+    monkeypatch.setattr(analysis, "require_analysis_model", Mock())
+    monkeypatch.setattr(analysis, "get_settings", lambda: toolbox.settings)
+
+    def submit(question, *, user_id=toolbox.user.id, **arguments):
+        # 每次调用独立创建会话和回调列表，和 MCP 工具入口的提交顺序一致。
+        with Session(toolbox.session.get_bind()) as session:
+            tool = ToolService(session, session.get(User, user_id), toolbox.settings, web_base="https://avelis.example")
+            view = tool.start_analysis(question, **arguments)
+            session.commit()
+        for callback in tool.after_commit:
+            callback()
+        return view
+
+    return submit, preflight, wake
+
+
+def test_start_analysis_replays_committed_run_after_lost_response(toolbox, submit_analysis, monkeypatch):
+    submit, preflight, wake = submit_analysis
+    monkeypatch.setattr(
+        analysis.skill_service, "enabled_catalog", lambda session, user, *, names: [{"name": name} for name in names]
+    )
+    key = "A._:-9".ljust(128, "x")
+    # 提交已经成功，但调用方没有拿到返回值。数据库里的状态在重试前已经改变。
+    submit("  检查指标变化  ", request_key=f" {key}\t", skills=["b", "a", "b"])
+    session = toolbox.session
+    run = session.scalars(select(AnalysisRun)).one()
+    assert run.request_key == key and len(run.request_fingerprint) == 64
+    run.status = "succeeded"
+    session.commit()
+    preflight.assert_called_once()
+    wake.assert_called_once()
+    preflight.side_effect = AssertionError("重试不应再次预检")
+    wake.side_effect = AssertionError("重试不应再次唤醒")
+    retry = submit("检查指标变化", request_key=key, skills=["a", "b"])
+    assert retry == {
+        "run_id": run.id,
+        "status": "succeeded",
+        "web_url": f"https://avelis.example/analysis/runs/{run.id}",
+        "next_poll_seconds": None,
+    }
+    assert session.scalars(select(AnalysisRun.id)).one() == run.id
+    job = session.scalars(select(Job).where(Job.kind == "analysis_run")).one()
+    assert job.payload["run_id"] == run.id
+    wake.assert_called_once_with(job.id)
+
+
+def test_start_analysis_rejects_changed_arguments(submit_analysis, monkeypatch):
+    submit, preflight, wake = submit_analysis
+    monkeypatch.setattr(
+        analysis.modelcfg, "analysis_model_choice", lambda session, model, effort: {**model, "reasoning_effort": effort}
+    )
+    arguments = {
+        "question": "检查变化",
+        "request_key": "jan",
+        "start_date": date(2026, 1, 1),
+        "end_date": date(2026, 1, 31),
+        "compare_start": date(2025, 12, 1),
+        "compare_end": date(2025, 12, 31),
+        "provider_id": "p1",
+        "model_id": "m1",
+        "reasoning_effort": "low",
+    }
+    submit(**arguments)
+    for change in (
+        {"question": "检查收入"},
+        {"start_date": date(2026, 1, 2)},
+        {"end_date": date(2026, 1, 30)},
+        {"compare_start": date(2025, 12, 2)},
+        {"compare_end": date(2025, 12, 30)},
+        {"confirmation_mode": "always"},
+        {"provider_id": "p2"},
+        {"model_id": "m2"},
+        {"reasoning_effort": "high"},
+        {"skills": ["another"]},
+    ):
+        with pytest.raises(Invalid, match="该请求键已用于另一组参数"):
+            submit(**(arguments | change))
+    preflight.assert_called_once()
+    wake.assert_called_once()
+
+
+def test_start_analysis_scopes_keys_to_each_user_and_allows_unkeyed_calls(toolbox, submit_analysis):
+    submit, preflight, wake = submit_analysis
+    session = toolbox.session
+    session.add(User(id="other", username="other", display_name="用户乙", password_hash="unused"))
+    session.add(UserRole(user_id="other", role="analyst"))
+    session.commit()
+    question = "检查指标变化"
+    runs = [
+        submit(question, request_key="key-1"),
+        submit(question, request_key="key-2"),
+        submit(question, request_key="key-1", user_id="other"),
+        submit(question),
+        submit(question),
+    ]
+    ids = {run["run_id"] for run in runs}
+    assert len(ids) == 5 and ids == set(session.scalars(select(AnalysisRun.id)))
+    assert set(session.scalars(select(AnalysisRun.id).where(AnalysisRun.request_fingerprint.is_(None)))) == {
+        runs[3]["run_id"],
+        runs[4]["run_id"],
+    }
+    assert preflight.call_count == wake.call_count == 5
+
+
+@pytest.mark.parametrize("key", ["", "  ", "a" * 129, "a b", "中文"])
+def test_start_analysis_rejects_invalid_request_keys(api, key):
+    tool, _, _, _, queued, wakes = _delegate(api)
+    with pytest.raises(Invalid, match="请求键须为 1 到 128 个字符"):
+        tool.start_analysis("检查变化", request_key=key)
+    assert queued == wakes == tool.after_commit == []
+
+
+def test_start_analysis_quota_failure_releases_request_key(toolbox, submit_analysis):
+    submit, preflight, wake = submit_analysis
+    preflight.side_effect = HTTPException(429)
+    with pytest.raises(HTTPException) as error:
+        submit("检查变化", request_key="retry")
+    assert error.value.status_code == 429
+    session = toolbox.session
+    assert session.scalar(select(AnalysisRun.id)) is None
+    assert session.scalar(select(Job.id)) is None
+    assert session.scalar(select(AuditEvent.id).where(AuditEvent.action == "analysis.create")) is None
+    wake.assert_not_called()
+
+    preflight.side_effect = None
+    result = submit("检查变化", request_key="retry")
+    assert session.scalars(select(AnalysisRun.id)).one() == result["run_id"]
+    wake.assert_called_once()

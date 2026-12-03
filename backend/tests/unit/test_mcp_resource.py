@@ -1007,6 +1007,24 @@ def test_write_tools_are_annotated_as_not_read_only(resource_app):
         assert tool["annotations"]["readOnlyHint"] is (name not in WRITE_TOOLS), name
 
 
+def test_start_analysis_preserves_literal_request_keys_through_sdk(resource_app, monkeypatch):
+    from avelis.mcp.tools import ToolService
+
+    seed_token(resource_app)
+    response = resource_app.client.post("/mcp", json=modern_message(), headers=request_headers())
+    tool = next(tool for tool in response.json()["result"]["tools"] if tool["name"] == "start_analysis")
+    schema = tool["inputSchema"]
+    assert "request_key" not in schema["required"]
+    assert "更改参数" in schema["properties"]["request_key"]["description"]
+
+    seen = []
+    monkeypatch.setattr(ToolService, "start_analysis", lambda self, **kwargs: seen.append(kwargs["request_key"]) or {})
+    for key in ("null", " null ", "123", None):
+        arguments = {**ARGUMENTS["start_analysis"], "request_key": key}
+        assert call(resource_app, "start_analysis", arguments).json()["result"]["isError"] is False
+    assert seen == ["null", " null ", "123", None]
+
+
 def test_after_commit_callbacks_run_only_after_a_successful_commit(resource_app, monkeypatch):
     from avelis.governance.errors import Invalid
     from avelis.mcp.tools import ToolService

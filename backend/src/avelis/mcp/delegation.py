@@ -7,25 +7,38 @@ self.after_commit，由 server 在 session.commit() 之后依次调用。
 
 from __future__ import annotations
 
+import re
 import time
 from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal
 
 from pydantic import ValidationError
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from avelis import jobs, modelcfg, usage
 from avelis.analysis import export, live
 from avelis.analysis import service as analysis
 from avelis.api.schemas import AnalysisAlignmentAnswerIn, AnalysisDecisionIn, AnalysisResumeIn
+from avelis.connectors.base import sha256_json
 from avelis.governance.errors import Invalid
 from avelis.i18n import gettext, translate
-from avelis.models import User
+from avelis.models import AnalysisRun, User
 
 WAIT_MAX_SECONDS = 20  # get_analysis 单次最多等待
 POLL_INTERVAL_SECONDS = 1.0
 RUNNING = frozenset({"queued", "running"})
+
+
+def _request_key_conflict(error: IntegrityError) -> bool:
+    if getattr(error.orig, "sqlstate", None) == "23505":
+        return error.orig.diag.constraint_name == "uq_analysis_run_request_key"
+    return (
+        getattr(error.orig, "sqlite_errorname", None) == "SQLITE_CONSTRAINT_UNIQUE"
+        and str(error.orig) == "UNIQUE constraint failed: analysis_run.user_id, analysis_run.request_key"
+    )
 
 
 class DelegationTools:
@@ -37,6 +50,26 @@ class DelegationTools:
     def _run_link(self, run_id: str) -> str:
         """网页里回看这次运行的地址：{web_base}/analysis/runs/{run_id}。"""
         return f"{self.web_base}/analysis/runs/{run_id}"
+
+    def _start_view(self, run_id: str, status: str) -> dict:
+        return {
+            "run_id": run_id,
+            "status": status,
+            "web_url": self._run_link(run_id),
+            "next_poll_seconds": 5 if status in RUNNING else None,
+        }
+
+    def _replay_start(self, request_key: str, fingerprint: str) -> dict | None:
+        row = self.session.execute(
+            select(AnalysisRun.id, AnalysisRun.status, AnalysisRun.request_fingerprint).where(
+                AnalysisRun.user_id == self.user.id, AnalysisRun.request_key == request_key
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        if row.request_fingerprint != fingerprint:
+            raise Invalid("该请求键已用于另一组参数，请换一个请求键")
+        return self._start_view(row.id, row.status)
 
     def start_analysis(
         self,
@@ -50,6 +83,7 @@ class DelegationTools:
         model_id: str | None = None,
         reasoning_effort: str | None = None,
         skills: list[str] | None = None,
+        request_key: str | None = None,
     ) -> dict:
         """发起一次分析，等同 POST /api/analysis/runs（不带 wait）。
 
@@ -57,11 +91,8 @@ class DelegationTools:
         - 时间窗口：start_date/end_date 要么都给要么都不给；对比期同理且必须和本期一起给；
           组装成 {"kind": "fixed", "start", "end", "compare_start"?, "compare_end"?} 交给 create_run 校验。
         - provider_id 与 model_id 要么都给要么都不给，组装成 model={"provider_id", "model_id"}。
-        - 先 usage.enforce_llm_preflight(None, session, user, action="analysis")；它抛的 HTTPException(429)
-          原样上抛，由 server 统一转成带 retry_after 的 ToolError。
-        - analysis.warm_up()；analysis.create_run(..., trigger="mcp")；jobs._enqueue(session, "analysis_run",
-          {"run_id": run.id}, user.id)；把 lambda: jobs._wake(job_id) 追加到 self.after_commit。
-        - 返回 {"run_id", "status", "web_url", "next_poll_seconds": 5}。
+        - 同一用户用同一请求键重试时校验参数指纹，返回首次创建的运行的当前状态。
+        - 新运行通过配额预检后入队，提交后唤醒 worker。
         """
         question = question.strip()
         if not 2 <= len(question) <= 2000:
@@ -84,23 +115,61 @@ class DelegationTools:
             else None
         )
 
-        usage.enforce_llm_preflight(None, self.session, self.user, action="analysis")
-        analysis.warm_up()
-        run = analysis.create_run(
-            self.session,
-            self.user,
-            question,
-            window,
-            trigger="mcp",
-            confirmation_mode=confirmation_mode,
-            model=model,
-            reasoning_effort=reasoning_effort,
-            skills=skills,
-        )
-        run_id = run.id
-        job_id = jobs._enqueue(self.session, "analysis_run", {"run_id": run_id}, self.user.id)
+        def create_and_enqueue(fingerprint: str | None = None) -> tuple[AnalysisRun, str]:
+            analysis.warm_up()
+            run = analysis.create_run(
+                self.session,
+                self.user,
+                question,
+                window,
+                trigger="mcp",
+                confirmation_mode=confirmation_mode,
+                model=model,
+                reasoning_effort=reasoning_effort,
+                skills=skills,
+                request_key=request_key,
+                request_fingerprint=fingerprint,
+            )
+            if fingerprint is not None:
+                # 插入成功才消耗限流次数。预检失败时保存点会一并撤销运行和创建审计。
+                usage.enforce_llm_preflight(None, self.session, self.user, action="analysis")
+            job_id = jobs._enqueue(self.session, "analysis_run", {"run_id": run.id}, self.user.id)
+            return run, job_id
+
+        if request_key is None:
+            usage.enforce_llm_preflight(None, self.session, self.user, action="analysis")
+            run, job_id = create_and_enqueue()
+        else:
+            request_key = request_key.strip()
+            if not re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", request_key):
+                raise Invalid("请求键须为 1 到 128 个字符，只能包含英文字母、数字和 . _ : -")
+            fingerprint = sha256_json(
+                {
+                    "question": question,
+                    "window": window,
+                    "confirmation_mode": confirmation_mode,
+                    "model": model,
+                    "reasoning_effort": reasoning_effort,
+                    "skills": sorted(set(skills or [])),
+                }
+            )
+            existing = self._replay_start(request_key, fingerprint)
+            if existing is not None:
+                return existing
+            savepoint = self.session.begin_nested()
+            try:
+                with savepoint:
+                    run, job_id = create_and_enqueue(fingerprint)
+            except IntegrityError as exc:
+                if not _request_key_conflict(exc):
+                    raise
+                existing = self._replay_start(request_key, fingerprint)
+                if existing is None:
+                    raise
+                return existing
+
         self.after_commit.append(lambda: jobs._wake(job_id))
-        return {"run_id": run_id, "status": run.status, "web_url": self._run_link(run_id), "next_poll_seconds": 5}
+        return self._start_view(run.id, run.status)
 
     def get_analysis(self, run_id: str, wait_seconds: int = 0) -> dict:
         """查询一次分析。可见性用 analysis.visible_run（发起人或管理员；否则 NotFound）。

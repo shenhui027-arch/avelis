@@ -46,8 +46,8 @@ def test_0008_upgrade_downgrade_upgrade_with_data(history_schema, factory):
     from avelis.models import AnalysisDataset, AnalysisRun, AnalysisStep, AnalysisTask, Notification, User
 
     engine, cfg = get_engine(), alembic_config()
-    command.downgrade(cfg, "0035_ai_dashboards")
     uid = factory.user()
+    # 分析数据按当前模型在最新结构下写入；只有审计行要在 0036 分片之前写入。
     with session_scope() as s:
         task = AnalysisTask(title="t", question="q", owner_id=uid, window={}, status="active")
         s.add(task)
@@ -76,13 +76,16 @@ def test_0008_upgrade_downgrade_upgrade_with_data(history_schema, factory):
             )
         )
         s.add(Notification(user_id=uid, kind="analysis_finished", title="完成", link="/analysis/tasks"))
+        run_id = run.id
+    command.downgrade(cfg, "0035_ai_dashboards")
+    with session_scope() as s:
         for i in range(3):  # 历史审计行：降级、再升级前后内容与哈希链都不能变
             s.execute(
                 text("""
                 INSERT INTO audit_event (id, at, actor_id, actor_name, action, object_type, object_id, detail)
                 VALUES (:id, now(), :uid, 'test', :action, 'analysis_run', :run, '{}')
             """),
-                dict(id=f"migration-{i}", uid=uid, action=f"test.migration.{i}", run=run.id),
+                dict(id=f"migration-{i}", uid=uid, action=f"test.migration.{i}", run=run_id),
             )
     command.upgrade(cfg, "head")
 
