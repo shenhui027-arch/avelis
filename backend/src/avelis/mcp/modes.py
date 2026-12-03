@@ -28,14 +28,28 @@ TOOL_MODES: dict[str, Mode] = {
     "search_verified_queries": "context",
     "search_experiences": "context",
     "query_data": "context",
+    "list_dashboards": "context",
+    "get_dashboard": "context",
+    "create_dashboard": "context",
+    "add_dashboard_card": "context",
+    "update_dashboard": "context",
     "start_analysis": "delegation",
     "get_analysis": "delegation",
     "answer_analysis": "delegation",
     "cancel_analysis": "delegation",
 }
 
-# 委派里会改变运行状态的工具；其余工具只读（MCP 工具注解 readOnlyHint）。
-WRITE_TOOLS = frozenset({"start_analysis", "answer_analysis", "cancel_analysis"})
+# 显式标记写工具（MCP 工具注解 readOnlyHint）。
+WRITE_TOOLS = frozenset(
+    {
+        "start_analysis",
+        "answer_analysis",
+        "cancel_analysis",
+        "create_dashboard",
+        "add_dashboard_card",
+        "update_dashboard",
+    }
+)
 
 
 def load(session: Session) -> dict[str, bool]:

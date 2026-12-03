@@ -156,15 +156,16 @@ MCP tools use the represented user's existing business domain permissions, restr
 | Context | `search_metrics`, `get_metric` | `metrics:read` |
 | Context | `ask_metric` | `ask:execute` |
 | Context | `lineage_neighbors`, `list_changes` | `lineage:read` |
-| Context | `search_assets`, `get_asset`, `search_verified_queries`, `search_experiences` | `context:read` |
+| Context | `search_assets`, `get_asset`, `search_verified_queries`, `search_experiences`, `list_dashboards`, `get_dashboard` | `context:read` |
 | Context | `query_data` | `query:execute` |
+| Context | `create_dashboard`, `add_dashboard_card`, `update_dashboard` | `dashboard:write` |
 | Delegated analysis | `start_analysis`, `get_analysis`, `answer_analysis`, `cancel_analysis` | `analysis:run` |
 
-- `ask_metric` uses the same compiler, query timeout, and row limit as the Ask page, returning at most 200 rows by default.
+- `ask_metric` uses the same compiler, query timeout, and row limit as the Ask page, returning at most 200 rows by default; on success it returns an `answer_id` that `add_dashboard_card` can pin to a dashboard. Dashboard tools read and write dashboard definitions only; card data is still read through `ask_metric`.
 - `query_data` goes through the same allow-list, source and row-level permissions, masking, and audit as the analysis agent's exploration queries; the data source must allow exploration. Each call returns at most 200 rows within 60 seconds, and a rejection comes back with the reason and hints.
 - Delegated runs use the same model choice, budget, quotas, and rate limits as analyses started in the web app; costs count toward the authorizing user, and runs can be reviewed under Analysis. `get_analysis` can wait up to 20 seconds.
 - When the data egress setting (`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`) is off, `ask_metric` returns only the metric definition and compiled query explanation, `query_data` validates without executing, and `get_analysis` returns only the status, pending confirmations, and the web link, without the report text.
-- Tokens issued before the upgrade lack `context:read`, `query:execute`, and `analysis:run`; calling a new tool returns an insufficient-scope challenge, and re-authorizing the client fixes it.
+- Tokens issued before the upgrade lack `context:read`, `query:execute`, `analysis:run`, and `dashboard:write`; calling a new tool returns an insufficient-scope challenge, and re-authorizing the client fixes it.
 
 ### Bootstrap `[bootstrap]`
 

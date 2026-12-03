@@ -273,11 +273,12 @@ def test_task_delivery_accepts_only_selectable_targets(client):
     assert service._validate_delivery(session, []) == {} and service._validate_delivery(session, None) == {}
 
 
-def test_task_selectable_subscription_requires_the_report_ready_event(client):
+def test_task_selectable_subscription_requires_a_supported_delivery_event(client):
     client.actor["user"] = client.db.admin
     body = {"name": "团队频道", "url": "https://93.184.216.34/hooks", "event_types": ["metric_version.published"]}
     rejected = client.http.post("/api/webhook-subscriptions", json={**body, "task_selectable": True})
     assert rejected.status_code == 422, rejected.text
+    assert rejected.json()["detail"] == "可供定时任务与看板选择的订阅必须订阅报告就绪或看板刷新完成事件"
     assert client.db.session.scalars(select(WebhookSubscription)).all() == []
     plain = client.http.post("/api/webhook-subscriptions", json=body)
     assert plain.status_code == 201 and plain.json()["task_selectable"] is False

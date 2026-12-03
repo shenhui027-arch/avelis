@@ -1,0 +1,188 @@
+"""卡片取数沿用读者治理、问数记录与图表契约。"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from datetime import date
+
+import pytest
+from sqlalchemy import select
+
+from avelis.ask import service as ask
+from avelis.dashboards import data, service
+from avelis.models import Answer, AuditEvent, Dashboard
+from tests.unit.test_dashboards import (
+    METRIC,
+    VERSION,
+    board_api,  # noqa: F401
+    board_db,  # noqa: F401
+    metric_version,
+    pin,
+    saved_answer,
+    share,
+)
+from tests.unit.test_report_delivery import db  # noqa: F401
+
+
+def test_fixed_and_rolling_windows_keep_inputs_and_shift_comparisons():
+    card = {
+        "intent": {
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-03",
+            "compare_start": "2025-12-29",
+            "compare_end": "2025-12-31",
+            "filters": [{"dimension": "a", "values": ["original"]}],
+        },
+        "window": {"mode": "fixed", "span_days": 3, "lag_days": 2},
+    }
+    original = deepcopy(card)
+    fixed = data.resolve_window(card, today=date(2026, 2, 10))
+    assert fixed == card["intent"]
+    fixed["filters"][0]["values"].append("changed")
+    assert card == original
+    card["window"]["mode"] = "rolling"
+    rolling = data.resolve_window(card, today=date(2026, 2, 10))
+    assert rolling == {
+        **original["intent"],
+        "start_date": "2026-02-06",
+        "end_date": "2026-02-08",
+        "compare_start": "2026-02-03",
+        "compare_end": "2026-02-05",
+    }
+
+
+def test_origin_key_changes_with_card_version_and_resolved_dates():
+    dashboard = Dashboard(id="board", current_version=1)
+    card = {"id": "card"}
+    intent = {"start_date": "2026-01-01", "end_date": "2026-01-03"}
+    key = data.origin_key(dashboard, card, intent)
+    assert len(key) == 32 and int(key, 16) >= 0
+    assert data.origin_key(dashboard, card, dict(reversed(list(intent.items())))) == key
+    assert data.origin_key(dashboard, {"id": "other"}, intent) != key
+    assert data.origin_key(dashboard, card, {**intent, "compare_start": "2025-12-31"}) != key
+    dashboard.current_version += 1
+    assert data.origin_key(dashboard, card, intent) != key
+
+
+@pytest.fixture
+def pinned(board_db):
+    db = board_db
+    dashboard = service.create_dashboard(db.session, db.owner, title="Board", description=None)
+    source = saved_answer(db.session, db.owner, question="Card title")
+    pin(db.session, db.owner, dashboard, source, preference={"kind": "bar", "title": "Preferred title"})
+    service.replace_shares(db.session, db.owner, dashboard.id, [share("user", "reader"), share("user", "outsider")])
+    [card] = service._current(db.session, dashboard).cards
+    db.session.commit()
+    return dashboard, card, source
+
+
+@pytest.fixture
+def governed_query(monkeypatch):
+    calls = []
+
+    def fulfil(session, user, intent, answer, catalog):
+        assert answer.asked_by == user.id and answer.origin == "dashboard" and answer.thread_id is None
+        assert intent.metric_codes == [METRIC]
+        version = catalog.versions[METRIC][1].id
+        calls.append((user.id, version))
+        answer.status = "answered"
+        answer.metric_version_ids = [version]
+        answer.sql = "SELECT 1"
+        answer.result = {
+            "columns": ["group", "value"],
+            "rows": [["Group A", 11 if user.id == "owner" else 7]],
+            "units": {"value": {"unit": "u"}},
+            "polarity": {"value": "up_good"},
+            "column_roles": {
+                "value": {"role": "measure", "label": "Value", "additive": True},
+                "group": {"role": "dimension", "label": "Group"},
+            },
+        }
+        answer.evidence = {"sources": [{"asset_id": "source", "qualified": "sample"}]}
+        answer.freshness = {"as_of": "2026-01-01"}
+
+    monkeypatch.setattr(ask, "fulfil", fulfil)
+    return calls
+
+
+def test_each_reader_queries_as_themself_and_reuses_own_answer(board_db, pinned, governed_query):
+    db = board_db
+    dashboard, card, _ = pinned
+    first = data.card_data(db.session, db.owner, dashboard.id, card["id"])
+    second = data.card_data(db.session, db.reader, dashboard.id, card["id"])
+    cached = data.card_data(db.session, db.reader, dashboard.id, card["id"])
+    forced = data.card_data(db.session, db.reader, dashboard.id, card["id"], force=True)
+
+    assert first["status"] == second["status"] == cached["status"] == forced["status"] == "ok"
+    assert first["rows"] == [["Group A", 11]]
+    assert second["rows"] == cached["rows"] == forced["rows"] == [["Group A", 7]]
+    assert second["answer_id"] == cached["answer_id"] and cached["cache_hit"]
+    assert len({first["answer_id"], second["answer_id"], forced["answer_id"]}) == 3
+    assert governed_query == [("owner", VERSION), ("reader", VERSION), ("reader", VERSION), ("reader", VERSION)]
+    assert second["window"] == {"start": "2026-01-01", "end": "2026-01-03"}
+    assert second["column_roles"]["value"]["role"] == "measure" and second["polarity"] == {"value": "up_good"}
+    assert second["charts"][0]["title"] == "Preferred title" and second["sources"][0]["asset_id"] == "source"
+
+    answers = db.session.scalars(select(Answer).where(Answer.origin == "dashboard")).all()
+    assert len(answers) == 3
+    assert {(answer.question, answer.thread_id) for answer in answers} == {("Card title", None)}
+    audits = db.session.scalars(select(AuditEvent).where(AuditEvent.action == "ask")).all()
+    assert {event.object_id for event in audits} == {answer.id for answer in answers}
+
+
+def test_version_change_requeries_and_forbidden_reader_has_no_data(board_db, pinned, governed_query):
+    db = board_db
+    dashboard, card, _ = pinned
+    before = data.card_data(db.session, db.reader, dashboard.id, card["id"])
+    assert not before["version_changed"]
+    db.session.add(metric_version(2))
+    db.session.flush()
+    after = data.card_data(db.session, db.reader, dashboard.id, card["id"])
+    assert after["version_changed"] and after["answer_id"] != before["answer_id"]
+    assert after["metric_versions"] == {
+        METRIC: {"pinned": VERSION, "current": f"{METRIC}-v2", "pinned_no": 1, "current_no": 2}
+    }
+    hidden = data.card_data(db.session, db.outsider, dashboard.id, card["id"])
+    assert hidden == {"card_id": card["id"], "status": "forbidden"}
+    assert [user for user, _ in governed_query] == ["reader", "reader"]
+
+
+def test_revocation_at_fulfil_does_not_serve_previous_rows(board_db, pinned, governed_query, monkeypatch):
+    db = board_db
+    dashboard, card, _ = pinned
+    before = data.card_data(db.session, db.reader, dashboard.id, card["id"])
+
+    def denied(session, user, intent, answer, catalog):
+        assert user.id == "reader"
+        answer.status, answer.error_code, answer.message = "denied", "permission", "Blocked"
+
+    monkeypatch.setattr(ask, "fulfil", denied)
+    view = data.card_data(db.session, db.reader, dashboard.id, card["id"])
+    assert view["status"] == "error" and view["error_code"] == "permission"
+    assert view["answer_id"] != before["answer_id"] and "rows" not in view
+
+
+def test_fulfil_exception_is_a_card_error(board_db, pinned, monkeypatch):
+    dashboard, card, _ = pinned
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("internal connector error")
+
+    monkeypatch.setattr(ask, "fulfil", fail)
+    view = data.card_data(board_db.session, board_db.reader, dashboard.id, card["id"])
+    assert view["status"] == "error" and view["error_code"] == "ask_error"
+    assert "rows" not in view and "internal connector error" not in view["message"]
+
+
+def test_answer_history_hides_dashboard_answers_but_owner_can_open_them(board_api, pinned, governed_query):
+    dashboard, card, source = pinned
+    http = board_api.http
+    response = http.get(f"/api/dashboards/{dashboard.id}/cards/{card['id']}/data")
+    assert response.status_code == 200, response.text
+    answer_id = response.json()["answer_id"]
+    assert [item["id"] for item in http.get("/api/answers").json()] == [source.id]
+    assert http.get(f"/api/answers/{answer_id}").json()["id"] == answer_id
+    board_api.actors["user"] = board_api.db.reader
+    assert http.get(f"/api/answers/{answer_id}").status_code == 404
+    board_api.actors["user"] = board_api.db.admin
+    assert [item["id"] for item in http.get("/api/answers", params={"all_users": True}).json()] == [source.id]

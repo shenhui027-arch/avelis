@@ -3123,5 +3123,98 @@ msgstr "兩條經驗的適用條件不能相同"
 msgid "投递目标不存在或不可供定时任务选择"
 msgstr "投遞目標不存在或不可供排程任務選擇"
 
-msgid "可供定时任务选择的订阅必须订阅报告就绪事件"
-msgstr "可供排程任務選擇的訂閱必須訂閱報告就緒事件"
+msgid "看板不存在或无权访问"
+msgstr "看板不存在或無權存取"
+
+msgid "没有权限修改此看板"
+msgstr "沒有權限修改此看板"
+
+msgid "看板版本不存在"
+msgstr "看板版本不存在"
+
+msgid "看板列表范围无效"
+msgstr "看板清單範圍無效"
+
+msgid "看板已被他人修改，请刷新后再保存"
+msgstr "看板已被他人修改，請重新整理後再儲存"
+
+msgid "每张看板最多包含 {limit} 张卡片"
+msgstr "每張看板最多包含 {limit} 張卡片"
+
+msgid "滚动窗口需要有效的日期范围，结束日期不得晚于今天"
+msgstr "滾動視窗需要有效的日期範圍，結束日期不得晚於今天"
+
+msgid "看板卡片编号不能重复"
+msgstr "看板卡片編號不能重複"
+
+msgid "新增数据卡片必须从回答或受治理数据集固定"
+msgstr "新增資料卡片必須從回答或受治理資料集釘選"
+
+msgid "文字说明"
+msgstr "文字說明"
+
+msgid "只能固定已成功的受治理问数回答"
+msgstr "只能釘選成功的受治理問數回答"
+
+msgid "只能固定保存了查询意图的受治理数据集"
+msgstr "只能釘選已儲存查詢意圖的受治理資料集"
+
+msgid "只能固定包含口径的查询"
+msgstr "只能釘選包含指標的查詢"
+
+msgid "（副本）"
+msgstr "（副本）"
+
+msgid "分享目标必须是其他启用中的用户"
+msgstr "分享對象必須是其他啟用中的使用者"
+
+msgid "业务域不存在或不可分享"
+msgstr "業務域不存在或無法分享給該域"
+
+msgid "看板分享设置无效"
+msgstr "看板分享設定無效"
+
+msgid "看板分享目标不能重复"
+msgstr "看板分享對象不能重複"
+
+msgid "看板卡片查询失败"
+msgstr "看板卡片查詢失敗"
+
+msgid "看板卡片不存在"
+msgstr "看板卡片不存在"
+
+msgid "文字卡片没有查询数据"
+msgstr "文字卡片沒有查詢資料"
+
+msgid "发起人账号不存在或已停用"
+msgstr "發起人的帳號不存在或已停用"
+
+msgid "看板刷新部分失败"
+msgstr "看板更新部分失敗"
+
+msgid "看板刷新失败"
+msgstr "看板更新失敗"
+
+msgid "投递目标不存在或不可供看板选择"
+msgstr "傳送目標不存在或無法供看板選擇"
+
+msgid "可供定时任务与看板选择的订阅必须订阅报告就绪或看板刷新完成事件"
+msgstr "可供排程工作與看板選擇的訂閱必須訂閱報告就緒或看板更新完成事件"
+
+msgid "创建与编辑看板 / Create and edit dashboards"
+msgstr "建立與編輯看板"
+
+msgid "列出可访问的看板。List accessible dashboards."
+msgstr "列出可存取的看板。"
+
+msgid "读取看板定义与刷新状态。Read dashboard definition and refresh status."
+msgstr "讀取看板定義與更新狀態。"
+
+msgid "创建个人看板。Create a dashboard."
+msgstr "建立個人看板。"
+
+msgid "把自己的问数回答固定到看板。Pin your own metric answer to a dashboard."
+msgstr "將自己的問數回答釘選到看板。"
+
+msgid "保存看板标题、说明和卡片顺序。传入卡片列表时，省略的卡片会删除，空说明可清除说明。Save metadata and card order at a base version. Omitted cards in a supplied list are removed."
+msgstr "儲存看板標題、說明和卡片順序。傳入卡片清單時，省略的卡片會刪除。傳入空白說明可清除說明。"

@@ -2247,6 +2247,7 @@ class DashboardCardDataOut(Out):
     column_roles: dict[str, ColumnRole] = Field(default_factory=dict)
     charts: list[ChartSpec] = Field(default_factory=list)
     freshness: Json = Field(default_factory=dict)
+    sources: list[Json] = Field(default_factory=list)
     window: Json | None = None  # 解析后的 {start, end, compare_start?, compare_end?}
     # 口径代码 → {pinned, current}（版本编号）；version_changed = 任一口径当前版本与固定时不同
     metric_versions: dict[str, Json] = Field(default_factory=dict)

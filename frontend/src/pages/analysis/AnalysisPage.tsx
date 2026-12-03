@@ -20,6 +20,7 @@ import { cellText, columnLabel, PERIOD_LABEL, type AskIntent, type AskResult } f
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
+import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
 import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { ArchivedConversations } from "../../layout/Conversations";
@@ -690,6 +691,8 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           </button>
         ) : null}
         <SaveAsVqrButton answer={a} runId={run.id} />
+        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
         <span className="av-analysis__menu" ref={ref}>
           <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
             aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>

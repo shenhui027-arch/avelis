@@ -48,10 +48,12 @@ class GovernanceEventType(StrEnum):
     ANALYSIS_REPORT_READY = "analysis.report_ready"
     HISTORY_VERIFY_FAILED = "history.verify_failed"
     WEBHOOK_TEST = "webhook.test"
+    DASHBOARD_REFRESHED = "dashboard.refreshed"
 
 
 EventType = GovernanceEventType
 EVENT_TYPES = tuple(EventType)
+SELECTABLE_EVENT_TYPES = frozenset({EventType.ANALYSIS_REPORT_READY, EventType.DASHBOARD_REFRESHED})
 SUBSCRIBABLE_EVENT_TYPES = tuple(t for t in EventType if t != EventType.WEBHOOK_TEST)
 # 保留客户端 EventType 的可订阅契约；完整事件类型使用 GovernanceEventType。
 SubscribableEventType = StrEnum("EventType", {t.name: t.value for t in SUBSCRIBABLE_EVENT_TYPES})
@@ -80,6 +82,7 @@ ACTION_EVENT_TYPES: dict[str, EventType] = {
     "asset_rls_policy.delete": EventType.DATA_POLICY_CHANGED,
     "analysis.export": EventType.ANALYSIS_EXPORTED,
     "analysis.report_ready": EventType.ANALYSIS_REPORT_READY,
+    "dashboard.refreshed": EventType.DASHBOARD_REFRESHED,
     "history.verify.failed": EventType.HISTORY_VERIFY_FAILED,
 }
 FAILURE_TYPES = frozenset(
@@ -234,6 +237,9 @@ _EXTERNAL_FIELDS = frozenset(
         "replacement_version_id",
         "resolution",
         "task_id",
+        "dashboard_id",
+        "cards_total",
+        "cards_failed",
         "link",
     )
 )
@@ -242,6 +248,13 @@ _REPORT_FAILURES = {
     "failed": ("ANALYSIS_FAILED", "分析运行失败"),
     "paused": ("ANALYSIS_PAUSED", "分析任务已暂停"),
 }
+_DASHBOARD_FAILURES = {
+    "partial": ("DASHBOARD_REFRESH_PARTIAL", "看板刷新部分失败"),
+    "failed": ("DASHBOARD_REFRESH_FAILED", "看板刷新失败"),
+}
+_DASHBOARD_EXTERNAL_FIELDS = frozenset(
+    {"dashboard_id", "status", "trigger", "cards_total", "cards_failed", "link", "job_id"}
+)
 
 
 def prepare_audit(row: AuditEvent) -> None:
@@ -254,8 +267,9 @@ def prepare_audit(row: AuditEvent) -> None:
         return
     outcome = "failure" if event_type in FAILURE_TYPES else "success"
     metadata: dict[str, Any] = {"type": event_type.value, "outcome": outcome}
-    if event_type == EventType.ANALYSIS_REPORT_READY:
-        failure = _REPORT_FAILURES.get(str(row.detail.get("status")))
+    if event_type in SELECTABLE_EVENT_TYPES:
+        failures = _REPORT_FAILURES if event_type == EventType.ANALYSIS_REPORT_READY else _DASHBOARD_FAILURES
+        failure = failures.get(str(row.detail.get("status")))
         metadata["outcome"] = "failure" if failure else "success"
         if failure:
             metadata["error"] = {"code": failure[0], "reason": failure[1]}
@@ -270,7 +284,8 @@ def event_from_audit(row: AuditEvent) -> GovernanceEvent | None:
     metadata = (row.detail or {}).get("_governance")
     if not metadata:
         return None
-    detail = sanitize_detail({k: v for k, v in row.detail.items() if k in _EXTERNAL_FIELDS})
+    fields = _DASHBOARD_EXTERNAL_FIELDS if metadata["type"] == EventType.DASHBOARD_REFRESHED else _EXTERNAL_FIELDS
+    detail = sanitize_detail({k: v for k, v in row.detail.items() if k in fields})
     return GovernanceEvent(
         id=row.id,
         type=metadata["type"],
@@ -331,7 +346,7 @@ def _audit_outbox(session: Session, _flush_context, _instances) -> None:
         targets = set(row.detail["_governance"].get("targets") or [])
         for subscription in subscriptions:
             if (
-                event.type == EventType.ANALYSIS_REPORT_READY
+                event.type in SELECTABLE_EVENT_TYPES
                 and getattr(subscription, "task_selectable", False)
                 and subscription.id not in targets
             ):

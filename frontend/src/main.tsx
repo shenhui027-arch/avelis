@@ -20,6 +20,7 @@ import "./styles/pages.css";
 import "./styles/kit.css";
 import "./styles/dossier.css";
 import "./styles/skills.css";
+import "./styles/dashboards.css";
 import "./styles/motion.css";
 
 function lazyPage<T extends Record<string, unknown>, K extends keyof T>(
@@ -41,6 +42,8 @@ const ChangesPage = lazyPage(() => import("./pages/changes/ChangesPage"), "Chang
 const SkillsPage = lazyPage(() => import("./pages/skills/SkillsPage"), "SkillsPage");
 const AskPage = lazyPage(() => import("./pages/ask/AskPage"), "AskPage");
 const AnalysisPage = lazyPage(() => import("./pages/analysis/AnalysisPage"), "AnalysisPage");
+const DashboardsPage = lazyPage(() => import("./pages/dashboards/DashboardsPage"), "DashboardsPage");
+const DashboardPage = lazyPage(() => import("./pages/dashboards/DashboardPage"), "DashboardPage");
 const DatasourcesPage = lazyPage(() => import("./pages/settings/DatasourcesPage"), "DatasourcesPage");
 const ModelSettings = lazyPage(() => import("./pages/settings/ModelSettings"), "ModelSettings");
 const UsersPage = lazyPage(() => import("./pages/settings/UsersPage"), "UsersPage");
@@ -90,6 +93,8 @@ const router = createBrowserRouter([
       { path: "analysis", element: <AnalysisPage /> },
       { path: "analysis/runs/:runId", element: <AnalysisPage /> },
       { path: "analysis/:section", element: <AnalysisPage /> },
+      { path: "dashboards", element: <DashboardsPage /> },
+      { path: "dashboards/:id", element: <DashboardPage /> },
       { path: "settings", element: <Navigate to="/settings/datasources" replace /> },
       { path: "settings/datasources", element: <DatasourcesPage /> },
       { path: "settings/datasources/:id", element: <DatasourcesPage /> },

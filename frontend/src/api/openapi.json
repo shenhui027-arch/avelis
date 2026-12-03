@@ -8248,27 +8248,53 @@
     "summary": "List Delivery Targets",
     "description": "定时任务可选的投递目标：只给订阅编号与名称（ADR 0024）。",
     "operationId": "list_delivery_targets_api_analysis_delivery_targets_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "event",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "analysis.report_ready",
+        "dashboard.refreshed"
+       ],
+       "type": "string",
+       "default": "analysis.report_ready",
+       "title": "Event"
+      }
+     }
+    ],
     "responses": {
      "200": {
       "description": "Successful Response",
       "content": {
        "application/json": {
         "schema": {
+         "type": "array",
          "items": {
           "$ref": "#/components/schemas/DeliveryTargetOut"
          },
-         "type": "array",
          "title": "Response List Delivery Targets Api Analysis Delivery Targets Get"
         }
        }
       }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
      }
-    },
-    "security": [
-     {
-      "OAuth2PasswordBearer": []
-     }
-    ]
+    }
    }
   },
   "/api/analysis/tasks/{task_id}": {
@@ -8543,6 +8569,741 @@
     "responses": {
      "204": {
       "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards": {
+   "get": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "List Dashboards",
+    "operationId": "list_dashboards_api_dashboards_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "scope",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "mine",
+        "shared",
+        "all"
+       ],
+       "type": "string",
+       "default": "all",
+       "title": "Scope"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DashboardSummaryOut"
+         },
+         "title": "Response List Dashboards Api Dashboards Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "post": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Create Dashboard",
+    "operationId": "create_dashboard_api_dashboards_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardCreateIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/share-candidates": {
+   "get": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Share Candidates",
+    "operationId": "share_candidates_api_dashboards_share_candidates_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "keyword",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "type": "string",
+       "default": "",
+       "title": "Keyword"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DashboardShareCandidateOut"
+         },
+         "title": "Response Share Candidates Api Dashboards Share Candidates Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}": {
+   "get": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Get Dashboard",
+    "operationId": "get_dashboard_api_dashboards__dashboard_id__get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "put": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Update Dashboard",
+    "operationId": "update_dashboard_api_dashboards__dashboard_id__put",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardUpdateIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   },
+   "delete": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Delete Dashboard",
+    "operationId": "delete_dashboard_api_dashboards__dashboard_id__delete",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "responses": {
+     "204": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/cards": {
+   "post": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Pin Card",
+    "operationId": "pin_card_api_dashboards__dashboard_id__cards_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardPinIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/cards/{card_id}/data": {
+   "get": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Card Data",
+    "operationId": "card_data_api_dashboards__dashboard_id__cards__card_id__data_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     },
+     {
+      "name": "card_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Card Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardCardDataOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/versions": {
+   "get": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "List Versions",
+    "operationId": "list_versions_api_dashboards__dashboard_id__versions_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DashboardVersionOut"
+         },
+         "title": "Response List Versions Api Dashboards  Dashboard Id  Versions Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/versions/{version}/restore": {
+   "post": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Restore Version",
+    "operationId": "restore_version_api_dashboards__dashboard_id__versions__version__restore_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     },
+     {
+      "name": "version",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Version"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardRestoreIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/copy": {
+   "post": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Copy Dashboard",
+    "operationId": "copy_dashboard_api_dashboards__dashboard_id__copy_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardCopyOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/shares": {
+   "put": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Replace Shares",
+    "operationId": "replace_shares_api_dashboards__dashboard_id__shares_put",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardSharesIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/DashboardShareOut"
+         },
+         "title": "Response Replace Shares Api Dashboards  Dashboard Id  Shares Put"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/refresh-settings": {
+   "put": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Update Refresh Settings",
+    "operationId": "update_refresh_settings_api_dashboards__dashboard_id__refresh_settings_put",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardRefreshSettingsIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/dashboards/{dashboard_id}/refresh": {
+   "post": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Request Refresh",
+    "operationId": "request_refresh_api_dashboards__dashboard_id__refresh_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     }
+    ],
+    "responses": {
+     "202": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardRefreshJobOut"
+        }
+       }
+      }
      },
      "422": {
       "description": "Validation Error",
@@ -17682,6 +18443,1264 @@
     ],
     "title": "CronPreviewOut"
    },
+   "DashboardCardDataOut": {
+    "properties": {
+     "card_id": {
+      "type": "string",
+      "title": "Card Id"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "forbidden",
+       "error"
+      ],
+      "title": "Status"
+     },
+     "error_code": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error Code"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     },
+     "answer_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer Id"
+     },
+     "columns": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Columns"
+     },
+     "rows": {
+      "items": {
+       "items": {},
+       "type": "array"
+      },
+      "type": "array",
+      "title": "Rows"
+     },
+     "row_count": {
+      "type": "integer",
+      "title": "Row Count",
+      "default": 0
+     },
+     "truncated": {
+      "type": "boolean",
+      "title": "Truncated",
+      "default": false
+     },
+     "units": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Units"
+     },
+     "polarity": {
+      "additionalProperties": {
+       "type": "string",
+       "enum": [
+        "up_good",
+        "down_good"
+       ]
+      },
+      "type": "object",
+      "title": "Polarity"
+     },
+     "column_roles": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/ColumnRole"
+      },
+      "type": "object",
+      "title": "Column Roles"
+     },
+     "charts": {
+      "items": {
+       "$ref": "#/components/schemas/ChartSpec"
+      },
+      "type": "array",
+      "title": "Charts"
+     },
+     "freshness": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Freshness"
+     },
+     "sources": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Sources"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Window"
+     },
+     "metric_versions": {
+      "additionalProperties": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "object",
+      "title": "Metric Versions"
+     },
+     "version_changed": {
+      "type": "boolean",
+      "title": "Version Changed",
+      "default": false
+     },
+     "cache_hit": {
+      "type": "boolean",
+      "title": "Cache Hit",
+      "default": false
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "card_id",
+     "status"
+    ],
+    "title": "DashboardCardDataOut",
+    "description": "读者本人按自己的权限查到的卡片数据。status = forbidden 时不返回任何数据与查询意图。"
+   },
+   "DashboardCardIn": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Id"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "chart",
+         "kpi",
+         "table",
+         "text"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "width": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "enum": [
+         3,
+         4,
+         6,
+         12
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Width"
+     },
+     "height": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "enum": [
+         1,
+         2,
+         3
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Height"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 4000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     },
+     "window_mode": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "fixed",
+         "rolling"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Window Mode"
+     },
+     "preference": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preference"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "id"
+    ],
+    "title": "DashboardCardIn",
+    "description": "保存看板时的卡片：已有卡片按 id 合并，只能改标题、说明、宽高、文字、时间窗口方式与图表偏好；\n来源、查询意图与口径只能经“固定到看板”产生。新卡片只能是文字卡片（id 由前端生成）。"
+   },
+   "DashboardCardOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "chart",
+       "kpi",
+       "table",
+       "text"
+      ],
+      "title": "Kind"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "access": {
+      "type": "string",
+      "enum": [
+       "ok",
+       "forbidden"
+      ],
+      "title": "Access",
+      "default": "ok"
+     },
+     "width": {
+      "type": "integer",
+      "enum": [
+       3,
+       4,
+       6,
+       12
+      ],
+      "title": "Width",
+      "default": 6
+     },
+     "height": {
+      "type": "integer",
+      "enum": [
+       1,
+       2,
+       3
+      ],
+      "title": "Height",
+      "default": 2
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Text"
+     },
+     "source": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardCardSource"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "intent": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Intent"
+     },
+     "metric_codes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Metric Codes"
+     },
+     "pinned_versions": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Pinned Versions"
+     },
+     "window": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardCardWindow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "preference": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preference"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "id",
+     "kind",
+     "title"
+    ],
+    "title": "DashboardCardOut",
+    "description": "卡片定义。access = forbidden 时只有 id、kind、title、width、height（读者看不到卡片的口径）。"
+   },
+   "DashboardCardSource": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "enum": [
+       "answer",
+       "dataset"
+      ],
+      "title": "Type"
+     },
+     "answer_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer Id"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "dataset_seq": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dataset Seq"
+     }
+    },
+    "type": "object",
+    "required": [
+     "type"
+    ],
+    "title": "DashboardCardSource",
+    "description": "固定来源：问数回答，或分析运行里的受治理数据集（序号 = D1、D2… 的数字）。"
+   },
+   "DashboardCardWindow": {
+    "properties": {
+     "mode": {
+      "type": "string",
+      "enum": [
+       "fixed",
+       "rolling"
+      ],
+      "title": "Mode",
+      "default": "fixed"
+     },
+     "span_days": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 3660.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Span Days"
+     },
+     "lag_days": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 3660.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Lag Days"
+     }
+    },
+    "type": "object",
+    "title": "DashboardCardWindow",
+    "description": "fixed：用固定时的区间；rolling：保持区间长度，结束日与固定当天的间隔（lag_days）不变，对比区间同步平移。"
+   },
+   "DashboardCopyOut": {
+    "properties": {
+     "dashboard": {
+      "$ref": "#/components/schemas/DashboardOut"
+     },
+     "skipped": {
+      "type": "integer",
+      "title": "Skipped",
+      "default": 0
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "dashboard"
+    ],
+    "title": "DashboardCopyOut"
+   },
+   "DashboardCreateIn": {
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 2000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     }
+    },
+    "type": "object",
+    "required": [
+     "title"
+    ],
+    "title": "DashboardCreateIn"
+   },
+   "DashboardDeliveryIn": {
+    "properties": {
+     "webhook_ids": {
+      "items": {
+       "type": "string",
+       "maxLength": 64,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Webhook Ids"
+     }
+    },
+    "type": "object",
+    "title": "DashboardDeliveryIn"
+   },
+   "DashboardOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/UserRefOut"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "owner",
+       "editor",
+       "viewer",
+       "admin"
+      ],
+      "title": "Role"
+     },
+     "current_version": {
+      "type": "integer",
+      "title": "Current Version"
+     },
+     "card_count": {
+      "type": "integer",
+      "title": "Card Count"
+     },
+     "shared": {
+      "type": "boolean",
+      "title": "Shared",
+      "default": false
+     },
+     "refresh_cron": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Cron"
+     },
+     "refresh_status": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "succeeded",
+         "partial",
+         "failed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Status"
+     },
+     "last_refreshed_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Refreshed At"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     },
+     "cards": {
+      "items": {
+       "$ref": "#/components/schemas/DashboardCardOut"
+      },
+      "type": "array",
+      "title": "Cards"
+     },
+     "refresh": {
+      "$ref": "#/components/schemas/DashboardRefreshOut"
+     },
+     "shares": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/DashboardShareOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shares"
+     },
+     "delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TaskDeliveryOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "owner",
+     "role",
+     "current_version",
+     "card_count"
+    ],
+    "title": "DashboardOut"
+   },
+   "DashboardPinIn": {
+    "properties": {
+     "source": {
+      "$ref": "#/components/schemas/DashboardCardSource"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "chart",
+       "kpi",
+       "table"
+      ],
+      "title": "Kind",
+      "default": "chart"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "window_mode": {
+      "type": "string",
+      "enum": [
+       "fixed",
+       "rolling"
+      ],
+      "title": "Window Mode",
+      "default": "fixed"
+     },
+     "preference": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preference"
+     },
+     "width": {
+      "type": "integer",
+      "enum": [
+       3,
+       4,
+       6,
+       12
+      ],
+      "title": "Width",
+      "default": 6
+     },
+     "height": {
+      "type": "integer",
+      "enum": [
+       1,
+       2,
+       3
+      ],
+      "title": "Height",
+      "default": 2
+     }
+    },
+    "type": "object",
+    "required": [
+     "source"
+    ],
+    "title": "DashboardPinIn",
+    "description": "固定到看板：追加到最新版本末尾。只能固定自己的问数回答或自己分析运行里的受治理数据集。"
+   },
+   "DashboardRefreshJobOut": {
+    "properties": {
+     "job_id": {
+      "type": "string",
+      "title": "Job Id"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "job_id"
+    ],
+    "title": "DashboardRefreshJobOut"
+   },
+   "DashboardRefreshOut": {
+    "properties": {
+     "refresh_cron": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Cron"
+     },
+     "next_refresh_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Next Refresh At"
+     },
+     "paused_reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Paused Reason"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "succeeded",
+         "partial",
+         "failed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "last_refreshed_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Refreshed At"
+     },
+     "cards": {
+      "additionalProperties": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "object",
+      "title": "Cards"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "title": "DashboardRefreshOut"
+   },
+   "DashboardRefreshSettingsIn": {
+    "properties": {
+     "refresh_cron": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Cron"
+     },
+     "delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardDeliveryIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "type": "object",
+    "title": "DashboardRefreshSettingsIn"
+   },
+   "DashboardRestoreIn": {
+    "properties": {
+     "base_version": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Base Version"
+     }
+    },
+    "type": "object",
+    "required": [
+     "base_version"
+    ],
+    "title": "DashboardRestoreIn"
+   },
+   "DashboardShareCandidateOut": {
+    "properties": {
+     "principal_type": {
+      "type": "string",
+      "enum": [
+       "user",
+       "domain"
+      ],
+      "title": "Principal Type"
+     },
+     "principal_id": {
+      "type": "string",
+      "title": "Principal Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "principal_type",
+     "principal_id",
+     "name"
+    ],
+    "title": "DashboardShareCandidateOut"
+   },
+   "DashboardShareIn": {
+    "properties": {
+     "principal_type": {
+      "type": "string",
+      "enum": [
+       "user",
+       "domain"
+      ],
+      "title": "Principal Type"
+     },
+     "principal_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Principal Id"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "viewer",
+       "editor"
+      ],
+      "title": "Role",
+      "default": "viewer"
+     }
+    },
+    "type": "object",
+    "required": [
+     "principal_type",
+     "principal_id"
+    ],
+    "title": "DashboardShareIn"
+   },
+   "DashboardShareOut": {
+    "properties": {
+     "principal_type": {
+      "type": "string",
+      "enum": [
+       "user",
+       "domain"
+      ],
+      "title": "Principal Type"
+     },
+     "principal_id": {
+      "type": "string",
+      "title": "Principal Id"
+     },
+     "principal_name": {
+      "type": "string",
+      "title": "Principal Name"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "viewer",
+       "editor"
+      ],
+      "title": "Role"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "principal_type",
+     "principal_id",
+     "principal_name",
+     "role"
+    ],
+    "title": "DashboardShareOut"
+   },
+   "DashboardSharesIn": {
+    "properties": {
+     "shares": {
+      "items": {
+       "$ref": "#/components/schemas/DashboardShareIn"
+      },
+      "type": "array",
+      "maxItems": 100,
+      "title": "Shares"
+     }
+    },
+    "type": "object",
+    "title": "DashboardSharesIn"
+   },
+   "DashboardSummaryOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "owner": {
+      "$ref": "#/components/schemas/UserRefOut"
+     },
+     "role": {
+      "type": "string",
+      "enum": [
+       "owner",
+       "editor",
+       "viewer",
+       "admin"
+      ],
+      "title": "Role"
+     },
+     "current_version": {
+      "type": "integer",
+      "title": "Current Version"
+     },
+     "card_count": {
+      "type": "integer",
+      "title": "Card Count"
+     },
+     "shared": {
+      "type": "boolean",
+      "title": "Shared",
+      "default": false
+     },
+     "refresh_cron": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Cron"
+     },
+     "refresh_status": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "succeeded",
+         "partial",
+         "failed"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Refresh Status"
+     },
+     "last_refreshed_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Last Refreshed At"
+     },
+     "updated_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Updated At"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "owner",
+     "role",
+     "current_version",
+     "card_count"
+    ],
+    "title": "DashboardSummaryOut"
+   },
+   "DashboardUpdateIn": {
+    "properties": {
+     "base_version": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Base Version"
+     },
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title"
+     },
+     "description": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 2000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Description"
+     },
+     "cards": {
+      "items": {
+       "$ref": "#/components/schemas/DashboardCardIn"
+      },
+      "type": "array",
+      "maxItems": 30,
+      "title": "Cards"
+     }
+    },
+    "type": "object",
+    "required": [
+     "base_version",
+     "title"
+    ],
+    "title": "DashboardUpdateIn"
+   },
+   "DashboardVersionOut": {
+    "properties": {
+     "version": {
+      "type": "integer",
+      "title": "Version"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "card_count": {
+      "type": "integer",
+      "title": "Card Count"
+     },
+     "created_by": {
+      "$ref": "#/components/schemas/UserRefOut"
+     },
+     "created_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Created At"
+     },
+     "restored_from": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Restored From"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "version",
+     "title",
+     "card_count",
+     "created_by"
+    ],
+    "title": "DashboardVersionOut"
+   },
    "DatasourceCreate": {
     "properties": {
      "name": {
@@ -19036,7 +21055,8 @@
      "data_policy.changed",
      "analysis.exported",
      "analysis.report_ready",
-     "history.verify_failed"
+     "history.verify_failed",
+     "dashboard.refreshed"
     ],
     "title": "EventType"
    },
@@ -20135,7 +22155,8 @@
      "analysis.exported",
      "analysis.report_ready",
      "history.verify_failed",
-     "webhook.test"
+     "webhook.test",
+     "dashboard.refreshed"
     ],
     "title": "GovernanceEventType"
    },

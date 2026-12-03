@@ -1,0 +1,55 @@
+// 共享看板（ADR 0025）的类型、查询与通用文案。卡片数据永远按当前读者自己的权限现查，不在读者之间共用。
+import { useQuery } from "@tanstack/react-query";
+
+import { api, unwrap, type Schemas } from "../../api/client";
+import { t } from "../../i18n";
+
+const fetchDashboard = (id: string, signal?: AbortSignal) =>
+  unwrap(api.GET("/api/dashboards/{dashboard_id}", { params: { path: { dashboard_id: id } }, signal }));
+const fetchCardData = (dashboardId: string, cardId: string, signal?: AbortSignal) =>
+  unwrap(api.GET("/api/dashboards/{dashboard_id}/cards/{card_id}/data", { params: { path: { dashboard_id: dashboardId, card_id: cardId } }, signal }));
+
+export type Dashboard = Awaited<ReturnType<typeof fetchDashboard>>;
+export type DashboardSummary = Schemas["DashboardSummaryOut"];
+export type DashboardCard = NonNullable<Dashboard["cards"]>[number];
+export type CardData = Awaited<ReturnType<typeof fetchCardData>>;
+export type DashboardScope = "all" | "mine" | "shared";
+export type CardWidth = 3 | 4 | 6 | 12;
+export type CardHeight = 1 | 2 | 3;
+export type CardKind = "chart" | "kpi" | "table" | "text";
+
+export const ROLE_LABEL: Record<Dashboard["role"], string> = {
+  owner: t("创建人"), editor: t("可编辑"), viewer: t("只读"), admin: t("管理员只读"),
+};
+export const SHARE_ROLE_LABEL: Record<"viewer" | "editor", string> = { viewer: t("可查看"), editor: t("可编辑") };
+export const REFRESH_LABEL: Record<"succeeded" | "partial" | "failed", string> = {
+  succeeded: t("刷新成功"), partial: t("部分失败"), failed: t("刷新失败"),
+};
+export const KIND_OPTIONS: { value: Exclude<CardKind, "text">; label: string }[] = [
+  { value: "chart", label: t("图表") }, { value: "kpi", label: t("关键数字") }, { value: "table", label: t("表格") },
+];
+export const WIDTH_OPTIONS: { value: `${CardWidth}`; label: string }[] = [
+  { value: "3", label: "1/4" }, { value: "4", label: "1/3" }, { value: "6", label: "1/2" }, { value: "12", label: t("整行") },
+];
+export const HEIGHT_OPTIONS: { value: `${CardHeight}`; label: string }[] = [
+  { value: "1", label: t("矮") }, { value: "2", label: t("中") }, { value: "3", label: t("高") },
+];
+
+export const canEdit = (role: Dashboard["role"] | undefined) => role === "owner" || role === "editor";
+
+export const useDashboards = (scope: DashboardScope) => useQuery({
+  queryKey: ["dashboards", scope],
+  queryFn: ({ signal }) => unwrap(api.GET("/api/dashboards", { params: { query: { scope } }, signal })),
+});
+
+export const useDashboard = (id: string | undefined) => useQuery({
+  queryKey: ["dashboard", id], enabled: !!id,
+  queryFn: ({ signal }) => fetchDashboard(id!, signal),
+  retry: (count, error) => (error as { status?: number }).status !== 404 && count < 2,
+});
+
+/** 卡片数据：读者本人的一次问数；同一内容版本下短时间内复用，切换版本或刷新后重新取。 */
+export const useCardData = (dashboardId: string, cardId: string, version: number, enabled: boolean) => useQuery({
+  queryKey: ["dashboard-card", dashboardId, cardId, version], enabled, staleTime: 60_000,
+  queryFn: ({ signal }) => fetchCardData(dashboardId, cardId, signal),
+});

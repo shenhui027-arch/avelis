@@ -11,6 +11,7 @@ import { ChartPanel } from "../../components/charts/ChartPanel";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { t } from "../../i18n";
 import { formatValue, type NumberStyle, type UnitMeta } from "../../numbers";
+import { PinToDashboardButton } from "../dashboards/PinToDashboard";
 
 type Detail = Schemas["AnalysisDatasetDetailOut"];
 export const DATASET_KIND: Record<string, [string, "ok" | "warn" | "info"]> = { governed: [t("受治理"), "ok"], calc: [t("计算"), "info"],
@@ -104,6 +105,8 @@ export function DatasetView({ runId, refId, onClose, onOpen, onDownload, canReru
           {d?.partial ? <Pill tone="warn">{t("部分结果")}</Pill> : null}
         </div>
         {d ? <div className="av-actions">
+          {d.kind === "governed" && d.meta?.intent ? <PinToDashboardButton source={{ type: "dataset", run_id: runId, dataset_seq: Number(refId.slice(1)) }}
+            defaultTitle={d.title} defaultKind={d.rows.length === 1 ? "kpi" : "chart"} /> : null}
           {d.rerunnable && canRerun ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setRerun(true)}>
             <Icon name="refresh" small />{t("换时间重跑")}</button> : null}
           <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={downloading} onClick={() => {

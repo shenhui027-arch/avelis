@@ -16,6 +16,7 @@ import { ChartPanel } from "../../components/charts/ChartPanel";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
+import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
 
 const STEP_LABEL: Record<string, string> = { understand: t("理解"), clarify: t("追问"), govern: t("版本与权限"), explain: t("解释") };
 
@@ -420,6 +421,8 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
       <div className="av-actions av-answer__actions">
         <AnswerFeedback answer={a} />
         <SaveAsVqrButton answer={a} />
+        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+          defaultKind={result?.rows?.length === 1 ? "kpi" : "chart"} /> : null}
         {a.status === "answered" && result?.rows?.length ? <DeepenButton a={a} result={result} dimensions={intent.group_by ?? []} /> : null}
       </div>
       </div>

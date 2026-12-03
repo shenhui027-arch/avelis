@@ -302,7 +302,8 @@ def workbench(user: User = Depends(current_user), session: Session = Depends(get
             }
         )
 
-    blocked_stmt = select(Answer).where(Answer.status.in_(("blocked", "denied", "clarify")))
+    # 只列问数产生的回答：看板取数与 MCP 的回答没有对话可回看
+    blocked_stmt = select(Answer).where(Answer.status.in_(("blocked", "denied", "clarify")), Answer.origin == "ask")
     if not access.is_admin(session, user):
         blocked_stmt = blocked_stmt.where(Answer.asked_by == user.id)  # 答案只给提问人（管理员除外）
     blocked = list(session.scalars(blocked_stmt.order_by(Answer.asked_at.desc()).limit(5)))

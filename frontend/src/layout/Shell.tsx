@@ -27,6 +27,7 @@ const CommandPalette = lazy(() =>
 const NAV: { to: string; label: string; icon: string; mod: string; end?: boolean }[] = [
   { to: "/", label: t("工作台"), icon: "home", mod: "collect", end: true },
   { to: "/analysis", label: t("问数"), icon: "ask", mod: "ask" },
+  { to: "/dashboards", label: t("看板"), icon: "chart", mod: "ask" },
   { to: "/lineage", label: t("血缘"), icon: "lineage", mod: "lineage" },
   { to: "/catalog", label: t("目录"), icon: "catalog", mod: "catalog" },
   { to: "/changes", label: t("变更"), icon: "change", mod: "change" },
@@ -321,6 +322,7 @@ function routeTitle(pathname: string, search: string): string {
   if (pathname.startsWith("/analysis/tasks")) return t("定时任务");
   if (pathname.startsWith("/analysis/archived")) return t("已归档对话");
   if (pathname.startsWith("/analysis") || pathname.startsWith("/ask")) return t("问数与分析");
+  if (pathname.startsWith("/dashboards")) return t("看板");
   if (pathname.startsWith("/settings/datasources")) return t("数据源");
   if (pathname.startsWith("/settings/models")) return t("模型配置");
   if (pathname.startsWith("/settings/users")) return t("用户");

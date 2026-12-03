@@ -89,6 +89,16 @@ What you confirm or correct during analyses is kept as personal experience (rule
 
 As experience accumulates, some of it repeats or disagrees. “Duplicates & conflicts” in the experience library lists, side by side, two pieces of experience that say the same thing, or two that say different things about the same object, and you choose to merge them, keep both (stating when each applies), keep one, or leave them as they are. Domain maintainers can also switch to a business domain to arbitrate shared experience; the result replaces the originals only after another maintainer approves it. Experience with a stated condition is given to the model together with that condition.
 
+## Dashboards
+
+**Dashboards** in the sidebar keep the charts, key figures and tables you check often in one place. On an answer, or on a governed dataset in an analysis, choose **Pin to dashboard**, then pick a dashboard (or create one), the card title, how to show it, its width and its time window: a fixed range always queries the same period, while a rolling window keeps the range length and moves forward with the date. What gets pinned is the query's definitions, dimensions, filters and time window, not the numbers at that moment.
+
+Dashboards use a 12-column layout. While editing you can drag cards or use the arrows to reorder them, choose width and height, change titles and notes, and add text cards. Every save, pin or restore creates a new version, and any version can be restored from the history.
+
+The owner can share a dashboard with users or business domains (can view or can edit). Everyone who opens it queries the data under their own permissions; cards whose definitions a reader cannot see show only a placeholder. Each card links to the evidence for that query (definition versions, sources and SQL). When a definition publishes a new version after the card was pinned, the card is marked **Definition updated**. Anyone who can see a dashboard can copy it as their own; only the cards they can see are copied.
+
+The owner can set a refresh schedule (written the same way as scheduled tasks) or refresh at once. A refresh re-queries every card in the background under the owner's permissions, and the owner gets an in-app notice when it partly or fully fails. If an administrator has opened a subscription under **Settings → Notifications** with **Dashboard refreshed** selected, the owner can choose it as a delivery target; deliveries carry only the refresh status, card counts and a link.
+
 ## Skills
 
 “Skills” in the sidebar is a skill marketplace. Packages follow the open [Agent Skills](https://agentskills.io) format: a zip holding one skill folder with a `SKILL.md`, optionally with reference files and scripts. Anyone can upload; an admin reviews a skill before it is listed. Each user enables listed skills for themselves, and none are enabled by default. Scripts in a package are stored and viewable but never executed.

@@ -779,7 +779,8 @@ class Answer(Base):
     feedback_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     feedback_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     feedback_by: Mapped[str | None] = fk("app_user.id", nullable=True, index=False)
-    # ask：用户提问；dashboard：看板卡片按读者权限取数（ADR 0025），问数历史只列 ask
+    # ask：用户提问；mcp：MCP ask_metric（可固定到看板）；dashboard：看板卡片按读者权限取数（ADR 0025）。
+    # 问数历史只列 ask
     origin: Mapped[str] = mapped_column(String(16), default="ask", server_default="ask", nullable=False)
     # 看板取数的复用键（看板、卡片、内容版本、解析后的时间窗口的摘要）；问数为空
     origin_key: Mapped[str | None] = mapped_column(String(64), nullable=True)

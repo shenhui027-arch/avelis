@@ -884,9 +884,13 @@ def create_task(body: TaskCreate, user: User = Depends(current_user), session: S
 
 
 @router.get("/analysis/delivery-targets", response_model=list[S.DeliveryTargetOut])
-def list_delivery_targets(user: User = Depends(current_user), session: Session = Depends(get_session)) -> list[dict]:
+def list_delivery_targets(
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+    event: Literal["analysis.report_ready", "dashboard.refreshed"] = "analysis.report_ready",
+) -> list[dict]:
     """定时任务可选的投递目标：只给订阅编号与名称（ADR 0024）。"""
-    return analysis.delivery_targets(session, user)
+    return analysis.delivery_targets(session, user, event=event)
 
 
 @router.get("/analysis/tasks", response_model=list[S.AnalysisTaskOut])

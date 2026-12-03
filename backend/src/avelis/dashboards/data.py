@@ -1,40 +1,189 @@
 """读者按自己的权限取卡片数据（ADR 0025 §2）。
 
-数据流：card_data → 解析时间窗口（resolve_window）→ 复用键（origin_key）→ 命中有效期内的同键回答则直接用它，
-否则 ask.service.start_answer（origin = "dashboard"）+ ask.service.fulfil（读者本人、当前已发布口径、
-visible_catalog(读者)）+ finish_answer → 组装 DashboardCardDataOut。
-- 不能改 ask.fulfil 的治理行为（来源权限、行级策略、脱敏、校验、缓存键）；需要的最小改动只限于让它能接受
-  已带 origin / origin_key 的 Answer。
-- 问数历史（GET /api/answers）与对话只列 origin = "ask"（在 api/ask.py 里过滤）。
-- 图表规格：与问数回答相同的方式算（参照 api/ask.py 的 answer_view 如何得到 units / polarity / column_roles /
-  charts），把卡片的 preference 交给 charts.recommend；kind = kpi / table 时同样返回 charts，由前端选择呈现。
+同一读者、卡片、内容版本和时间窗口可复用 Answer。先用当前治理和问数缓存确认
+结果与依据仍一致，避免用户撤权、策略变化或缓存失效后返回旧结果。
 """
 
 from __future__ import annotations
 
-from datetime import date
+import hashlib
+import json
+import logging
+import time
+from copy import deepcopy
+from datetime import date, timedelta
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from avelis.models import Dashboard, User
+from avelis.api.ask import _answer_charts, _answer_contract
+from avelis.ask import service as ask
+from avelis.ask.intent import Intent, business_today, comparison_range
+from avelis.config import get_settings
+from avelis.connectors.base import QueryError
+from avelis.dashboards import service
+from avelis.db import utcnow
+from avelis.governance.errors import Invalid, NotFound
+from avelis.i18n import gettext
+from avelis.models import Answer, Dashboard, MetricVersion, User
+
+log = logging.getLogger(__name__)
+_DATES = {"start": "start_date", "end": "end_date", "compare_start": "compare_start", "compare_end": "compare_end"}
 
 
 def resolve_window(card: dict[str, Any], *, today: date) -> dict[str, Any]:
-    """返回 intent 的副本：fixed 原样；rolling 时 end = today - lag_days，start = end - span_days + 1，
-    compare_start / compare_end 按同一位移平移。纯函数。TODO(codex)"""
-    raise NotImplementedError
+    """复制意图；滚动时按固定跨度与滞后天数平移各日期。"""
+    intent = deepcopy(card["intent"])
+    window = card.get("window") or {}
+    if window.get("mode") != "rolling":
+        return intent
+    original_end = date.fromisoformat(intent["end_date"])
+    end = today - timedelta(days=window["lag_days"])
+    shift = end - original_end
+    intent["start_date"] = (end - timedelta(days=window["span_days"] - 1)).isoformat()
+    intent["end_date"] = end.isoformat()
+    for key in ("compare_start", "compare_end"):
+        if intent.get(key):
+            intent[key] = (date.fromisoformat(intent[key]) + shift).isoformat()
+    return intent
 
 
 def origin_key(dashboard: Dashboard, card: dict[str, Any], intent: dict[str, Any]) -> str:
-    """看板编号、卡片编号、看板内容版本与解析后的时间窗口的 sha256 前 32 位十六进制。纯函数。TODO(codex)"""
-    raise NotImplementedError
+    """取看板、卡片、内容版本与解析后窗口的摘要。"""
+    parts = [dashboard.id, card["id"], dashboard.current_version, *(intent.get(key) for key in _DATES.values())]
+    return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:32]
+
+
+def _recent_answer(session: Session, user: User, key: str, seconds: int) -> Answer | None:
+    return session.scalar(
+        select(Answer)
+        .where(
+            Answer.asked_by == user.id,
+            Answer.origin == "dashboard",
+            Answer.origin_key == key,
+            Answer.asked_at >= utcnow() - timedelta(seconds=seconds),
+            Answer.status == "answered",
+        )
+        .order_by(Answer.asked_at.desc(), Answer.id.desc())
+        .limit(1)
+    )
+
+
+def _same_answer(current: Answer, previous: Answer) -> bool:
+    return (
+        current.status == "answered"
+        and current.sql == previous.sql
+        and current.metric_version_ids == previous.metric_version_ids
+        and current.freshness == previous.freshness
+        and current.result == previous.result
+        and all(
+            current.evidence.get(key) == previous.evidence.get(key)
+            for key in ("sources", "rls_applied", "pii_masking", "pii_column_specs")
+        )
+    )
+
+
+def _fetch_answer(
+    session: Session,
+    user: User,
+    card: dict[str, Any],
+    intent: Intent,
+    catalog: ask.Catalog,
+    key: str,
+    previous: Answer | None,
+) -> tuple[Answer, bool]:
+    started = time.monotonic()
+    if previous is None:
+        answer = ask.start_answer(session, user, card["title"], "dashboard", None, origin="dashboard", origin_key=key)
+    else:
+        # 当前查询可能复用已有 Answer。用临时对象重新经过治理，缓存可沿用子查询的不带回答编号做法。
+        answer = ask._scratch(previous, user)
+        answer.origin, answer.origin_key = "dashboard", key
+    answer.intent = intent.model_dump(mode="json")
+    try:
+        with session.begin_nested():
+            ask.fulfil(session, user, intent, answer, catalog)
+    except Exception as exc:  # noqa: BLE001 - 单张卡片的意外错误不影响其余卡片
+        log.error("Dashboard card query failed: %s", type(exc).__name__)
+        answer.status = "error"
+        answer.error_code = f"db_{exc.code}" if isinstance(exc, QueryError) else "ask_error"
+        answer.message = gettext("看板卡片查询失败")
+        answer.result, answer.plan, answer.evidence, answer.freshness = {}, {}, {}, {}
+        answer.metric_version_ids, answer.sql, answer.cache_hit = [], None, False
+    if previous is not None:
+        if _same_answer(answer, previous):
+            return previous, True
+        session.add(answer)
+        session.flush()
+    return ask.finish_answer(session, user, answer, started), False
 
 
 def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, force: bool = False) -> dict[str, Any]:
-    """viewer 及以上（经 service.get_dashboard）。卡片不存在 → NotFound；文字卡片 → Invalid。
-    读者看不到任一口径 → status = forbidden，且不返回 intent、筛选取值或来源。
-    复用：force 为假时，查 asked_by = 读者、origin_key 相同、asked_at 在 settings.answer_cache_seconds 内的回答。
-    口径当前版本与 pinned_versions 不同 → version_changed = True，metric_versions 列出两边。
-    fulfil 失败按问数错误码返回 status = error 与 message（不抛 500）。TODO(codex)"""
-    raise NotImplementedError
+    """以读者身份取数，返回卡片结果或安全的错误状态。"""
+    dashboard, _ = service.get_dashboard(session, user, dashboard_id, need="viewer")
+    card = next((card for card in service._current(session, dashboard).cards if card["id"] == card_id), None)
+    if card is None:
+        raise NotFound("看板卡片不存在")
+    if card["kind"] == "text":
+        raise Invalid("文字卡片没有查询数据")
+    catalog = service._visible_catalog(session, user)
+    if not service._can_read_card(card, catalog.versions):
+        return {"card_id": card_id, "status": "forbidden"}
+
+    settings = get_settings()
+    resolved = resolve_window(card, today=business_today(settings.business_timezone))
+    intent = Intent.model_validate(resolved)
+    if (card.get("window") or {}).get("mode") == "rolling" and intent.compare not in (None, "custom"):
+        # 自然周期和同比按日期重新推算会改变与原窗口的间隔。已有显式日期时执行平移后的对比期。
+        if intent.compare_start and intent.compare_end and intent.start_date and intent.end_date:
+            try:
+                automatic = comparison_range(intent.start_date, intent.end_date, intent.compare)
+            except Invalid:
+                automatic = None
+            if automatic != (intent.compare_start, intent.compare_end):
+                intent.compare = "custom"
+    key = origin_key(dashboard, card, resolved)
+    previous = (
+        _recent_answer(session, user, key, settings.answer_cache_seconds)
+        if not force and settings.answer_cache_seconds > 0
+        else None
+    )
+    answer, reused = _fetch_answer(session, user, card, intent, catalog, key, previous)
+    versions = {}
+    for code in card["metric_codes"]:
+        pinned, current = card["pinned_versions"].get(code), catalog.versions[code][1]
+        pinned_row = session.get(MetricVersion, pinned) if pinned else None
+        # 编号用于比较，版本号（v1、v2…）用于界面说明
+        versions[code] = {
+            "pinned": pinned,
+            "current": current.id,
+            "pinned_no": pinned_row.version_no if pinned_row is not None else None,
+            "current_no": current.version_no,
+        }
+    view = {
+        "card_id": card_id,
+        "answer_id": answer.id,
+        "window": {name: resolved[field] for name, field in _DATES.items() if resolved.get(field) is not None},
+        "metric_versions": versions,
+        "version_changed": any(item["pinned"] != item["current"] for item in versions.values()),
+        "cache_hit": reused or answer.cache_hit,
+    }
+    if answer.status != "answered":
+        return {**view, "status": "error", "error_code": answer.error_code, "message": answer.message}
+
+    result = _answer_contract(answer, session)
+    return {
+        **view,
+        "status": "ok",
+        "columns": result.get("columns") or [],
+        "rows": result.get("rows") or [],
+        "row_count": result.get("row_count", len(result.get("rows") or [])),
+        "truncated": bool(result.get("truncated")),
+        "units": result.get("units") or {},
+        "polarity": result.get("polarity") or {},
+        "column_roles": result.get("column_roles") or {},
+        "charts": _answer_charts(answer, result, card.get("preference")),
+        "freshness": answer.freshness or {},
+        "sources": (answer.evidence or {}).get("sources") or [],
+    }
