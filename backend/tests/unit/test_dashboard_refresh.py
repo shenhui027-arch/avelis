@@ -54,9 +54,10 @@ def test_schedule_due_and_manual_requests_deduplicate(board_db, monkeypatch):
     assert refresh.schedule_due() == []
     job = db.session.get(Job, job_id)
     assert job.kind == "dashboard_refresh" and job.status == "queued"
-    assert {key: job.payload[key] for key in ("trigger", "dashboard_id")} == {
+    assert {key: job.payload[key] for key in ("trigger", "dashboard_id", "version")} == {
         "trigger": "schedule",
         "dashboard_id": dashboard.id,
+        "version": 1,
     }
     service.replace_shares(db.session, db.owner, dashboard.id, [share("user", "editor", "editor")])
     assert refresh.request_refresh(db.session, db.editor, dashboard.id) == job_id
@@ -66,6 +67,27 @@ def test_schedule_due_and_manual_requests_deduplicate(board_db, monkeypatch):
     assert refresh.schedule_due() == []
     assert db.session.scalars(select(Job.id)).all() == [job_id]
     assert dashboard.next_refresh_at.replace(tzinfo=None) > utcnow()
+
+    service.update_dashboard(db.session, db.owner, dashboard.id, base_version=1, title="Edited")
+    dashboard.next_refresh_at = utcnow() - timedelta(minutes=1)
+    db.session.commit()
+    [new_id] = refresh.schedule_due()
+    assert new_id != job_id and db.session.get(Job, new_id).payload["version"] == 2
+    assert refresh.request_refresh(db.session, db.editor, dashboard.id) == new_id
+    assert woken == [job_id, new_id]
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_legacy_refresh_without_version_does_not_block_current_version(board_db, status):
+    db = board_db
+    dashboard = _board(db, cards=0)
+    legacy = jobs._enqueue(db.session, refresh.KIND, {"dashboard_id": dashboard.id, "trigger": "manual"}, db.owner.id)
+    db.session.get(Job, legacy).status = status
+    db.session.commit()
+
+    current = refresh.request_refresh(db.session, db.owner, dashboard.id)
+    assert current != legacy and db.session.get(Job, current).payload["version"] == 1
+    assert refresh.request_refresh(db.session, db.owner, dashboard.id) == current
 
 
 @pytest.mark.parametrize(

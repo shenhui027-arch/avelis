@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
+from threading import Event
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -242,7 +244,7 @@ def test_reader_replays_with_own_policies_and_force_refreshes_own_cache(world, m
     forced = data.card_data(w.s, w.reader, w.board.id, card["id"], force=True)
     assert len(w.cache_reads) == before_force
     assert len(calls) == 3
-    key = f"dashboard-explore:{w.board.id}:{w.board.current_version}:{card['id']}:{w.reader.id}"
+    key = f"dashboard-explore:{w.board.id}:{w.board.current_version}:0:{card['id']}:{w.reader.id}"
     assert w.cache_reads[-2:] == [key, key]
     assert owner["rows"] == [[21]] and owner["explore"]["rls_applied"] is False
     assert first["rows"] == second["rows"] == [[22]] and second["cache_hit"]
@@ -369,7 +371,9 @@ def test_scheduled_refresh_replays_explore_as_owner_and_updates_card_state(world
     assert users == [w.owner.id, w.owner.id]
     assert len(w.cache_reads) == reads_before
     assert w.board.refresh_state[card["id"]]["row_count"] == 1
-    assert data.card_data(w.s, w.owner, w.board.id, card["id"])["rows"] == [[2]]
+    first = data.card_data(w.s, w.owner, w.board.id, card["id"])
+    assert not first["cache_hit"] and first["rows"] == [[3]]
+    assert data.card_data(w.s, w.owner, w.board.id, card["id"])["cache_hit"]
 
 
 def test_refresh_discards_every_readers_cached_explore_rows(world, monkeypatch):
@@ -388,8 +392,66 @@ def test_refresh_discards_every_readers_cached_explore_rows(world, monkeypatch):
     monkeypatch.setattr(engines, "query_connector", lambda *args: Connector())
     before = data.card_data(w.s, w.reader, w.board.id, card["id"])
     assert data.card_data(w.s, w.reader, w.board.id, card["id"])["cache_hit"]
+    reader_key = w.cache_reads[-1]
     assert refresh.run_refresh(w.s, w.board.id, trigger="manual", job_id=None)["status"] == "succeeded"
+    assert cache.cache_get(reader_key) is None
     # 刷新以创建人身份执行；读者之前缓存的行随刷新作废，重新打开时按本人身份重查到新结果
     after = data.card_data(w.s, w.reader, w.board.id, card["id"])
     assert before["rows"] == [[1]] and not after["cache_hit"] and after["rows"] == [[3]]
-    assert data.card_data(w.s, w.owner, w.board.id, card["id"])["rows"] == [[2]]
+    owner = data.card_data(w.s, w.owner, w.board.id, card["id"])
+    assert not owner["cache_hit"] and owner["rows"] == [[4]]
+
+
+def test_late_reader_cache_write_is_isolated_by_refresh_generation(world, monkeypatch):
+    w = world
+    card_id = _pin(w)["id"]
+    board_id, reader_id, schema = w.board.id, w.reader.id, w.schema
+    previous = datetime(2026, 1, 1, 0, 0, 0, 123456)
+    w.board.last_refreshed_at = previous
+    w.s.commit()
+    monkeypatch.setattr(refresh, "utcnow", lambda: previous + timedelta(microseconds=1))
+
+    source_value = 10
+    block_reader = False
+    old_value_read, release = Event(), Event()
+    queries = []
+
+    class Connector:
+        def describe_objects(self, objects, **kwargs):
+            return {(schema, "sample_a"): {"columns": [("n", "BIGINT")]}}
+
+        def execute_explore(self, sql, **kwargs):
+            value = source_value
+            queries.append(value)
+            if block_reader and value == 10:
+                old_value_read.set()
+                assert release.wait(10)
+            return QueryResult(["value"], [[value]], False)
+
+    def read():
+        with session_scope() as session:
+            return data.card_data(session, session.get(User, reader_id), board_id, card_id)
+
+    monkeypatch.setattr(engines, "query_connector", lambda *args: Connector())
+    assert read()["rows"] == [[10]]
+    assert read()["cache_hit"] and queries == [10]
+    old_key = w.cache_reads[-1]
+    assert cache.invalidate_tag(f"asset:{w.asset.id}") == 1
+    block_reader = True
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        late = pool.submit(read)
+        try:
+            assert old_value_read.wait(5)
+            source_value = 20
+            with session_scope() as session:
+                assert refresh.run_refresh(session, board_id, trigger="manual", job_id=None)["status"] == "succeeded"
+        finally:
+            release.set()
+        old = late.result(timeout=10)
+
+    assert not old["cache_hit"] and old["rows"] == [[10]]
+    assert cache.cache_get(old_key)["data"]["rows"] == [[10]]
+    fresh = read()
+    assert w.cache_reads[-1] != old_key
+    assert not fresh["cache_hit"] and fresh["rows"] == [[20]]
+    assert read()["cache_hit"] and queries == [10, 10, 20, 20]
