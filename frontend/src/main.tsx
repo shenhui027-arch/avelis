@@ -20,6 +20,7 @@ import "./styles/pages.css";
 import "./styles/kit.css";
 import "./styles/dossier.css";
 import "./styles/skills.css";
+import "react-grid-layout/css/styles.css";
 import "./styles/dashboards.css";
 import "./styles/motion.css";
 

@@ -180,18 +180,34 @@ def test_editor_merges_visible_fields_and_keeps_hidden_cards_opaque(board_api):
     path = f"/api/dashboards/{board.id}"
     board_api.actors["user"] = db.editor
     view = http.get(path).json()
-    assert view["cards"] == [
-        {"id": card["id"], "kind": "table", "title": "Own answer", "width": 4, "height": 3, "access": "forbidden"}
-    ]
+    placeholder = {
+        "id": card["id"],
+        "kind": "table",
+        "title": "Own answer",
+        "x": 0,
+        "y": 0,
+        "width": 4,
+        "height": 3,
+        "access": "forbidden",
+    }
+    assert view["cards"] == [placeholder]
+    layout = {"x": 5, "y": 8, "width": 7, "height": 9}
     payload = {
         "base_version": 2,
         "title": "Edited",
-        "cards": [{"id": "note", "kind": "text", "text": "Note"}, {"id": card["id"], "title": "Ignored", "width": 6}],
+        "cards": [
+            {"id": "note", "kind": "text", "text": "Note"},
+            {"id": card["id"], "title": "Ignored", "kind": "kpi", "note": "Ignored", **layout},
+        ],
     }
     edited = http.put(path, json=payload)
     assert edited.status_code == 200, edited.text
     assert edited.json()["title"] == "Edited" and edited.json()["current_version"] == 3
-    assert service._current(db.session, board).cards[1] == card
+    hidden, note = edited.json()["cards"]
+    assert hidden == {**placeholder, **layout}
+    assert note["id"] == "note" and note["text"] == "Note"
+    assert (note["x"], note["y"], note["width"], note["height"]) == (0, 17, 12, 2)
+    assert service._current(db.session, board).cards[0] == {**card, **layout}
     assert http.put(f"{path}/shares", json={"shares": []}).status_code == 403
     assert http.delete(path).status_code == 403
     assert http.put(f"{path}/refresh-settings", json={}).status_code == 403
@@ -205,12 +221,16 @@ def test_update_limits_and_immutable_query_definition(board_db):
     board = service.create_dashboard(db.session, db.owner, title="Title", description=None)
     pin(db.session, db.owner, board, saved_answer(db.session, db.owner))
     [card] = service._current(db.session, board).cards
-    patch = {"id": card["id"], "title": "New", "kind": "text", "intent": {"metric_code": "injected"}}
+    patch = {"id": card["id"], "title": "New", "kind": "kpi", "intent": {"metric_code": "injected"}}
     service.update_dashboard(
         db.session, db.owner, board.id, base_version=2, title="Title", description=None, cards=[patch]
     )
     [merged] = service._current(db.session, board).cards
-    assert merged == {**card, "title": "New"}
+    assert merged == {**card, "title": "New", "kind": "kpi"}
+    with pytest.raises(Invalid, match="卡片类型不能这样修改"):
+        service.update_dashboard(
+            db.session, db.owner, board.id, base_version=3, title="Title", cards=[{"id": card["id"], "kind": "text"}]
+        )
     for invalid_cards in (
         [{"id": "new-data", "kind": "table"}],
         [{"id": str(i), "kind": "text"} for i in range(31)],
@@ -221,6 +241,99 @@ def test_update_limits_and_immutable_query_definition(board_db):
                 db.session, db.owner, board.id, base_version=3, title="Title", description=None, cards=invalid_cards
             )
     assert board.current_version == 3
+
+
+def test_pin_uses_kind_defaults_and_appends_below_tallest_card(board_api):
+    db, http = board_api.db, board_api.http
+    board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
+    answer = saved_answer(db.session, db.owner)
+    db.session.commit()
+    path = f"/api/dashboards/{board.id}"
+    source = {"type": "answer", "answer_id": answer.id}
+
+    for kind, expected in (("chart", (0, 0, 6, 6)), ("table", (0, 6, 6, 6))):
+        result = http.post(f"{path}/cards", json={"source": source, "kind": kind})
+        assert result.status_code == 200, result.text
+        card = result.json()["cards"][-1]
+        assert (card["x"], card["y"], card["width"], card["height"]) == expected
+
+    first, second = result.json()["cards"]
+    edited = http.put(
+        path,
+        json={
+            "base_version": 3,
+            "title": "Board",
+            "cards": [{"id": second["id"]}, {"id": first["id"], "x": 1, "y": 4, "height": 10}],
+        },
+    )
+    assert edited.status_code == 200, edited.text
+    for fields, expected in (({"kind": "kpi"}, (0, 14, 4, 4)), ({"width": 5, "height": 8}, (0, 18, 5, 8))):
+        result = http.post(f"{path}/cards", json={"source": source, **fields})
+        assert result.status_code == 200, result.text
+        card = result.json()["cards"][-1]
+        assert (card["x"], card["y"], card["width"], card["height"]) == expected
+
+
+def test_save_sorts_cards_by_row_then_column(board_db):
+    db = board_db
+    board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
+    service.update_dashboard(
+        db.session,
+        db.owner,
+        board.id,
+        base_version=1,
+        title="Board",
+        cards=[
+            {"id": "right", "kind": "text", "x": 7, "y": 4, "width": 5},
+            {"id": "top", "kind": "text", "x": 8, "y": 0, "width": 4},
+            {"id": "left", "kind": "text", "x": 0, "y": 4, "width": 8},
+        ],
+    )
+    assert [card["id"] for card in service._current(db.session, board).cards] == ["top", "left", "right"]
+
+
+def test_canvas_rejects_width_overflow_and_unplaceable_pins(board_db):
+    db = board_db
+    board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
+    answer = saved_answer(db.session, db.owner)
+    with pytest.raises(Invalid, match="卡片超出画布宽度"):
+        pin(db.session, db.owner, board, answer, width=13)
+    pin(db.session, db.owner, board, answer)
+    [card] = service._current(db.session, board).cards
+    with pytest.raises(Invalid, match="卡片超出画布宽度"):
+        service.update_dashboard(
+            db.session, db.owner, board.id, base_version=2, title="Board", cards=[{"id": card["id"], "x": 7}]
+        )
+    service.update_dashboard(
+        db.session, db.owner, board.id, base_version=2, title="Board", cards=[{"id": card["id"], "y": 999}]
+    )
+    with pytest.raises(Invalid, match="卡片超出画布高度"):
+        pin(db.session, db.owner, board, answer)
+    assert board.current_version == 3
+
+
+def test_view_fills_missing_positions_without_saving(board_db):
+    db = board_db
+    board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
+    version = service._current(db.session, board)
+    original = [
+        {"id": "first", "kind": "text", "title": "First", "width": 7, "height": 3},
+        {"id": "tall", "kind": "text", "title": "Tall", "width": 5, "height": 8, "x": 3},
+        {"id": "next", "kind": "text", "title": "Next", "width": 4, "height": 2},
+        {"id": "placed", "kind": "text", "title": "Placed", "width": 4, "height": 2, "x": 8, "y": 20},
+    ]
+    version.cards = original
+    db.session.flush()
+    cards = service.dashboard_view(db.session, db.owner, board, "owner")["cards"]
+    assert [(card["id"], card["x"], card["y"]) for card in cards] == [
+        ("first", 0, 0),
+        ("tall", 7, 0),
+        ("next", 0, 8),
+        ("placed", 8, 20),
+    ]
+    db.session.flush()
+    db.session.refresh(version)
+    assert version.cards == original and board.current_version == 1
 
 
 def test_pin_only_owned_governed_sources(board_db):
@@ -270,28 +383,41 @@ def test_restore_creates_version_copy_filters_and_delete_is_final(board_db):
     db = board_db
     board = service.create_dashboard(db.session, db.owner, title="Original", description="Old")
     pin(db.session, db.owner, board, saved_answer(db.session, db.owner))
-    original = service._current(db.session, board)
+    [card] = service._current(db.session, board).cards
     service.update_dashboard(
         db.session,
         db.owner,
         board.id,
         base_version=2,
+        title="Original",
+        description="Old",
+        cards=[
+            {"id": card["id"], "x": 2, "y": 3, "width": 8, "height": 7},
+            {"id": "note", "kind": "text", "x": 4, "y": 13, "width": 5, "height": 4},
+        ],
+    )
+    original = service._current(db.session, board)
+    service.update_dashboard(
+        db.session,
+        db.owner,
+        board.id,
+        base_version=3,
         title="Edited",
         description=None,
-        cards=[{"id": "note", "kind": "text"}],
+        cards=[{"id": "note", "y": 0}],
     )
     with pytest.raises(Conflict, match="看板已被他人修改，请刷新后再保存"):
-        service.restore_version(db.session, db.owner, board.id, 2, base_version=2)
-    service.restore_version(db.session, db.owner, board.id, 2, base_version=3)
+        service.restore_version(db.session, db.owner, board.id, 3, base_version=3)
+    service.restore_version(db.session, db.owner, board.id, 3, base_version=4)
     new = service._current(db.session, board)
     assert new.cards == original.cards and new.id != original.id
-    assert (board.title, board.description, new.restored_from) == ("Original", "Old", 2)
+    assert (board.title, board.description, new.restored_from) == ("Original", "Old", 3)
     service.replace_shares(db.session, db.owner, board.id, [share("user", "outsider")])
     history = service.list_versions(db.session, db.outsider, board.id)
-    assert [row["version"] for row in history] == [4, 3, 2, 1]
+    assert [row["version"] for row in history] == [5, 4, 3, 2, 1]
     copied, skipped = service.copy_dashboard(db.session, db.outsider, board.id)
     assert copied.owner_id == db.outsider.id and copied.title == "Original（副本）"
-    assert skipped == 1 and service._current(db.session, copied).cards == [] and copied.delivery == {}
+    assert skipped == 1 and service._current(db.session, copied).cards == [original.cards[1]] and copied.delivery == {}
     with pytest.raises(Forbidden):
         service.delete_dashboard(db.session, db.admin, board.id)
     service.delete_dashboard(db.session, db.owner, board.id)

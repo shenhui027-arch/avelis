@@ -5508,8 +5508,10 @@ export interface components {
         };
         /**
          * DashboardCardIn
-         * @description 保存看板时的卡片：已有卡片按 id 合并，只能改标题、说明、宽高、文字、时间窗口方式与图表偏好；
-         *     来源、查询意图与口径只能经“固定到看板”产生。新卡片只能是文字卡片（id 由前端生成）。
+         * @description 已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。
+         *
+         *     数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。
+         *     新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。
          */
         DashboardCardIn: {
             /** Id */
@@ -5520,10 +5522,14 @@ export interface components {
             title?: string | null;
             /** Note */
             note?: string | null;
+            /** X */
+            x?: number | null;
+            /** Y */
+            y?: number | null;
             /** Width */
-            width?: (3 | 4 | 6 | 12) | null;
+            width?: number | null;
             /** Height */
-            height?: (1 | 2 | 3) | null;
+            height?: number | null;
             /** Text */
             text?: string | null;
             /** Window Mode */
@@ -5535,7 +5541,7 @@ export interface components {
         };
         /**
          * DashboardCardOut
-         * @description 卡片定义。access = forbidden 时只有 id、kind、title、width、height（读者看不到卡片的口径）。
+         * @description 卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。
          */
         DashboardCardOut: {
             /** Id */
@@ -5554,17 +5560,25 @@ export interface components {
              */
             access?: "ok" | "forbidden";
             /**
+             * X
+             * @default 0
+             */
+            x?: number;
+            /**
+             * Y
+             * @default 0
+             */
+            y?: number;
+            /**
              * Width
              * @default 6
-             * @enum {integer}
              */
-            width?: 3 | 4 | 6 | 12;
+            width?: number;
             /**
              * Height
-             * @default 2
-             * @enum {integer}
+             * @default 6
              */
-            height?: 1 | 2 | 3;
+            height?: number;
             /** Note */
             note?: string | null;
             /** Text */
@@ -5688,7 +5702,7 @@ export interface components {
         };
         /**
          * DashboardPinIn
-         * @description 固定到看板：追加到最新版本末尾。只能固定自己的问数回答或自己分析运行里的受治理数据集。
+         * @description 固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。
          */
         DashboardPinIn: {
             source: components["schemas"]["DashboardCardSource"];
@@ -5710,18 +5724,10 @@ export interface components {
             preference?: {
                 [key: string]: unknown;
             } | null;
-            /**
-             * Width
-             * @default 6
-             * @enum {integer}
-             */
-            width?: 3 | 4 | 6 | 12;
-            /**
-             * Height
-             * @default 2
-             * @enum {integer}
-             */
-            height?: 1 | 2 | 3;
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
         };
         /** DashboardRefreshJobOut */
         DashboardRefreshJobOut: {

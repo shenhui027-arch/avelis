@@ -14,8 +14,6 @@ export type DashboardSummary = Schemas["DashboardSummaryOut"];
 export type DashboardCard = NonNullable<Dashboard["cards"]>[number];
 export type CardData = Awaited<ReturnType<typeof fetchCardData>>;
 export type DashboardScope = "all" | "mine" | "shared";
-export type CardWidth = 3 | 4 | 6 | 12;
-export type CardHeight = 1 | 2 | 3;
 export type CardKind = "chart" | "kpi" | "table" | "text";
 
 export const ROLE_LABEL: Record<Dashboard["role"], string> = {
@@ -28,11 +26,13 @@ export const REFRESH_LABEL: Record<"succeeded" | "partial" | "failed", string> =
 export const KIND_OPTIONS: { value: Exclude<CardKind, "text">; label: string }[] = [
   { value: "chart", label: t("图表") }, { value: "kpi", label: t("关键数字") }, { value: "table", label: t("表格") },
 ];
-export const WIDTH_OPTIONS: { value: `${CardWidth}`; label: string }[] = [
-  { value: "3", label: "1/4" }, { value: "4", label: "1/3" }, { value: "6", label: "1/2" }, { value: "12", label: t("整行") },
+// 画布以网格为单位：12 栏宽、行高约 40px；这里只是设置面板里的快捷尺寸，拖动可以得到任意宽高
+export const WIDTH_OPTIONS: { value: string; label: string }[] = [
+  { value: "3", label: "1/4" }, { value: "4", label: "1/3" }, { value: "6", label: "1/2" }, { value: "8", label: "2/3" },
+  { value: "12", label: t("整行") },
 ];
-export const HEIGHT_OPTIONS: { value: `${CardHeight}`; label: string }[] = [
-  { value: "1", label: t("矮") }, { value: "2", label: t("中") }, { value: "3", label: t("高") },
+export const HEIGHT_OPTIONS: { value: string; label: string }[] = [
+  { value: "3", label: t("矮") }, { value: "6", label: t("中") }, { value: "9", label: t("高") }, { value: "12", label: t("特高") },
 ];
 
 export const canEdit = (role: Dashboard["role"] | undefined) => role === "owner" || role === "editor";

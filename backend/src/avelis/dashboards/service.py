@@ -16,6 +16,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from operator import itemgetter
 from typing import Any
 
 from pydantic import ValidationError
@@ -46,6 +47,11 @@ from avelis.models import (
 )
 
 MAX_CARDS = 30
+_GRID_COLUMNS = 12
+_MAX_CARD_Y = 999
+_DEFAULT_CARD_SIZE = {"chart": (6, 6), "table": (6, 6), "kpi": (4, 4), "text": (12, 2)}
+_LAYOUT_FIELDS = ("x", "y", "width", "height")
+_CARD_POSITION = itemgetter("y", "x")
 _ROLE_RANK = {"admin": 0, "viewer": 0, "editor": 1, "owner": 2}
 
 
@@ -224,9 +230,36 @@ def _visible_versions(session: Session, user: User, cards: list[dict[str, Any]])
     return _visible_catalog(session, user).versions
 
 
+def _flow_layout(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """按卡片顺序填充各行，换行时前进本行最高卡片的高度。"""
+    x = y = row_height = 0
+    positioned = []
+    for card in cards:
+        if x + card["width"] > _GRID_COLUMNS:
+            x, y, row_height = 0, y + row_height, 0
+        positioned.append({**card, "x": x, "y": y})
+        x += card["width"]
+        row_height = max(row_height, card["height"])
+    return positioned
+
+
+def _cards_with_layout(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if all("x" in card and "y" in card for card in cards):
+        return cards
+    positioned = [
+        card if "x" in card and "y" in card else fallback
+        for card, fallback in zip(cards, _flow_layout(cards), strict=True)
+    ]
+    return sorted(positioned, key=_CARD_POSITION)
+
+
+def _layout_bottom(cards: list[dict[str, Any]]) -> int:
+    return max((card["y"] + card["height"] for card in cards if "y" in card), default=0)
+
+
 def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str) -> dict[str, Any]:
     """投影读者可见的卡片定义。分享名单和投递目标只给创建人。"""
-    cards = _current(session, dashboard).cards
+    cards = _cards_with_layout(_current(session, dashboard).cards)
     shares = _shares(session, dashboard.id)
     versions = _visible_versions(session, user, cards)
     projected = []
@@ -240,9 +273,8 @@ def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str
                     state.pop("row_count", None)
                 refresh_cards[card["id"]] = state
         else:
-            projected.append(
-                {**{key: card[key] for key in ("id", "kind", "title", "width", "height")}, "access": "forbidden"}
-            )
+            public_fields = ("id", "kind", "title", *_LAYOUT_FIELDS)
+            projected.append({**{key: card[key] for key in public_fields}, "access": "forbidden"})
     view = {
         **_summary(session, dashboard, role, len(cards), shared=bool(shares)),
         "cards": projected,
@@ -273,13 +305,18 @@ def _append_version(
     cards: list[dict[str, Any]],
     restored_from: int | None = None,
 ) -> None:
+    for card in cards:
+        if card["x"] + card["width"] > _GRID_COLUMNS:
+            raise Invalid("卡片超出画布宽度")
+        if card["y"] > _MAX_CARD_Y:
+            raise Invalid("卡片超出画布高度")
     session.add(
         DashboardVersion(
             dashboard_id=dashboard.id,
             version=version,
             title=title,
             description=description,
-            cards=deepcopy(cards),
+            cards=deepcopy(sorted(cards, key=_CARD_POSITION)),
             restored_from=restored_from,
             created_by=user.id,
         )
@@ -334,18 +371,29 @@ def update_dashboard(
     dashboard_id: str,
     *,
     base_version: int,
-    title: str,
-    description: str | None,
-    cards: list[dict[str, Any]],
+    title: str | None = None,
+    description: str | None = None,
+    cards: list[dict[str, Any]] | None = None,
+    card_ids: list[str] | None = None,
 ) -> Dashboard:
-    """合并编辑字段，在最新内容上生成只追加的新版本。"""
+    """合并卡片编辑字段，或按 MCP 提供的卡片编号保留和重排卡片。"""
     dashboard = _locked(session, user, dashboard_id, "editor")
     _check_base(dashboard, base_version)
+    original = _cards_with_layout(_current(session, dashboard).cards)
+    existing = {card["id"]: card for card in original}
+    reorder = False
+    if cards is None:
+        description = dashboard.description if description is None else description or None
+        retained_ids = existing.keys() if card_ids is None else set(card_ids)
+        if retained_ids - existing.keys():
+            raise NotFound("看板卡片不存在")
+        current_order = [card["id"] for card in sorted(original, key=_CARD_POSITION) if card["id"] in retained_ids]
+        requested_order = current_order if card_ids is None else card_ids
+        reorder = requested_order != current_order
+        cards = [{"id": card_id} for card_id in requested_order]
     _check_card_count(len(cards))
     if len({card["id"] for card in cards}) != len(cards):
         raise Invalid("看板卡片编号不能重复")
-    original = _current(session, dashboard).cards
-    existing = {card["id"]: card for card in original}
     visible = _visible_versions(session, user, original)
     merged = []
     for patch in cards:
@@ -353,28 +401,41 @@ def update_dashboard(
         if card is None:
             if patch.get("kind") != "text":
                 raise Invalid("新增数据卡片必须从回答或受治理数据集固定")
-            card = {"id": patch["id"], "kind": "text", "title": gettext("文字说明"), "width": 6, "height": 2}
-        if _can_read_card(card, visible):
-            editable = (
-                ("title", "note", "width", "height", "text")
-                if card["kind"] == "text"
-                else ("title", "note", "width", "height", "preference")
-            )
+            width, height = _DEFAULT_CARD_SIZE["text"]
             card = {
-                **card,
-                **{
-                    key: patch[key]
-                    for key in editable
-                    if key in patch and (patch[key] is not None or key not in {"title", "width", "height"})
-                },
+                "id": patch["id"],
+                "kind": "text",
+                "title": gettext("文字说明"),
+                "x": 0,
+                "width": width,
+                "height": height,
             }
+        card = {**card, **{key: patch[key] for key in _LAYOUT_FIELDS if patch.get(key) is not None}}
+        if _can_read_card(card, visible):
+            kind = patch.get("kind")
+            if kind is not None and kind != card["kind"]:
+                if kind not in _DEFAULT_CARD_SIZE or "text" in (card["kind"], kind):
+                    raise Invalid("卡片类型不能这样修改")
+                card["kind"] = kind
+            editable = ("title", "note", "text" if card["kind"] == "text" else "preference")
+            card.update(
+                {key: patch[key] for key in editable if key in patch and (key != "title" or patch[key] is not None)}
+            )
             if card["kind"] != "text" and (mode := patch.get("window_mode")):
                 window = dict(card["window"])
                 if mode == "rolling" and window.get("span_days") is None:
                     raise Invalid("滚动窗口需要有效的日期范围，结束日期不得晚于今天")
                 card["window"] = {**window, "mode": mode}
         merged.append(card)
+    bottom = _layout_bottom(merged)
+    for card in merged:
+        if "y" not in card:
+            card["y"] = bottom
+            bottom += card["height"]
+    if reorder:
+        merged = _flow_layout(merged)
     version = base_version + 1
+    title = dashboard.title if title is None else title
     _append_version(session, user, dashboard, version=version, title=title, description=description, cards=merged)
     audit.record(session, user, "dashboard.update", "dashboard", dashboard.id, version=version)
     return dashboard
@@ -427,7 +488,7 @@ def _pin_source(session: Session, user: User, source: dict) -> tuple[str, dict, 
 
 
 def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> Dashboard:
-    """校验调用者拥有受治理来源，并将卡片追加到最新版本末尾。"""
+    """校验调用者拥有受治理来源，并将卡片追加到画布底部左侧。"""
     dashboard = _locked(session, user, dashboard_id, "editor")
     current = _current(session, dashboard)
     _check_card_count(len(current.cards) + 1)
@@ -444,13 +505,19 @@ def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> 
         raise Invalid("只能固定包含口径的查询")
     if intent.compare and intent.compare != "custom" and intent.start_date and intent.end_date:
         intent.compare_start, intent.compare_end = comparison_range(intent.start_date, intent.end_date, intent.compare)
+    cards = _cards_with_layout(current.cards)
+    kind = fields.get("kind", "chart")
+    default_width, default_height = _DEFAULT_CARD_SIZE[kind]
+    width, height = fields.get("width"), fields.get("height")
     card_id = new_id()
     card = {
         "id": card_id,
-        "kind": fields.get("kind", "chart"),
+        "kind": kind,
         "title": fields.get("title") or title[:200],
-        "width": fields.get("width", 6),
-        "height": fields.get("height", 2),
+        "x": 0,
+        "y": _layout_bottom(cards),
+        "width": default_width if width is None else width,
+        "height": default_height if height is None else height,
         "source": source,
         "intent": intent.model_dump(mode="json"),
         "metric_codes": codes,
@@ -466,7 +533,7 @@ def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> 
         version=version,
         title=current.title,
         description=current.description,
-        cards=[*current.cards, card],
+        cards=[*cards, card],
     )
     audit.record(session, user, "dashboard.pin", "dashboard", dashboard.id, version=version, card_id=card_id)
     return dashboard
@@ -484,7 +551,7 @@ def restore_version(session: Session, user: User, dashboard_id: str, version: in
         version=base_version + 1,
         title=target.title,
         description=target.description,
-        cards=target.cards,
+        cards=_cards_with_layout(target.cards),
         restored_from=version,
     )
     audit.record(
@@ -518,7 +585,7 @@ def copy_dashboard(session: Session, user: User, dashboard_id: str) -> tuple[Das
     dashboard, _ = get_dashboard(session, user, dashboard_id)
     current = _current(session, dashboard)
     versions = _visible_versions(session, user, current.cards)
-    cards = [card for card in current.cards if _can_read_card(card, versions)]
+    cards = [card for card in _cards_with_layout(current.cards) if _can_read_card(card, versions)]
     suffix = gettext("（副本）")
     copied = _create(session, user, current.title[: 200 - len(suffix)] + suffix, current.description, cards)
     skipped = len(current.cards) - len(cards)

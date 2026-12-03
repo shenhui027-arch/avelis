@@ -18648,16 +18648,38 @@
       ],
       "title": "Note"
      },
+     "x": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 11.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "X"
+     },
+     "y": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 999.0,
+        "minimum": 0.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Y"
+     },
      "width": {
       "anyOf": [
        {
         "type": "integer",
-        "enum": [
-         3,
-         4,
-         6,
-         12
-        ]
+        "maximum": 12.0,
+        "minimum": 1.0
        },
        {
         "type": "null"
@@ -18669,11 +18691,8 @@
       "anyOf": [
        {
         "type": "integer",
-        "enum": [
-         1,
-         2,
-         3
-        ]
+        "maximum": 24.0,
+        "minimum": 1.0
        },
        {
         "type": "null"
@@ -18727,7 +18746,7 @@
      "id"
     ],
     "title": "DashboardCardIn",
-    "description": "保存看板时的卡片：已有卡片按 id 合并，只能改标题、说明、宽高、文字、时间窗口方式与图表偏好；\n来源、查询意图与口径只能经“固定到看板”产生。新卡片只能是文字卡片（id 由前端生成）。"
+    "description": "已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。\n\n数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。\n新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。"
    },
    "DashboardCardOut": {
     "properties": {
@@ -18758,26 +18777,29 @@
       "title": "Access",
       "default": "ok"
      },
+     "x": {
+      "type": "integer",
+      "title": "X",
+      "default": 0
+     },
+     "y": {
+      "type": "integer",
+      "title": "Y",
+      "default": 0
+     },
      "width": {
       "type": "integer",
-      "enum": [
-       3,
-       4,
-       6,
-       12
-      ],
+      "maximum": 12.0,
+      "minimum": 1.0,
       "title": "Width",
       "default": 6
      },
      "height": {
       "type": "integer",
-      "enum": [
-       1,
-       2,
-       3
-      ],
+      "maximum": 24.0,
+      "minimum": 1.0,
       "title": "Height",
-      "default": 2
+      "default": 6
      },
      "note": {
       "anyOf": [
@@ -18868,7 +18890,7 @@
      "title"
     ],
     "title": "DashboardCardOut",
-    "description": "卡片定义。access = forbidden 时只有 id、kind、title、width、height（读者看不到卡片的口径）。"
+    "description": "卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。"
    },
    "DashboardCardSource": {
     "properties": {
@@ -19230,25 +19252,30 @@
       "title": "Preference"
      },
      "width": {
-      "type": "integer",
-      "enum": [
-       3,
-       4,
-       6,
-       12
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 12.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "Width",
-      "default": 6
+      "title": "Width"
      },
      "height": {
-      "type": "integer",
-      "enum": [
-       1,
-       2,
-       3
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 24.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "Height",
-      "default": 2
+      "title": "Height"
      }
     },
     "type": "object",
@@ -19256,7 +19283,7 @@
      "source"
     ],
     "title": "DashboardPinIn",
-    "description": "固定到看板：追加到最新版本末尾。只能固定自己的问数回答或自己分析运行里的受治理数据集。"
+    "description": "固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。"
    },
    "DashboardRefreshJobOut": {
     "properties": {

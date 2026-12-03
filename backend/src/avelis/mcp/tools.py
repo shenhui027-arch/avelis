@@ -176,21 +176,19 @@ class ToolService(ContextTools, DelegationTools):
         base_version: Annotated[int, Field(ge=1)],
         title: Annotated[str, Field(min_length=1, max_length=200)] | None = None,
         description: Annotated[str, Field(max_length=2000)] | None = None,
-        card_ids: Annotated[list[str], Field(max_length=dashboards.MAX_CARDS)] | None = None,
+        card_ids: Annotated[
+            Annotated[list[str], Field(max_length=dashboards.MAX_CARDS)] | None,
+            Field(description="保留哪些卡片及其顺序；顺序变化时按新顺序重新排布"),
+        ] = None,
     ) -> dict:
-        dashboard, _ = dashboards.get_dashboard(self.session, self.user, dashboard_id, need="editor")
-        dashboards._check_base(dashboard, base_version)
-        current_ids = [card["id"] for card in dashboards._current(self.session, dashboard).cards]
-        if card_ids is not None and set(card_ids) - set(current_ids):
-            raise NotFound("看板卡片不存在")
         dashboards.update_dashboard(
             self.session,
             self.user,
             dashboard_id,
             base_version=base_version,
-            title=dashboard.title if title is None else title,
-            description=dashboard.description if description is None else description or None,
-            cards=[{"id": card_id} for card_id in (current_ids if card_ids is None else card_ids)],
+            title=title,
+            description=description,
+            card_ids=card_ids,
         )
         return self.get_dashboard(dashboard_id)
 

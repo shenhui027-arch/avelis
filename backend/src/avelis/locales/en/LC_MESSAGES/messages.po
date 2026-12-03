@@ -3142,6 +3142,18 @@ msgstr "A rolling window requires a valid date range ending no later than today"
 msgid "看板卡片编号不能重复"
 msgstr "Dashboard card IDs must be unique"
 
+msgid "卡片超出画布宽度"
+msgstr "Card extends beyond the canvas width"
+
+msgid "卡片超出画布高度"
+msgstr "Card position exceeds the canvas row limit"
+
+msgid "卡片类型不能这样修改"
+msgstr "Card type cannot be changed this way"
+
+msgid "保留哪些卡片及其顺序；顺序变化时按新顺序重新排布"
+msgstr "Cards to keep and their order. Changing their order rearranges the cards."
+
 msgid "新增数据卡片必须从回答或受治理数据集固定"
 msgstr "Pin new data cards from an answer or a governed dataset"
 

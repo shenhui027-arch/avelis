@@ -1,7 +1,9 @@
-// 看板页（ADR 0025）：12 栏网格；每张卡片是读者本人按自己权限的一次问数，看不到口径的卡片只留占位。
-// 编辑：拖动或用“前移/后移”排序、选宽高、改标题与说明、加文字卡片；数据卡片的口径与查询只能经“固定到看板”产生。
+// 看板页（ADR 0025）：卡片摆在 12 栏画布上（react-grid-layout），每张卡片是读者本人按自己权限的一次问数，
+// 看不到口径的卡片只留占位。编辑：拖标题栏移动、拖右下角改大小，其余卡片自动让位；点选卡片在右侧面板改标题、
+// 呈现方式与时间窗口；可加文字卡片。数据卡片的口径与查询只能经“固定到看板”产生。容器较窄时按位置排成单列。
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
+import ReactGridLayout, { useContainerWidth, type Layout } from "react-grid-layout";
 import { useLocation, useNavigate, useParams } from "react-router";
 
 import { api, unwrap } from "../../api/client";
@@ -16,8 +18,8 @@ import { ResultTable } from "../ask/AskPage";
 import type { AskResult } from "../ask/presentation";
 import { EvidenceDrawer, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
 import {
-  canEdit, HEIGHT_OPTIONS, REFRESH_LABEL, ROLE_LABEL, useCardData, useDashboard, WIDTH_OPTIONS,
-  type CardData, type CardHeight, type CardWidth, type Dashboard, type DashboardCard,
+  canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, REFRESH_LABEL, ROLE_LABEL, useCardData, useDashboard, WIDTH_OPTIONS,
+  type CardData, type CardKind, type Dashboard, type DashboardCard,
 } from "./dashboardApi";
 
 type Panel = "share" | "versions" | "refresh" | null;
@@ -54,7 +56,7 @@ export function DashboardPage() {
       {editing ? <EditBoard d={d} onDone={() => setEditing(false)} /> : <>
         <BoardHeader d={d} onEdit={() => setEditing(true)} onPanel={setPanel}
           onCopied={(next, skipped) => navigate(`/dashboards/${next}`, { state: { copiedSkipped: skipped } })} />
-        {cards.length ? <div className="av-dash-grid">{cards.map((c) => <CardView key={c.id} d={d} card={c} />)}</div>
+        {cards.length ? <Canvas cards={cards}>{(c) => <CardView d={d} card={c} />}</Canvas>
           : <Empty icon="chart" text={canEdit(d.role) ? t("看板还没有卡片：在问数回答或分析数据集上点“固定到看板”，也可以先加一张文字卡片")
             : t("看板还没有卡片")} action={canEdit(d.role) ? <button type="button" className="av-btn av-btn--secondary av-btn--sm"
               onClick={() => setEditing(true)}><Icon name="edit" small />{t("编辑看板")}</button> : undefined} />}
@@ -168,31 +170,73 @@ function versionNote(data: CardData): string {
   }).join("；");
 }
 
-function CardView({ d, card }: { d: Dashboard; card: DashboardCard }) {
+
+// --- 画布 -------------------------------------------------------------------------------------------
+
+// 12 栏、行高 40px、间距 12px（与后端存的网格单位一致）；容器窄于 720px 时按 (y, x) 顺序排成单列，不能拖动
+const COLS = 12;
+const ROW = 40;
+const GAP = 12;
+const STACK_BELOW = 720;
+const byPosition = (a: DashboardCard, b: DashboardCard) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0);
+const bottomOf = (cards: DashboardCard[]) => cards.reduce((m, c) => Math.max(m, (c.y ?? 0) + (c.height ?? 6)), 0);
+
+function Canvas({ cards, editing = false, onLayout, children }: {
+  cards: DashboardCard[]; editing?: boolean; onLayout?: (layout: Layout) => void; children: (card: DashboardCard) => ReactNode;
+}) {
+  const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
+  const layout = useMemo(() => cards.map((c) => ({
+    i: c.id, x: c.x ?? 0, y: c.y ?? 0, w: c.width ?? 6, h: c.height ?? 6, minW: 2, minH: 2,
+  })), [cards]);
+  const stacked = width < STACK_BELOW;
+  return (
+    <div ref={containerRef} className={`av-dash-canvas${editing ? " is-editing" : ""}`}>
+      {!mounted ? null : stacked ? <>
+        {editing ? <p className="av-caption">{t("窗口较窄，卡片按位置排成一列；加宽窗口后可以拖动和调整大小")}</p> : null}
+        <div className="av-dash-stack">{[...cards].sort(byPosition).map((c) => (
+          <div key={c.id} className="av-dash-stack__item" style={{ minHeight: Math.min(c.height ?? 6, 9) * ROW }}>{children(c)}</div>
+        ))}</div>
+      </> : <ReactGridLayout width={width} layout={layout} onLayoutChange={onLayout}
+        gridConfig={{ cols: COLS, rowHeight: ROW, margin: [GAP, GAP], containerPadding: [0, 0] }}
+        dragConfig={{ enabled: editing, handle: ".av-dash-card__hd", cancel: "button, input, textarea, a", threshold: 4 }}
+        resizeConfig={{ enabled: editing, handles: ["se"] }}>
+        {cards.map((c) => <div key={c.id}>{children(c)}</div>)}
+      </ReactGridLayout>}
+    </div>
+  );
+}
+
+function CardView({ d, card, editing = false, selected = false, onSelect }: {
+  d: Dashboard; card: DashboardCard; editing?: boolean; selected?: boolean; onSelect?: () => void;
+}) {
   const forbidden = card.access === "forbidden";
   const isText = card.kind === "text";
   const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden);
   const [evidence, setEvidence] = useState(false);
   const out = data.data;
   const state = (d.refresh?.cards?.[card.id] ?? null) as { status?: string } | null;
+  const cls = ["av-dash-card", isText && "av-dash-card--text", editing && "av-dash-card--edit", selected && "is-selected"].filter(Boolean).join(" ");
   return (
-    <section className={`av-dash-card w-${card.width ?? 6} h-${card.height ?? 2}${isText ? " av-dash-card--text" : ""}`} aria-label={card.title}>
+    <section className={cls} aria-label={card.title} onClick={onSelect}>
       <header className="av-dash-card__hd">
+        {editing ? <span className="av-dash-card__grip" aria-hidden>⋮⋮</span> : null}
         <h2 className="av-dash-card__title" title={card.title}>{card.title}</h2>
         <span className="av-dash-card__tools">
           {out?.version_changed ? <Pill tone="warn" title={versionNote(out)}>{t("口径已更新")}</Pill> : null}
           {card.window?.mode === "rolling" ? <span className="av-tag" title={t("保持区间长度，随日期向后平移")}>{t("滚动")}</span> : null}
           {state?.status === "error" ? <Pill tone="danger" title={t("最近一次计划刷新时这张卡片查询失败")}>{t("刷新失败")}</Pill> : null}
-          {out?.answer_id ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("查看取数依据")}
-            aria-label={t("查看取数依据")} onClick={() => setEvidence(true)}><Icon name="info" small /></button> : null}
+          {editing ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("卡片设置")}
+            aria-label={t("卡片设置")} aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect?.(); }}><Icon name="edit" small /></button>
+            : out?.answer_id ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("查看取数依据")}
+              aria-label={t("查看取数依据")} onClick={() => setEvidence(true)}><Icon name="info" small /></button> : null}
         </span>
       </header>
       {card.note ? <p className="av-dash-card__note">{card.note}</p> : null}
       <div className="av-dash-card__bd">
-        {isText ? <p className="av-dash-card__text">{card.text}</p>
+        {isText ? <p className="av-dash-card__text">{card.text || (editing ? t("在卡片设置里填写文字内容") : "")}</p>
           : forbidden || out?.status === "forbidden" ? <div className="av-dash-card__lock">
             <Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></div>
-          : data.isPending ? <Skeleton rows={(card.height ?? 2) + 1} height={28} />
+          : data.isPending ? <Skeleton rows={3} height={24} />
           : data.isError || out?.status === "error" ? <div className="av-dash-card__err">
             <span className="av-banner av-banner--danger" role="alert">{data.isError ? errorText(data.error) : out?.message ?? out?.error_code ?? t("取数失败")}</span>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void data.refetch()}><Icon name="refresh" small />{t("重试")}</button>
@@ -219,8 +263,9 @@ function CardBody({ card, data }: { card: DashboardCard; data: CardData }) {
   const table = <ResultTable result={result} dimensions={dimensions} />;
   if (card.kind === "table") return table;
   if (card.kind === "kpi") {
+    // 结果不是单行（如按维度拆开）时没有关键数字，退回表格：小卡片里放不下图表
     const kpi = charts.find((c) => c.kind === "kpi");
-    if (kpi) return <KpiCards kpis={kpi.kpis} />;
+    return kpi ? <KpiCards kpis={kpi.kpis} /> : table;
   }
   return charts.length ? <ChartPanel charts={charts} title={card.title}>{table}</ChartPanel> : table;
 }
@@ -228,10 +273,13 @@ function CardBody({ card, data }: { card: DashboardCard; data: CardData }) {
 // --- 编辑 -------------------------------------------------------------------------------------------
 
 type Draft = { title: string; description: string; cards: DashboardCard[] };
+type DataKind = Exclude<CardKind, "text">;
 
-function newTextCard(): DashboardCard {
+function newTextCard(y: number): DashboardCard {
   const id = `text-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  return { id, kind: "text", title: t("说明"), text: "", width: 12, height: 1, access: "ok", metric_codes: [], pinned_versions: {} } as DashboardCard;
+  return {
+    id, kind: "text", title: t("说明"), text: "", x: 0, y, width: COLS, height: 2, access: "ok", metric_codes: [], pinned_versions: {},
+  } as DashboardCard;
 }
 
 function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
@@ -239,32 +287,44 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
   const [draft, setDraft] = useState<Draft>(() => ({
     title: d.title, description: d.description ?? "", cards: d.cards ?? [],
   }));
+  const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
-  const [dragging, setDragging] = useState<number | null>(null);
-  const existing = new Set((d.cards ?? []).map((c) => c.id));
   const save = useAction(() => unwrap(api.PUT("/api/dashboards/{dashboard_id}", {
     params: { path: { dashboard_id: d.id } },
     body: {
       base_version: d.current_version, title: draft.title.trim(), description: draft.description.trim() || null,
-      // 看不到的卡片只带编号（原样保留，只改位置）；新卡片只能是文字卡片
-      cards: draft.cards.map((c) => c.access === "forbidden" ? { id: c.id } : {
-        id: c.id, title: c.title, note: c.note || null, width: (c.width ?? 6) as CardWidth, height: (c.height ?? 2) as CardHeight,
-        ...(c.kind === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed" }),
-        ...(existing.has(c.id) ? {} : { kind: "text" as const }),
+      // 看不到口径的卡片只带编号与位置；新卡片只能是文字卡片（编号由前端生成）
+      cards: draft.cards.map((c) => {
+        const layout = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 6, height: c.height ?? 6 };
+        if (c.access === "forbidden") return { id: c.id, ...layout };
+        return {
+          id: c.id, kind: c.kind, title: c.title, note: c.note || null, ...layout,
+          ...(c.kind === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed" }),
+        };
       }),
     },
   })), ["dashboards"]);
-  const update = (i: number, patch: Partial<DashboardCard>) =>
-    setDraft((s) => ({ ...s, cards: s.cards.map((c, j) => (j === i ? { ...c, ...patch } as DashboardCard : c)) }));
-  const move = (from: number, to: number) => setDraft((s) => {
-    if (to < 0 || to >= s.cards.length || from === to) return s;
-    const cards = [...s.cards];
-    const [item] = cards.splice(from, 1);
-    cards.splice(to, 0, item);
-    return { ...s, cards };
+  const update = (id: string, patch: Partial<DashboardCard>) =>
+    setDraft((s) => ({ ...s, cards: s.cards.map((c) => (c.id === id ? { ...c, ...patch } as DashboardCard : c)) }));
+  const remove = (id: string) => { setDraft((s) => ({ ...s, cards: s.cards.filter((c) => c.id !== id) })); setSelected(null); };
+  const addText = () => {
+    const card = newTextCard(bottomOf(draft.cards));
+    setDraft((s) => ({ ...s, cards: [...s.cards, card] }));
+    setSelected(card.id);
+  };
+  // 拖动、改大小或压紧之后，把网格给出的位置写回草稿；没有变化时保持原对象，避免重复渲染
+  const onLayout = (layout: Layout) => setDraft((s) => {
+    const at = new Map(layout.map((l) => [l.i, l]));
+    let changed = false;
+    const cards = s.cards.map((c) => {
+      const l = at.get(c.id);
+      if (!l || (l.x === c.x && l.y === c.y && l.w === c.width && l.h === c.height)) return c;
+      changed = true;
+      return { ...c, x: l.x, y: l.y, width: l.w, height: l.h } as DashboardCard;
+    });
+    return changed ? { ...s, cards } : s;
   });
-  const drop = (e: DragEvent, to: number) => { e.preventDefault(); if (dragging !== null) move(dragging, to); setDragging(null); };
   const submit = () => {
     setError(null); setConflict(false);
     save.mutate(undefined, {
@@ -272,6 +332,7 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
       onError: (e) => { setError(errorText(e)); setConflict((e as { status?: number }).status === 409); },
     });
   };
+  const current = draft.cards.find((c) => c.id === selected) ?? null;
   return (
     <>
       <header className="av-dash__hd av-dash__hd--edit">
@@ -286,50 +347,70 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
               void qc.invalidateQueries({ queryKey: ["dashboard", d.id] }); onDone(); }}>{t("放弃修改并重新载入")}</button> : null}</div> : null}
         </div>
         <div className="av-actions av-dash__actions">
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={draft.cards.length >= 30}
-            onClick={() => setDraft((s) => ({ ...s, cards: [...s.cards, newTextCard()] }))}><Icon name="plus" small />{t("添加文字卡片")}</button>
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={draft.cards.length >= 30} onClick={addText}>
+            <Icon name="plus" small />{t("添加文字卡片")}</button>
           <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={onDone}>{t("取消")}</button>
           <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={!draft.title.trim() || save.isPending} onClick={submit}>
             {save.isPending ? t("保存中…") : t("保存")}</button>
         </div>
       </header>
-      <p className="av-caption">{t("拖动卡片或用箭头调整顺序；数据卡片的口径、维度与筛选来自固定时的问数，这里只能改呈现。保存后生成新版本，可在版本历史里恢复。")}</p>
-      {draft.cards.length ? <div className="av-dash-grid av-dash-grid--edit">{draft.cards.map((c, i) => (
-        <section key={c.id} className={`av-dash-card av-dash-card--edit w-${c.width ?? 6} h-${c.height ?? 2}${dragging === i ? " is-dragging" : ""}`}
-          draggable onDragStart={() => setDragging(i)} onDragEnd={() => setDragging(null)}
-          onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, i)} aria-label={c.title}>
-          <header className="av-dash-card__hd">
-            <span className="av-dash-card__grip" aria-hidden>⋮⋮</span>
-            {c.access === "forbidden" ? <h2 className="av-dash-card__title">{c.title}</h2>
-              : <input className="av-input av-dash-card__title-input" value={c.title} maxLength={200} aria-label={t("卡片标题")}
-                onChange={(e) => update(i, { title: e.target.value })} />}
-            <span className="av-dash-card__tools">
-              <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" disabled={i === 0}
-                title={t("前移")} aria-label={t("前移")} onClick={() => move(i, i - 1)}><Icon name="back" small /></button>
-              <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm av-dash-card__fwd" disabled={i === draft.cards.length - 1}
-                title={t("后移")} aria-label={t("后移")} onClick={() => move(i, i + 1)}><Icon name="back" small /></button>
-              <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("移除卡片")} aria-label={t("移除卡片")}
-                onClick={() => setDraft((s) => ({ ...s, cards: s.cards.filter((_, j) => j !== i) }))}><Icon name="trash" small /></button>
-            </span>
-          </header>
-          {c.access === "forbidden" ? <p className="av-caption">{t("你看不到这张卡片的口径，只能调整位置或移除")}</p> : <div className="av-dash-card__form">
-            <div className="av-dash-card__row">
-              <Seg<`${CardWidth}`> label={t("宽度")} value={`${c.width ?? 6}` as `${CardWidth}`} options={WIDTH_OPTIONS}
-                onChange={(v) => update(i, { width: Number(v) as CardWidth })} />
-              <Seg<`${CardHeight}`> label={t("高度")} value={`${c.height ?? 2}` as `${CardHeight}`} options={HEIGHT_OPTIONS}
-                onChange={(v) => update(i, { height: Number(v) as CardHeight })} />
-              {c.kind !== "text" ? <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={c.window?.mode ?? "fixed"}
-                options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]}
-                onChange={(v) => update(i, { window: { ...(c.window ?? {}), mode: v } })} /> : null}
-            </div>
-            {c.kind === "text" ? <textarea className="av-textarea" rows={3} maxLength={4000} value={c.text ?? ""} aria-label={t("文字内容")}
-              placeholder={t("写给读者的说明，例如这张看板怎么看")} onChange={(e) => update(i, { text: e.target.value })} />
-              : <input className="av-input" value={c.note ?? ""} maxLength={1000} aria-label={t("卡片说明")} placeholder={t("卡片说明（可选）")}
-                onChange={(e) => update(i, { note: e.target.value })} />}
-          </div>}
-        </section>
-      ))}</div> : <Empty icon="chart" text={t("没有卡片：可以添加文字卡片，或从问数回答、分析数据集固定进来")} />}
-      <p className="av-caption av-dash__hint"><Hint text={t("最多 30 张卡片")} />{t("{{count}} / 30 张卡片", { count: draft.cards.length })}</p>
+      <p className="av-caption">{t("拖动卡片标题栏移动位置、拖动右下角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。")}</p>
+      <div className="av-dash-edit">
+        <div className="av-dash-edit__canvas">
+          {draft.cards.length ? <Canvas cards={draft.cards} editing onLayout={onLayout}>
+            {(c) => <CardView d={d} card={c} editing selected={c.id === selected} onSelect={() => setSelected(c.id)} />}
+          </Canvas> : <Empty icon="chart" text={t("没有卡片：可以添加文字卡片，或从问数回答、分析数据集固定进来")} />}
+          <p className="av-caption av-dash__hint"><Hint text={t("最多 30 张卡片")} />{t("{{count}} / 30 张卡片", { count: draft.cards.length })}</p>
+        </div>
+        <CardSettings card={current} onChange={(patch) => current && update(current.id, patch)}
+          onRemove={() => current && remove(current.id)} />
+      </div>
     </>
+  );
+}
+
+function CardSettings({ card, onChange, onRemove }: {
+  card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void;
+}) {
+  if (!card) return (
+    <aside className="av-dash-panel" aria-label={t("卡片设置")}>
+      <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
+      <p className="av-caption">{t("点选画布上的卡片，在这里修改标题、呈现方式和时间窗口。")}</p>
+    </aside>
+  );
+  const forbidden = card.access === "forbidden";
+  const kindLabel = card.kind === "text" ? t("文字卡片") : KIND_OPTIONS.find((o) => o.value === card.kind)?.label;
+  // 改宽度时把卡片收回画布内，保证 x + 宽度 ≤ 12
+  const resize = (width: number) => onChange({ width, x: Math.min(card.x ?? 0, COLS - width) });
+  return (
+    <aside className="av-dash-panel" aria-label={t("卡片设置")}>
+      <div className="av-dash-panel__hd">
+        <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
+        <span className="av-tag">{kindLabel}</span>
+      </div>
+      {forbidden ? <p className="av-caption">{t("你看不到这张卡片的口径，只能调整位置、大小或移除")}</p> : <>
+        <label className="av-field"><span className="av-label">{t("卡片标题")}</span>
+          <input className="av-input" value={card.title} maxLength={200} onChange={(e) => onChange({ title: e.target.value })} /></label>
+        {card.kind === "text" ? <label className="av-field"><span className="av-label">{t("文字内容")}</span>
+          <textarea className="av-textarea" rows={6} maxLength={4000} value={card.text ?? ""}
+            placeholder={t("写给读者的说明，例如这张看板怎么看")} onChange={(e) => onChange({ text: e.target.value })} /></label> : <>
+          <div className="av-field"><span className="av-label">{t("呈现为")}</span>
+            <Seg<DataKind> label={t("呈现为")} value={card.kind as DataKind} options={KIND_OPTIONS} onChange={(kind) => onChange({ kind })} /></div>
+          <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
+            <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={card.window?.mode ?? "fixed"}
+              options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]}
+              onChange={(mode) => onChange({ window: { ...(card.window ?? {}), mode } })} /></div>
+          <label className="av-field"><span className="av-label">{t("卡片说明")}</span>
+            <input className="av-input" value={card.note ?? ""} maxLength={1000} placeholder={t("可选")}
+              onChange={(e) => onChange({ note: e.target.value })} /></label>
+        </>}
+      </>}
+      <div className="av-field"><span className="av-label">{t("宽度")}</span>
+        <Seg<string> label={t("宽度")} value={`${card.width ?? 6}`} options={WIDTH_OPTIONS} onChange={(v) => resize(Number(v))} /></div>
+      <div className="av-field"><span className="av-label">{t("高度")}</span>
+        <Seg<string> label={t("高度")} value={`${card.height ?? 6}`} options={HEIGHT_OPTIONS} onChange={(v) => onChange({ height: Number(v) })} /></div>
+      <button type="button" className="av-btn av-btn--ghost av-btn--sm av-dash-panel__remove" onClick={onRemove}>
+        <Icon name="trash" small />{t("移除卡片")}</button>
+    </aside>
   );
 }

@@ -2087,14 +2087,16 @@ class DashboardCardSource(BaseModel):
 
 
 class DashboardCardOut(Out):
-    """卡片定义。access = forbidden 时只有 id、kind、title、width、height（读者看不到卡片的口径）。"""
+    """卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。"""
 
     id: str
     kind: DashboardCardKind
     title: str
     access: Literal["ok", "forbidden"] = "ok"
-    width: Literal[3, 4, 6, 12] = 6
-    height: Literal[1, 2, 3] = 2
+    x: int = 0
+    y: int = 0
+    width: int = Field(default=6, ge=1, le=12)
+    height: int = Field(default=6, ge=1, le=24)
     note: str | None = None
     text: str | None = None  # 文字卡片
     source: DashboardCardSource | None = None
@@ -2106,17 +2108,22 @@ class DashboardCardOut(Out):
 
 
 class DashboardCardIn(BaseModel):
-    """保存看板时的卡片：已有卡片按 id 合并，只能改标题、说明、宽高、文字、时间窗口方式与图表偏好；
-    来源、查询意图与口径只能经“固定到看板”产生。新卡片只能是文字卡片（id 由前端生成）。"""
+    """已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。
+
+    数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。
+    新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。
+    """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=64)
-    kind: DashboardCardKind | None = None  # 只在新建文字卡片时必填
+    kind: DashboardCardKind | None = None
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=1000)
-    width: Literal[3, 4, 6, 12] | None = None
-    height: Literal[1, 2, 3] | None = None
+    x: int | None = Field(default=None, ge=0, le=11)
+    y: int | None = Field(default=None, ge=0, le=999)
+    width: int | None = Field(default=None, ge=1, le=12)
+    height: int | None = Field(default=None, ge=1, le=24)
     text: str | None = Field(default=None, max_length=4000)
     window_mode: Literal["fixed", "rolling"] | None = None
     preference: Json | None = None
@@ -2201,15 +2208,15 @@ class DashboardUpdateIn(BaseModel):
 
 
 class DashboardPinIn(BaseModel):
-    """固定到看板：追加到最新版本末尾。只能固定自己的问数回答或自己分析运行里的受治理数据集。"""
+    """固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。"""
 
     source: DashboardCardSource
     kind: Literal["chart", "kpi", "table"] = "chart"
     title: str | None = Field(default=None, max_length=200)
     window_mode: Literal["fixed", "rolling"] = "fixed"
     preference: Json | None = None
-    width: Literal[3, 4, 6, 12] = 6
-    height: Literal[1, 2, 3] = 2
+    width: int | None = Field(default=None, ge=1, le=12)
+    height: int | None = Field(default=None, ge=1, le=24)
 
 
 class DashboardRestoreIn(BaseModel):
