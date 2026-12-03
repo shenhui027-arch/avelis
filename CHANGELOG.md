@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [1.8.0] - 2026-12-03
+
+本版本面向万表规模与多副本部署。历史哈希链分为 16 个分片，并发写入历史不再在同一个链头上排队，核验与保留期清理改为流式、分批执行；采集一个有上万张表的数据源时，只写有变化的资产，字段校验码与身份映射只重算受影响的部分，目录检索走索引。后台作业带租约，执行它的进程退出后由其他 worker 接管；worker 可以同时执行多个作业并为短作业预留槽位；分析进度可以跨 app 副本实时推送。技能包可以存放在 S3 兼容的对象存储里，进程退出时释放连接，迁移可以作为部署前的独立步骤，并新增 Kubernetes 的 Helm Chart。元数据库新增迁移 `0036_history_shards`、`0037_catalog_scale` 与 `0038_job_leases`。
+
 ### 新增
 
 - **系统状态**：“设置 → 系统状态”（仅管理员）列出在线的 worker 实例（主机、进程、版本、槽位占用、正在执行的作业、最近心跳）、各类作业的排队数、执行数与最早排队时间，以及租约已过期、等待接管的作业数。Redis 不可用或没有在线 worker 时给出提示。新增接口 `GET /api/system/status`。
@@ -647,7 +651,8 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.7.0...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/shenhui027-arch/avelis/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/shenhui027-arch/avelis/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/shenhui027-arch/avelis/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/shenhui027-arch/avelis/compare/v1.4.0...v1.5.0

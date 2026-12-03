@@ -14,8 +14,8 @@
 [![frontend](https://img.shields.io/badge/frontend-React%2019%20%C2%B7%20TypeScript-2F74C0?style=flat&logo=react&logoColor=white)](frontend/package.json)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.zh-TW.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8F%B4%E7%9A%84%E8%B3%87%E6%96%99%E5%BA%AB)
-[![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.zh-TW.md)
-[![version](https://img.shields.io/badge/version-v1.7.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0)
+[![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.zh-TW.md)
+[![version](https://img.shields.io/badge/version-v1.8.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0)
 
 [功能亮點](#功能亮點) · [最近更新](#最近更新) · [截圖](#截圖) · [支援的資料庫](#支援的資料庫) · [快速開始](#快速開始) · [文件](#文件) · [路線圖](#路線圖) · [參與貢獻](CONTRIBUTING.md) · [安全](SECURITY.md) · [更新日誌](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 | 版本 | 新增 |
 |---|---|
+| **v1.8.0** | 萬表規模與多副本高可用：歷史雜湊鏈分為 16 個分片，核驗與保留期清理改為串流、分批執行；採集只寫有變化的資產，校驗碼與身分對應只重算受影響的部分，目錄檢索走 trigram 索引；背景作業帶租約，worker 多槽執行，行程結束後由其他 worker 接手；分析進度跨副本即時推送；技能包可存放在 S3 相容物件儲存；新增系統狀態頁與 Kubernetes Helm Chart |
 | **v1.7.0** | 圖表、表格與看板升級：新增百分比堆疊、堆疊面積、漏斗、矩形樹圖、桑基圖、啞鈴圖、雷達圖、儀表圖、日曆熱力圖與帶走勢的關鍵數字，圖表隨卡片尺寸自適應，結果表格加條件格式與合計列；看板畫布四邊縮放、欄位參考線與版面元件；AI 依目標生成看板並直接儲存、依排程重新整理；探索查詢可固定為卡片，每位讀者以本人權限重放；重新整理設最小間隔，開啟中的看板自動更新 |
 | **v1.6.0** | 共享看板：問數回答或分析中受治理的資料集可固定為看板卡片（圖表、關鍵數字、表格、文字），在 12 欄畫布上拖曳、調整大小自由排版，版本紀錄與還原、複製；分享給使用者或業務域，每位讀者依自己的權限取數，看不到口徑的卡片只顯示佔位；依排程或手動重新整理，重新整理完成事件可投遞到通知訂閱；MCP 新增看板工具 |
 | **v1.5.0** | 經驗重複與衝突裁決：經驗庫找出重複或說法不同的經驗，由人合併、各自保留並寫明適用條件、保留一條或不處理，業務域經驗的裁決經另一位維護人核准後生效；經驗新增適用條件，分析召回時一併提供給模型；定時報告投遞：定時任務可選擇管理員開放的通知訂閱，執行完成、失敗或暫停時投遞只含狀態與連結的報告就緒事件，站內通知不再包含報告摘要 |

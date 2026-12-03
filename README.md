@@ -14,8 +14,8 @@
 [![frontend](https://img.shields.io/badge/frontend-React%2019%20%C2%B7%20TypeScript-2F74C0?style=flat&logo=react&logoColor=white)](frontend/package.json)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8C%81%E7%9A%84%E6%95%B0%E6%8D%AE%E5%BA%93)
-[![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
-[![version](https://img.shields.io/badge/version-v1.7.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0)
+[![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
+[![version](https://img.shields.io/badge/version-v1.8.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0)
 
 [功能亮点](#功能亮点) · [最近更新](#最近更新) · [截图](#截图) · [支持的数据库](#支持的数据库) · [快速开始](#快速开始) · [文档](#文档) · [路线图](#路线图) · [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [更新日志](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 | 版本 | 新增 |
 |---|---|
+| **v1.8.0** | 万表规模与多副本高可用：历史哈希链分为 16 个分片，核验与保留期清理改为流式、分批执行；采集只写有变化的资产，校验码与身份映射只重算受影响的部分，目录检索走 trigram 索引；后台作业带租约，worker 多槽执行，进程退出后由其他 worker 接管；分析进度跨副本实时推送；技能包可存放在 S3 兼容对象存储；新增系统状态页与 Kubernetes Helm Chart |
 | **v1.7.0** | 图表、表格与看板升级：新增百分比堆叠、堆叠面积、漏斗、矩形树图、桑基图、哑铃图、雷达图、仪表盘、日历热力图与带走势的关键数字，图表随卡片尺寸自适应，结果表格加条件格式与合计行；看板画布四边缩放、栏位参考线与版面组件；AI 按目标生成看板并直接保存、按计划刷新；探索查询可固定为卡片，每位读者以本人权限重放；刷新设最小间隔，打开着的看板自动更新 |
 | **v1.6.0** | 共享看板：问数回答或分析中受治理的数据集可固定为看板卡片（图表、关键数字、表格、文字），在 12 栏画布上拖动、调整大小自由排版，版本历史与恢复、复制；分享给用户或业务域，每位读者按自己的权限取数，看不到口径的卡片只显示占位；按计划或手动刷新，刷新完成事件可投递到通知订阅；MCP 新增看板工具 |
 | **v1.5.0** | 经验重复与冲突裁决：经验库找出重复或说法不同的经验，由人合并、各自保留并写明适用条件、保留一条或不处理，业务域经验的裁决经另一位维护人批准后生效；经验新增适用条件，分析召回时一并提供给模型；定时报告投递：定时任务可选择管理员开放的通知订阅，运行完成、失败或暂停时投递只含状态与链接的报告就绪事件，站内通知不再包含报告摘要 |

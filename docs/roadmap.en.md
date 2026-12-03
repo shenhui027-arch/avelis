@@ -2,7 +2,7 @@
 
 English | [简体中文](roadmap.md) | [繁體中文](roadmap.zh-TW.md)
 
-This roadmap is for Avelis developers and contributors. It records the five-phase development roadmap (`M1` through `M5`) built on the `v1.0.11` baseline, together with its strict execution order, engineering boundaries and acceptance criteria. **As of `v1.1.0` (`main` `ce1fee4`), `M1` through `M4` (including PR `#156` auth hardening for `#149`–`#155` and `0032_username_ci_unique`) are Completed, and `M5` is Next (Planned)** with no target dates; see [Architecture and governance](architecture.en.md), [Observability guide](observability.en.md) and the [Development guide](development.en.md) for system internals.
+This roadmap is for Avelis developers and contributors. It records the five-phase development roadmap (`M1` through `M5`) built on the `v1.0.11` baseline, together with its strict execution order, engineering boundaries and acceptance criteria. **As of `v1.8.0`, all five phases `M1` through `M5` are Completed and merged into `main`**; see [Architecture and governance](architecture.en.md), [Observability guide](observability.en.md) and the [Development guide](development.en.md) for system internals.
 
 > **Adjusted on 2026-12-02**: after `v1.2.2`, informed by comparable products and pilot needs, four product phases `v1.3 → v1.4 → v1.5 → v1.6` will be completed before `M5`, which moves to the end. See "Product phases before M5" below.
 
@@ -16,9 +16,9 @@ The five phases follow the strict sequence `M1 → M2 → M3 → M4 → M5`. **`
 2. **M2 (UI/UX, motion, accessibility and frontend performance, Completed)**: Built on the hardened auth shell to fix broken navigation and retry flows, complete CRUD loops, meet WCAG AA contrast and keyboard accessibility, and split routes and locales.
 3. **M3 (Agent intelligence, evaluation and MCP / Skills, Completed)**: Layered hybrid retrieval, domain-shared experiences, Verified Query Repository (VQR), multi-provider SSE streaming with a cost ledger, analysis sandbox and MCP / Skill security on top of the complete UI.
 4. **M4 (Data security compliance, observability and CI, Completed)**: Added transport security and read-only session controls across all eight connectors, dual-key rotation, PII masking, row-level security, audit verification UI, structured observability and database-backed CI.
-5. **M5 (10k-table scale and multi-replica HA, Next / Planned)**: Entry gate `M1`–`M4` satisfied; replaces the global hash-chain row lock, adds incremental 10k-table collection and search indexes, scales workers and cross-replica SSE, adds object storage and delivers cloud-native zero-downtime deployment.
+5. **M5 (10k-table scale and multi-replica HA, Completed)**: Sharded hash chain with streaming verification and batched purges, 10k-table collection that writes only changes plus search indexes, job leases and multi-slot workers, cross-replica live updates, object storage for skills and a Helm chart, released in `v1.8.0`.
 
-**Order after the 2026-12-02 adjustment**: `M1`–`M4` (Completed) → `v1.3` Evidence discovery and cold start → `v1.4` MCP dual mode → `v1.5` Experience governance and report delivery → `v1.6` Shared dashboards → `v1.7` Chart, table and dashboard upgrade (inserted on 2026-12-03) → `M5` (last). Each phase ships as its own release and follows "merge → verify in a real environment → release → remove the verification environment". DingTalk, Feishu and WeCom private SDKs are still out of scope; report delivery uses generic webhooks only.
+**Order after the 2026-12-02 adjustment**: `M1`–`M4` (Completed) → `v1.3` Evidence discovery and cold start → `v1.4` MCP dual mode → `v1.5` Experience governance and report delivery → `v1.6` Shared dashboards → `v1.7` Chart, table and dashboard upgrade (inserted on 2026-12-03) → `M5` (Completed, v1.8.0). Each phase ships as its own release and follows "merge → verify in a real environment → release → remove the verification environment". DingTalk, Feishu and WeCom private SDKs are still out of scope; report delivery uses generic webhooks only.
 
 ### Hard boundaries and compliance constraints
 
@@ -41,7 +41,7 @@ The five phases follow the strict sequence `M1 → M2 → M3 → M4 → M5`. **`
 | v1.5 | Experience governance and report delivery | Completed (v1.5.0) | v1.4 | Detect duplicate and conflicting experiences for human arbitration; deliver report-ready events from scheduled analyses through generic webhooks and in-app notifications |
 | v1.6 | Shared dashboards | Completed (v1.6.0) | v1.5 | Pin analysis results as dashboard cards with layout, sharing to users or business domains, copying, version restore and scheduled refresh; readers see data under their own permissions |
 | v1.7 | Chart, table and dashboard upgrade | Completed (v1.7.0) | v1.6 | Add percent-stacked bars, stacked areas, funnels, treemaps, Sankey, dumbbell, radar, gauge, calendar heatmaps and key figures with trends; charts adapt to card size; result tables gain in-cell bars, up/down markers and a totals row; dashboard canvas upgrade, AI-generated dashboards and exploratory-query cards |
-| M5 | 10k-table scale and multi-replica HA | Next (Planned) | v1.3–v1.7 | Remove the global row lock for batch or sharded hash chains with streaming cursor purge, add incremental 10k-table collection with `pg_trgm` / GIN indexes, multi-slot workers, cross-replica SSE Pub/Sub, object storage and Helm zero-downtime ops |
+| M5 | 10k-table scale and multi-replica HA | Completed (v1.8.0) | v1.3–v1.7 | 16-shard hash chain with streaming verification and batched purges; incremental collection that writes only changes, local recomputation and `pg_trgm` / GIN indexes; job leases, multi-slot workers and cross-replica SSE Pub/Sub; object storage for skills and a Helm chart |
 
 ## M1: Auth security baseline and commercial login redesign (Completed)
 
@@ -166,26 +166,27 @@ The pilot uses the TPC-DS multi-channel retail model: sales and returns fact tab
 - **AI-generated dashboards**: describe a goal and the analysis agent picks metrics, queries and submits cards by section; the system lays them out deterministically, saves a private dashboard and refreshes it on schedule (ADR 0027). Dashboards themselves stay generic and are not tied to any business.
 - **Exploratory-query cards**: executed exploratory queries can be pinned as cards that rerun validation, row-level policies and masking as each reader; scheduled refreshes get a minimum interval and open dashboards pick up new data automatically.
 
-## M5: 10k-table scale and multi-replica HA (Planned, final phase)
+## M5: 10k-table scale and multi-replica HA (Completed, v1.8.0)
 
-> **Gate requirement**: `M5` must be implemented strictly last, only after `M1`, `M2`, `M3` and `M4` are all completed and verified.
+> **Gate requirement**: `M5` was implemented after `M1`–`M4` and `v1.3`–`v1.7` were all completed, and shipped in `v1.8.0`.
 
-The `v1.0.11` baseline uses a single global `history_chain_head` row lock, `LOCK TABLE` purges, full-graph fingerprint recomputation and local filesystem skill storage. `M5` refactors these bottlenecks for 10k-table metadata scale and multi-replica high availability:
+The `v1.0.11` baseline used a single global `history_chain_head` row lock, `LOCK TABLE` purges, full-graph fingerprint recomputation and local filesystem skill storage. `M5` refactored these bottlenecks for 10k-table metadata scale and multi-replica deployments; the designs are in ADRs 0028–0031:
 
-### Hash chain and history retention scalability (Planned)
+### Hash chain and history retention scalability (Completed)
 
-- **Lock-free hash chain**: Replace the per-row global `history_chain_head FOR UPDATE` trigger lock in `backend/src/avelis/history/integrity.py` with batch/transaction-level Merkle anchoring or sharded hash chains.
-- **Streaming cursor verify and purge**: Refactor `backend/src/avelis/history/retention.py` to use cursor-based streaming verification and retention purges without `LOCK TABLE`.
+- **Sharded hash chain**: The ten history tables gain a shard number and the chain head grows to 16 shards. Each commit picks a shard by its top-level transaction ID and locks only that shard's head; existing history rows stay in shard 0 with their row hashes unchanged (migration `0036_history_shards`).
+- **Streaming verification and batched purges**: Verification streams each shard. Retention purges delete at most 2,000 main rows per batch with a purge anchor, take a short table lock only for the eligibility check (2-second wait limit) and retry conflicting batches.
 
-### 10k-table catalog collection and search indexes (Planned)
+### 10k-table catalog collection and search indexes (Completed)
 
-- **Incremental collection and local subgraph recomputation**: Implement incremental metadata collection, batch upserts and local affected-subgraph lineage and checksum (fingerprint) recomputation.
-- **Full-text and fuzzy search indexes**: Add PostgreSQL `pg_trgm` catalog search indexes and `Answer` GIN indexes; optimize Apache Hive batch metadata fetching and target database connection reuse.
+- **Write only changes, recompute locally**: Collection writes new versions only for assets whose content changed, in bulk, and recomputes identity links and field fingerprints only for the data source and its downstream.
+- **Search indexes**: `pg_trgm` catalog search indexes and a GIN index on metric versions cited by answers are built with `CREATE INDEX CONCURRENTLY` (migration `0037_catalog_scale`); Hive and Spark Thrift read table structures with bounded concurrency.
 
-### Multi-replica HA and cloud-native deployment (Planned)
+### Multi-replica HA and cloud-native deployment (Completed)
 
-- **Multi-slot isolated workers and cross-replica SSE**: Add multi-slot concurrency, queue-isolated workers and instance-ID heartbeats in `backend/src/avelis/jobs.py` and `backend/src/avelis/cache.py`; eliminate synchronous blocking `?wait=true` queries and support cross-replica SSE via Redis Pub/Sub.
-- **Object storage and Helm zero-downtime ops**: Add an S3 / MinIO object storage backend for skills and exports; provide a Kubernetes Helm chart (`deploy/helm/`), a pre-deploy migration job, `CREATE INDEX CONCURRENTLY` migrations and graceful shutdown disposal of database engines and Redis pools.
+- **Job leases, multi-slot workers and cross-replica updates**: Jobs carry leases that keep renewing during long transactions, and another worker takes over when a process exits (migration `0038_job_leases`). Workers run several slots and reserve one for short jobs; recollection is queued; analysis progress is pushed across replicas through Redis Pub/Sub; a system status page is added.
+- **Object storage and Kubernetes deployment**: Skill packages can live in S3-compatible object storage. A Helm chart runs migrations as pre-install and pre-upgrade hooks, readiness compares migration versions, and processes release database, Redis and agent connection pools on exit.
+- **Not included in this phase**: exports are still generated on request and downloaded directly rather than stored in object storage, and Hive connections are not yet reused when running queries.
 
 ## Ongoing directions (Planned)
 
