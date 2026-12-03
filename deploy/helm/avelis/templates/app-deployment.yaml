@@ -39,6 +39,13 @@ spec:
               value: "false"
             - name: AVELIS_AUTO_INIT_ADMIN
               value: "true"
+            # Secret 里有这个键时用它作首个管理员的初始口令，没有时创建 admin / 123456
+            - name: AVELIS_INITIAL_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "avelis.secret" . | quote }}
+                  key: AVELIS_INITIAL_ADMIN_PASSWORD
+                  optional: true
             - name: AVELIS_SHUTDOWN_GRACE_SECONDS
               value: {{ $grace | quote }}
           ports:

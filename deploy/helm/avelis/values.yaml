@@ -9,6 +9,8 @@ secrets:
   AVELIS_DATABASE_URL: ""
   AVELIS_REDIS_URL: ""
   AVELIS_SECRET: ""
+  # 可选：首个管理员的初始口令（12–128 个字符，首次登录须修改）。留空时首次安装创建 admin / 123456。
+  AVELIS_INITIAL_ADMIN_PASSWORD: ""
   AVELIS_SKILLS_S3_ACCESS_KEY: ""
   AVELIS_SKILLS_S3_SECRET_KEY: ""
 

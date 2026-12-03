@@ -225,6 +225,11 @@ jobs:
           helm template avelis deploy/helm/avelis --set existingSecret=avelis-secrets --set skills.storage=s3 --set skills.s3.bucket=ci-bucket > /dev/null
           helm template avelis deploy/helm/avelis --set existingSecret=avelis-secrets --set skills.storage=local --set skills.persistence.existingClaim=avelis-skills > /dev/null
           helm template avelis deploy/helm/avelis --set-string secrets.AVELIS_DATABASE_URL=postgresql+psycopg://u:p@db/avelis --set-string secrets.AVELIS_REDIS_URL=redis://redis:6379/0 --set-string secrets.AVELIS_SECRET=ci-helm-template-secret-0123456789 --set skills.storage=s3 --set skills.s3.bucket=ci-bucket > /dev/null
+      - name: 初始管理员口令经 Secret 传给 app
+        run: |
+          out=$(helm template avelis deploy/helm/avelis --set-string secrets.AVELIS_DATABASE_URL=postgresql+psycopg://u:p@db/avelis --set-string secrets.AVELIS_REDIS_URL=redis://redis:6379/0 --set-string secrets.AVELIS_SECRET=ci-helm-template-secret-0123456789 --set-string secrets.AVELIS_INITIAL_ADMIN_PASSWORD=ci-Initial-Pass-42 --set skills.storage=s3 --set skills.s3.bucket=ci-bucket)
+          echo "$out" | grep -q 'AVELIS_INITIAL_ADMIN_PASSWORD: "ci-Initial-Pass-42"' || { echo "Secret 中缺少初始口令"; exit 1; }
+          echo "$out" | grep -A5 'name: AVELIS_INITIAL_ADMIN_PASSWORD' | grep -q 'optional: true' || { echo "app 未引用初始口令"; exit 1; }
       - name: 未配置技能存储卷时模板必须报错
         run: |
           if out=$(helm template avelis deploy/helm/avelis --set existingSecret=avelis-secrets --set skills.storage=local 2>&1); then

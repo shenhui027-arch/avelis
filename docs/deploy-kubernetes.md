@@ -56,7 +56,7 @@ kubectl -n avelis rollout status deployment/avelis-worker
 kubectl -n avelis port-forward service/avelis 8080:80
 ```
 
-在另一终端访问 `http://localhost:8080/api/health/ready`。依赖可用且数据库版本匹配时返回 200，响应中的 `current` 和 `head` 分别是数据库和镜像中的 Alembic 版本。首次安装在库内没有启用的管理员时创建 **admin / 123456**，首次登录后请修改口令。
+在另一终端访问 `http://localhost:8080/api/health/ready`。依赖可用且数据库版本匹配时返回 200，响应中的 `current` 和 `head` 分别是数据库和镜像中的 Alembic 版本。首次安装在库内没有启用的管理员时创建 **admin / 123456**，首次登录后请修改口令。集群内能访问 Service 的任何来源都能用这组口令登录，启用 Ingress 或以其他方式让集群外访问之前，先登录修改口令。也可以在 Secret 中加入键 `AVELIS_INITIAL_ADMIN_PASSWORD`（12–128 个字符，至少 4 种不同字符，不含用户名），首个管理员改用这个口令创建，首次登录时须修改。
 
 升级前备份 PostgreSQL，更新 values 中的镜像版本，再执行：
 
