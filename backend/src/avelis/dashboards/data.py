@@ -106,6 +106,8 @@ def _fetch_answer(
             ask.fulfil(session, user, intent, answer, catalog)
     except Exception as exc:  # noqa: BLE001 - 单张卡片的意外错误不影响其余卡片
         log.error("Dashboard card query failed: %s", type(exc).__name__)
+        # 保存点回滚会让回答在保存点内改过的属性全部过期；finish_answer 要标记的字段都要重新赋值
+        answer.intent, answer.steps = intent.model_dump(mode="json"), []
         answer.status = "error"
         answer.error_code = f"db_{exc.code}" if isinstance(exc, QueryError) else "ask_error"
         answer.message = gettext("看板卡片查询失败")

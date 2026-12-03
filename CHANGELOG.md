@@ -18,6 +18,10 @@
 - MCP `ask_metric` 成功的回答会保存（来源记为 MCP，不进入问数历史），结果新增 `answer_id`，可交给 `add_dashboard_card` 固定到看板。
 - 元数据库迁移 `0034_shared_dashboards`：新增看板、看板版本与看板分享三张表，问数回答新增来源字段（问数、看板或 MCP）。
 
+### 修复
+
+- 定时任务的通知渠道列表仍在加载或加载失败时保存，不再清空已选的投递渠道；列表取到后才去掉已停用的渠道。
+
 ### 安全
 
 - 前端路由库 React Router 从 7.18.4 升级到 7.18.5，修复两项高危安全公告：[GHSA-2rq8-3rm6-2w8f](https://github.com/advisories/GHSA-2rq8-3rm6-2w8f)（未认证的拒绝服务）与 [GHSA-qhgm-jj2j-75wj](https://github.com/advisories/GHSA-qhgm-jj2j-75wj)（内置 turbo-stream 反序列化的原型污染）。

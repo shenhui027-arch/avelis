@@ -127,7 +127,8 @@ export function RefreshDrawer({ d, onClose }: { d: Dashboard; onClose: () => voi
   const stale = targets.isSuccess ? delivery.filter((id) => !available.has(id)).length : 0;
   const save = useAction(() => unwrap(api.PUT("/api/dashboards/{dashboard_id}/refresh-settings", {
     params: { path: { dashboard_id: d.id } },
-    body: { refresh_cron: cron || null, delivery: { webhook_ids: delivery.filter((id) => available.has(id)) } },
+    // 渠道列表取到之后才去掉已停用的渠道；仍在加载或加载失败时原样保留，避免只改计划却清空投递
+    body: { refresh_cron: cron || null, delivery: { webhook_ids: targets.isSuccess ? delivery.filter((id) => available.has(id)) : delivery } },
   })), ["dashboards"]);
   return (
     <Drawer title={t("刷新计划")} width={520} onClose={onClose} footer={<div className="av-actions">

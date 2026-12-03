@@ -272,7 +272,8 @@ function CardBody({ card, data }: { card: DashboardCard; data: CardData }) {
 
 // --- 编辑 -------------------------------------------------------------------------------------------
 
-type Draft = { title: string; description: string; cards: DashboardCard[] };
+// base：开始编辑时的版本号。编辑期间看板被他人保存、页面重新取数后，保存仍按它提交，由后端报版本冲突而不是覆盖
+type Draft = { base: number; title: string; description: string; cards: DashboardCard[] };
 type DataKind = Exclude<CardKind, "text">;
 
 function newTextCard(y: number): DashboardCard {
@@ -285,7 +286,7 @@ function newTextCard(y: number): DashboardCard {
 function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
   const qc = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => ({
-    title: d.title, description: d.description ?? "", cards: d.cards ?? [],
+    base: d.current_version, title: d.title, description: d.description ?? "", cards: d.cards ?? [],
   }));
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -293,7 +294,7 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
   const save = useAction(() => unwrap(api.PUT("/api/dashboards/{dashboard_id}", {
     params: { path: { dashboard_id: d.id } },
     body: {
-      base_version: d.current_version, title: draft.title.trim(), description: draft.description.trim() || null,
+      base_version: draft.base, title: draft.title.trim(), description: draft.description.trim() || null,
       // 看不到口径的卡片只带编号与位置；新卡片只能是文字卡片（编号由前端生成）
       cards: draft.cards.map((c) => {
         const layout = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 6, height: c.height ?? 6 };

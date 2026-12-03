@@ -186,3 +186,19 @@ def test_answer_history_hides_dashboard_answers_but_owner_can_open_them(board_ap
     assert http.get(f"/api/answers/{answer_id}").status_code == 404
     board_api.actors["user"] = board_api.db.admin
     assert [item["id"] for item in http.get("/api/answers", params={"all_users": True}).json()] == [source.id]
+
+
+def test_fulfil_exception_after_changes_is_still_a_card_error(board_db, pinned, monkeypatch):
+    # 保存点回滚会让回答在保存点内改过的属性全部过期；收尾时仍要得到卡片错误，而不是属性未加载的异常
+    dashboard, card, _ = pinned
+
+    def fail_after_changes(session, user, intent, answer, catalog):
+        answer.steps = [{"step": "plan"}]
+        answer.plan = {"partial": True}
+        session.flush()
+        raise RuntimeError("internal connector error")
+
+    monkeypatch.setattr(ask, "fulfil", fail_after_changes)
+    view = data.card_data(board_db.session, board_db.reader, dashboard.id, card["id"])
+    assert view["status"] == "error" and view["error_code"] == "ask_error"
+    assert "rows" not in view
