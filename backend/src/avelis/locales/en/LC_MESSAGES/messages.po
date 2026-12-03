@@ -3243,3 +3243,69 @@ msgstr "Pin your own metric answer to a dashboard."
 
 msgid "保存看板标题、说明和卡片顺序。传入卡片列表时，省略的卡片会删除，空说明可清除说明。Save metadata and card order at a base version. Omitted cards in a supplied list are removed."
 msgstr "Save the title, description, and card order at a base version. Omitted cards in a supplied list are removed. Pass an empty description to clear it."
+
+msgid "只能固定通过校验并执行过的探索查询"
+msgstr "Only exploratory queries that passed validation and were executed can be pinned"
+
+msgid "这个探索结果来自旧版本，请重新运行分析后再固定"
+msgstr "This result was created with an earlier version. Run the analysis again to pin it."
+
+msgid "探索查询卡片只支持固定区间"
+msgstr "Exploratory query cards require a fixed time range"
+
+msgid "新增数据卡片必须从回答或分析数据集固定"
+msgstr "Pin new data cards from an answer or an analysis dataset"
+
+msgid "刷新间隔不能短于 {minutes} 分钟"
+msgstr "Refreshes must be at least {minutes} minutes apart"
+
+msgid "没有可以放进看板的结果"
+msgstr "No results can be added to the dashboard"
+
+msgid "探索查询的输出列与固定时不一致"
+msgstr "The exploratory query's output columns have changed since this card was pinned"
+
+msgid "探索查询的来源与固定时不一致"
+msgstr "The exploratory query's source has changed since this card was pinned"
+
+msgid "该数据源已关闭探索查询"
+msgstr "Exploratory queries are disabled for this data source"
+
+msgid "该引擎不支持探索查询"
+msgstr "This engine does not support exploratory queries"
+
+msgid "探索查询未通过校验"
+msgstr "The exploratory query failed validation"
+
+msgid "数据集不存在或已不可读"
+msgstr "The dataset no longer exists or you no longer have access to it"
+
+msgid "只能使用受治理查询或已执行的探索查询"
+msgstr "Use a governed query or an exploratory query that has already run"
+
+msgid "同一数据集不能重复成卡"
+msgstr "A dataset can appear on only one card"
+
+msgid "数据卡片数量超过上限 {limit}"
+msgstr "The number of data cards exceeds the limit of {limit}"
+
+msgid "至少需要一张可用的数据卡片"
+msgstr "At least one usable data card is required"
+
+msgid "模型在预算内没有提交看板"
+msgstr "The model did not submit a dashboard within its budget"
+
+msgid "工具调用已达上限 {limit} 次（最后 {reserve} 次留给 {tool}）"
+msgstr "The limit of {limit} tool calls has been reached (the last {reserve} are reserved for {tool})"
+
+msgid "{tool} 本轮已尝试 {count} 次"
+msgstr "{tool} has already been attempted {count} times this round"
+
+msgid "{tool} 本轮已尝试 {count} 次，不能再提交"
+msgstr "{tool} has already been attempted {count} times this round. No further submissions are available."
+
+msgid "{reason}：只能调用 submit_dashboard 提交看板"
+msgstr "{reason}. Only submit_dashboard can be called to submit the dashboard."
+
+msgid "{reason}：查询类工具已停用，请基于已有数据集继续，计算工具与 {tool} 仍可用"
+msgstr "{reason}. Query tools are disabled. Continue with the existing datasets. Calculation tools and {tool} are still available."

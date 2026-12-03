@@ -23,6 +23,7 @@ from avelis.ask.intent import Intent, business_today, comparison_range
 from avelis.config import get_settings
 from avelis.connectors.base import QueryError
 from avelis.dashboards import service
+from avelis.dashboards.explore_cards import explore_card_data
 from avelis.db import utcnow
 from avelis.governance.errors import Invalid, NotFound
 from avelis.i18n import gettext
@@ -129,8 +130,10 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
         raise NotFound("看板卡片不存在")
     if card["kind"] == "text":
         raise Invalid("文字卡片没有查询数据")
+    if (card.get("source") or {}).get("type") == "explore":
+        return explore_card_data(session, user, dashboard, card, force=force)
     catalog = service._visible_catalog(session, user)
-    if not service._can_read_card(card, catalog.versions):
+    if not service._can_read_card(session, user, card, catalog.versions):
         return {"card_id": card_id, "status": "forbidden"}
 
     settings = get_settings()
@@ -166,6 +169,7 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
     view = {
         "card_id": card_id,
         "answer_id": answer.id,
+        "explore": None,
         "window": {name: resolved[field] for name, field in _DATES.items() if resolved.get(field) is not None},
         "metric_versions": versions,
         "version_changed": any(item["pinned"] != item["current"] for item in versions.values()),

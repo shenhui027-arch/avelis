@@ -51,6 +51,11 @@ class Window(BaseModel):
     compare_end: str | None = None
 
 
+class DashboardDeliverableIn(BaseModel):
+    refresh_cron: str | None = Field(default=None, max_length=64)
+    max_cards: int = Field(default=12, ge=4, le=30)
+
+
 class RunCreate(BaseModel):
     question: str = Field(min_length=2, max_length=2000)
     skills: list[str] | None = None
@@ -58,6 +63,8 @@ class RunCreate(BaseModel):
     confirmation_mode: Literal["auto", "always"] = "auto"
     model: S.AnalysisModelIn | None = None
     reasoning_effort: str | None = None
+    deliverable: Literal["report", "dashboard"] = "report"
+    dashboard: DashboardDeliverableIn | None = None
 
 
 class TaskCreate(BaseModel):
@@ -151,6 +158,8 @@ def create_run(
         confirmation_mode=body.confirmation_mode,
         model=body.model.model_dump() if body.model else None,
         reasoning_effort=body.reasoning_effort,
+        deliverable=body.deliverable,
+        deliverable_options=body.dashboard.model_dump() if body.deliverable == "dashboard" and body.dashboard else None,
     )
     # 运行与 Job 同一事务提交，之后才执行或唤醒 worker：不会留下没有 Job、恢复器回收不到的分析
     job_id = jobs._enqueue(session, "analysis_run", {"run_id": run.id}, user.id)

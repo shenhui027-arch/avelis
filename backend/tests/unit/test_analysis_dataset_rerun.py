@@ -14,7 +14,17 @@ from avelis.connectors.base import QueryResult
 from avelis.db import utcnow
 from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
 from avelis.lineage.sql import SqlDialect
-from avelis.models import AnalysisDataset, AnalysisRun, AnalysisStep, AnalysisTask, Answer, AuditEvent, Datasource, User
+from avelis.models import (
+    AnalysisDataset,
+    AnalysisRun,
+    AnalysisStep,
+    AnalysisTask,
+    Answer,
+    AuditEvent,
+    Dashboard,
+    Datasource,
+    User,
+)
 
 REAL_FULFIL = ask.fulfil
 
@@ -23,7 +33,7 @@ REAL_FULFIL = ask.fulfil
 def state(monkeypatch):
     engine = create_engine("sqlite://")
     metadata = MetaData()
-    for model in (User, AnalysisTask, AnalysisRun, AnalysisDataset, AnalysisStep, Answer, AuditEvent):
+    for model in (User, AnalysisTask, AnalysisRun, Dashboard, AnalysisDataset, AnalysisStep, Answer, AuditEvent):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
             if isinstance(column.type, JSONB):

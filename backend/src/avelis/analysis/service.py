@@ -239,10 +239,19 @@ def create_run(
     reasoning_effort: str | None = None,
     _model_choice: dict | None = None,
     skills: list[str] | None = None,
+    deliverable: str = "report",
+    deliverable_options: dict | None = None,
 ) -> AnalysisRun:
     access.require_role(session, user, "analyst", "steward", "reviewer")
     if not question.strip():
         raise Invalid("请输入要分析的问题")
+    options = {}
+    if deliverable == "dashboard":
+        from avelis.dashboards.refresh import refresh_schedule
+
+        requested = deliverable_options or {}
+        cron, _ = refresh_schedule(requested.get("refresh_cron"))
+        options = {"refresh_cron": cron, "max_cards": requested.get("max_cards", 12)}
     explicit_skills = _validate_explicit_skills(session, user, skills)
     choice = _model_choice
     if choice is not None:
@@ -261,7 +270,9 @@ def create_run(
         trigger=trigger,
         status="queued",
         window=resolve_window(window, business_today(tz)),
-        budget=Budget().view(),
+        deliverable=deliverable,
+        deliverable_options=options,
+        budget=Budget.for_deliverable(deliverable, options).view(),
         confirmation_mode=confirmation_mode,
         checkpoint={"request_locale": current_locale(), "explicit_skills": explicit_skills},
         model_choice=choice,
@@ -321,7 +332,9 @@ def _claim_run(session: Session, run_id: str, job, attempt: int) -> str | None:
     pending = session.get(AnalysisRun, run_id)
     saved = (pending.checkpoint or {}).get("snapshot") if pending else None
     # 恢复继承暂停前的预算；执行权仍只属于新 Job 的本次尝试。
-    budget = (saved or {}).get("budget") or Budget().view()
+    budget = (saved or {}).get("budget") or (
+        Budget.for_deliverable(pending.deliverable, pending.deliverable_options).view() if pending else Budget().view()
+    )
     claimed = session.execute(
         update(AnalysisRun)
         .where(AnalysisRun.id == run_id, AnalysisRun.status == "queued")
@@ -379,7 +392,11 @@ def _execute(
     user = session.get(User, run.user_id, populate_existing=True)
     checkpoint = dict(run.checkpoint or {})
     saved = checkpoint.get("snapshot") or {}
-    budget = Budget.restore(saved["budget"]) if saved.get("budget") else Budget()
+    budget = (
+        Budget.restore(saved["budget"])
+        if saved.get("budget")
+        else Budget.for_deliverable(run.deliverable, run.deliverable_options)
+    )
     status, error, plan, report, verification, adapter, toolbox = "failed", None, {}, {}, {}, None, None
     effective = None  # 实际生效的思考强度（ADR 0012）
     try:
@@ -434,6 +451,7 @@ def _execute(
                     confirmation_mode=run.confirmation_mode,
                     unattended=run.trigger == "schedule",
                     request_locale=checkpoint.get("request_locale", "zh-CN"),
+                    deliverable=run.deliverable or "report",
                 ),
                 config,
             )
@@ -526,6 +544,34 @@ def _execute(
         checkpoint.pop("pending", None)
         checkpoint["resume_pending"] = False
         checkpoint["snapshot"] = toolbox.snapshot()
+    elif status == "succeeded" and run.deliverable == "dashboard":
+        from avelis.dashboards.generate import create_from_run
+        from avelis.dashboards.service import _current
+
+        datasets = {
+            f"D{ds.seq}": ds for ds in session.scalars(select(AnalysisDataset).where(AnalysisDataset.run_id == run.id))
+        }
+        try:
+            with session.begin_nested():
+                dashboard, skipped = create_from_run(session, user, run, toolbox.dashboard_spec or {}, datasets)
+                card_count = len(_current(session, dashboard).cards)
+                run.dashboard_id = dashboard.id
+        except GovernanceError as exc:
+            status, error = "failed", translate(exc.message)
+            report["skipped"] = exc.detail.get("skipped", [])
+            verification["ok"] = False
+        else:
+            report.update(
+                title=dashboard.title,
+                summary=[dashboard.description] if dashboard.description else [],
+                dashboard={
+                    "id": dashboard.id,
+                    "title": dashboard.title,
+                    "card_count": card_count,
+                    "skipped": skipped,
+                    "refresh_cron": dashboard.refresh_cron,
+                },
+            )
     run.status, run.error, run.plan, run.report, run.verification = status, error, plan, report, verification
     if candidates:
         # 等理解阶段结束后补引用，避免连续追问时丢掉前一轮回答；仍无引用的理解和插话候选不提供保存。
@@ -635,11 +681,12 @@ def _stopped_report(toolbox: AnalysisToolbox, *, notes: list[str] | None = None)
         toolbox.check_copied_permissions()
     except PermissionLost:
         pass  # 停止只记录失权；核验与 run_view 仍按当前权限投影历史证据。
-    analysis_agent.verify({}, {"configurable": {"toolbox": toolbox, "model": None}})
+    if getattr(toolbox.run, "deliverable", None) != "dashboard":
+        analysis_agent.verify({}, {"configurable": {"toolbox": toolbox, "model": None}})
     stop_notes = list(notes or [])
     if "分析停止：用户停止" not in stop_notes:
         stop_notes.append("分析停止：用户停止")
-    report = {**toolbox.report, "notes": stop_notes}
+    report = {**(toolbox.report or {"incomplete": True}), "notes": stop_notes}
     if refs := toolbox.skill_version_refs():
         report["skill_versions"] = refs
     if toolbox.permission_lost or toolbox.denials:
@@ -1433,6 +1480,10 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
     from avelis.models import AnalysisDataset, AnalysisStep, Answer
 
     checkpoint = run.checkpoint or {}
+    dashboard = (run.report or {}).get("dashboard")
+    dashboard_id = getattr(run, "dashboard_id", None)
+    if dashboard and dashboard_id is None:
+        dashboard = {**dashboard, "deleted": True}
     conversation_id = run.conversation_id or run.id
     turn = (
         1
@@ -1461,6 +1512,13 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         "question": run.question,
         "skills": checkpoint.get("explicit_skills") or [],
         "trigger": run.trigger,
+        "deliverable": getattr(run, "deliverable", None) or "report",
+        # 产出看板的运行：刷新计划与卡片数量，前端“重试”沿用
+        "deliverable_options": (getattr(run, "deliverable_options", None) or None)
+        if getattr(run, "deliverable", None) == "dashboard"
+        else None,
+        "dashboard_id": dashboard_id,
+        "dashboard": dashboard,
         "status": run.status,
         "window": run.window,
         "pending": checkpoint.get("pending"),

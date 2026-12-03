@@ -36,7 +36,7 @@ def _board(db, *, cards=2):
 def test_schedule_due_and_manual_requests_deduplicate(board_db, monkeypatch):
     db = board_db
     dashboard = _board(db, cards=0)
-    refresh.update_settings(db.session, db.owner, dashboard.id, refresh_cron="*/5 * * * *", delivery=None)
+    refresh.update_settings(db.session, db.owner, dashboard.id, refresh_cron="*/10 * * * *", delivery=None)
     dashboard.next_refresh_at = utcnow() - timedelta(minutes=1)
     db.session.commit()
     woken = []
