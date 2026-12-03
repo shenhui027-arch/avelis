@@ -49,12 +49,66 @@ export type ChartMark = { type: "max" | "min" | "average"; series: string; serie
 
 /** 主题取值：由组件从 CSS 令牌读出后传入。 */
 export type ChartTheme = { series: string[]; neutral: string; good: string; bad: string; grid: string; axis: string;
-  text: string; muted: string; surface: string; raised?: string; font: string; mono: string };
+  text: string; muted: string; surface: string; raised?: string; font: string; mono: string;
+  /** 字号比例：chartOption 按卡片尺寸算出，图表文字的设计字号都乘以它。 */
+  scale?: number };
 
 type Option = Record<string, unknown>;
 export type ChartSize = { width: number; height: number };
 
 const BAR = 24;
+
+/** 估算单行文字宽度（px）：汉字与全角符号约 1 个字号（等宽字体回退到中文字体时略宽）；等宽字体的半角字符都是 0.6 个字号；
+ *  比例字体里标点与空格更窄、大写更宽。纯函数不量 DOM，各项都取略偏宽的值，挑字号和留边时不溢出。 */
+export function textWidth(text: string, fontSize: number, mono = false): number {
+  let em = 0;
+  for (const ch of text) {
+    if ((ch.codePointAt(0) ?? 0) >= 0x2e80) em += 1.05;
+    else if (mono) em += 0.62;
+    else if (/[\s.,:;'"!|()[\]-]/.test(ch)) em += 0.34;
+    else if (/[A-Z%@#&mw]/.test(ch)) em += 0.72;
+    else em += 0.58;
+  }
+  return em * fontSize;
+}
+
+/** 在 [min, max] 之间取能把最宽的一段文字放进 room 像素的最大整数字号；最小字号仍放不下时由标签截断兜底。 */
+export function fitFont(texts: string[], room: number, max: number, min: number, mono = false): number {
+  const widest = Math.max(0, ...texts.map((text) => textWidth(text, 1, mono)));
+  return widest ? Math.max(min, Math.min(max, Math.floor(room / widest))) : max;
+}
+
+/** 没有量到尺寸时（单测、首帧）按推荐高度和常见宽度估算。 */
+function boxOf(spec: ChartSpec, size?: ChartSize): ChartSize {
+  return size ?? { width: 480, height: chartHeight(spec) };
+}
+
+/** 字号比例：以 560 宽、推荐高度为设计尺寸，按宽、高里更紧的一边缩放。分析页里的图保持设计字号；
+ *  看板小卡缩小（最小 0.85），放大查看时放大（最大 1.3）。 */
+export function fontScale(spec: ChartSpec, size?: ChartSize): number {
+  if (!size) return 1;
+  const ratio = Math.min(size.width / 560, size.height / chartHeight(spec));
+  return Math.round(Math.min(1.3, Math.max(0.85, ratio)) * 100) / 100;
+}
+
+/** 设计字号按主题里的比例换算成像素；缩小时不低于 10px（设计字号本身更小的除外）。 */
+export function px(theme: ChartTheme, base: number): number {
+  return Math.max(Math.min(base, 10), Math.round(base * (theme.scale ?? 1)));
+}
+
+/** 折线末端标签要的宽度：按各系列名与末值实际长度留边，最多占图宽的四分之一左右，再长就截断。 */
+function endLabelWidth(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, compact: boolean, size?: ChartSize,
+  series = spec.series): number {
+  const font = px(theme, compact ? 10 : 11);
+  const lines = series.flatMap((s) => {
+    const last = s.values.findLastIndex((v) => v != null);
+    const value = formatValue(last >= 0 ? s.values[last] : null, s.unit, style);
+    return compact ? [s.name, value] : [`${s.name}  ${value}`];
+  });
+  const widest = Math.max(0, ...lines.map((line) => textWidth(line, font)));
+  const cap = Math.max(compact ? 48 : 72, boxOf(spec, size).width * (compact ? 0.24 : 0.26));
+  return Math.ceil(Math.min(widest + 4, cap));
+}
 
 /** 系列颜色按固定顺序分配，“其他”用中性色；颜色跟着系列走，不按排名。 */
 export function seriesColor(spec: ChartSpec, index: number, theme: ChartTheme): string {
@@ -100,7 +154,7 @@ function areaFill(color: string, strength: number): Option {
 }
 
 function axisLabel(theme: ChartTheme) {
-  return { color: theme.muted, fontFamily: theme.font, fontSize: 11, hideOverlap: true };
+  return { color: theme.muted, fontFamily: theme.font, fontSize: px(theme, 11), hideOverlap: true };
 }
 
 function valueAxis(unit: UnitMeta, style: NumberStyle, theme: ChartTheme, extra: Option = {}): Option {
@@ -109,7 +163,7 @@ function valueAxis(unit: UnitMeta, style: NumberStyle, theme: ChartTheme, extra:
 }
 
 function categoryAxis(spec: ChartSpec, theme: ChartTheme, extra: Option = {}): Option {
-  return { type: "category", data: spec.categories.map((c) => (c == null ? "—" : String(c))), axisLabel: { ...axisLabel(theme), width: 120, overflow: "truncate" },
+  return { type: "category", data: spec.categories.map((c) => (c == null ? "—" : String(c))), axisLabel: { ...axisLabel(theme), width: px(theme, 120), overflow: "truncate" },
     axisLine: { lineStyle: { color: theme.axis } }, axisTick: { show: false }, ...extra };
 }
 
@@ -141,7 +195,7 @@ function tooltip(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, trigger
 function legend(spec: ChartSpec, theme: ChartTheme): Option | undefined {
   if (spec.series.length < 2 || spec.kind === "multiples" || spec.kind === "donut") return undefined;
   return { type: "scroll", top: 0, left: 0, icon: "roundRect", itemWidth: 10, itemHeight: 10, itemGap: 16,
-    textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 12 }, pageTextStyle: { color: theme.muted } };
+    textStyle: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, 12) }, pageTextStyle: { color: theme.muted } };
 }
 
 const DIM = 0.32;
@@ -153,7 +207,7 @@ function isolated(values: (number | null)[], j: number): boolean {
 
 /** 放大末次观测；突出期间时优先保留突出点及孤立观测。 */
 function lineAppearance(spec: ChartSpec, index: number, style: NumberStyle, theme: ChartTheme, compact: boolean,
-  s = spec.series[index]): Option {
+  labelWidth: number, s = spec.series[index]): Option {
   const last = s.values.findLastIndex((v) => v != null);
   const highlighted = !!spec.highlight?.length;
   const data = s.values.map((value, j) => {
@@ -171,8 +225,8 @@ function lineAppearance(spec: ChartSpec, index: number, style: NumberStyle, them
   const showEnd = spec.series.length <= 3 && last >= 0;
   return { data, smooth: false, connectNulls: false, symbol: "circle",
     showSymbol: !compact || data.some((point) => point.symbolSize > 0), showAllSymbol: true,
-    endLabel: { show: showEnd, color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 11,
-      width: compact ? 60 : 88, overflow: "truncate",
+    endLabel: { show: showEnd, color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11),
+      width: labelWidth, overflow: "truncate",
       // 末端标签画在可见窗口的最后一点上（数据缩放后不一定是整列最后一期），数值取 ECharts 给出的这一点
       formatter: (p?: { value?: unknown }) =>
         `${s.name}${compact ? "\n" : "  "}${formatValue(typeof p?.value === "number" ? p.value : s.values[last], s.unit, style)}` },
@@ -196,7 +250,7 @@ function markOptions(spec: ChartSpec, index: number, style: NumberStyle, theme: 
   const marks = (spec.marks ?? []).filter((m) => m.series_index === index && m.value != null);
   if (!s || !marks.length) return {};
   const label = (m: ChartMark) => `${m.type === "max" ? t("最高") : m.type === "min" ? t("最低") : t("平均")} ${formatValue(m.value, s.unit, style)}`;
-  const text = { color: theme.text, fontFamily: theme.font, fontSize: 11 };
+  const text = { color: theme.text, fontFamily: theme.font, fontSize: px(theme, 11) };
   const stacked = spec.kind === "stacked_bar";
   // 堆叠柱里标注要指向本段的末端：位置 = 同方向前序各段之和 + 本段值（正负分开堆叠，与 ECharts 一致）；标签仍是本段自身的值
   const end = (m: ChartMark) => {
@@ -245,7 +299,7 @@ function escape(text: string): string {
 }
 
 /** 横条旁逐行显示类目。紧凑时减少横轴刻度并缩小字号，保留每一行的名称。 */
-function layoutAxes(axis: Option | Option[] | undefined, vertical: boolean, compact: boolean, width?: number,
+function layoutAxes(axis: Option | Option[] | undefined, vertical: boolean, compact: boolean, theme: ChartTheme, width?: number,
   timeAxis = false): void {
   for (const a of axis == null ? [] : Array.isArray(axis) ? axis : [axis]) {
     if (compact && a.name) a.name = "";
@@ -253,16 +307,16 @@ function layoutAxes(axis: Option | Option[] | undefined, vertical: boolean, comp
     if (a.type !== "category" || !Array.isArray(a.data)) continue;
     const label = a.axisLabel as Option;
     if (vertical) {
-      const maxWidth = compact ? 80 : 120;
-      a.axisLabel = { ...label, interval: 0, hideOverlap: false, overflow: "truncate", fontSize: compact ? 10 : 11,
+      const maxWidth = px(theme, compact ? 80 : 120);
+      a.axisLabel = { ...label, interval: 0, hideOverlap: false, overflow: "truncate", fontSize: px(theme, compact ? 10 : 11),
         width: Math.min(maxWidth, Math.max(20, (width ?? 480) * 0.25)) };
     } else if (compact && timeAxis) {
       const last = a.data.length - 1;
-      a.axisLabel = { ...label, fontSize: 10,
+      a.axisLabel = { ...label, fontSize: px(theme, 10),
         interval: (i: number) => i === 0 || i === Math.round(last / 2) || i === last };
     } else if (compact) {
       const band = (width ?? 320) * 0.75 / Math.max(1, a.data.length);
-      a.axisLabel = { ...label, interval: 0, hideOverlap: true, overflow: "truncate", fontSize: 10,
+      a.axisLabel = { ...label, interval: 0, hideOverlap: true, overflow: "truncate", fontSize: px(theme, 10),
         width: Math.max(8, Math.floor(band) - 6) };
     }
   }
@@ -271,10 +325,11 @@ function layoutAxes(axis: Option | Option[] | undefined, vertical: boolean, comp
 /** 规格 → ECharts 配置；KPI 用 HTML 渲染。所有图种共享动效、无障碍与紧凑档规则。 */
 export function chartOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, size?: ChartSize): Option & { series: Option[] } {
   const compact = !!size && (size.width < 360 || size.height < Math.min(200, chartHeight(spec)));
-  const option = additionalOption(spec, style, theme, compact, size) ?? standardOption(spec, style, theme, compact, size);
+  const scaled = { ...theme, scale: fontScale(spec, size) };
+  const option = additionalOption(spec, style, scaled, compact, size) ?? standardOption(spec, style, scaled, compact, size);
   if (compact) option.legend = { show: false };
-  layoutAxes(option.xAxis as Option | Option[] | undefined, false, compact, size?.width, spec.x?.role === "time");
-  layoutAxes(option.yAxis as Option | Option[] | undefined, true, compact, size?.width);
+  layoutAxes(option.xAxis as Option | Option[] | undefined, false, compact, scaled, size?.width, spec.x?.role === "time");
+  layoutAxes(option.yAxis as Option | Option[] | undefined, true, compact, scaled, size?.width);
   const series = (option.series as Option[] | undefined) ?? [];
   const motion = { animationDuration: 250, animationDurationUpdate: 250, animationEasing: "cubicOut", animationEasingUpdate: "cubicOut" };
   return { ...option, color: theme.series, aria: { enabled: true }, backgroundColor: "transparent",
@@ -300,18 +355,19 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
   if (spec.kind === "multiples") {
     const n = spec.series.length;
     const height = size ? Math.min(150, size.height / Math.max(n, 1)) : 150;
-    const titleHeight = compact ? 14 : 16;
+    const titleHeight = px(theme, compact ? 14 : 16);
     const gap = titleHeight + 10;
+    const endWidth = endLabelWidth(spec, style, theme, compact, size, spec.series.filter((s) => s.mark === "line"));
     return { tooltip: tooltip(spec, style, theme, "axis"), axisPointer: { link: [{ xAxisIndex: "all" }] },
       title: spec.series.map((s, i) => ({ text: s.name, top: i * height, left: 0, padding: 0,
-        textStyle: { color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 12,
+        textStyle: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 12),
           lineHeight: titleHeight, fontWeight: 500 } })),
-      grid: spec.series.map((s, i) => ({ left: 8, right: s.mark === "line" && n <= 3 ? (compact ? 68 : 100) : 16, top: i * height + gap,
+      grid: spec.series.map((s, i) => ({ left: 8, right: s.mark === "line" && n <= 3 ? endWidth + 12 : 16, top: i * height + gap,
         height: Math.max(1, height - gap - (compact ? 6 : 22)), containLabel: true })),
       xAxis: spec.series.map((_, i) => categoryAxis(spec, theme, { gridIndex: i, axisLabel: { ...axisLabel(theme), show: i === n - 1 } })),
       yAxis: spec.series.map((s, i) => valueAxis(s.unit, style, theme, { gridIndex: i, splitNumber: 2 })),
       series: spec.series.map((s, i) => ({ type: s.mark, name: s.name, xAxisIndex: i, yAxisIndex: i,
-        ...(s.mark === "line" ? lineAppearance(spec, i, style, theme, compact) : { showSymbol: false,
+        ...(s.mark === "line" ? lineAppearance(spec, i, style, theme, compact, endWidth) : { showSymbol: false,
           data: s.values.map((v, j) => ({ name: category(spec.categories[j]), value: v, itemStyle: { opacity: dimmed(spec, j) ? DIM : 1 } })) }),
         color: seriesColor(spec, i, theme),
         lineStyle: { width: 2 }, barMaxWidth: BAR,
@@ -322,15 +378,16 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
   if (spec.kind === "scatter" && spec.points) return scatterOption(spec, spec.points, style, theme, compact);
   if (spec.kind === "waterfall" && spec.waterfall) return waterfallOption(spec, spec.waterfall, style, theme, compact, size);
   if (spec.kind === "pareto" && spec.cumulative) return paretoOption(spec, spec.cumulative, style, theme, compact);
-  if (spec.kind === "combo" && spec.series.length >= 2) return comboOption(spec, style, theme, compact);
+  if (spec.kind === "combo" && spec.series.length >= 2) return comboOption(spec, style, theme, compact, size);
 
   const negative = spec.series.some((s) => s.values.some((v) => v != null && v < 0));
   const lineLike = spec.kind === "line" || spec.kind === "area";
   const ranking = horizontal && spec.kind === "bar" && spec.reason === "ranking";
   const labelled = spec.series.length === 1 && !lineLike && (ranking || spec.categories.length <= 20);
-  const barLabelSpace = spec.marks?.some((m) => m.type !== "average") ? 90 : 56;
+  const barLabelSpace = px(theme, spec.marks?.some((m) => m.type !== "average") ? 90 : 56);
   const averaged = spec.kind !== "stacked_bar" && (spec.marks ?? []).some((m) => m.type === "average");
-  const grid = { left: 8, right: horizontal && labelled ? barLabelSpace : lineLike && spec.series.length <= 3 ? (compact ? 68 : 100) : 16,
+  const endWidth = endLabelWidth(spec, style, theme, compact, size);
+  const grid = { left: 8, right: horizontal && labelled ? barLabelSpace : lineLike && spec.series.length <= 3 ? endWidth + 12 : 16,
     top: (!horizontal && labelled) || (horizontal && averaged) ? Math.max(top, 22) : top, bottom: many && !compact ? 48 : 8, containLabel: true };
   const cats = categoryAxis(spec, theme, horizontal ? { inverse: true } : { boundaryGap: !lineLike });
   if (ranking) cats.data = spec.categories.map((c, i) => ({ value: category(c), textStyle: { fontWeight: i < 3 ? 700 : 400 } }));
@@ -345,7 +402,7 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
       // 单条折线与面积图带纵向渐变；面积图多系列时每条都淡一些，互相不遮挡
       const fill = spec.kind === "area" ? areaFill(color, spec.series.length > 1 ? 0.22 : 0.38)
         : spec.series.length === 1 ? areaFill(color, 0.24) : undefined;
-      return { type: "line", name: s.name, color, ...lineAppearance(spec, i, style, theme, compact),
+      return { type: "line", name: s.name, color, ...lineAppearance(spec, i, style, theme, compact, endWidth),
         lineStyle: { width: spec.kind === "area" ? 2.5 : 2 }, itemStyle: { borderColor: theme.surface, borderWidth: 2 },
         areaStyle: fill,
         ...markOptions(spec, i, style, theme) };
@@ -362,7 +419,7 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
         borderColor: labels?.extrema.has(j) ? theme.text : spec.kind === "stacked_bar" ? theme.surface : undefined,
         borderWidth: labels?.extrema.has(j) ? 2 : spec.kind === "stacked_bar" ? 1 : 0 } })),
       label: labels ? { show: true, position: horizontal ? "right" : "top", color: theme.muted, fontFamily: theme.mono,
-        fontSize: compact ? 10 : 11, formatter: labels.formatter } : undefined,
+        fontSize: px(theme, compact ? 10 : 11), formatter: labels.formatter } : undefined,
       ...markOptions(spec, i, style, theme, { horizontal, extremaInLabel: labelled }) };
   });
 
@@ -378,26 +435,37 @@ function donutOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, com
   const shareText = (i: number) => share(i) == null ? "" : formatValue(share(i), { kind: "share" }, style);
   const hasTotal = s?.unit.additive === true && spec.total != null;
   const first = Math.max(0, s?.values.findIndex((v) => v != null && v > 0) ?? 0);
-  const geometry = { type: "pie", stillShowZeroSum: false, radius: compact ? ["42%", "62%"] : ["48%", "68%"],
+  const [inner, outer] = compact ? [0.42, 0.62] : [0.48, 0.68];
+  const geometry = { type: "pie", stillShowZeroSum: false, radius: [`${inner * 100}%`, `${outer * 100}%`],
     center: [sideLegend ? "33%" : "50%", sideLegend || compact ? "50%" : "43%"] };
   const data = names.map((name, i) => ({ name, value: s?.values[i],
     itemStyle: { color: spec.others && i === names.length - 1 ? theme.neutral : theme.series[i % theme.series.length],
       opacity: dimmed(spec, i) ? DIM : 1 } }));
-  const rich = { value: { color: theme.text, fontFamily: theme.mono, fontSize: compact ? 16 : 22, fontWeight: 600, lineHeight: 28 },
-    caption: { color: theme.muted, fontFamily: theme.font, fontSize: 11, lineHeight: 17 } };
+  // 中心文字放进环的内圈：百分比半径以容器短边的一半为基准；两行文字顶边处的弦长约为内径的 95%，留出边距取 84%。
+  // 合计与聚焦时各项的值共用一个字号，取最长的那个能放下的最大字号；名称过长时截断。
+  const box = boxOf(spec, size);
+  const room = Math.floor(inner * Math.min(box.width, box.height) * 0.84);
+  const centerValues = [hasTotal ? formatValue(spec.total, s.unit, style) : "",
+    ...(s?.values ?? []).map((v) => formatValue(v, s?.unit, style))].filter(Boolean);
+  const valueSize = fitFont(centerValues, room, Math.min(32, Math.max(14, Math.round(room / 5))), 10, true);
+  const captionSize = Math.max(10, Math.min(13, Math.round(valueSize * 0.55)));
+  const rich = { value: { color: theme.text, fontFamily: theme.mono, fontSize: valueSize, fontWeight: 600,
+    lineHeight: Math.round(valueSize * 1.3) },
+    caption: { color: theme.muted, fontFamily: theme.font, fontSize: captionSize, lineHeight: Math.round(captionSize * 1.5) } };
+  const center = { position: "center", rich, width: room, overflow: "truncate", ellipsis: "…" };
   const centerText = (value: string, caption: string) => `{value|${value}}\n{caption|${caption}}`;
   // 环上的扇区自身绘制中心文字。聚焦一个扇区时其他扇区进入 blur，合计随之让位给该项。
   const series: Option[] = [{ ...geometry, name: s?.name, data, padAngle: 1, itemStyle: { borderRadius: 4 },
-    labelLine: { show: false }, label: { show: hasTotal, position: "center", rich,
+    labelLine: { show: false }, label: { show: hasTotal, ...center,
       formatter: ({ dataIndex }: { dataIndex: number }) => hasTotal && dataIndex === first
         ? centerText(formatValue(spec.total, s.unit, style), t("合计")) : "" },
-    emphasis: { focus: "self", scaleSize: 3, label: { show: true, position: "center", rich,
+    emphasis: { focus: "self", scaleSize: 3, label: { show: true, ...center,
       formatter: ({ dataIndex }: { dataIndex: number }) => centerText(formatValue(s?.values[dataIndex], s?.unit, style), names[dataIndex]) } },
     blur: { label: { show: false }, itemStyle: { opacity: 0.55 } } }];
   // ECharts 饼图普通态与聚焦态共用同一个标签位置。独立、不可交互的透明层只排外部标签。
   series.push({ ...geometry, silent: true, tooltip: { show: false }, legendHoverLink: false, emphasis: { disabled: true },
     data: names.map((name, i) => ({ name, value: s?.values[i], itemStyle: { color: "transparent" } })),
-    label: { show: true, position: "outside", color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 11,
+    label: { show: true, position: "outside", color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11),
       ...(compact ? { alignTo: "edge", edgeDistance: 3, overflow: "truncate" } : {}),
       formatter: ({ dataIndex }: { dataIndex: number }) => sideLegend ? shareText(dataIndex) : `${names[dataIndex]}  ${shareText(dataIndex)}`.trim() },
     labelLine: { show: true, length: compact ? 4 : 7, length2: compact ? 3 : 5, lineStyle: { color: theme.axis } },
@@ -405,7 +473,7 @@ function donutOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, com
   return { tooltip: tooltip(spec, style, theme, "item"), series,
     legend: !compact && names.length >= 2 ? { type: "scroll", data: names, icon: "circle", itemWidth: 8, itemHeight: 8,
       selectedMode: false, ...(sideLegend ? { orient: "vertical", right: 8, top: "middle" } : { left: "center", bottom: 2 }),
-      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 11 },
+      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, 11) },
       formatter: (name: string) => {
         const i = names.indexOf(name);
         return sideLegend ? [name, formatValue(s?.values[i], s?.unit, style), shareText(i)].filter(Boolean).join("  ") : name;
@@ -472,11 +540,11 @@ function heatmapOption(spec: ChartSpec, h: NonNullable<ChartSpec["heatmap"]>, st
     } },
     grid: { left: 8, right: 16, top: 8, bottom: compact ? 8 : 48, containLabel: true },
     xAxis: { type: "category", data: xs, axisLabel: axisLabel(theme), axisLine: { show: false }, axisTick: { show: false }, splitArea: { show: false } },
-    yAxis: { type: "category", data: ys, inverse: true, axisLabel: { ...axisLabel(theme), width: 120, overflow: "truncate" },
+    yAxis: { type: "category", data: ys, inverse: true, axisLabel: { ...axisLabel(theme), width: px(theme, 120), overflow: "truncate" },
       axisLine: { show: false }, axisTick: { show: false } },
     visualMap: { ...scale, show: !compact, type: "continuous", seriesIndex: 0, calculable: false, orient: "horizontal", left: "center", bottom: 0,
       itemWidth: 10, itemHeight: 160, text: [formatAxis(scale.max, unit, style), formatAxis(scale.min, unit, style)],
-      textStyle: { color: theme.muted, fontFamily: theme.font, fontSize: 11 } },
+      textStyle: { color: theme.muted, fontFamily: theme.font, fontSize: px(theme, 11) } },
     series };
 }
 
@@ -486,7 +554,7 @@ function scatterOption(spec: ChartSpec, points: NonNullable<ChartSpec["points"]>
   const color = theme.series[0];
   const biggest = Math.max(0, ...points.map((p) => Math.abs(p.size ?? 0)));
   const radius = (size: number | null) => ss && biggest && size != null ? 10 + 30 * Math.sqrt(Math.abs(size) / biggest) : 12;
-  const name = (text: string | undefined) => ({ name: compact ? "" : text ?? "", nameTextStyle: { color: theme.muted, fontFamily: theme.font, fontSize: 11 } });
+  const name = (text: string | undefined) => ({ name: compact ? "" : text ?? "", nameTextStyle: { color: theme.muted, fontFamily: theme.font, fontSize: px(theme, 11) } });
   const labelled = points.length <= 15;
   return {
     tooltip: { ...tipBox(theme), trigger: "item", formatter: (p: { dataIndex: number }) => {
@@ -505,7 +573,7 @@ function scatterOption(spec: ChartSpec, points: NonNullable<ChartSpec["points"]>
       itemStyle: { color: fade(color, 0.55), borderColor: color, borderWidth: 1.5,
         opacity: spec.highlight?.length && !spec.highlight.includes(p.name) ? DIM : 1 },
       label: labelled ? { show: true, position: "right", formatter: () => p.name, color: theme.muted, fontFamily: theme.font,
-        fontSize: compact ? 10 : 11, width: compact ? 60 : 120, overflow: "truncate" } : undefined,
+        fontSize: px(theme, compact ? 10 : 11), width: compact ? 60 : 120, overflow: "truncate" } : undefined,
       z: points.length - i })),
       labelLayout: { hideOverlap: true }, emphasis: { focus: "self", itemStyle: { color } } }] };
 }
@@ -553,7 +621,7 @@ function waterfallOption(spec: ChartSpec, w: NonNullable<ChartSpec["waterfall"]>
       { type: "bar", stack: "waterfall", name: s?.name, barMaxWidth: 32, data: bars.map(({ value, itemStyle }) => ({ value, itemStyle })),
         itemStyle: { borderRadius: 4 },
         labelLayout: { hideOverlap: true },
-        label: { show: cats.length <= 16, position: "top", color: theme.muted, fontFamily: theme.mono, fontSize: compact ? 10 : 11,
+        label: { show: cats.length <= 16, position: "top", color: theme.muted, fontFamily: theme.mono, fontSize: px(theme, compact ? 10 : 11),
           formatter: (p: { dataIndex: number }) => text(p.dataIndex) } },
     ] };
 }
@@ -565,7 +633,7 @@ function paretoOption(spec: ChartSpec, cumulative: (number | null)[], style: Num
   const share = t("累计占比");
   return {
     legend: { top: 0, left: 0, icon: "roundRect", itemWidth: 10, itemHeight: 10, itemGap: 16, data: [s?.name ?? "", share],
-      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 12 } },
+      textStyle: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, 12) } },
     tooltip: { ...tipBox(theme), trigger: "axis", axisPointer: { type: "shadow" }, formatter: (params: unknown) => {
       const p = (Array.isArray(params) ? params : [params])[0] as { dataIndex: number; name: string } | undefined;
       if (!p) return "";
@@ -584,28 +652,29 @@ function paretoOption(spec: ChartSpec, cumulative: (number | null)[], style: Num
         color: spec.others && j === spec.categories.length - 1 ? theme.neutral : color, opacity: dimmed(spec, j) ? DIM : 1,
         borderRadius: [4, 4, 0, 0] } })), ...markOptions(spec, 0, style, theme) },
       { type: "line", name: share, yAxisIndex: 1, color: theme.series[2], lineStyle: { width: 2 },
-        ...lineAppearance(spec, 0, style, theme, compact, { ...s, name: share, unit: { kind: "share" }, values: cumulative }),
+        ...lineAppearance(spec, 0, style, theme, compact, 0, { ...s, name: share, unit: { kind: "share" }, values: cumulative }),
         endLabel: { show: false },
         itemStyle: { borderColor: theme.surface, borderWidth: 2 },
         markLine: { symbol: "none", silent: true, lineStyle: { color: theme.muted, type: "dashed", width: 1 },
-          label: { color: theme.muted, fontFamily: theme.font, fontSize: 11, formatter: "80%", position: "insideEndTop" }, data: [{ yAxis: 0.8 }] } },
+          label: { color: theme.muted, fontFamily: theme.font, fontSize: px(theme, 11), formatter: "80%", position: "insideEndTop" }, data: [{ yAxis: 0.8 }] } },
     ] };
 }
 
 /** 柱线组合：mark 决定画法，axis 决定左右轴；两个单位不同的度量放在一张图里对照。 */
-function comboOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, compact: boolean): Option {
+function comboOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, compact: boolean, size?: ChartSize): Option {
   const axes = Math.min(2, Math.max(...spec.series.map((s) => s.axis)) + 1);
   const unitOf = (axis: number) => spec.series.find((s) => s.axis === axis)?.unit ?? {};
   const yAxis = Array.from({ length: axes }, (_, i) => valueAxis(unitOf(i), style, theme, i ? { splitLine: { show: false } } : {}));
   const primaryEndLabel = spec.series.length <= 3 && spec.series.some(s => s.mark === "line" && s.axis === 0);
-  return { grid: { left: 8, right: primaryEndLabel ? (compact ? 68 : 100) : 16, top: compact ? 12 : 36, bottom: 8, containLabel: true },
+  const endWidth = endLabelWidth(spec, style, theme, compact, size, spec.series.filter((s) => s.mark === "line" && s.axis === 0));
+  return { grid: { left: 8, right: primaryEndLabel ? endWidth + 12 : 16, top: compact ? 12 : 36, bottom: 8, containLabel: true },
     legend: legend(spec, theme), tooltip: tooltip(spec, style, theme, "axis"),
     xAxis: categoryAxis(spec, theme), yAxis,
     series: spec.series.map((s, i) => {
       const color = seriesColor(spec, i, theme);
       const axis = Math.min(s.axis, axes - 1);
       return s.mark === "line"
-        ? { type: "line", name: s.name, yAxisIndex: axis, ...lineAppearance(spec, i, style, theme, compact), color, lineStyle: { width: 2 },
+        ? { type: "line", name: s.name, yAxisIndex: axis, ...lineAppearance(spec, i, style, theme, compact, endWidth), color, lineStyle: { width: 2 },
           ...(axis === 1 ? { endLabel: { show: false } } : {}),
           itemStyle: { borderColor: theme.surface, borderWidth: 2 }, z: 3, ...markOptions(spec, i, style, theme) }
         : { type: "bar", name: s.name, yAxisIndex: axis, barMaxWidth: BAR, color,
@@ -615,11 +684,12 @@ function comboOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, com
 }
 
 /** 只消费后端的原值和占比。零合计时占比为空，保留类目位置。 */
-function splitStackOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, compact: boolean): Option {
+function splitStackOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, compact: boolean, size?: ChartSize): Option {
   const area = spec.kind === "stacked_area";
   const horizontal = !area && spec.orientation === "horizontal";
   const hasLegend = !compact && spec.series.length > 1;
   const hasEndLabels = area && spec.series.length <= 3;
+  const endWidth = endLabelWidth(spec, style, theme, compact, size);
   const cats = categoryAxis(spec, theme, { boundaryGap: !area, inverse: horizontal });
   const axis = area
     ? valueAxis(spec.series[0]?.unit ?? {}, style, theme, { min: 0 })
@@ -627,7 +697,7 @@ function splitStackOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme
   return {
     legend: hasLegend ? legend(spec, theme) : undefined,
     tooltip: tooltip(spec, style, theme, "axis"),
-    grid: { left: 8, right: hasEndLabels ? (compact ? 68 : 106) : 12, top: hasLegend ? 36 : 12, bottom: 8, containLabel: true },
+    grid: { left: 8, right: hasEndLabels ? endWidth + 12 : 12, top: hasLegend ? 36 : 12, bottom: 8, containLabel: true },
     xAxis: horizontal ? axis : cats,
     yAxis: horizontal ? cats : axis,
     series: spec.series.map((s, i) => {
@@ -635,7 +705,7 @@ function splitStackOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme
       if (area) {
         const paint = areaCategoryColor(spec, s.values, color);
         return { type: "line", name: s.name, stack: "total", color,
-          ...lineAppearance(spec, i, style, theme, compact),
+          ...lineAppearance(spec, i, style, theme, compact, endWidth),
           areaStyle: { color: paint, opacity: 0.48 }, lineStyle: { color: paint, width: 2 },
           itemStyle: { borderColor: theme.surface, borderWidth: 1.5 } };
       }
@@ -685,7 +755,7 @@ function funnelOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, co
     series: [{ type: "funnel", name: s.name, top: 8, bottom: 8, left: "3%",
       right: `${labelRoom * 100}%`, gap: 3, min: 0, sort: "none", funnelAlign: "center",
       itemStyle: { borderColor: theme.surface, borderWidth: 1 },
-      label: { show: true, position: "right", color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 11,
+      label: { show: true, position: "right", color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11),
         width: size ? Math.max(1, Math.floor(size.width * labelRoom) - 16) : undefined, overflow: "truncate",
         formatter: (p: { name: string; dataIndex: number }) => {
           const rate = spec.conversion?.[p.dataIndex];
@@ -703,7 +773,7 @@ function treemapOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, c
   const s = spec.series[0];
   const colors = [fade(theme.series[0], 0.16), fade(theme.series[0], 0.72)];
   type TreeItem = { name: string; value: number; treeAncestors?: { name: string }[] };
-  const label = { color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 11, overflow: "truncate" };
+  const label = { color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11), overflow: "truncate" };
   return {
     tooltip: { ...tipBox(theme), trigger: "item", formatter: (p: TreeItem) => {
       const path = p.treeAncestors?.slice(1).map((item) => item.name).join(" / ");
@@ -713,14 +783,14 @@ function treemapOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, c
       sort: false, nodeClick: "zoomToNode", roam: false, visibleMin: 0,
       label: { ...label, show: true, padding: compact ? 2 : 3,
         formatter: (p: TreeItem) => `${p.name}\n${formatValue(p.value, s?.unit, style)}` },
-      upperLabel: { ...label, show: true, height: compact ? 14 : 18, fontWeight: 600 },
+      upperLabel: { ...label, show: true, height: px(theme, compact ? 14 : 18), fontWeight: 600 },
       labelLayout: { hideOverlap: true },
       // 第 0 层是虚拟根，不能为它的标签预留一行。
       levels: [{ color: colors, colorMappingBy: "value", upperLabel: { show: false },
         itemStyle: { borderWidth: 0, gapWidth: 3 } },
         { color: colors, colorMappingBy: "value", itemStyle: { borderColor: theme.surface, borderWidth: 1, gapWidth: 2 } }],
       breadcrumb: { show: !compact, left: 4, bottom: 3, height: 20, itemStyle: { color: theme.surface,
-        borderColor: theme.grid, textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 11 } } },
+        borderColor: theme.grid, textStyle: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, 11) } } },
       emphasis: { focus: "descendant", itemStyle: { borderColor: theme.series[0] } } }],
   };
 }
@@ -742,8 +812,8 @@ function sankeyOption(spec: ChartSpec, flow: NonNullable<ChartSpec["flow"]>, sty
       data: flow.nodes.map((n) => ({ name: n.name, depth: n.depth, itemStyle: { color: color(n.depth) },
         label: { position: n.depth === 0 ? "right" : "left" } })),
       links: flow.links, lineStyle: { color: "gradient", opacity: 0.3, curveness: 0.5 },
-      label: { show: true, color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 11,
-        textBorderColor: theme.surface, textBorderWidth: 2, width: compact ? 82 : 100, overflow: "truncate" },
+      label: { show: true, color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11),
+        textBorderColor: theme.surface, textBorderWidth: 2, width: px(theme, compact ? 82 : 100), overflow: "truncate" },
       labelLayout: { hideOverlap: true }, emphasis: { focus: "adjacency", lineStyle: { opacity: 0.7 } } }],
   };
 }
@@ -776,7 +846,7 @@ function dumbbellOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
             itemStyle: { opacity: dimmed(spec, j) ? DIM : 1,
               ...(labels.extrema.has(j) ? { borderColor: theme.text, borderWidth: 3 } : {}) } };
         }),
-        label: { show: true, formatter: labels.formatter, fontSize: compact ? 10 : 11,
+        label: { show: true, formatter: labels.formatter, fontSize: px(theme, compact ? 10 : 11),
           color: theme.text, fontFamily: theme.mono },
         labelLayout: { hideOverlap: true },
         itemStyle: { color: i === 0 ? theme.surface : color, borderColor: color, borderWidth: 2 },
@@ -800,7 +870,7 @@ function radarOption(spec: ChartSpec, radar: NonNullable<ChartSpec["radar"]>, st
     } },
     radar: { indicator: radar.indicators.map(({ name, max }) => ({ name, min: 0, max })), shape: "polygon",
       center: ["50%", hasLegend ? "56%" : "50%"], radius: compact ? "60%" : "63%", splitNumber: compact ? 2 : 4,
-      axisName: { color: theme.text, fontFamily: theme.font, fontSize: compact ? 10 : 11, width: 76, overflow: "truncate" },
+      axisName: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11), width: px(theme, 76), overflow: "truncate" },
       axisNameGap: compact ? 4 : 8, axisLine: { lineStyle: { color: theme.axis } },
       splitLine: { lineStyle: { color: theme.grid } }, splitArea: { show: false } },
     series: [{ type: "radar", symbolSize: compact ? 3 : 5, lineStyle: { width: 2 }, emphasis: { focus: "self" },
@@ -812,10 +882,15 @@ function radarOption(spec: ChartSpec, radar: NonNullable<ChartSpec["radar"]>, st
   };
 }
 
-function gaugeOption(gauge: NonNullable<ChartSpec["gauge"]>, style: NumberStyle,
-  theme: ChartTheme, compact: boolean): Option {
+function gaugeOption(spec: ChartSpec, gauge: NonNullable<ChartSpec["gauge"]>, style: NumberStyle,
+  theme: ChartTheme, compact: boolean, size?: ChartSize): Option {
   const width = compact ? 7 : 10;
   const valueText = (v: number) => formatValue(v, gauge.unit, style);
+  // 读数与名称放在弧线内圈：半径 80% 以容器短边的一半为基准，横排可用宽度取内圈直径的 80%。
+  const box = boxOf(spec, size);
+  const radius = 0.8 * Math.min(box.width, box.height) / 2;
+  const room = Math.max(40, Math.floor((radius - width - 4) * 2 * 0.8));
+  const valueSize = fitFont([valueText(gauge.value)], room, Math.min(34, Math.max(14, Math.round(radius / 3.8))), 12, true);
   return {
     tooltip: { ...tipBox(theme), trigger: "item",
       formatter: () => tipRow(gauge.label, valueText(gauge.value), theme) },
@@ -824,11 +899,11 @@ function gaugeOption(gauge: NonNullable<ChartSpec["gauge"]>, style: NumberStyle,
       progress: { show: true, roundCap: true, width, itemStyle: { color: theme.series[0] } },
       pointer: { show: false }, splitNumber: 1, axisTick: { show: false }, splitLine: { show: false, length: 0, distance: 0 },
       axisLabel: { show: true, distance: width + 4, formatter: valueText,
-        color: theme.muted, fontFamily: theme.mono, fontSize: compact ? 10 : 11 },
+        color: theme.muted, fontFamily: theme.mono, fontSize: px(theme, compact ? 10 : 11) },
       detail: { formatter: valueText, valueAnimation: false, offsetCenter: [0, "-4%"],
-        color: theme.text, fontFamily: theme.mono, fontSize: compact ? 20 : 29, fontWeight: 600 },
-      title: { offsetCenter: [0, "30%"], color: theme.muted, fontFamily: theme.font, fontSize: compact ? 10 : 12,
-        width: compact ? 90 : 150, overflow: "truncate" }, data: [{ name: gauge.label, value: gauge.value }] }],
+        color: theme.text, fontFamily: theme.mono, fontSize: valueSize, fontWeight: 600, width: room, overflow: "truncate" },
+      title: { offsetCenter: [0, "30%"], color: theme.muted, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 12),
+        width: room, overflow: "truncate" }, data: [{ name: gauge.label, value: gauge.value }] }],
   };
 }
 
@@ -873,8 +948,8 @@ function calendarOption(spec: ChartSpec, cal: NonNullable<ChartSpec["calendar"]>
       itemStyle: { color: theme.surface, borderColor: theme.grid, borderWidth: 1 },
       dayLabel: { show: true, firstDay, margin: compact ? 4 : 8,
         nameMap: weekdays.map((name, i) => (i - firstDay + 7) % 7 % weekdayStep === 0 ? name : ""),
-        color: theme.muted, fontFamily: theme.font, fontSize: compact ? 9 : 10 },
-      yearLabel: { show: false }, monthLabel: { show: true, color: theme.text, fontFamily: theme.font, fontSize: 10,
+        color: theme.muted, fontFamily: theme.font, fontSize: px(theme, compact ? 9 : 10) },
+      yearLabel: { show: false }, monthLabel: { show: true, color: theme.text, fontFamily: theme.font, fontSize: px(theme, 10),
         formatter: (p: { yyyy: string; MM: string }) => {
           const monthsSinceStart = (Number(p.yyyy) - start.getUTCFullYear()) * 12 + Number(p.MM) - 1 - start.getUTCMonth();
           if (monthsSinceStart % monthStep !== 0) return "";
@@ -882,7 +957,7 @@ function calendarOption(spec: ChartSpec, cal: NonNullable<ChartSpec["calendar"]>
         } } },
     visualMap: { type: "continuous", show: true, calculable: false, orient: "horizontal",
       left: "center", bottom: 0, itemWidth: 8, itemHeight: compact ? 64 : 82, dimension: 1, seriesIndex: 0,
-      textStyle: { color: theme.muted, fontFamily: theme.font, fontSize: 10 },
+      textStyle: { color: theme.muted, fontFamily: theme.font, fontSize: px(theme, 10) },
       formatter: valueText, text: [valueText(scale.max), valueText(scale.min)], ...scale },
     series: [{ type: "heatmap", name: s?.name, coordinateSystem: "calendar",
       data: cal.cells.map(([date, v]) => [date, v ?? "-"]), itemStyle: { borderColor: theme.surface, borderWidth: 1 },
@@ -895,7 +970,7 @@ function additionalOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme
   switch (spec.kind) {
     case "percent_stacked_bar":
     case "stacked_area":
-      return splitStackOption(spec, style, theme, compact);
+      return splitStackOption(spec, style, theme, compact, size);
     case "funnel":
       return funnelOption(spec, style, theme, compact, size);
     case "treemap":
@@ -907,7 +982,7 @@ function additionalOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme
     case "radar":
       return spec.radar ? radarOption(spec, spec.radar, style, theme, compact) : undefined;
     case "gauge":
-      return spec.gauge ? gaugeOption(spec.gauge, style, theme, compact) : undefined;
+      return spec.gauge ? gaugeOption(spec, spec.gauge, style, theme, compact, size) : undefined;
     case "calendar":
       return spec.calendar ? calendarOption(spec, spec.calendar, style, theme, compact, size) : undefined;
   }
