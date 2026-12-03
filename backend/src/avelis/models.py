@@ -26,9 +26,11 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
+    select,
 )
 from sqlalchemy import false as sa_false
 from sqlalchemy import text as sa_text
@@ -51,10 +53,11 @@ def created() -> Mapped[datetime]:
 
 
 class Chained:
-    """在哈希链上的历史表。三列由提交时的封链触发器写入（见 avelis.history.integrity），应用只读。
+    """在哈希链上的历史表。四列由提交时的封链触发器写入（见 avelis.history.integrity），应用只读。
     另有 inserted_xact（xid8，插入它的顶层事务号）由插入触发器写入，不映射到模型。"""
 
-    chain_seq: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    chain_shard: Mapped[int] = mapped_column(SmallInteger, server_default="0", nullable=False)
+    chain_seq: Mapped[int | None] = mapped_column(BigInteger)
     prev_hash: Mapped[str | None] = mapped_column(String(64))
     row_hash: Mapped[str | None] = mapped_column(String(64))
 
@@ -246,7 +249,10 @@ class AssetVersion(Chained, Base):
     """资产的一次观察结果。内容哈希不变时只更新 last_seen，不产生新版本（重复采集幂等）。"""
 
     __tablename__ = "asset_version"
-    __table_args__ = (UniqueConstraint("asset_id", "version_no"),)
+    __table_args__ = (
+        UniqueConstraint("asset_id", "version_no"),
+        UniqueConstraint("chain_shard", "chain_seq", name="uq_asset_version_chain_shard_seq"),
+    )
     id: Mapped[str] = pk()
     asset_id: Mapped[str] = fk("asset.id")
     version_no: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -269,6 +275,7 @@ class AssetVersion(Chained, Base):
 
 class ColumnVersion(Chained, Base):
     __tablename__ = "column_version"
+    __table_args__ = (UniqueConstraint("chain_shard", "chain_seq", name="uq_column_version_chain_shard_seq"),)
     id: Mapped[str] = pk()
     asset_version_id: Mapped[str] = fk("asset_version.id")
     column_id: Mapped[str] = fk("asset_column.id")
@@ -284,6 +291,7 @@ class Definition(Chained, Base):
     """视图等对象的定义原文与规范化指纹（只改格式不改变指纹）。"""
 
     __tablename__ = "definition"
+    __table_args__ = (UniqueConstraint("chain_shard", "chain_seq", name="uq_definition_chain_shard_seq"),)
     id: Mapped[str] = pk()
     asset_version_id: Mapped[str] = fk("asset_version.id")
     dialect: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -317,6 +325,7 @@ class LineageEdge(Chained, Base):
     __table_args__ = (
         Index("ix_lineage_target", "target_asset_id", "status"),
         Index("ix_lineage_source", "source_asset_id", "status"),
+        UniqueConstraint("chain_shard", "chain_seq", name="uq_lineage_edge_chain_shard_seq"),
     )
     id: Mapped[str] = pk()
     origin: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -499,6 +508,9 @@ class MetricVersionTransition(Chained, Base):
     """状态转换历史（只追加）。actor_id 为空表示系统（采集后的影响分析）。"""
 
     __tablename__ = "metric_version_transition"
+    __table_args__ = (
+        UniqueConstraint("chain_shard", "chain_seq", name="uq_metric_version_transition_chain_shard_seq"),
+    )
     id: Mapped[str] = pk()
     metric_version_id: Mapped[str] = fk("metric_version.id")
     from_status: Mapped[str | None] = mapped_column(String(16))
@@ -544,6 +556,7 @@ class ChangeSet(Chained, Base):
     """一次采集发现的全部变化。window_start / window_end 是可确认的生效区间。"""
 
     __tablename__ = "change_set"
+    __table_args__ = (UniqueConstraint("chain_shard", "chain_seq", name="uq_change_set_chain_shard_seq"),)
     id: Mapped[str] = pk()
     run_id: Mapped[str] = fk("collection_run.id")
     datasource_id: Mapped[str] = fk("datasource.id", index=False)
@@ -557,6 +570,7 @@ class ChangeSet(Chained, Base):
 
 class ChangeEvent(Chained, Base):
     __tablename__ = "change_event"
+    __table_args__ = (UniqueConstraint("chain_shard", "chain_seq", name="uq_change_event_chain_shard_seq"),)
     id: Mapped[str] = pk()
     change_set_id: Mapped[str] = fk("change_set.id")
     asset_id: Mapped[str | None] = mapped_column(IdType)
@@ -612,12 +626,17 @@ class Job(Base):
     """后台任务。事实来源是这张表；Redis 只用于唤醒 worker。"""
 
     __tablename__ = "job"
-    __table_args__ = (Index("ix_job_status", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_job_status", "status", "created_at"),
+        Index("ix_job_running_lease", "lease_until", postgresql_where=sa_text("status = 'running'")),
+    )
     id: Mapped[str] = pk()
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     payload: Mapped[dict] = mapped_column(JsonType, default=dict, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # queued | running | succeeded | failed
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    worker_id: Mapped[str | None] = mapped_column(String(128))
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
     result: Mapped[dict] = mapped_column(JsonType, default=dict, nullable=False)
     error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(IdType)
@@ -626,11 +645,24 @@ class Job(Base):
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
 
 
+def hold_job(*criteria):
+    """业务事务核对执行权时读取并锁住 Job（FOR KEY SHARE）。
+
+    与回收器的 FOR UPDATE 互斥：核对之后，作业在本事务结束前不会被回收或重新排队；
+    但不挡续租与停机交还——它们只改租约列，取 FOR NO KEY UPDATE。采集写入、导入落库与提交时封链
+    这类长事务因此不会让租约过期。事务里改了 Job 行，锁会升级为 NO KEY UPDATE，应尽快提交。
+    """
+    return select(Job).where(*criteria).with_for_update(read=True, key_share=True)
+
+
 class AuditEvent(Chained, Base):
     """审计（只追加）。记录真实操作者。"""
 
     __tablename__ = "audit_event"
-    __table_args__ = (Index("ix_audit_object", "object_type", "object_id"),)
+    __table_args__ = (
+        Index("ix_audit_object", "object_type", "object_id"),
+        UniqueConstraint("chain_shard", "chain_seq", name="uq_audit_event_chain_shard_seq"),
+    )
     id: Mapped[str] = pk()
     at: Mapped[datetime] = created()
     actor_id: Mapped[str | None] = mapped_column(IdType)
@@ -693,7 +725,7 @@ class EventOutbox(Base):
 
 
 class HistoryChainHead(Base):
-    """哈希链头：只有一行（id = 1）。封链时加行锁取下一个序号。"""
+    """每个分片一行，id 是分片号（0–15）。封链时只锁本分片的链头。"""
 
     __tablename__ = "history_chain_head"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -706,7 +738,10 @@ class HistoryMark(Chained, Base):
     old_value 是封链时的值，核验时用它还原封链内容；new_value 必须等于该列的当前值。"""
 
     __tablename__ = "history_mark"
-    __table_args__ = (Index("ix_history_mark_row", "table_name", "row_id"),)
+    __table_args__ = (
+        Index("ix_history_mark_row", "table_name", "row_id"),
+        UniqueConstraint("chain_shard", "chain_seq", name="uq_history_mark_chain_shard_seq"),
+    )
     id: Mapped[str] = pk()
     table_name: Mapped[str] = mapped_column(String(64), nullable=False)
     row_id: Mapped[str] = mapped_column(IdType, nullable=False)
@@ -721,6 +756,7 @@ class HistoryAnchor(Chained, Base):
     剩余的链据此仍可核验。"""
 
     __tablename__ = "history_anchor"
+    __table_args__ = (UniqueConstraint("chain_shard", "chain_seq", name="uq_history_anchor_chain_shard_seq"),)
     id: Mapped[str] = pk()
     kind: Mapped[str] = mapped_column(String(16), nullable=False)  # purge
     at: Mapped[datetime] = created()

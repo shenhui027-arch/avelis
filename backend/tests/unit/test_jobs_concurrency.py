@@ -142,7 +142,7 @@ class JobSession:
         compiled = statement.compile()
         if not self.matches(statement):
             return 0
-        for field in ("status", "started_at", "finished_at", "error", "result"):
+        for field in ("status", "started_at", "finished_at", "error", "result", "worker_id", "lease_until"):
             if field in compiled.params:
                 setattr(self.job, field, compiled.params[field])
         if "attempts=" in str(compiled).split(" WHERE ")[0]:
@@ -156,13 +156,16 @@ class JobSession:
             return []
         applied = self.apply_update(statement)
         if statement._returning:  # UPDATE ... RETURNING：返回被更新的行
-            return [(self.job.id, self.job.kind, self.job.payload, self.job.result)] if applied else []
+            return SimpleNamespace(first=lambda: self.job if applied else None)
         return SimpleNamespace(rowcount=applied)
 
     def scalars(self, statement):
         assert statement.is_select
         self.selects.append(statement)
-        return [self.job.id] if self.matches(statement) else []
+        params = statement.compile().params
+        lease = self.job.lease_until
+        expired = lease < params["lease_until_1"] if lease is not None else self.job.started_at < params["started_at_1"]
+        return [self.job] if self.job.status == "running" and expired else []
 
     def get(self, kind, job_id):
         assert kind is Job and job_id == self.job.id
@@ -183,6 +186,9 @@ def job_session(monkeypatch):
         error=None,
     )
     session = JobSession(job)
+    monkeypatch.setattr(jobs, "lease_clock", lambda _: now[0])
+    monkeypatch.setattr(jobs, "get_settings", lambda: SimpleNamespace(worker_lease_seconds=90))
+    monkeypatch.setattr(jobs, "_leases", MagicMock())
 
     @contextmanager
     def scope():
@@ -214,6 +220,23 @@ def test_run_job_claims_and_finishes_only_its_running_attempt(monkeypatch, job_s
     terminal = session.statements[-1].compile(compile_kwargs={"literal_binds": False})
     assert "job.status =" in str(terminal) and "job.attempts =" in str(terminal)
     assert terminal.params["status_1"] == "running" and terminal.params["attempts_1"] == 4
+    assert terminal.params["worker_id_1"] == jobs.cache.worker_id()
+    assert session.job.lease_until is None
+
+
+@pytest.mark.parametrize(
+    "error, kind", [(LockBusy("busy"), "lock_busy"), (jobs.CollectionFailed("down"), "collection_failed")]
+)
+def test_collect_failure_result_preserves_error_type(monkeypatch, job_session, error, kind):
+    session, _ = job_session
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(jobs, "collect_now", fail)
+    jobs.run_job(session.job.id)
+    assert session.job.status == "failed" and session.job.lease_until is None
+    assert session.job.result == {"error_kind": kind, "message": str(error)}
 
 
 def test_run_job_does_not_execute_unclaimed_job(monkeypatch, job_session):
@@ -225,7 +248,7 @@ def test_run_job_does_not_execute_unclaimed_job(monkeypatch, job_session):
     assert session.job.attempts == 3 and session.job.status == "running"
 
 
-@pytest.mark.parametrize("new_state", ["abandoned", "reclaimed", "finished"])
+@pytest.mark.parametrize("new_state", ["abandoned", "reclaimed", "other_owner", "finished"])
 @pytest.mark.parametrize("collection_fails", [False, True])
 def test_slow_worker_cannot_overwrite_abandoned_or_newer_attempt(
     monkeypatch,
@@ -238,8 +261,10 @@ def test_slow_worker_cannot_overwrite_abandoned_or_newer_attempt(
 
     def collect(*args, **kwargs):
         if new_state == "abandoned":
-            now[0] += timedelta(seconds=60)
+            now[0] += timedelta(seconds=91)
             assert jobs.abandoned_jobs(older_than_seconds=30) == ["job-id"]
+        elif new_state == "other_owner":
+            session.job.worker_id = "other"
         elif new_state == "reclaimed":
             session.job.attempts += 1
             session.job.result = {"new_attempt": "pending"}
@@ -262,18 +287,13 @@ def test_abandoned_jobs_locks_in_id_order_before_conditional_update(job_session)
     session.job.status = "running"
     session.job.started_at = now[0] - timedelta(seconds=60)
     assert jobs.abandoned_jobs(older_than_seconds=30) == ["job-id"]
-    assert len(session.statements) == 1 and session.job.status == "failed"
+    assert session.job.status == "failed" and session.job.lease_until is None
     locked = session.selects[0].compile(dialect=postgresql.dialect())
     assert "ORDER BY job.id FOR UPDATE SKIP LOCKED" in str(locked)
     assert locked.params["status_1"] == "running"
     assert locked.params["started_at_1"] == now[0] - timedelta(seconds=30)
-    compiled = session.statements[0].compile()
-    assert str(compiled).startswith("UPDATE job SET ") and "RETURNING job.id" in str(compiled)
-    assert compiled.params["id_1"] == ["job-id"]
-    assert compiled.params["status_1"] == "running"
-    assert compiled.params["started_at_1"] == now[0] - timedelta(seconds=30)
+    assert "job.lease_until IS NULL" in str(locked) and "job.lease_until <" in str(locked)
     assert jobs.abandoned_jobs(older_than_seconds=30) == []
-    assert len(session.statements) == 1
 
 
 class ScheduleSession:

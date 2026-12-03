@@ -6,7 +6,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func, or_, select
+from sqlalchemy import Text, and_, cast, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from avelis import events
@@ -164,14 +164,22 @@ def _visible_metric(session: Session, user: User, metric_id: str) -> Metric:
 
 def _metric_list_keyword_clause(session: Session, q: str):
     """别名按解码后的 JSON 元素匹配，避免转义和 JSON 结构成为搜索词。"""
+    postgres = session.get_bind().dialect.name == "postgresql"
     aliases = (
         func.jsonb_array_elements_text(Metric.aliases).table_valued("value").render_derived()
-        if session.get_bind().dialect.name == "postgresql"
+        if postgres
         else func.json_each(Metric.aliases).table_valued("value")
     )
+    needle = q.lower()
+    alias_match = (
+        select(1).select_from(aliases).where(func.lower(aliases.c.value).contains(needle, autoescape=True)).exists()
+    )
+    # JSON 序列化会转义引号、反斜线和控制字符。其余词可先用三元组索引缩小范围，再核实数组元素。
+    if postgres and needle.isprintable() and not any(ch in needle for ch in ('"', "\\")):
+        alias_match = and_(func.lower(cast(Metric.aliases, Text)).contains(needle, autoescape=True), alias_match)
     return or_(
-        *(func.lower(c).contains(q.lower(), autoescape=True) for c in (Metric.code, Metric.name)),
-        select(1).select_from(aliases).where(func.lower(aliases.c.value).contains(q.lower(), autoescape=True)).exists(),
+        *(func.lower(c).contains(needle, autoescape=True) for c in (Metric.code, Metric.name)),
+        alias_match,
     )
 
 

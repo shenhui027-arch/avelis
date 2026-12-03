@@ -96,6 +96,7 @@ Any Redis-protocol service (Redis or Valkey). Precedence: `url` → individual f
 | `host` | `AVELIS_HOST` | `127.0.0.1` (`0.0.0.0` in the image) | Listen address |
 | `port` | `AVELIS_PORT` | `8000` | Listen port (the published Docker port is set in Compose) |
 | `workers` | `AVELIS_WORKERS` | `1` | Number of processes (uvicorn workers) |
+| `shutdown_grace_seconds` | `AVELIS_SHUTDOWN_GRACE_SECONDS` | `20` | Seconds Uvicorn allows requests to finish (0–300) |
 | `public_url` | `AVELIS_PUBLIC_URL` | empty (derive MCP public addresses from each request) | Address users open, such as `http://10.0.0.5:8080`; when configured, used for the start-up log, CORS allow list, and OAuth issuer, as described below |
 | `frontend_dir` | `AVELIS_FRONTEND_DIR` | empty (`/app/frontend/dist` in the image) | Directory of the built frontend; when set, the same port serves the frontend and SPA routes fall back to `index.html`. Relative paths are resolved against the repository root |
 | `forwarded_allow_ips` | `AVELIS_FORWARDED_ALLOW_IPS` | `127.0.0.1` | Proxy addresses trusted by the in-app `ProxyHeadersMiddleware` when processing `X-Forwarded-For` and `X-Forwarded-Proto` (comma-separated, `*` for all); when Forward Auth has no shared secret, this allow list is checked against the direct proxy peer IP before header rewriting |
@@ -201,11 +202,15 @@ Automatic migration and administrator initialization are enabled by default, eve
 
 | Configuration file | Environment variable | Default | Description |
 |---|---|---|---|
+| `[collect] hive_describe_concurrency` | `AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY` | `4` | Concurrent Hive connections for collecting table descriptions (1–16) |
 | `[collect] interval_minutes` | `AVELIS_COLLECT_INTERVAL_MINUTES` | `15` | Default collection interval for new data sources, minutes (each data source can change it) |
 | `[collect] ddl_audit_slack_seconds` | `AVELIS_DDL_AUDIT_SLACK_SECONDS` | `5` | Clock tolerance at both ends of the DDL attribution window, seconds |
 | `[worker] schedule_seconds` | `AVELIS_WORKER_SCHEDULE_SECONDS` | `60` | Interval for business job scans and the independent Webhook delivery loop, seconds |
-| `[worker] stale_seconds` | `AVELIS_WORKER_STALE_SECONDS` | `30` | Queued jobs not started after this long are picked up by the scan, seconds |
-| `[worker] running_timeout_seconds` | `AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS` | `3600` | Jobs running longer are marked failed (not retried), seconds |
+| `[worker] stale_seconds` | `AVELIS_WORKER_STALE_SECONDS` | `30` | Wake workers again for jobs queued longer than this many seconds |
+| `[worker] running_timeout_seconds` | `AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS` | `3600` | Recovery timeout for legacy jobs without leases and synchronous wait limit for collection and import, seconds |
+| `[worker] slots` | `AVELIS_WORKER_SLOTS` | `2` | Concurrent jobs per worker, 1–16. With multiple slots, one remains available for short jobs |
+| `[worker] lease_seconds` | `AVELIS_WORKER_LEASE_SECONDS` | `90` | Job lease, 30–600 seconds. Renewed every third of the lease, recovered on the next scan after expiry |
+| `[worker] shutdown_grace_seconds` | `AVELIS_WORKER_SHUTDOWN_GRACE_SECONDS` | `30` | Time to finish running jobs on shutdown, 0–600 seconds. Remaining leases expire at the deadline |
 | `[history] retention_days` | `AVELIS_HISTORY_RETENTION_DAYS` | `1095` | Change history retention, days; `0` keeps everything |
 | `[history] purge_interval_hours` | `AVELIS_HISTORY_PURGE_INTERVAL_HOURS` | `24` | Interval for purging expired history, hours |
 | `[history] export_max_rows` | `AVELIS_HISTORY_EXPORT_MAX_ROWS` | `50000` | Maximum rows per change-record export |
@@ -217,7 +222,14 @@ Governance finalization for timed-out collection and import jobs is retried by l
 
 | Config file | Environment variable | Default | Description |
 |---|---|---|---|
-| `dir` | `AVELIS_SKILLS_DIR` | `/var/lib/avelis/skills` | Skills storage directory shared by the app and worker |
+| `dir` | `AVELIS_SKILLS_DIR` | `/var/lib/avelis/skills` | Shared directory in local mode, per-pod cache in s3 mode |
+| `storage` | `AVELIS_SKILLS_STORAGE` | `local` | Skill storage backend, local or s3 |
+| `s3_endpoint` | `AVELIS_SKILLS_S3_ENDPOINT` | empty | Endpoint URL, empty for the AWS default |
+| `s3_bucket` | `AVELIS_SKILLS_S3_BUCKET` | empty | Bucket name, required in s3 mode |
+| `s3_prefix` | `AVELIS_SKILLS_S3_PREFIX` | `avelis/skills/` | Object key prefix for version and publication archives |
+| `s3_region` | `AVELIS_SKILLS_S3_REGION` | empty | AWS region (optional) |
+| `s3_access_key` | `AVELIS_SKILLS_S3_ACCESS_KEY` | empty | Access key ID, empty for the boto3 credential chain |
+| `s3_secret_key` | `AVELIS_SKILLS_S3_SECRET_KEY` | empty | Secret access key, supports s3_secret_key_file |
 | `max_zip_bytes` | `AVELIS_SKILLS_MAX_ZIP_BYTES` | `10485760` | Maximum size of an uploaded ZIP in bytes |
 | `max_unpacked_bytes` | `AVELIS_SKILLS_MAX_UNPACKED_BYTES` | `52428800` | Maximum total uncompressed ZIP size in bytes |
 | `max_files` | `AVELIS_SKILLS_MAX_FILES` | `500` | Maximum number of ZIP entries, including directories |

@@ -15,10 +15,13 @@ import json
 import logging
 import threading
 import time
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable
 
+from avelis import cache
 from avelis.db import utcnow
+from avelis.lifecycle import register_shutdown
 
 log = logging.getLogger(__name__)
 
@@ -29,44 +32,111 @@ BACKOFF_SECONDS = 30  # Redis 出错后本进程暂停写入实时过程的时�
 _unavailable_until = 0.0
 
 _WAITERS_LOCK = threading.Lock()
-_WAITERS: dict[str, tuple[threading.Condition, int]] = {}
+_CHANNEL = "avelis:live"
+_publish_lock = threading.Lock()
+_publish_after = 0.0
+_subscriber: threading.Thread | None = None
+_subscriber_stop = threading.Event()
+
+
+@dataclass
+class _Waiter:
+    condition: threading.Condition = field(default_factory=lambda: threading.Condition(_WAITERS_LOCK))
+    generation: int = 0
+    streams: int = 0
+
+
+_WAITERS: dict[str, _Waiter] = {}
+
+
+def _wake_local(run_id: str) -> None:
+    with _WAITERS_LOCK:
+        if entry := _WAITERS.get(run_id):
+            entry.generation += 1
+            entry.condition.notify_all()
 
 
 def notify(run_id: str) -> None:
-    """唤醒同进程内订阅该运行 SSE 的连接。"""
-    with _WAITERS_LOCK:
-        entry = _WAITERS.get(run_id)
-        if entry is None:
+    global _publish_after
+    _wake_local(run_id)
+    with _publish_lock:
+        if time.monotonic() < _publish_after:
             return
-        cond, gen = entry
-        _WAITERS[run_id] = (cond, gen + 1)
-    with cond:
-        cond.notify_all()
+        try:
+            _client().publish(_CHANNEL, json.dumps({"run_id": run_id, "origin": cache.worker_id()}))
+        except Exception as exc:
+            _publish_after = time.monotonic() + BACKOFF_SECONDS
+            log.warning("发布分析进度失败：%s", type(exc).__name__)
+
+
+def _receive(message: dict) -> None:
+    if message.get("type") != "message":
+        return
+    try:
+        data = json.loads(message["data"])
+    except (KeyError, TypeError, ValueError):
+        return
+    if isinstance(data, dict) and isinstance(data.get("run_id"), str) and data.get("origin") != cache.worker_id():
+        _wake_local(data["run_id"])
+
+
+def _subscribe() -> None:
+    while not _subscriber_stop.is_set():
+        try:
+            with _client().pubsub(ignore_subscribe_messages=True) as subscription:
+                subscription.subscribe(_CHANNEL)
+                while not _subscriber_stop.is_set():
+                    message = subscription.get_message(timeout=1)
+                    if message:
+                        _receive(message)
+        except Exception as exc:
+            if _subscriber_stop.is_set():
+                return
+            log.warning("订阅分析进度失败：%s", type(exc).__name__)
+            _subscriber_stop.wait(BACKOFF_SECONDS)
+
+
+def stop_subscriber() -> None:
+    """进程关停时先停订阅，再由 cache 关闭 Redis 客户端（lifecycle 逆序执行）。"""
+    _subscriber_stop.set()
+    thread = _subscriber
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=2)
 
 
 def generation(run_id: str) -> int:
     with _WAITERS_LOCK:
         entry = _WAITERS.get(run_id)
-        return entry[1] if entry is not None else 0
+        return entry.generation if entry is not None else 0
+
+
+def acquire_waiter(run_id: str) -> int:
+    with _WAITERS_LOCK:
+        entry = _WAITERS.setdefault(run_id, _Waiter())
+        entry.streams += 1
+        return entry.generation
 
 
 def wait_for_update(run_id: str, known_gen: int, timeout: float = 0.3) -> int:
+    global _subscriber
     with _WAITERS_LOCK:
-        entry = _WAITERS.get(run_id)
-        if entry is None:
-            entry = (threading.Condition(), 0)
-            _WAITERS[run_id] = entry
-        cond, gen = entry
-    if gen != known_gen:
-        return gen
-    with cond:
-        cond.wait(timeout=max(timeout, 0.01))
-    return generation(run_id)
+        if _subscriber is None or not _subscriber.is_alive():
+            _subscriber_stop.clear()
+            _subscriber = threading.Thread(target=_subscribe, name="avelis-live", daemon=True)
+            _subscriber.start()
+            register_shutdown("live", stop_subscriber)
+        entry = _WAITERS.setdefault(run_id, _Waiter())
+        entry.condition.wait_for(lambda: entry.generation != known_gen, timeout=max(timeout, 0.01))
+        return entry.generation
 
 
 def release_waiter(run_id: str) -> None:
     with _WAITERS_LOCK:
-        _WAITERS.pop(run_id, None)
+        entry = _WAITERS.get(run_id)
+        if entry is not None:
+            entry.streams -= 1
+            if entry.streams <= 0:
+                del _WAITERS[run_id]
 
 
 def _key(run_id: str) -> str:
@@ -74,8 +144,6 @@ def _key(run_id: str) -> str:
 
 
 def _client():
-    from avelis import cache
-
     return cache.client()
 
 

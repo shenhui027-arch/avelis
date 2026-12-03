@@ -11,7 +11,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from avelis.history import integrity
+from avelis.history import legacy_v1 as integrity
 
 revision = '0007'
 down_revision = '0005'

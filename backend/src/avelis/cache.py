@@ -20,12 +20,14 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
+from weakref import WeakSet
 
 import redis
 from redis.exceptions import RedisError
 
 from avelis.config import get_settings
 from avelis.connectors.base import sha256_json
+from avelis.lifecycle import register_shutdown
 
 JOB_QUEUE = "avelis:jobs"
 # 旧版本（≤ 1.0.11 / 1.1.0 之前）所有 worker 共用的心跳键：新 worker 仍续写它，供滚动更新期间的旧版 app 读取，
@@ -36,23 +38,51 @@ WORKER_HEARTBEATS = "avelis:worker:heartbeats"
 # 心跳有效期：超过这么久没有上报的 worker 视为不在（每 20 秒上报一次，留两次余量）。
 WORKER_HEARTBEAT_TTL = 60
 logger = logging.getLogger(__name__)
+_clients: WeakSet[redis.Redis] = WeakSet()
+
+
+def close_clients() -> None:
+    clients = list(_clients)
+    _client.cache_clear()
+    _clients.clear()
+    for connection in clients:
+        try:
+            # from_url 创建的客户端拥有其连接池，close 会断开池内连接。
+            connection.close()
+        except Exception:
+            logger.exception("关闭 Redis 连接池失败")
+
+
+register_shutdown("redis", close_clients)
 
 
 @lru_cache(maxsize=2)
 def _client(url: str) -> redis.Redis:
-    return redis.Redis.from_url(url, decode_responses=True, socket_timeout=5, socket_connect_timeout=3)
+    connection = redis.Redis.from_url(url, decode_responses=True, socket_timeout=5, socket_connect_timeout=3)
+    _clients.add(connection)
+    register_shutdown("redis", close_clients)
+    return connection
 
 
 def client() -> redis.Redis:
     return _client(get_settings().redis_url)
 
 
+_process_nonce = uuid.uuid4().hex[:8]
+
+
+@lru_cache(maxsize=1)
+def _worker_id(pid: int) -> str:
+    suffix = f":{pid}:{_process_nonce}"
+    return socket.gethostname()[: 128 - len(suffix)] + suffix
+
+
 def worker_id() -> str:
     """本进程 worker 的唯一 ID：主机名、进程号与随机后缀，同一台机器重启后也不会与旧记录重名。"""
-    return f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+    return _worker_id(os.getpid())
 
 
-def record_worker_heartbeat(worker: str, now: datetime) -> None:
+def record_worker_heartbeat(worker: str, now: datetime, info: dict | None = None) -> None:
     """上报一次心跳。now 为带时区的 UTC 时间。只用以下命令（单测的内存 Redis 只实现这些）：
     1. ZADD WORKER_HEARTBEATS {worker: now.timestamp()}
     2. ZREMRANGEBYSCORE WORKER_HEARTBEATS -inf (now.timestamp() - WORKER_HEARTBEAT_TTL)
@@ -64,11 +94,27 @@ def record_worker_heartbeat(worker: str, now: datetime) -> None:
     connection.zadd(WORKER_HEARTBEATS, {worker: timestamp})
     connection.zremrangebyscore(WORKER_HEARTBEATS, "-inf", timestamp - WORKER_HEARTBEAT_TTL)
     connection.set(WORKER_HEARTBEAT, now.isoformat(), ex=WORKER_HEARTBEAT_TTL)
+    if info is not None:
+        connection.set(f"avelis:worker:info:{worker}", json.dumps(info), ex=WORKER_HEARTBEAT_TTL)
 
 
 def remove_worker_heartbeat(worker: str) -> None:
     """worker 正常退出：只删除自己的记录（ZREM WORKER_HEARTBEATS worker），不碰旧共享键，也不影响其他 worker。"""
-    client().zrem(WORKER_HEARTBEATS, worker)
+    connection = client()
+    connection.zrem(WORKER_HEARTBEATS, worker)
+    connection.delete(f"avelis:worker:info:{worker}")
+
+
+def active_workers(now: datetime) -> list[dict]:
+    connection = client()
+    cutoff = now.timestamp() - WORKER_HEARTBEAT_TTL
+    scores = connection.zrevrangebyscore(WORKER_HEARTBEATS, "+inf", f"({cutoff}", withscores=True)
+    workers = []
+    for worker, score in scores:
+        raw = connection.get(f"avelis:worker:info:{worker}")
+        info = json.loads(raw) if raw else {}
+        workers.append({**info, "id": worker, "last_seen": datetime.fromtimestamp(score, timezone.utc)})
+    return workers
 
 
 def worker_heartbeat_status(now: datetime) -> tuple[bool, str | None]:

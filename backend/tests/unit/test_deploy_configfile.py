@@ -193,6 +193,7 @@ SENSITIVE_KEYS = [
     ("redis", "password", "AVELIS_REDIS_PASSWORD"),
     ("bootstrap", "initial_admin_password", "AVELIS_INITIAL_ADMIN_PASSWORD"),
     ("model", "api_key", "AVELIS_MODEL_API_KEY"),
+    ("skills", "s3_secret_key", "AVELIS_SKILLS_S3_SECRET_KEY"),
     ("database", "url", "AVELIS_DATABASE_URL"),
     ("redis", "url", "AVELIS_REDIS_URL"),
 ]
@@ -207,6 +208,60 @@ def test_toml_sensitive_file_reference(monkeypatch, tmp_path, section, name, key
         monkeypatch.delenv(key)
     write_toml(monkeypatch, tmp_path, f"[{section}]\n{name}_file = {secret_file.as_posix()!r}\n")
     assert config.build_settings().env[key] == value
+
+
+def test_skill_storage_and_shutdown_defaults():
+    value = settings()
+    assert value.shutdown_grace_seconds == 20
+    assert value.skills_storage == "local"
+    assert value.skills_s3_prefix == "avelis/skills/"
+    assert (value.skills_s3_endpoint, value.skills_s3_region, value.skills_s3_bucket) == ("", "", "")
+    assert (value.skills_s3_access_key, value.skills_s3_secret_key) == ("", "")
+    assert "AVELIS_SKILLS_S3_SECRET_KEY" in configfile.SENSITIVE_KEYS
+
+
+def test_s3_toml_and_environment_override(monkeypatch, tmp_path):
+    write_toml(
+        monkeypatch,
+        tmp_path,
+        """
+[server]
+shutdown_grace_seconds = 45
+[skills]
+storage = "s3"
+s3_endpoint = "https://minio.example.test"
+s3_region = "us-east-1"
+s3_prefix = "team/"
+s3_bucket = "from-file"
+s3_access_key = "test-id"
+s3_secret_key = "test-key"
+""",
+    )
+    monkeypatch.setenv("AVELIS_SKILLS_S3_BUCKET", "from-env")
+    value = config.build_settings()
+    assert value.shutdown_grace_seconds == 45
+    assert value.skills_storage == "s3" and value.skills_s3_bucket == "from-env"
+    assert value.skills_s3_region == "us-east-1" and value.skills_s3_endpoint == "https://minio.example.test"
+    assert value.skills_s3_prefix == "team/"
+    assert (value.skills_s3_access_key, value.skills_s3_secret_key) == ("test-id", "test-key")
+
+
+@pytest.mark.parametrize("seconds", ["0", "300"])
+def test_shutdown_grace_includes_boundaries(seconds):
+    assert settings(AVELIS_SHUTDOWN_GRACE_SECONDS=seconds).shutdown_grace_seconds == int(seconds)
+
+
+@pytest.mark.parametrize("seconds", ["-1", "301", "1.5"])
+def test_shutdown_grace_rejects_invalid_values(seconds):
+    with pytest.raises(config.ConfigError, match="AVELIS_SHUTDOWN_GRACE_SECONDS"):
+        settings(AVELIS_SHUTDOWN_GRACE_SECONDS=seconds)
+
+
+def test_storage_backend_and_bucket_validation():
+    with pytest.raises(config.ConfigError, match="AVELIS_SKILLS_STORAGE"):
+        settings(AVELIS_SKILLS_STORAGE="fs")
+    with pytest.raises(config.ConfigError, match="AVELIS_SKILLS_S3_BUCKET"):
+        settings(AVELIS_SKILLS_STORAGE="s3", AVELIS_SKILLS_S3_BUCKET="  ")
 
 
 def test_process_file_reference_overrides_lower_layer_plaintext(monkeypatch, tmp_path):
@@ -570,3 +625,16 @@ def test_export_service_secrets_keeps_literal_plus_in_url_passwords(monkeypatch,
     config.main(["export-service-secrets", str(tmp_path)])
     assert (tmp_path / "postgres_password").read_text(encoding="utf-8") == "a+b+c"
     assert (tmp_path / "redis_password").read_text(encoding="utf-8") == "c+d"
+
+
+def test_hive_describe_concurrency_from_toml_and_environment(monkeypatch, tmp_path):
+    key = "AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY"
+    assert settings().collect_hive_describe_concurrency == 4
+    write_toml(monkeypatch, tmp_path, "[collect]\nhive_describe_concurrency = 1\n")
+    assert config.build_settings().collect_hive_describe_concurrency == 1
+    monkeypatch.setenv(key, "16")
+    assert config.build_settings().collect_hive_describe_concurrency == 16
+    for invalid in ("0", "17", "1.5"):
+        monkeypatch.setenv(key, invalid)
+        with pytest.raises(ValueError, match=key):
+            config.build_settings()

@@ -17,7 +17,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any
 
 import sqlglot
-from sqlalchemy import func, or_, select
+from sqlalchemy import Text, cast, func, literal, or_, select, union_all
 from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 from sqlglot import exp
@@ -65,7 +65,7 @@ from avelis.models import (
     User,
 )
 from avelis.observability import METRICS
-from avelis.retrieval_hybrid import SearchDocument, hybrid_rank
+from avelis.retrieval_hybrid import SearchDocument, hybrid_rank, tokenize
 
 TRACEABLE_NOTE = "可追溯 ≠ 可复现：保存了 SQL、口径与元数据版本，但不保存数据快照，历史答案不保证能按当时数据重算。"
 DISCOVERY_NOTE = "元数据按轮询采集，最长延迟为一个采集间隔：未发现变更不代表没有变更。"
@@ -171,6 +171,44 @@ def _metric_keyword_clause(session: Session, keyword: str):
     return or_(*matches)
 
 
+FULL_SCAN_LIMIT = 2000
+CANDIDATE_LIMIT = 300
+
+
+def _has_similarity(session: Session) -> bool:
+    if session.get_bind().dialect.name != "postgresql":
+        return False
+    return bool(session.scalar(select(func.to_regprocedure("similarity(text,text)").is_not(None))))
+
+
+def catalog_hit_scores(session: Session, keyword: str, fields):
+    """各字段分别匹配，按对象汇总。同一词元命中多个字段或多列只计一次。"""
+    terms = list(dict.fromkeys(tokenize(keyword)))[:8]
+    if not terms:
+        return None
+    with_similarity = _has_similarity(session)
+    hits = []
+    for field_query, expression in fields:
+        score = func.similarity(expression, keyword.lower()) if with_similarity else literal(0)
+        for i, term in enumerate(terms):
+            pattern = "%" + term.replace("/", "//").replace("%", "/%").replace("_", "/_") + "%"
+            hits.append(
+                field_query.add_columns(literal(i).label("term"), score.label("score")).where(
+                    expression.like(pattern, escape="/")
+                )
+            )
+    matched = union_all(*hits).subquery()
+    return (
+        select(
+            matched.c.object_id,
+            func.count(matched.c.term.distinct()).label("hits"),
+            func.max(matched.c.score).label("similarity"),
+        )
+        .group_by(matched.c.object_id)
+        .subquery()
+    )
+
+
 def metric_catalog_rows(
     session: Session,
     user: User,
@@ -207,6 +245,26 @@ def metric_catalog_rows(
     if published_only:
         statement = statement.where(MetricVersion.status == "published")
     if hybrid and keyword.strip():
+        probe = statement.with_only_columns(Metric.id).order_by(None).limit(FULL_SCAN_LIMIT + 1)
+        if len(list(session.execute(probe))) > FULL_SCAN_LIMIT:
+            by_metric = select(Metric.id.label("object_id"))
+            scores = catalog_hit_scores(
+                session,
+                keyword,
+                [
+                    (by_metric, func.lower(Metric.code)),
+                    (by_metric, func.lower(Metric.name)),
+                    (by_metric, func.lower(cast(Metric.aliases, Text))),
+                ],
+            )
+            if scores is None:
+                return []
+            statement = (
+                statement.join(scores, scores.c.object_id == Metric.id)
+                .order_by(None)
+                .order_by(scores.c.hits.desc(), scores.c.similarity.desc(), Metric.code, Metric.id)
+                .limit(CANDIDATE_LIMIT)
+            )
         rows = list(session.execute(statement))
         if not rows:
             return []

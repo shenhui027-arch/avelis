@@ -91,6 +91,7 @@ export function CommandPalette({ open, onClose, roles }: {
       { id: "nav:calendar", group: t("页面导航"), label: t("业务日历"), hint: "/settings/calendar", icon: "calendar", keywords: "calendar", run: go("/settings/calendar") },
       ...(isAdmin ? [{ id: "nav:webhooks", group: t("页面导航"), label: t("通知订阅"), hint: "/settings/webhooks", icon: "bell", keywords: "webhooks", run: go("/settings/webhooks") }] : []),
       { id: "nav:mcp", group: t("页面导航"), label: t("MCP 接入"), hint: "/settings/mcp", icon: "link", keywords: "mcp", run: go("/settings/mcp") },
+      ...(isAdmin ? [{ id: "nav:system", group: t("页面导航"), label: t("系统状态"), hint: "/settings/system", icon: "chip", keywords: "system worker queue status", run: go("/settings/system") }] : []),
       ...(isAdmin ? [{ id: "nav:auth", group: t("页面导航"), label: t("认证与品牌"), hint: "/settings/auth", icon: "shield", keywords: "auth oidc branding", run: go("/settings/auth") }] : []),
       { id: "nav:security", group: t("页面导航"), label: t("账号安全"), hint: "/account/security", icon: "lock", keywords: "totp pat security", run: go("/account/security") },
     ];

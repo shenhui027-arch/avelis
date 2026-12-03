@@ -158,6 +158,12 @@ def test_parse_partition_parameters():
 
 
 def test_snapshot_records_view_context_and_skips_show_create(monkeypatch):
+    # 这个视图上下文用例只有一个脚本化游标。多连接的线程归属在 Hive 用例中单独验证。
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(
+        "avelis.connectors.hive.get_settings", lambda: SimpleNamespace(collect_hive_describe_concurrency=1)
+    )
     responses = {
         "SELECT version()": [("4.0.1 29434ea766b0fc3c3bf6eaadb43a8f931133649e",)],
         "SHOW DATABASES": [("default",), ("probe",)],

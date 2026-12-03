@@ -2495,6 +2495,12 @@ msgstr "通過技能驗證"
 msgid "技能文件路径不能包含符号链接"
 msgstr "技能檔案路徑不得包含符號連結"
 
+msgid "关停宽限期须在 0 到 300 秒之间"
+msgstr "關停寬限期須在 0 到 300 秒之間"
+
+msgid "使用 S3 技能存储时必须指定存储桶"
+msgstr "使用 S3 技能儲存時必須指定儲存桶"
+
 msgid "技能版本文件已存在"
 msgstr "這個技能版本的檔案已存在"
 
@@ -3314,3 +3320,51 @@ msgstr "{reason}。只能呼叫 submit_dashboard 提交看板"
 
 msgid "{reason}：查询类工具已停用，请基于已有数据集继续，计算工具与 {tool} 仍可用"
 msgstr "{reason}。查詢工具已停用，請使用現有資料集繼續。計算工具與 {tool} 仍可使用"
+
+msgid "分片 {shard} 的序号 {seq} 与 {table}/{row_id} 重复"
+msgstr "分片 {shard} 的序號 {seq} 與 {table}/{row_id} 重複"
+
+msgid "分片 {shard} 的 prev_hash 与序号 {seq} 的行哈希不相接"
+msgstr "分片 {shard} 的 prev_hash 與序號 {seq} 的資料列雜湊不相符"
+
+msgid "分片 {shard} 的序号 {start}–{end} 缺失，且没有清理锚点登记"
+msgstr "分片 {shard} 缺少序號 {start}–{end}，且沒有清理錨點登記"
+
+msgid "分片 {shard} 的序号 {start}–{end} 的清理锚点与两端哈希不符"
+msgstr "分片 {shard} 的序號 {start}–{end} 的清理錨點與兩端雜湊不符"
+
+msgid "分片 {shard} 的同一状态列有多条标记"
+msgstr "分片 {shard} 的同一狀態欄位有多筆標記"
+
+msgid "分片 {shard} 的状态列与最后一条标记不一致"
+msgstr "分片 {shard} 的狀態欄位與最後一筆標記不符"
+
+msgid "分片 {shard} 的行内容与封链时不一致"
+msgstr "分片 {shard} 的資料列內容與封鏈時不符"
+
+msgid "分片 {shard} 的链头不存在"
+msgstr "分片 {shard} 的鏈頭不存在"
+
+msgid "分片 {shard} 的链头（{seq}）与最后一行（{last}）不一致"
+msgstr "分片 {shard} 的鏈頭（{seq}）與最後一筆資料（{last}）不符"
+
+msgid "已提交但未封链，尚未分配分片"
+msgstr "已提交但尚未封鏈，也尚未分配分片"
+
+msgid "{table} 选中 {expected} 行，实际删除 {removed} 行，本批已回滚，请核验历史"
+msgstr "{table} 選取 {expected} 筆，實際刪除 {removed} 筆，本批已回復，請核驗歷史"
+
+msgid "清理 {table} 连续 {attempts} 批失败（SQLSTATE {state}）"
+msgstr "清理 {table} 連續 {attempts} 批失敗（SQLSTATE {state}）"
+
+msgid "迁移 0036 时找不到旧链头"
+msgstr "執行遷移 0036 時找不到原有鏈頭"
+
+msgid "无法降级 0036，{table} 有分片 0 以外的历史行"
+msgstr "無法降級 0036，{table} 有分片 0 以外的歷史資料"
+
+msgid "无法降级 0036，分片链头不完整"
+msgstr "無法降級 0036，分片鏈頭不完整"
+
+msgid "无法降级 0036，分片 0 以外的链头已离开起点"
+msgstr "無法降級 0036，分片 0 以外的鏈頭已離開起點"

@@ -17,17 +17,21 @@ def worker(monkeypatch):
     worker_id = "test-worker"
     remove_heartbeat = MagicMock()
     connection.brpop.return_value = (cache.JOB_QUEUE, "job-id")
-    monkeypatch.setattr(jobs, "get_settings", lambda: SimpleNamespace(worker_schedule_seconds=60))
+    settings = SimpleNamespace(worker_schedule_seconds=60, worker_slots=1, worker_shutdown_grace_seconds=30)
+    monkeypatch.setattr(jobs, "get_settings", lambda: settings)
     monkeypatch.setattr(jobs.signal, "signal", lambda signum, handler: handlers.__setitem__(signum, handler))
     monkeypatch.setattr(cache, "client", lambda: connection)
     monkeypatch.setattr(cache, "worker_id", lambda: worker_id)
     monkeypatch.setattr(cache, "remove_worker_heartbeat", remove_heartbeat)
     monkeypatch.setattr(jobs, "scan_once", MagicMock())
-    monkeypatch.setattr(jobs, "run_job", MagicMock())
+    monkeypatch.setattr(jobs, "claim_next", lambda *a, **kw: ("job-id", "collect", {}, None, 1))
+    monkeypatch.setattr(jobs, "_expire_claim", MagicMock())
+    monkeypatch.setattr(jobs, "_execute", MagicMock())
+    monkeypatch.setattr(jobs._leases, "shutdown", lambda: None)
     return SimpleNamespace(handlers=handlers, id=worker_id, remove_heartbeat=remove_heartbeat)
 
 
-@pytest.mark.parametrize("blocking_step", ["scan_once", "run_job"])
+@pytest.mark.parametrize("blocking_step", ["scan_once", "_execute"])
 def test_worker_delivers_while_business_work_is_blocked(monkeypatch, worker, blocking_step):
     business_running = threading.Event()
     delivered = threading.Event()
@@ -90,21 +94,14 @@ def test_worker_waits_for_active_delivery_before_returning(monkeypatch, worker):
     delivery_finished = threading.Event()
     stop_observed = threading.Event()
     delivery_threads = []
-    event_factory = threading.Event
-    events = []
+    real_loop = jobs._deliver_events_loop
 
-    class DeliveryStop(threading.Event):
-        def set(self):
-            super().set()
-            stop_observed.set()
+    def observe_stop(stop):
+        nonlocal stop_observed
+        stop_observed = stop
+        real_loop(stop)
 
-    def event():
-        # main 创建顺序：心跳 stop、首次心跳 ready、投递 stop。
-        result = DeliveryStop() if len(events) == 2 else event_factory()
-        events.append(result)
-        return result
-
-    monkeypatch.setattr(jobs, "threading", SimpleNamespace(Thread=threading.Thread, Event=event))
+    monkeypatch.setattr(jobs, "_deliver_events_loop", observe_stop)
 
     def deliver():
         delivery_threads.append(threading.current_thread())
@@ -185,7 +182,7 @@ def test_worker_limits_delivery_shutdown_wait_to_five_seconds(monkeypatch, worke
         assert started.wait(1)
         worker.handlers[jobs.signal.SIGINT]()
 
-    monkeypatch.setattr(jobs, "threading", SimpleNamespace(Thread=Thread, Event=threading.Event))
+    monkeypatch.setattr(jobs.threading, "Thread", Thread)
     monkeypatch.setattr(jobs, "scan_once", scan)
     monkeypatch.setattr(delivery, "deliver_due", deliver)
     try:

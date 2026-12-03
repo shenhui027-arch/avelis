@@ -158,6 +158,8 @@ def world(metadb):
 def test_rows_are_sealed_and_chain_verifies(world):
     report = _verify()
     assert report["ok"] is True and report["checked_rows"] > 0, report["issues"]
+    assert sum(shard["rows"] for shard in report["shards"]) == report["checked_rows"]
+    assert sum(shard["seq"] for shard in report["shards"]) == report["head"]["seq"]
 
 
 def test_unsealed_rows_keep_primary_key_and_committed_unsealed_rows_are_frozen(metadb, world):
@@ -188,7 +190,8 @@ def test_unsealed_rows_keep_primary_key_and_committed_unsealed_rows_are_frozen(m
         "UPDATE audit_event SET action = 'rewritten' WHERE id = 'c0000000000000000000000000000001'",
         match="已提交但未封链",
     )
-    assert _verify()["first_break"]["kind"] == "unsealed"
+    issue = _verify()["first_break"]
+    assert issue["kind"] == "unsealed" and issue["shard"] is None
     _replica(metadb, "DELETE FROM audit_event WHERE id = 'c0000000000000000000000000000001'")
     # 封链时找不到本事务插入的行（这里借清理开关删掉）→ 拒绝提交
     with metadb.connect() as conn:
@@ -360,7 +363,8 @@ def test_export_reads_one_snapshot_with_hard_cap(metadb, world, monkeypatch):
     assert manifest2["content_sha256"] == manifest["content_sha256"]
     data = b"".join(line for line in body.splitlines(keepends=True) if not line.startswith(b"#"))
     rows = list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
-    assert max(int(r["chain_seq"]) for r in rows) <= manifest["chain_head"]["seq"]
+    heads = {h["shard"]: h["seq"] for h in manifest["chain_head"]["shards"]}
+    assert all(int(r["chain_seq"]) <= heads[int(r["chain_shard"])] for r in rows)
     # 13：危险前缀的标识符按文本输出；哈希按实际写出的字节
     assert "'=1+1" in {r["column"] for r in rows}
     assert hashlib.sha256(data).hexdigest() == manifest["content_sha256"]
@@ -419,19 +423,19 @@ def test_purge_rechecks_eligibility_when_a_version_regains_protection(metadb, wo
         s.add(rejected)
         s.flush()
         old_id, rejected_id = old.id, rejected.id
-    real_plan, calls = retention._plan, []
+    now = utcnow() + timedelta(days=2)
+    assert retention.purge(retention_days=1, now=now, dry_run=True)["counts"]["asset_version"] >= 1
+    verify = integrity.verify
 
-    def plan_then_restore(session, cutoff):
-        result = real_plan(session, cutoff)
-        calls.append(old_id in result["asset_version"])
-        if len(calls) == 1:  # 第一次（快照里）定完计划后，维护者把口径改回草稿
-            with session_scope() as s:
-                s.get(MetricVersion, rejected_id).status = "draft"
-        return result
+    def verify_then_restore(session):
+        report = verify(session)
+        with session_scope() as writer:
+            writer.get(MetricVersion, rejected_id).status = "draft"
+        return report
 
-    monkeypatch.setattr(retention, "_plan", plan_then_restore)
-    result = retention.purge(retention_days=1, now=utcnow() + timedelta(days=2))
-    assert calls[0] is True and calls[1] is False  # 锁下重新判定发现它已受保护 → 整轮重跑，第二轮不再计划它
+    monkeypatch.setattr(integrity, "verify", verify_then_restore)
+    result = retention.purge(retention_days=1, now=now)
+    monkeypatch.setattr(integrity, "verify", verify)
     assert result["status"] in ("purged", "nothing")
     with metadb.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM asset_version WHERE id = :id"), {"id": old_id}).scalar() == 1
@@ -533,13 +537,14 @@ def test_purge_with_only_derived_layer_candidates_and_rejected_draft_refs(metadb
 
 def test_purge_succeeds_while_others_keep_writing(metadb, world):
     # 14：清理期间其他会话持续写审计（推进链头）：两段式清理不因快照冲突失败，链仍完整
+    simulated_now = utcnow() + timedelta(days=2)
     stop = threading.Event()
     written = []
 
     def writer():
         while not stop.is_set():
             with session_scope() as s:
-                audit.record(s, None, "test.concurrent", "test", None)
+                audit.record(s, None, "test.concurrent", "test", None).at = simulated_now
             written.append(1)
             time.sleep(0.01)
 
@@ -550,7 +555,7 @@ def test_purge_succeeds_while_others_keep_writing(metadb, world):
     thread.start()
     try:
         time.sleep(0.2)
-        result = retention.purge(retention_days=1, now=utcnow() + timedelta(days=2))
+        result = retention.purge(retention_days=1, now=simulated_now)
     finally:
         stop.set()
         thread.join()
@@ -597,6 +602,7 @@ def test_migration_upgrade_downgrade_upgrade_with_data(metadb):
     command.upgrade(cfg, "head")
     report = _verify()
     assert report["ok"] is True and report["tables"]["audit_event"] == 5
+    assert [r["shard"] for r in report["shards"]] == [0]
     _rejected(metadb, "UPDATE audit_event SET action = 'x'")
     command.downgrade(cfg, "0005")
     with metadb.begin() as conn:
@@ -607,7 +613,8 @@ def test_migration_upgrade_downgrade_upgrade_with_data(metadb):
                 text("SELECT column_name FROM information_schema.columns WHERE table_name = 'audit_event'")
             ).scalars()
         )
-    assert not cols & {"chain_seq", "prev_hash", "row_hash"}
+    assert not cols & {"chain_shard", "chain_seq", "prev_hash", "row_hash"}
     command.upgrade(cfg, "head")
     report = _verify()
     assert report["ok"] is True and report["tables"]["audit_event"] == 5
+    assert [r["shard"] for r in report["shards"]] == [0]

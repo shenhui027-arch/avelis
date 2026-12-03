@@ -18,13 +18,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, any_, bindparam, func, or_, select, tuple_, update
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.orm import Session
 
 from avelis import audit, events
 from avelis.collect.attribution import Window, attribute
 from avelis.connectors.base import ObservedAsset, sha256_json
-from avelis.db import session_scope, utcnow
+from avelis.db import IdType, new_id, session_scope, utcnow
 from avelis.engines import collect_connector, dialect_of, engine_of
 from avelis.engines.base import VIEW_LINEAGE
 from avelis.lineage.fingerprint import GraphState, compute_fingerprints
@@ -47,6 +48,7 @@ from avelis.models import (
     LineageEdge,
     ParseResult,
     User,
+    hold_job,
 )
 
 log = logging.getLogger(__name__)
@@ -108,7 +110,7 @@ def _run_collection(
     with session_scope() as session:
         execution = None
         if job_id:
-            execution = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
+            execution = session.scalar(hold_job(Job.id == job_id))
             if execution is None or execution.status != "running" or execution.attempts != attempt:
                 raise CollectionAbandoned("采集任务已被回收或执行权已变更，本次结果未写入")
         ds = session.get(Datasource, datasource_id)
@@ -156,7 +158,7 @@ def _run_collection(
             # 与超时回收统一为 Job → CollectionRun；快照写入中的 flush 也会锁住 run。
             with session.no_autoflush:
                 if job_id:
-                    execution = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
+                    execution = session.scalar(hold_job(Job.id == job_id))
                     if execution is None or execution.status != "running" or execution.attempts != attempt:
                         raise CollectionAbandoned("采集任务已被回收或执行权已变更，本次结果未写入")
                 status = session.scalar(
@@ -184,7 +186,7 @@ def _run_collection(
         try:
             with session_scope() as session:
                 if job_id:
-                    execution = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
+                    execution = session.scalar(hold_job(Job.id == job_id))
                     if execution is None or execution.status != "running" or execution.attempts != attempt:
                         raise CollectionAbandoned("采集任务已被回收或执行权已变更，本次结果未写入") from exc
                 run = session.scalar(select(CollectionRun).where(CollectionRun.id == run_id).with_for_update())
@@ -220,6 +222,33 @@ def _run_collection(
     return run_id
 
 
+BATCH_SIZE = 5000
+
+
+def _batches(values, size=BATCH_SIZE):
+    values = list(values)
+    for start in range(0, len(values), size):
+        yield values[start : start + size]
+
+
+def _bulk_update(session, model, column, ids, **values):
+    for batch in _batches(ids):
+        where = column.in_(batch)
+        if session.get_bind().dialect.name == "postgresql":
+            where = column == any_(bindparam("batch_ids", value=batch, type_=ARRAY(IdType)))
+        session.execute(update(model).where(where).values(**values).execution_options(synchronize_session="fetch"))
+
+
+@dataclass
+class VersionBatch:
+    columns: dict[str, dict[str, AssetColumn]] = field(default_factory=lambda: defaultdict(dict))
+    old_columns: dict[str, dict[str, ColumnVersion]] = field(default_factory=lambda: defaultdict(dict))
+    definitions: dict[str, Definition] = field(default_factory=dict)
+    asset_columns: list[AssetColumn] = field(default_factory=list)
+    details: list[ColumnVersion | Definition | Grain] = field(default_factory=list)
+    unchanged: list[str] = field(default_factory=list)
+
+
 def _apply_snapshot(session: Session, ds: Datasource, snapshot, ctx: RunContext) -> None:
     run = ctx.run
     now = utcnow()
@@ -242,7 +271,28 @@ def _apply_snapshot(session: Session, ds: Datasource, snapshot, ctx: RunContext)
         )
     ds.server_identity = new_identity
 
-    active = list(session.scalars(select(Asset).where(Asset.datasource_id == ds.id, Asset.status == "active")))
+    rows = session.execute(
+        select(Asset, AssetVersion.id, AssetVersion.content_hash)
+        .outerjoin(AssetVersion, AssetVersion.id == Asset.current_version_id)
+        .where(Asset.datasource_id == ds.id, Asset.status == "active")
+    ).all()
+    active = [asset for asset, _, _ in rows]
+    current_versions = {asset.id: (vid, digest) for asset, vid, digest in rows if vid}
+    max_versions = dict(
+        session.execute(
+            select(AssetVersion.asset_id, func.max(AssetVersion.version_no))
+            .join(Asset, Asset.id == AssetVersion.asset_id)
+            .where(Asset.datasource_id == ds.id)
+            .group_by(AssetVersion.asset_id)
+        ).all()
+    )
+    batch = VersionBatch()
+    for col in session.scalars(
+        select(AssetColumn)
+        .join(Asset, Asset.id == AssetColumn.asset_id)
+        .where(Asset.datasource_id == ds.id, Asset.status == "active", AssetColumn.status == "active")
+    ):
+        batch.columns[col.asset_id][col.name] = col
     by_physical = {a.physical_id: a for a in active if a.physical_id}
     by_name = {(a.catalog_name, a.db_name, a.name, a.kind): a for a in active}
     if new_generation:
@@ -250,8 +300,9 @@ def _apply_snapshot(session: Session, ds: Datasource, snapshot, ctx: RunContext)
     matched: set[str] = set()
     added: list[tuple[Asset, ObservedAsset]] = []
 
+    observations = []
+    changed_versions = []
     for obs in snapshot.assets:
-        ctx.stats["assets_observed"] += 1
         asset = by_physical.get(obs.physical_id) if obs.physical_id else None
         if asset is None:
             candidate = by_name.get((obs.catalog, obs.db, obs.name, obs.kind))
@@ -261,8 +312,31 @@ def _apply_snapshot(session: Session, ds: Datasource, snapshot, ctx: RunContext)
                 asset = candidate
         if asset is not None and asset.id in matched:
             asset = None  # 同一身份在一次快照中出现两次：不合并，作为新资产
+        canonical, def_hash = canonical_hash_of(obs.definition, ctx.sql) if obs.definition else (None, None)
+        content_hash = obs.content_hash(def_hash)
+        current = current_versions.get(asset.id) if asset else None
+        observations.append((asset, obs, current, canonical, def_hash, content_hash))
+        if asset:
+            matched.add(asset.id)
+        if current and current[1] != content_hash:
+            changed_versions.append(current[0])
+
+    deleted = [a for a in active if a.id not in matched]
+    old_versions = {}
+    for ids in _batches(changed_versions):
+        old_versions.update((v.id, v) for v in session.scalars(select(AssetVersion).where(AssetVersion.id.in_(ids))))
+        for col in session.scalars(select(ColumnVersion).where(ColumnVersion.asset_version_id.in_(ids))):
+            batch.old_columns[col.asset_version_id][col.name] = col
+    definition_ids = {*changed_versions, *(a.current_version_id for a in deleted if a.kind == "view")}
+    for ids in _batches(definition_ids):
+        for definition in session.scalars(select(Definition).where(Definition.asset_version_id.in_(ids))):
+            batch.definitions[definition.asset_version_id] = definition
+
+    for asset, obs, current, canonical, def_hash, content_hash in observations:
+        ctx.stats["assets_observed"] += 1
         if asset is None:
             asset = Asset(
+                id=new_id(),
                 datasource_id=ds.id,
                 kind=obs.kind,
                 catalog_name=obs.catalog,
@@ -274,7 +348,6 @@ def _apply_snapshot(session: Session, ds: Datasource, snapshot, ctx: RunContext)
                 last_seen_at=now,
             )
             session.add(asset)
-            session.flush()
             added.append((asset, obs))
             ctx.touched.add(obs.qualified)
             recreated = by_name.get((obs.catalog, obs.db, obs.name, obs.kind))
@@ -297,23 +370,29 @@ def _apply_snapshot(session: Session, ds: Datasource, snapshot, ctx: RunContext)
                     after={"name": obs.qualified, "basis": f"物理 ID {obs.physical_id} 未变"},
                 )
                 asset.catalog_name, asset.db_name, asset.name = obs.catalog, obs.db, obs.name
-            asset.last_seen_at = now
-        matched.add(asset.id)
-        _record_version(session, asset, obs, ctx)
+        if current and current[1] == content_hash:
+            batch.unchanged.append(current[0])
+            ctx.stats["unchanged"] += 1
+        else:
+            _record_version(
+                asset,
+                obs,
+                ctx,
+                batch,
+                old_versions.get(current[0]) if current else None,
+                max_versions.get(asset.id, 0) + 1,
+                canonical,
+                def_hash,
+                content_hash,
+                utcnow(),
+            )
 
-    deleted = [a for a in active if a.id not in matched]
     for asset in deleted:
         asset.status = "deleted"
         asset.deleted_at = now
-        session.execute(
-            update(AssetColumn)
-            .where(AssetColumn.asset_id == asset.id, AssetColumn.status == "active")
-            .values(status="deleted", deleted_at=now)
-        )
-        if asset.current_version_id:
-            session.execute(
-                update(AssetVersion).where(AssetVersion.id == asset.current_version_id).values(superseded_at=now)
-            )
+        for col in batch.columns.get(asset.id, {}).values():
+            col.status = "deleted"
+            col.deleted_at = now
         ctx.event(
             "deleted",
             asset.id,
@@ -323,20 +402,36 @@ def _apply_snapshot(session: Session, ds: Datasource, snapshot, ctx: RunContext)
                 "physical_id": asset.physical_id,
             },
         )
-    _view_rename_candidates(session, deleted, added, ctx)
+    _view_rename_candidates(batch.definitions, deleted, added, ctx)
+    # 先写身份，再写引用身份的版本，最后写版本明细；每层只 flush 一次。
+    session.flush()
+    deleted_versions = [a.current_version_id for a in deleted if a.current_version_id]
+    _bulk_update(session, AssetVersion, AssetVersion.id, deleted_versions, superseded_at=now)
+    _bulk_update(session, Asset, Asset.id, matched, last_seen_at=now)
+    _bulk_update(session, AssetVersion, AssetVersion.id, batch.unchanged, last_seen_run_id=run.id, last_seen_at=now)
+    for ids in _batches(v.asset_id for v in ctx.new_versions):
+        session.execute(
+            update(Grain)
+            .where(Grain.asset_id.in_(ids), Grain.origin.in_(("observed", "parsed")), Grain.superseded_at.is_(None))
+            .values(superseded_at=now)
+        )
+    session.add_all(batch.asset_columns)
+    session.add_all(ctx.new_versions)
+    session.flush()
+    session.add_all(batch.details)
     session.flush()
 
     _parse_definitions(session, ds, ctx)
-    link_changes = relink_all(session)
+    link_changes = relink_scope(session, ds.id)
     for change in link_changes:
         ctx.event("identity_link_changed", change["asset_id"], before=change["before"], after=change["after"])
     session.flush()
-    fp_changes = refresh_fingerprints(session, run.id)
+    fp_changes = refresh_fingerprints(session, run.id, datasource_id=ds.id)
     for change in fp_changes:
         kind = "upstream_broken" if change["after"]["status"] == "broken" else "derivation_changed"
         ctx.event(kind, change["asset_id"], change["column"], change["before"], change["after"])
 
-    run.snapshot_hash = sha256_json(sorted(_content_hash(o, ctx.sql) for o in snapshot.assets))
+    run.snapshot_hash = sha256_json(sorted(row[-1] for row in observations))
     if ctx.events:
         from avelis.governance.changes import analyze_change_set  # 避免循环导入
 
@@ -409,26 +504,21 @@ def _identity_key(identity: dict[str, Any]) -> Any:
     return identity.get("instance_id") or identity.get("endpoint")
 
 
-def _content_hash(obs: ObservedAsset, sql: SqlDialect) -> str:
-    _, digest = canonical_hash_of(obs.definition, sql) if obs.definition else (None, None)
-    return obs.content_hash(digest)
-
-
-def _record_version(session: Session, asset: Asset, obs: ObservedAsset, ctx: RunContext) -> None:
-    run, now = ctx.run, utcnow()
-    canonical, def_hash = canonical_hash_of(obs.definition, ctx.sql) if obs.definition else (None, None)
-    content_hash = obs.content_hash(def_hash)
-    current = session.get(AssetVersion, asset.current_version_id) if asset.current_version_id else None
-    if current is not None and current.content_hash == content_hash:
-        current.last_seen_run_id = run.id
-        current.last_seen_at = now
-        ctx.stats["unchanged"] += 1
-        return
-
-    version_no = (
-        session.scalar(select(func.max(AssetVersion.version_no)).where(AssetVersion.asset_id == asset.id)) or 0
-    ) + 1
+def _record_version(
+    asset: Asset,
+    obs: ObservedAsset,
+    ctx: RunContext,
+    batch: VersionBatch,
+    current: AssetVersion | None,
+    version_no: int,
+    canonical: str | None,
+    def_hash: str | None,
+    content_hash: str,
+    now: datetime,
+) -> None:
+    run = ctx.run
     version = AssetVersion(
+        id=new_id(),
         asset_id=asset.id,
         version_no=version_no,
         observed_run_id=run.id,
@@ -446,25 +536,18 @@ def _record_version(session: Session, asset: Asset, obs: ObservedAsset, ctx: Run
         properties=obs.properties,
         content_hash=content_hash,
     )
-    session.add(version)
-    session.flush()
-
-    columns = {
-        c.name: c
-        for c in session.scalars(
-            select(AssetColumn).where(AssetColumn.asset_id == asset.id, AssetColumn.status == "active")
-        )
-    }
+    columns = batch.columns.get(asset.id, {})
     seen = set()
     for oc in obs.columns:
         col = columns.get(oc.name)
         if col is None:
-            col = AssetColumn(asset_id=asset.id, name=oc.name, status="active", first_seen_at=now, last_seen_at=now)
-            session.add(col)
-            session.flush()
+            col = AssetColumn(
+                id=new_id(), asset_id=asset.id, name=oc.name, status="active", first_seen_at=now, last_seen_at=now
+            )
+            batch.asset_columns.append(col)
         col.last_seen_at = now
         seen.add(oc.name)
-        session.add(
+        batch.details.append(
             ColumnVersion(
                 asset_version_id=version.id,
                 column_id=col.id,
@@ -481,7 +564,7 @@ def _record_version(session: Session, asset: Asset, obs: ObservedAsset, ctx: Run
             col.status = "deleted"
             col.deleted_at = now
     if obs.definition is not None:
-        session.add(
+        batch.details.append(
             Definition(
                 asset_version_id=version.id,
                 dialect=ctx.sql.name,
@@ -493,18 +576,22 @@ def _record_version(session: Session, asset: Asset, obs: ObservedAsset, ctx: Run
 
     if current is not None:
         current.superseded_at = now
-        _diff_versions(session, asset, current, version, obs, def_hash, ctx)
+        _diff_versions(
+            asset,
+            current,
+            version,
+            obs,
+            def_hash,
+            ctx,
+            batch.old_columns[current.id],
+            batch.definitions.get(current.id),
+        )
     asset.current_version_id = version.id
     ctx.new_versions.append(version)
     ctx.stats["new_versions"] += 1
 
-    session.execute(
-        update(Grain)
-        .where(Grain.asset_id == asset.id, Grain.origin.in_(("observed", "parsed")), Grain.superseded_at.is_(None))
-        .values(superseded_at=now)
-    )
     for key in _distinct_keys(obs):
-        session.add(
+        batch.details.append(
             Grain(
                 asset_id=asset.id,
                 asset_version_id=version.id,
@@ -527,17 +614,15 @@ def _distinct_keys(obs: ObservedAsset) -> list[list[str]]:
 
 
 def _diff_versions(
-    session: Session,
     asset: Asset,
     old: AssetVersion,
     new: AssetVersion,
     obs: ObservedAsset,
     new_def_hash: str | None,
     ctx: RunContext,
+    old_cols: dict[str, ColumnVersion],
+    old_def: Definition | None,
 ) -> None:
-    old_cols = {
-        c.name: c for c in session.scalars(select(ColumnVersion).where(ColumnVersion.asset_version_id == old.id))
-    }
     new_cols = {c.name: c for c in obs.columns}
     removed = [n for n in old_cols if n not in new_cols]
     added = [n for n in new_cols if n not in old_cols]
@@ -572,7 +657,6 @@ def _diff_versions(
                     before={"name": r},
                     after={"name": a, "basis": "同位置、同类型；需人工确认"},
                 )
-    old_def = session.scalar(select(Definition).where(Definition.asset_version_id == old.id))
     old_hash = old_def.canonical_hash if old_def else None
     if old_hash != new_def_hash:
         ctx.event(
@@ -607,13 +691,13 @@ def _diff_versions(
 
 
 def _view_rename_candidates(
-    session: Session, deleted: list[Asset], added: list[tuple[Asset, ObservedAsset]], ctx: RunContext
+    definitions: dict, deleted: list[Asset], added: list[tuple[Asset, ObservedAsset]], ctx: RunContext
 ) -> None:
     gone = {}
     for asset in deleted:
         if asset.kind != "view" or not asset.current_version_id:
             continue
-        d = session.scalar(select(Definition).where(Definition.asset_version_id == asset.current_version_id))
+        d = definitions.get(asset.current_version_id)
         if d:
             gone[d.canonical_hash] = asset
     for asset, obs in added:
@@ -630,17 +714,6 @@ def _view_rename_candidates(
 
 
 # --- 解析 -------------------------------------------------------------------------
-
-
-def _view_column_names(session: Session, asset: Asset) -> list[str]:
-    """采集到的视图列名（按位置），交给解析器按位置对应到查询的输出列（见 lineage.sql.parse_query 的 output_names）。"""
-    return list(
-        session.scalars(
-            select(ColumnVersion.name)
-            .where(ColumnVersion.asset_version_id == asset.current_version_id)
-            .order_by(ColumnVersion.ordinal)
-        )
-    )
 
 
 def build_schema(session: Session, datasource_id: str) -> dict:
@@ -669,24 +742,23 @@ def _parse_definitions(session: Session, ds: Datasource, ctx: RunContext) -> Non
     定义没变也要重解析，否则血缘会继续指向已删除的旧对象，来源补齐后也不会恢复。来源只是删除或改列时不重解析：
     旧的边指向已删除的对象或列，指纹如实给出“上游缺失”。"""
     rows = session.execute(
-        select(Asset, Definition)
+        select(Asset, Definition, ParseResult)
         .join(Definition, Definition.asset_version_id == Asset.current_version_id)
+        .outerjoin(
+            ParseResult, and_(ParseResult.definition_id == Definition.id, ParseResult.parser_version == PARSER_VERSION)
+        )
         .where(Asset.datasource_id == ds.id, Asset.status == "active", Asset.kind == "view")
     )
-    pending = []
-    for asset, definition in rows:
-        existing = session.scalar(
-            select(ParseResult).where(
-                ParseResult.definition_id == definition.id, ParseResult.parser_version == PARSER_VERSION
-            )
-        )
-        if existing is None or set((existing.details or {}).get("tables", [])) & ctx.touched:
-            pending.append((asset, definition))
+    pending = [
+        (asset, definition, result)
+        for asset, definition, result in rows
+        if result is None or set((result.details or {}).get("tables", [])) & ctx.touched
+    ]
     if not pending:
         return
     engine = engine_of(ds)
     if not engine.supports(VIEW_LINEAGE):
-        for asset, definition in pending:
+        for asset, definition, _ in pending:
             session.add(
                 ParseResult(
                     definition_id=definition.id,
@@ -702,40 +774,39 @@ def _parse_definitions(session: Session, ds: Datasource, ctx: RunContext) -> Non
         for a in session.scalars(select(Asset).where(Asset.datasource_id == ds.id, Asset.status == "active"))
     }
     now = utcnow()
-    for asset, definition in pending:
+    output_names = defaultdict(list)
+    for ids in _batches(a.current_version_id for a, _, _ in pending):
+        for version_id, name in session.execute(
+            select(ColumnVersion.asset_version_id, ColumnVersion.name)
+            .where(ColumnVersion.asset_version_id.in_(ids))
+            .order_by(ColumnVersion.ordinal)
+        ):
+            output_names[version_id].append(name)
+    for ids in _batches(a.id for a, _, _ in pending):
+        session.execute(
+            update(LineageEdge)
+            .where(LineageEdge.target_asset_id.in_(ids), LineageEdge.origin == "parsed", LineageEdge.status == "active")
+            .values(status="superseded", superseded_at=now)
+        )
+        session.execute(
+            update(Grain)
+            .where(Grain.asset_id.in_(ids), Grain.origin == "parsed", Grain.superseded_at.is_(None))
+            .values(superseded_at=now)
+        )
+    for asset, definition, result in pending:
         parsed = parse_query(
             definition.raw_sql,
             dialect=dialect_of(ds),
             schema=schema,
             default_db=asset.db_name,
-            output_names=_view_column_names(session, asset),
+            output_names=output_names[asset.current_version_id],
         )
         # 同一定义、同一解析器版本只保留一条解析结果：重解析时原地更新
-        result = session.scalar(
-            select(ParseResult).where(
-                ParseResult.definition_id == definition.id, ParseResult.parser_version == PARSER_VERSION
-            )
-        )
         if result is None:
-            result = ParseResult(definition_id=definition.id, parser_version=PARSER_VERSION)
+            result = ParseResult(id=new_id(), definition_id=definition.id, parser_version=PARSER_VERSION)
             session.add(result)
         result.status, result.reason, result.details = parsed.status, parsed.reason, parsed.details()
-        session.flush()
         ctx.stats[f"parse:{parsed.status}"] += 1
-        session.execute(
-            update(LineageEdge)
-            .where(
-                LineageEdge.target_asset_id == asset.id, LineageEdge.origin == "parsed", LineageEdge.status == "active"
-            )
-            .values(status="superseded", superseded_at=now)
-        )
-        # 解析得到的粒度随解析结果一起替换：视图元数据没变、只是重新解析（如解析器版本升级）时，资产版本不变，
-        # 不能靠版本切换让旧的解析粒度失效
-        session.execute(
-            update(Grain)
-            .where(Grain.asset_id == asset.id, Grain.origin == "parsed", Grain.superseded_at.is_(None))
-            .values(superseded_at=now)
-        )
 
         def source_id(table: str) -> str | None:
             parts = tuple(table.split("."))
@@ -814,9 +885,49 @@ def _norm_type(data_type: str) -> tuple[str, str]:
     return base, t
 
 
+def _link_inputs(session: Session, rows):
+    externals = {asset.id: (version.properties or {}).get("external") for asset, version, _ in rows if version}
+    endpoints = {(e["host"], int(e.get("port") or 3306)) for e in externals.values() if e and e.get("host")}
+    aliases = {}
+    for keys in _batches(endpoints):
+        for alias, ds in session.execute(
+            select(EndpointAlias, Datasource)
+            .join(Datasource, Datasource.id == EndpointAlias.datasource_id)
+            .where(tuple_(EndpointAlias.host, EndpointAlias.port).in_(keys))
+        ):
+            aliases[alias.host, alias.port] = ds
+
+    targets = {}
+    names = set()
+    for ext in externals.values():
+        if ext and ext.get("host"):
+            ds = aliases.get((ext["host"], int(ext.get("port") or 3306)))
+            if ds:
+                names.add((ds.id, ext.get("database"), ext.get("table")))
+    for keys in _batches(names):
+        for target in session.scalars(
+            select(Asset).where(
+                tuple_(Asset.datasource_id, Asset.db_name, Asset.name).in_(keys), Asset.status == "active"
+            )
+        ):
+            targets.setdefault((target.datasource_id, target.db_name, target.name), target)
+
+    columns = defaultdict(dict)
+    version_ids = {a.current_version_id for a, _, _ in rows if a.id in externals}
+    version_ids.update(a.current_version_id for a in targets.values())
+    for ids in _batches(version_ids):
+        for col in session.scalars(select(ColumnVersion).where(ColumnVersion.asset_version_id.in_(ids))):
+            columns[col.asset_version_id][col.name] = col
+    return externals, aliases, targets, columns
+
+
 def resolve_link(session: Session, asset: Asset) -> dict[str, Any]:
     version = session.get(AssetVersion, asset.current_version_id) if asset.current_version_id else None
-    ext = (version.properties or {}).get("external") if version else None
+    return _resolve_link(asset, *_link_inputs(session, [(asset, version, None)]))
+
+
+def _resolve_link(asset, externals, aliases, targets, columns) -> dict[str, Any]:
+    ext = externals.get(asset.id)
     if not ext or not ext.get("host"):
         return {
             "status": "unresolved",
@@ -825,18 +936,14 @@ def resolve_link(session: Session, asset: Asset) -> dict[str, Any]:
             "evidence": {"reason": "未读到外部表的连接地址"},
             "column_match": {},
         }
-    alias = session.scalar(
-        select(EndpointAlias).where(
-            EndpointAlias.host == ext["host"], EndpointAlias.port == int(ext.get("port") or 3306)
-        )
-    )
+    target_ds = aliases.get((ext["host"], int(ext.get("port") or 3306)))
     evidence: dict[str, Any] = {
         "endpoint": f"{ext['host']}:{ext.get('port')}",
         "database": ext.get("database"),
         "table": ext.get("table"),
         "via": ext.get("via"),
     }
-    if alias is None:
+    if target_ds is None:
         evidence["reason"] = "该地址没有登记为任何数据源的端点别名"
         return {
             "status": "unresolved",
@@ -845,17 +952,9 @@ def resolve_link(session: Session, asset: Asset) -> dict[str, Any]:
             "evidence": evidence,
             "column_match": {},
         }
-    target_ds = session.get(Datasource, alias.datasource_id)
     evidence["datasource"] = target_ds.name
     evidence["server_uuid"] = (target_ds.server_identity or {}).get("instance_id")  # 目标实例身份（由连接器给出）
-    target = session.scalar(
-        select(Asset).where(
-            Asset.datasource_id == target_ds.id,
-            Asset.db_name == ext.get("database"),
-            Asset.name == ext.get("table"),
-            Asset.status == "active",
-        )
-    )
+    target = targets.get((target_ds.id, ext.get("database"), ext.get("table")))
     if target is None:
         evidence["reason"] = f"数据源 {target_ds.name} 中没有采集到 {ext.get('database')}.{ext.get('table')}"
         return {
@@ -865,18 +964,8 @@ def resolve_link(session: Session, asset: Asset) -> dict[str, Any]:
             "evidence": evidence,
             "column_match": {},
         }
-    src_cols = {
-        c.name: c
-        for c in session.scalars(
-            select(ColumnVersion).where(ColumnVersion.asset_version_id == asset.current_version_id)
-        )
-    }
-    dst_cols = {
-        c.name: c
-        for c in session.scalars(
-            select(ColumnVersion).where(ColumnVersion.asset_version_id == target.current_version_id)
-        )
-    }
+    src_cols = columns[asset.current_version_id]
+    dst_cols = columns[target.current_version_id]
     missing = [n for n in src_cols if n not in dst_cols]
     type_mismatch, type_notes = [], []
     for name in set(src_cols) & set(dst_cols):
@@ -911,17 +1000,40 @@ def resolve_link(session: Session, asset: Asset) -> dict[str, Any]:
 
 def relink_all(session: Session) -> list[dict[str, Any]]:
     """重算全部外部表 / Catalog 表的身份映射；只有结论变化时才写入新记录（旧记录保留为历史）。"""
+    return _relink(session, None)
+
+
+def relink_scope(session: Session, datasource_id: str) -> list[dict[str, Any]]:
+    return _relink(session, datasource_id)
+
+
+def _relink(session: Session, datasource_id: str | None) -> list[dict[str, Any]]:
+    stmt = (
+        select(Asset, AssetVersion, IdentityLink)
+        .outerjoin(AssetVersion, AssetVersion.id == Asset.current_version_id)
+        .outerjoin(IdentityLink, and_(IdentityLink.source_asset_id == Asset.id, IdentityLink.superseded_at.is_(None)))
+        .where(Asset.kind.in_(("external_table", "catalog_table")))
+    )
+    if datasource_id is not None:
+        targets = select(Asset.id).where(Asset.datasource_id == datasource_id).correlate(None)
+        stmt = stmt.where(
+            or_(
+                Asset.datasource_id == datasource_id,
+                IdentityLink.target_asset_id.in_(targets),
+                IdentityLink.id.is_(None),
+                IdentityLink.status.not_in(("confirmed", "candidate")),
+            )
+        )
+    rows = session.execute(stmt).all()
+    inputs = _link_inputs(session, [row for row in rows if row[0].status == "active"])
     changes = []
     now = utcnow()
-    for asset in session.scalars(select(Asset).where(Asset.kind.in_(("external_table", "catalog_table")))):
-        current = session.scalar(
-            select(IdentityLink).where(IdentityLink.source_asset_id == asset.id, IdentityLink.superseded_at.is_(None))
-        )
+    for asset, _, current in rows:
         if asset.status != "active":
             if current is not None:
                 current.superseded_at = now
             continue
-        desired = resolve_link(session, asset)
+        desired = _resolve_link(asset, *inputs)
         signature = (
             desired["status"],
             desired["target"],
@@ -975,16 +1087,78 @@ def current_fingerprints(
     if asset_ids is not None and not asset_ids:
         return {}
     statement = select(ColumnFingerprint).where(ColumnFingerprint.superseded_at.is_(None))
-    if asset_ids is not None:
-        statement = statement.where(ColumnFingerprint.asset_id.in_(asset_ids))
-    return {(f.asset_id, f.column_name): f for f in session.scalars(statement)}
+    if asset_ids is None:
+        return {(f.asset_id, f.column_name): f for f in session.scalars(statement)}
+    result = {}
+    for ids in _batches(asset_ids):
+        for fp in session.scalars(statement.where(ColumnFingerprint.asset_id.in_(ids))):
+            result[fp.asset_id, fp.column_name] = fp
+    return result
 
 
-def refresh_fingerprints(session: Session, run_id: str | None) -> list[dict[str, Any]]:
-    """重算全部字段推导指纹；返回变化列表（首次出现不算变化）。"""
+def _fingerprint_scope(session: Session, datasource_id: str, run_id: str | None) -> set[str]:
+    latest = (
+        select(
+            ColumnFingerprint.asset_id.label("asset_id"), func.max(ColumnFingerprint.computed_at).label("computed_at")
+        )
+        .where(ColumnFingerprint.superseded_at.is_(None))
+        .group_by(ColumnFingerprint.asset_id)
+        .cte("latest_fp")
+    )
+    seeds = (
+        select(Asset.id)
+        .outerjoin(latest, latest.c.asset_id == Asset.id)
+        .where(or_(Asset.datasource_id == datasource_id, and_(Asset.status == "active", latest.c.asset_id.is_(None))))
+    )
+
+    def changed_targets(model, asset_id):
+        return (
+            select(asset_id)
+            .join(latest, latest.c.asset_id == asset_id)
+            .where(or_(model.created_at > latest.c.computed_at, model.superseded_at > latest.c.computed_at))
+        )
+
+    link_seeds = changed_targets(IdentityLink, IdentityLink.source_asset_id)
+    if run_id is not None:
+        started = select(CollectionRun.started_at).where(CollectionRun.id == run_id).scalar_subquery()
+        link_seeds = select(IdentityLink.source_asset_id).where(
+            or_(IdentityLink.created_at >= started, IdentityLink.superseded_at >= started)
+        )
+    frontier = set(
+        session.scalars(
+            seeds.union(
+                changed_targets(LineageEdge, LineageEdge.target_asset_id),
+                link_seeds,
+            )
+        )
+    )
+    scope = set(frontier)
+    while frontier:
+        downstream = set()
+        for ids in _batches(frontier):
+            edges = select(LineageEdge.target_asset_id).where(
+                LineageEdge.source_asset_id.in_(ids),
+                LineageEdge.target_asset_id.is_not(None),
+                LineageEdge.status == "active",
+                LineageEdge.origin.in_(("parsed", "manual")),
+            )
+            links = select(IdentityLink.source_asset_id).where(
+                IdentityLink.target_asset_id.in_(ids), IdentityLink.superseded_at.is_(None)
+            )
+            downstream.update(session.scalars(edges.union(links)))
+        frontier = downstream - scope
+        scope.update(frontier)
+    return scope
+
+
+def refresh_fingerprints(
+    session: Session, run_id: str | None, *, datasource_id: str | None = None
+) -> list[dict[str, Any]]:
+    """重算指定数据源影响的下游；省略数据源时全量重算。首次出现的指纹不产生变化事件。"""
     session.flush()
-    computed = compute_fingerprints(GraphState(session))
-    existing = current_fingerprints(session)
+    scope = _fingerprint_scope(session, datasource_id, run_id) if datasource_id is not None else None
+    computed = compute_fingerprints(GraphState(session, asset_ids=scope))
+    existing = current_fingerprints(session, asset_ids=scope)
     now = utcnow()
     changes = []
     for key, fp in computed.items():

@@ -23,8 +23,11 @@ from __future__ import annotations
 
 import logging
 import sys
+from functools import lru_cache
 
 from alembic import command
+from alembic.runtime.migration import MigrationContext
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.pool import NullPool
 
@@ -51,6 +54,20 @@ logger = logging.getLogger(__name__)
 
 class InitialAdminError(ValueError):
     """可直接向操作者展示的初始管理员校验错误，不含口令。"""
+
+
+@lru_cache(maxsize=1)
+def _schema_head() -> str | None:
+    return ScriptDirectory.from_config(alembic_config()).get_current_head()
+
+
+def schema_status() -> dict:
+    head = _schema_head()
+    with get_engine().connect() as connection:
+        revisions = MigrationContext.configure(connection).get_current_heads()
+    # 未初始化的库返回 null；遇到分叉保留所有版本，便于定位。
+    current = revisions[0] if len(revisions) == 1 else list(revisions) or None
+    return {"current": current, "head": head, "ok": current == head}
 
 
 def migrate() -> None:
@@ -445,6 +462,8 @@ def main(argv: list[str]) -> None:
                 print(json.dumps(exc.report, ensure_ascii=False, indent=1))
                 raise SystemExit("历史哈希链核验未通过，未执行清理") from exc
             print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+            if result["status"] == "partial":
+                raise SystemExit(2)
         elif cmd == "rotate-secret":
             import json
 

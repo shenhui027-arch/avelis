@@ -108,3 +108,31 @@ def factory(meta_db):
                 return m.code
 
     return Factory()
+
+
+@pytest.fixture
+def history_schema(meta_db, monkeypatch):
+    """迁移往返和分片清理各用独立 schema，共享测试库中已有的分片数据不参与。"""
+    from alembic import command
+    from sqlalchemy import text
+
+    from avelis.config import get_settings
+    from avelis.db import get_engine
+    from avelis.devtools import alembic_config
+
+    shared = get_engine()
+    schema = f"history_{uuid.uuid4().hex}"
+    with shared.begin() as conn:
+        conn.execute(text(f'CREATE SCHEMA "{schema}"'))
+    url = shared.url.update_query_dict({"options": f"-csearch_path={schema} -ctimezone=UTC"})
+    with monkeypatch.context() as patch:
+        patch.setenv("AVELIS_DATABASE_URL", url.render_as_string(hide_password=False))
+        get_settings.cache_clear()
+        try:
+            command.upgrade(alembic_config(), "head")
+            yield get_engine()
+        finally:
+            get_engine().dispose()
+            get_settings.cache_clear()
+            with shared.begin() as conn:
+                conn.execute(text(f'DROP SCHEMA "{schema}" CASCADE'))

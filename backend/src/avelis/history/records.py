@@ -97,6 +97,7 @@ def _view(e: ChangeEvent, cs: ChangeSet, asset: Asset | None, ds_name: str) -> d
         "actor_db_user": e.actor_db_user,
         "attribution_status": e.attribution_status,
         "attribution": e.attribution,
+        "chain_shard": e.chain_shard,
         "chain_seq": e.chain_seq,
         "row_hash": e.row_hash,
     }
@@ -127,6 +128,7 @@ class ExportTooLarge(Exception):
 
 
 CSV_COLUMNS = (
+    "chain_shard",
     "chain_seq",
     "row_hash",
     "detected_at",
@@ -164,6 +166,7 @@ def _csv_row(v: dict[str, Any]) -> list[Any]:
 
 def _csv_fields(v: dict[str, Any]) -> list[Any]:
     return [
+        v["chain_shard"],
         v["chain_seq"],
         v["row_hash"],
         v["detected_at"],
@@ -191,7 +194,8 @@ def export(session: Session, user: User, f: EventFilter, fmt: str) -> tuple[byte
     cap = get_settings().history_export_max_rows
     stmt = _query(session, user, f)
     head = chain_head(session)
-    rows = list(session.execute(stmt.order_by(ChangeEvent.chain_seq.asc().nulls_last(), ChangeEvent.id).limit(cap + 1)))
+    stmt = stmt.order_by(ChangeEvent.created_at, ChangeEvent.chain_shard, ChangeEvent.chain_seq, ChangeEvent.id)
+    rows = list(session.execute(stmt.limit(cap + 1)))
     if len(rows) > cap:
         raise ExportTooLarge(
             Msg(

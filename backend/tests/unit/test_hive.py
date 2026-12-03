@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+from threading import Barrier, get_ident
+from types import SimpleNamespace
+
 import pytest
 
 from avelis.collect.service import _sqlglot_type
@@ -355,6 +358,9 @@ class _FakeConnection:
 
 
 def _fake_connector(monkeypatch, visible: list[str]) -> tuple[HiveConnector, _FakeCursor, _FakeConnection]:
+    monkeypatch.setattr(
+        "avelis.connectors.hive.get_settings", lambda: SimpleNamespace(collect_hive_describe_concurrency=1)
+    )
     cursor = _FakeCursor(visible)
     conn = _FakeConnection(cursor)
     connector = HiveConnector("hs2", 10000, "", "", {"databases": ["store"]})
@@ -418,3 +424,67 @@ def test_invisible_database_leaves_catalog_untouched(monkeypatch):
         service.run_collection("ds-1", trigger="manual")
     assert applied == [] and run.status == "failed" and "配置的库 store" in run.error
     assert caught.value.failure_event_recorded is True
+
+
+@pytest.mark.parametrize("fail", [False, True])
+def test_snapshot_parallel_describe_matches_serial_and_closes_on_owner_thread(monkeypatch, fail):
+    from avelis.connectors.hive import ImpylaError
+
+    def run(workers):
+        connections = []
+        barrier = Barrier(workers)
+        connector = HiveConnector("hs2", 10000, "", "", {"databases": ["z", "a"]})
+        monkeypatch.setattr(
+            "avelis.connectors.hive.get_settings", lambda: SimpleNamespace(collect_hive_describe_concurrency=workers)
+        )
+
+        class Cursor(_FakeCursor):
+            def execute(self, sql):
+                assert get_ident() == self.owner
+                if sql.startswith("SHOW TABLES"):
+                    self._rows = [("third",), ("first",), ("second",)]
+                elif sql.startswith("DESCRIBE"):
+                    if not self.executed:
+                        barrier.wait(timeout=10)
+                    self.executed.append(sql)
+                    if fail and sql.endswith("`z`.`first`"):
+                        raise ImpylaError("table unavailable")
+                    # 未知类型会生成逐表告警，用来检查告警与资产的顺序。
+                    self._rows = [
+                        ("n", "int", ""),
+                        ("# Detailed Table Information", None, None),
+                        ("Table Type:", "OTHER", None),
+                    ]
+                else:
+                    super().execute(sql)
+
+        class Connection(_FakeConnection):
+            def close(self):
+                assert get_ident() == self._cursor.owner
+                super().close()
+
+        def connect(timeout):
+            cursor = Cursor(["a", "z"])
+            cursor.owner = get_ident()
+            conn = Connection(cursor)
+            connections.append(conn)
+            return conn
+
+        monkeypatch.setattr(connector, "_connect", connect)
+        if fail:
+            with pytest.raises(RuntimeError, match="table unavailable") as error:
+                connector.snapshot()
+            result = str(error.value)
+        else:
+            result = connector.snapshot()
+        assert len(connections) == workers + 1 and all(c.closed for c in connections)
+        assert len({c._cursor.owner for c in connections[1:]}) == workers
+        return result
+
+    serial, parallel = run(1), run(3)
+    assert parallel == serial
+    if not fail:
+        assert [a.qualified for a in parallel.assets] == [
+            f"hive.{db}.{name}" for db in ("z", "a") for name in ("third", "first", "second")
+        ]
+        assert len(parallel.warnings) == len(parallel.assets)

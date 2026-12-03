@@ -1,0 +1,13 @@
+查看 app 与 worker 的滚动更新进度
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "avelis.name" . }}-app
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "avelis.name" . }}-worker
+
+通过本地端口访问
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "avelis.name" . }} 8080:{{ .Values.service.port }}
+  http://localhost:8080/api/health/ready
+{{ if .Values.secrets.AVELIS_INITIAL_ADMIN_PASSWORD }}
+首次登录使用 admin 与 secrets.AVELIS_INITIAL_ADMIN_PASSWORD，登录后按提示修改口令。
+{{- else }}
+未在 Chart 中提供初始口令：existingSecret 里有 AVELIS_INITIAL_ADMIN_PASSWORD 时使用它，否则首次安装创建 admin / 123456。
+启用 Ingress 或让集群外访问之前，先登录修改口令。
+{{- end }}

@@ -56,6 +56,7 @@ from avelis.db import utcnow
 from avelis.governance import access, vqr
 from avelis.governance.errors import Conflict, NotFound
 from avelis.i18n import current_locale, gettext, reply_language_instruction
+from avelis.lifecycle import register_shutdown
 from avelis.llm_protocol import (
     _text,
     call_with_failover,
@@ -1562,18 +1563,29 @@ def graph():
         saver.setup()
         _SAVERS[url] = saver
         _STATE[url] = (pool, build_graph(saver))
+        register_shutdown("langgraph", close_pools)
     return _STATE[url][1]
 
 
-def reset_state_cache() -> None:
-    """元数据库被重建后调用（测试用）：关闭连接池，下次使用时重新建立模式与检查点表。"""
+def close_pools() -> None:
     for pool, _ in _STATE.values():
-        pool.close()
+        try:
+            pool.close()
+        except Exception:
+            logger.exception("关闭 LangGraph 连接池失败")
     _STATE.clear()
     _SAVERS.clear()
     from avelis.analysis import service as analysis_service
 
     analysis_service.reset_graph_cache()
+
+
+register_shutdown("langgraph", close_pools)
+
+
+def reset_state_cache() -> None:
+    """元数据库被重建后调用（测试用）：下次使用时重新建立模式与检查点表。"""
+    close_pools()
 
 
 # --- 对外入口 ------------------------------------------------------------------------

@@ -53,6 +53,7 @@ const McpPage = lazyPage(() => import("./pages/settings/McpPage"), "McpPage");
 const WebhooksPage = lazyPage(() => import("./pages/settings/WebhooksPage"), "WebhooksPage");
 const AuthSettingsPage = lazyPage(() => import("./pages/settings/AuthSettingsPage"), "AuthSettingsPage");
 const AuditCompliancePage = lazyPage(() => import("./pages/settings/AuditCompliancePage"), "AuditCompliancePage");
+const SystemStatusPage = lazyPage(() => import("./pages/settings/SystemStatusPage"), "SystemStatusPage");
 // 开发期图表画廊：生产构建里 import.meta.env.DEV 为 false，这个分支连同动态导入一起被裁掉
 const ChartGallery = import.meta.env.DEV ? lazyPage(() => import("./pages/dev/ChartGallery"), "ChartGallery") : null;
 
@@ -109,6 +110,7 @@ const router = createBrowserRouter([
       { path: "settings/webhooks", element: <WebhooksPage /> },
       { path: "settings/auth", element: <AuthSettingsPage /> },
       { path: "settings/audit", element: <AuditCompliancePage /> },
+      { path: "settings/system", element: <SystemStatusPage /> },
       { path: "account/security", element: <SecurityPage /> },
       { path: "forbidden", element: <Forbidden /> },
       { path: "*", element: <NotFound /> },

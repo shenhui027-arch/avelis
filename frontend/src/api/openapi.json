@@ -10312,6 +10312,32 @@
     ]
    }
   },
+  "/api/system/status": {
+   "get": {
+    "tags": [
+     "系统状态"
+    ],
+    "summary": "Status",
+    "operationId": "status_api_system_status_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SystemStatusOut"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
   "/api/imports": {
    "post": {
     "tags": [
@@ -16407,6 +16433,17 @@
       "type": "string",
       "title": "Kind"
      },
+     "shard": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shard"
+     },
      "seq": {
       "anyOf": [
        {
@@ -16679,6 +16716,10 @@
       "type": "object",
       "title": "Window"
      },
+     "chain_shard": {
+      "type": "integer",
+      "title": "Chain Shard"
+     },
      "chain_seq": {
       "anyOf": [
        {
@@ -16713,7 +16754,8 @@
      "datasource_id",
      "datasource",
      "detected_at",
-     "window"
+     "window",
+     "chain_shard"
     ],
     "title": "ChangeRecordOut"
    },
@@ -23341,6 +23383,15 @@
       ],
       "title": "Head"
      },
+     "shards": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Shards",
+      "default": []
+     },
      "first_break": {
       "anyOf": [
        {
@@ -23967,6 +24018,43 @@
      "created_at"
     ],
     "title": "JobOut"
+   },
+   "JobQueueOut": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "title": "Kind"
+     },
+     "queued": {
+      "type": "integer",
+      "title": "Queued"
+     },
+     "running": {
+      "type": "integer",
+      "title": "Running"
+     },
+     "oldest_queued_at": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date-time"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Oldest Queued At"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "kind",
+     "queued",
+     "running",
+     "oldest_queued_at"
+    ],
+    "title": "JobQueueOut"
    },
    "JoinPathCreate": {
     "properties": {
@@ -28972,6 +29060,41 @@
     "type": "object",
     "title": "SubscriptionUpdate"
    },
+   "SystemStatusOut": {
+    "properties": {
+     "workers": {
+      "items": {
+       "$ref": "#/components/schemas/WorkerStatusOut"
+      },
+      "type": "array",
+      "title": "Workers"
+     },
+     "queues": {
+      "items": {
+       "$ref": "#/components/schemas/JobQueueOut"
+      },
+      "type": "array",
+      "title": "Queues"
+     },
+     "expired_leases": {
+      "type": "integer",
+      "title": "Expired Leases"
+     },
+     "redis": {
+      "type": "boolean",
+      "title": "Redis"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "workers",
+     "queues",
+     "expired_leases",
+     "redis"
+    ],
+    "title": "SystemStatusOut"
+   },
    "Target": {
     "properties": {
      "provider_id": {
@@ -31572,6 +31695,120 @@
      "alive"
     ],
     "title": "WorkerHealthOut"
+   },
+   "WorkerJobOut": {
+    "properties": {
+     "job_id": {
+      "type": "string",
+      "title": "Job Id"
+     },
+     "kind": {
+      "type": "string",
+      "title": "Kind"
+     },
+     "started_at": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Started At"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "job_id",
+     "kind",
+     "started_at"
+    ],
+    "title": "WorkerJobOut"
+   },
+   "WorkerStatusOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "last_seen": {
+      "type": "string",
+      "format": "date-time",
+      "title": "Last Seen"
+     },
+     "host": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Host"
+     },
+     "pid": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pid"
+     },
+     "slots": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Slots"
+     },
+     "long_slots": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Long Slots"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     },
+     "running": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WorkerJobOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Running"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "id",
+     "last_seen"
+    ],
+    "title": "WorkerStatusOut"
    }
   },
   "securitySchemes": {

@@ -2881,6 +2881,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Status */
+        get: operations["status_api_system_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/imports": {
         parameters: {
             query?: never;
@@ -4753,6 +4770,8 @@ export interface components {
         ChainIssueOut: {
             /** Kind */
             kind: string;
+            /** Shard */
+            shard?: number | null;
             /** Seq */
             seq?: number | null;
             /** Table */
@@ -4850,6 +4869,8 @@ export interface components {
             window: {
                 [key: string]: unknown;
             };
+            /** Chain Shard */
+            chain_shard: number;
             /** Chain Seq */
             chain_seq?: number | null;
             /** Row Hash */
@@ -7123,6 +7144,13 @@ export interface components {
             head?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Shards
+             * @default []
+             */
+            shards?: {
+                [key: string]: unknown;
+            }[];
             first_break?: components["schemas"]["ChainIssueOut"] | null;
             /** Issue Count */
             issue_count: number;
@@ -7360,6 +7388,19 @@ export interface components {
             created_at: string;
             /** Finished At */
             finished_at?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** JobQueueOut */
+        JobQueueOut: {
+            /** Kind */
+            kind: string;
+            /** Queued */
+            queued: number;
+            /** Running */
+            running: number;
+            /** Oldest Queued At */
+            oldest_queued_at: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -9071,6 +9112,19 @@ export interface components {
             /** Task Selectable */
             task_selectable?: boolean | null;
         };
+        /** SystemStatusOut */
+        SystemStatusOut: {
+            /** Workers */
+            workers: components["schemas"]["WorkerStatusOut"][];
+            /** Queues */
+            queues: components["schemas"]["JobQueueOut"][];
+            /** Expired Leases */
+            expired_leases: number;
+            /** Redis */
+            redis: boolean;
+        } & {
+            [key: string]: unknown;
+        };
         /** Target */
         Target: {
             /** Provider Id */
@@ -9868,6 +9922,44 @@ export interface components {
             alive: boolean;
             /** Last Seen */
             last_seen?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WorkerJobOut */
+        WorkerJobOut: {
+            /** Job Id */
+            job_id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** WorkerStatusOut */
+        WorkerStatusOut: {
+            /** Id */
+            id: string;
+            /**
+             * Last Seen
+             * Format: date-time
+             */
+            last_seen: string;
+            /** Host */
+            host?: string | null;
+            /** Pid */
+            pid?: number | null;
+            /** Slots */
+            slots?: number | null;
+            /** Long Slots */
+            long_slots?: number | null;
+            /** Version */
+            version?: string | null;
+            /** Running */
+            running?: components["schemas"]["WorkerJobOut"][] | null;
         } & {
             [key: string]: unknown;
         };
@@ -15847,6 +15939,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    status_api_system_status_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SystemStatusOut"];
                 };
             };
         };

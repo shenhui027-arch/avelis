@@ -1,12 +1,13 @@
 // 数据源：连接、采集、凭据按任务分组；配置项来自引擎契约。
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useDatasources, useEngines, useTimeZone } from "../../api/hooks";
+import { ACTIVE_JOB_STATUSES, useJob, useTrackedJob } from "../../api/jobs";
 import { formatTime } from "../../format";
-import { SettingsTabs, useRoles } from "../../layout/Shell";
+import { SettingsTabs, useMe, useRoles } from "../../layout/Shell";
 import {
   Banner, ConfirmDialog, Crumbs, Drawer, Empty, Hint, Icon, PaneHeader, Pill, Plat, QueryState, Select, Status, Switch, useMessage,
 } from "../../components/ui";
@@ -154,9 +155,46 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
   const remove = useAction(() => unwrap(api.DELETE("/api/datasources/{datasource_id}", {
     params: { path: { datasource_id: ds.id } },
   })), ["datasources"]);
+  // 采集排进后台作业队列，由 worker 执行；这里只跟踪作业状态，结束后按该次采集的结果给出提示
+  const queryClient = useQueryClient();
+  // 作业只对发起人可读：记录按用户区分，换账号登录后不会去轮询别人的作业
+  const me = useMe().data;
+  const [collectJobId, setCollectJobId] = useTrackedJob(`collect.${me?.id ?? "anon"}.${ds.id}`);
+  const collectJob = useJob(collectJobId);
+  const collectActive = !!collectJobId && (!collectJob.data || ACTIVE_JOB_STATUSES.has(collectJob.data.status));
   const collect = useAction(() => unwrap(api.POST("/api/datasources/{datasource_id}/collect", {
-    params: { path: { datasource_id: ds.id }, query: { wait: true } },
-  })), ["datasources", "runs", "assets", "change-sets", "graph"]);
+    params: { path: { datasource_id: ds.id }, query: { wait: false } },
+  })), ["datasources", "runs"]);
+  // 作业读不到（已被清理或无权读取）时不再跟踪，按钮恢复可用，状态回到数据源最近一次采集
+  useEffect(() => {
+    if (!collectJobId || !collectJob.isError) return;
+    setCollectJobId(null);
+    void queryClient.invalidateQueries({ queryKey: ["datasources"] });
+  }, [collectJob.isError, collectJobId, queryClient, setCollectJobId]);
+  useEffect(() => {
+    const job = collectJob.data;
+    if (!collectJobId || !job || ACTIVE_JOB_STATUSES.has(job.status)) return;
+    setCollectJobId(null);
+    for (const key of ["datasources", "runs", "assets", "change-sets", "graph", "workbench", "catalog-counts"]) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+    const result = (job.result ?? {}) as { run_id?: string; error_kind?: string };
+    if (result.error_kind === "lock_busy") {
+      setMessage({ ok: false, text: t("该数据源正在采集中") });
+      return;
+    }
+    void queryClient.fetchQuery({
+      queryKey: ["runs", ds.id],
+      queryFn: ({ signal }) => unwrap(api.GET("/api/datasources/{datasource_id}/runs", { params: { path: { datasource_id: ds.id } }, signal })),
+    }).then((history) => {
+      const run = history.find((r) => r.id === result.run_id);
+      if (job.status === "succeeded" && run?.status === "succeeded") {
+        setMessage({ ok: true, text: t("采集完成：新版本 {{v1}}，变更 {{v2}} 项", { v1: String(run.stats?.new_versions ?? 0), v2: eventCount(run.stats) }) });
+      } else {
+        setMessage({ ok: false, text: run ? bannerText(run, t("采集失败"), withRaw) : (job.error || t("采集失败")) });
+      }
+    }, (error: unknown) => setMessage({ ok: false, text: errorText(error) }));
+  }, [collectJob.data, collectJobId, ds.id, queryClient, setCollectJobId, setMessage]);
   const [alias, setAlias] = useState({ host: "", port: "" });
   // 无端点别名时默认收起表单，点击“添加别名”后再展开
   const [addingAlias, setAddingAlias] = useState(false);
@@ -194,21 +232,25 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
           </>
         ) : null}
         {/* 重新采集改为次要按钮，避免与右上角添加数据源主按钮竞争焦点 */}
-        <button type="button" className="av-btn av-btn--secondary" disabled={!canEdit || collect.isPending}
-          aria-busy={collect.isPending} onClick={() => collect.mutate(undefined, {
-            onSuccess: (r) => setMessage({ ok: r.status === "succeeded", text: r.status === "succeeded"
-              ? t("采集完成：新版本 {{v1}}，变更 {{v2}} 项", { v1: String(r.stats?.new_versions ?? 0), v2: eventCount(r.stats) })
-              : bannerText(r, t("采集失败"), withRaw) }),
+        <button type="button" className="av-btn av-btn--secondary" disabled={!canEdit || collect.isPending || collectActive}
+          aria-busy={collect.isPending || collectActive} onClick={() => collect.mutate(undefined, {
+            onSuccess: (r) => {
+              if (r.job_id) {
+                setMessage(null);
+                setCollectJobId(r.job_id);
+              }
+            },
             onError: (e) => setMessage({ ok: false, text: errorText(e) }),
           })}>
-          <Icon name="refresh" small />{collect.isPending ? t("采集中…") : t("重新采集")}
+          <Icon name="refresh" small />{collect.isPending || collectJob.data?.status === "queued" || (collectActive && !collectJob.data)
+            ? t("排队中…") : collectActive ? t("采集中…") : t("重新采集")}
         </button>
       </PaneHeader>
       <div className="av-scroll">
         <div className="av-datasources__detail">
           <Banner message={message} />
           <div className="av-datasources__summary">
-            <span>{t("当前采集")} <Status value={collect.isPending ? "running" : ds.last_run?.status ?? "never"} /></span>
+            <span>{t("当前采集")} <Status value={collect.isPending ? "queued" : collectActive ? collectJob.data?.status ?? "queued" : ds.last_run?.status ?? "never"} /></span>
             <QueryState query={runs} rows={1}>
               {(history) => {
                 const lastSuccess = history.find((run) => run.status === "succeeded");

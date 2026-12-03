@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
@@ -202,6 +202,37 @@ class ScopeAddOut(Out):
 class WorkerHealthOut(Out):
     alive: bool
     last_seen: str | None = None
+
+
+class WorkerJobOut(Out):
+    job_id: str
+    kind: str
+    started_at: datetime
+
+
+class WorkerStatusOut(Out):
+    id: str
+    last_seen: datetime
+    host: str | None = None
+    pid: int | None = None
+    slots: int | None = None
+    long_slots: int | None = None
+    version: str | None = None
+    running: list[WorkerJobOut] | None = None
+
+
+class JobQueueOut(Out):
+    kind: str
+    queued: int
+    running: int
+    oldest_queued_at: datetime | None
+
+
+class SystemStatusOut(Out):
+    workers: list[WorkerStatusOut]
+    queues: list[JobQueueOut]
+    expired_leases: int
+    redis: bool
 
 
 # --- 数据源 -----------------------------------------------------------------------
@@ -749,6 +780,7 @@ class ChangeRecordOut(ChangeEventOut):
     datasource: str
     detected_at: str
     window: Json
+    chain_shard: int
     chain_seq: int | None = None
     row_hash: str | None = None
 
@@ -763,6 +795,7 @@ class ChangeEventPage(Out):
 
 class ChainIssueOut(Out):
     kind: str
+    shard: int | None = None
     seq: int | None = None
     table: str
     row_id: str | None = None
@@ -775,6 +808,7 @@ class HistoryVerifyOut(Out):
     checked_rows: int
     tables: dict[str, int]
     head: Json | None = None
+    shards: list[Json] = []
     first_break: ChainIssueOut | None = None
     issue_count: int
     issues: list[ChainIssueOut]

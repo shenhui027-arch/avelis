@@ -48,6 +48,8 @@ from avelis.security import hash_password
 @pytest.fixture
 def state(monkeypatch, tmp_path):
     settings = build_settings({"AVELIS_SECRET": "test-secret-events-x"})
+    monkeypatch.setattr(jobs, "get_settings", lambda: settings)
+    monkeypatch.setattr(jobs, "_wake", lambda _: None)
     monkeypatch.setattr(auth, "get_settings", lambda: settings)
     monkeypatch.setattr(metrics, "get_settings", lambda: settings)
     monkeypatch.setattr(cache, "invalidate_tag", lambda _tag: 0)
@@ -563,7 +565,7 @@ def test_import_guard_event_survives_failed_finalization_without_duplicate_on_re
                 assert failed.detail["job_id"] == job.id and failed.detail["attempt"] == 1
                 before_worker_finish.append(failed.id)
                 if followup == "reclaim":
-                    job.started_at = utcnow() - timedelta(minutes=5)
+                    job.lease_until = utcnow() - timedelta(seconds=1)
             if followup == "reclaim":
                 assert jobs.abandoned_jobs(older_than_seconds=60) == [imported.job_id]
             raise
@@ -768,7 +770,7 @@ def test_worker_abandonment_emits_failure_only_when_it_fails_business_object(sta
         job = Job(kind="collect", payload={"datasource_id": "ds"}, created_by="actor", result={"run_id": run.id})
         state.session.add(job)
         object_id, event_type = "ds", "collect.failed"
-    job.status, job.started_at = "running", started_at
+    job.status, job.started_at, job.attempts = "running", started_at, 3
     subscribe_failure(state, event_type)
     if status == "failed":
         # failed 对象来自此前已原子写入失败事件的路径；回收只补 Job 收尾标记。
@@ -828,7 +830,14 @@ def test_worker_abandonment_without_exact_business_object_still_emits_failure(st
                 )
         else:
             payload["batch_id"] = "missing-batch"
-    job = Job(kind=kind, payload=payload, result=result, status="running", started_at=utcnow() - timedelta(minutes=5))
+    job = Job(
+        kind=kind,
+        payload=payload,
+        result=result,
+        status="running",
+        attempts=3,
+        started_at=utcnow() - timedelta(minutes=5),
+    )
     state.session.add(job)
     state.session.commit()
 
@@ -861,7 +870,7 @@ def test_worker_retries_abandoned_governance_atomically_without_duplicate_events
         job = Job(kind="collect", payload={"datasource_id": "ds"}, result={"run_id": run.id})
         state.session.add(job)
         model, object_id, event_type = CollectionRun, run.id, "collect.failed"
-    job.status, job.started_at = "running", started_at
+    job.status, job.started_at, job.attempts = "running", started_at, 3
     state.session.add(
         WebhookSubscription(
             id="abandoned-hook",
@@ -940,7 +949,7 @@ def test_worker_reconciles_completed_business_instead_of_emitting_false_failure(
         job = Job(kind="collect", payload={"datasource_id": "ds"}, created_by="actor", result={"run_id": run_id})
         state.session.add(job)
         event_type = "collect.failed"
-    job.status, job.started_at = "running", started_at
+    job.status, job.started_at, job.attempts = "running", started_at, 3
     state.session.commit()
     assert jobs.abandoned_jobs(older_than_seconds=60) == [job.id]
     state.session.expire_all()
@@ -959,7 +968,7 @@ def test_abandoned_collection_cannot_commit_late_snapshot_or_duplicate_failure(s
     def snapshot_after_abandonment():
         with state.scope() as session:
             assert session.get(Job, job_id).result["run_id"] == session.scalar(select(CollectionRun.id))
-        clock[0] += timedelta(seconds=60)
+        clock[0] += timedelta(seconds=91)
         assert jobs.abandoned_jobs(older_than_seconds=30) == [job_id]
         if snapshot_fails:
             raise RuntimeError("snapshot failed after timeout")
@@ -968,7 +977,7 @@ def test_abandoned_collection_cannot_commit_late_snapshot_or_duplicate_failure(s
     monkeypatch.setattr(collect, "collect_connector", lambda *_: SimpleNamespace(snapshot=snapshot_after_abandonment))
     jobs.run_job(job_id)
     state.session.expire_all()
-    assert state.session.get(Job, job_id).status == "failed"
+    assert state.session.get(Job, job_id).status == "queued"
     assert state.session.scalar(select(CollectionRun)).status == "failed"
     assert list(state.session.scalars(select(Asset))) == []
     assert emitted(state, "collect.completed") == []

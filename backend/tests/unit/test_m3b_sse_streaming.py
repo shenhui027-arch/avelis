@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from unittest.mock import Mock
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -196,6 +197,8 @@ def test_ask_sse_stream_and_json_fallback(monkeypatch):
 
 
 def test_analysis_sse_terminal_active_and_restricted_projection(monkeypatch):
+    monkeypatch.setattr(live, "_subscriber", threading.current_thread())
+    monkeypatch.setattr(live, "_client", lambda: Mock(get=lambda _: None))
     engine, app = _setup_sqlite_app()
     try:
         with Session(engine) as s:

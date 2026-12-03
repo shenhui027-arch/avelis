@@ -45,6 +45,7 @@ from avelis.models import (
     Job,
     LineageEdge,
     User,
+    hold_job,
 )
 
 MAX_STATEMENT_BYTES = 1024 * 1024
@@ -992,7 +993,7 @@ def _assist(
 def _check_attempt(session: Session, job_id: str | None, attempt: int | None) -> None:
     if job_id is None:
         return
-    job = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
+    job = session.scalar(hold_job(Job.id == job_id))
     if job is None or job.status != "running" or (attempt is not None and job.attempts != attempt):
         raise ImportAbandoned("后台导入任务已经结束或执行权已变更，本次结果未写入")
 
@@ -1098,7 +1099,7 @@ def _run_import(batch_id: str, *, job_id: str | None = None, attempt: int | None
                     # 同步调用没有 attempt fence，仍按关联 Job → ImportBatch 的顺序加锁。
                     associated_job_id = session.scalar(select(ImportBatch.job_id).where(ImportBatch.id == batch_id))
                     if associated_job_id:
-                        session.scalar(select(Job).where(Job.id == associated_job_id).with_for_update())
+                        session.scalar(hold_job(Job.id == associated_job_id))
                     failure_job_id = associated_job_id
                 execution = session.get(Job, failure_job_id) if failure_job_id else None
                 failure_attempt = (

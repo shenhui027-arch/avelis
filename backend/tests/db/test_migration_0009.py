@@ -17,7 +17,7 @@ def head(cfg) -> str:
     return ScriptDirectory.from_config(cfg).get_current_head()
 
 
-def test_0009_adds_optional_unit_columns_and_round_trips(meta_db, factory):
+def test_0009_adds_optional_unit_columns_and_round_trips(history_schema, factory):
     from alembic import command
 
     from avelis.db import get_engine, session_scope
