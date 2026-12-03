@@ -204,6 +204,7 @@ MCP 工具使用令牌所代表用户的现有业务域权限，并受授权范�
 
 | 配置文件 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
+| `[collect] hive_describe_concurrency` | `AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY` | `4` | Hive 采集并发读取表结构的连接数，范围 1–16 |
 | `[collect] interval_minutes` | `AVELIS_COLLECT_INTERVAL_MINUTES` | `15` | 新建数据源的默认采集间隔，分钟（每个数据源可单独修改） |
 | `[collect] ddl_audit_slack_seconds` | `AVELIS_DDL_AUDIT_SLACK_SECONDS` | `5` | DDL 审计归因窗口两端的时钟容差，秒 |
 | `[worker] schedule_seconds` | `AVELIS_WORKER_SCHEDULE_SECONDS` | `60` | 业务任务扫描与独立 Webhook 投递循环的间隔，秒 |

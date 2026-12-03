@@ -10,7 +10,7 @@ import re
 from typing import Literal
 
 from pydantic import BaseModel, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, literal_column, or_, select
 from sqlalchemy.orm import Session
 from sqlglot import exp, parse_one
 from sqlglot.errors import ParseError
@@ -50,6 +50,37 @@ def qualified(asset: Asset) -> str:
     return f"{asset.catalog_name}.{asset.db_name}.{asset.name}"
 
 
+FULL_SCAN_LIMIT = 2000
+CANDIDATE_LIMIT = 300
+
+
+def _asset_candidates(session, stmt, query):
+    by_asset = select(Asset.id.label("object_id"))
+    by_version = by_asset.join(
+        AssetVersion, (AssetVersion.asset_id == Asset.id) & (AssetVersion.id == Asset.current_version_id)
+    )
+    by_column = by_version.join(ColumnVersion, ColumnVersion.asset_version_id == AssetVersion.id)
+    dot, space, empty = literal_column("'.'"), literal_column("' '"), literal_column("''")
+    scores = service.catalog_hit_scores(
+        session,
+        query,
+        [
+            (by_asset, func.lower(Asset.catalog_name + dot + Asset.db_name + dot + Asset.name)),
+            (by_version, func.lower(func.coalesce(AssetVersion.comment, empty))),
+            (by_column, func.lower(ColumnVersion.name + space + func.coalesce(ColumnVersion.comment, empty))),
+        ],
+    )
+    if scores is None:
+        return []
+    candidates = (
+        stmt.join(scores, scores.c.object_id == Asset.id)
+        .order_by(None)
+        .order_by(scores.c.hits.desc(), scores.c.similarity.desc(), Asset.id)
+        .limit(CANDIDATE_LIMIT)
+    )
+    return list(session.scalars(candidates))
+
+
 def search_readable_assets(
     session: Session,
     user: User,
@@ -59,9 +90,13 @@ def search_readable_assets(
     limit: int,
     fallback_limit: int = 0,
 ) -> tuple[list[dict], bool]:
-    """返回可读资产与是否使用无匹配时的可选回退列表。"""
+    """返回可读资产与是否使用回退列表。大目录中，只有语义关联而没有字面重叠的资产不会进入排序候选。"""
     allowed = access.domain_ids(session, user)
-    stmt = select(Asset).where(Asset.status == "active").order_by(Asset.catalog_name, Asset.db_name, Asset.name)
+    stmt = (
+        select(Asset)
+        .where(Asset.status == "active", Asset.kind != "catalog_table", access.asset_visibility_clause(session, user))
+        .order_by(Asset.catalog_name, Asset.db_name, Asset.name)
+    )
     if domain_id is not None:
         if domain_id not in allowed:
             return [], False
@@ -72,19 +107,32 @@ def search_readable_assets(
     q_tokens = set(tokenize(query))
     docs: list[SearchDocument] = []
     candidates: dict[str, dict] = {}
-    for asset in session.scalars(stmt):
-        if not access.can_read_asset(session, user, asset, allowed) or asset.kind == "catalog_table":
-            continue
+    fallback = False
+    if not query:
+        assets = list(session.scalars(stmt.limit(max(1, limit))))
+    elif session.scalar(select(stmt.with_only_columns(Asset.id).order_by(None).offset(FULL_SCAN_LIMIT).exists())):
+        assets = _asset_candidates(session, stmt, query)
+        if not assets and fallback_limit:
+            assets = list(session.scalars(stmt.limit(fallback_limit)))
+            fallback = True
+    else:
+        assets = list(session.scalars(stmt))
+    roles = access.roles_of(session, user)
+    assets = [asset for asset in assets if access.can_read_asset(session, user, asset, allowed, roles)]
+    ids = [a.current_version_id for a in assets if a.current_version_id]
+    versions = (
+        dict(session.execute(select(AssetVersion.id, AssetVersion.comment).where(AssetVersion.id.in_(ids))).all())
+        if ids
+        else {}
+    )
+    columns: dict[str, list[ColumnVersion]] = {}
+    if ids and query:
+        for col in session.scalars(select(ColumnVersion).where(ColumnVersion.asset_version_id.in_(ids))):
+            columns.setdefault(col.asset_version_id, []).append(col)
+    for asset in assets:
         name = qualified(asset)
-        version = session.get(AssetVersion, asset.current_version_id) if asset.current_version_id else None
-        comment = version.comment if version is not None else None
-        cols = (
-            list(
-                session.scalars(select(ColumnVersion).where(ColumnVersion.asset_version_id == asset.current_version_id))
-            )
-            if query and asset.current_version_id
-            else []
-        )
+        comment = versions.get(asset.current_version_id)
+        cols = columns.get(asset.current_version_id, [])
         hit = [
             c.name
             for c in cols
@@ -101,9 +149,7 @@ def search_readable_assets(
             "comment": comment,
             "matched_columns": hit[:10],
         }
-        if not query:
-            if len(candidates) >= limit:
-                break
+        if fallback or not query:
             continue
         col_text = " ".join(f"{c.name} {c.comment or ''}" for c in cols[:40])
         docs.append(
@@ -113,8 +159,8 @@ def search_readable_assets(
                 semantic_text=" ".join(p for p in (name, comment or "", col_text) if p),
             )
         )
-    if not query:
-        return list(candidates.values()), False
+    if fallback or not query:
+        return list(candidates.values()), fallback
     ranked = [candidates[key] for key, score in hybrid_rank(query, docs) if score > 0.0] if docs else []
     if not ranked and candidates and fallback_limit:
         return list(candidates.values())[:fallback_limit], True

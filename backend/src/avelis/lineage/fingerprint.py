@@ -15,14 +15,15 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, aliased
 
 from avelis.connectors.base import sha256_json
 from avelis.lineage.sql import PARSER_VERSION
 from avelis.models import (
     Asset,
     AssetVersion,
+    ColumnFingerprint,
     ColumnVersion,
     Definition,
     IdentityLink,
@@ -45,48 +46,109 @@ class Fingerprint:
 class GraphState:
     """一次计算所需的全部当前状态，按需从元数据库读入。"""
 
-    def __init__(self, session: Session):
-        self.assets = {a.id: a for a in session.scalars(select(Asset))}
-        current_ids = [a.current_version_id for a in self.assets.values() if a.current_version_id]
-        self.versions = (
-            {v.id: v for v in session.scalars(select(AssetVersion).where(AssetVersion.id.in_(current_ids)))}
-            if current_ids
-            else {}
-        )
+    def __init__(self, session: Session, asset_ids: set[str] | None = None):
+        self.session = session
+        self.scope = asset_ids
+        self.assets: dict[str, Asset] = {}
+        self.versions: dict[str, AssetVersion] = {}
         self.columns: dict[str, dict[str, ColumnVersion]] = {}
-        if current_ids:
-            for col in session.scalars(select(ColumnVersion).where(ColumnVersion.asset_version_id.in_(current_ids))):
-                self.columns.setdefault(col.asset_version_id, {})[col.name] = col
-        self.definitions = (
-            {
-                d.asset_version_id: d
-                for d in session.scalars(select(Definition).where(Definition.asset_version_id.in_(current_ids)))
-            }
-            if current_ids
-            else {}
-        )
-        def_ids = [d.id for d in self.definitions.values()]
-        self.parses = (
-            {
-                p.definition_id: p
-                for p in session.scalars(
-                    select(ParseResult).where(
-                        ParseResult.definition_id.in_(def_ids), ParseResult.parser_version == PARSER_VERSION
-                    )
-                )
-            }
-            if def_ids
-            else {}
-        )
+        self.definitions: dict[str, Definition] = {}
+        self.parses: dict[str, ParseResult] = {}
         self.edges: dict[str, list[LineageEdge]] = {}
-        for edge in session.scalars(
-            select(LineageEdge).where(LineageEdge.status == "active", LineageEdge.origin.in_(("parsed", "manual")))
+        self.links: dict[str, IdentityLink] = {}
+        self._root_order = {}
+        self._loaded: set[str] = set()
+        self._boundary_status: dict[str, str | None] = {}
+        self.cached: dict[tuple[str, str], Fingerprint] = {}
+        if asset_ids is None:
+            self._load(None)
+        else:
+            ids = list(asset_ids)
+            for start in range(0, len(ids), 5000):
+                self._load(ids[start : start + 5000])
+
+    def _load(self, ids: list[str] | None) -> None:
+        def rows(statement, key=Asset.id):
+            if ids is not None:
+                statement = statement.where(key.in_(ids))
+            return self.session.execute(statement)
+
+        # 旧采集器逐表写入首版；首次观察时间保留原来的快照顺序，也不会随 last_seen 更新而变动。
+        first = aliased(AssetVersion)
+        for asset, version, observed_at in rows(
+            select(Asset, AssetVersion, func.coalesce(first.observed_at, Asset.first_seen_at))
+            .select_from(Asset)
+            .outerjoin(AssetVersion, AssetVersion.id == Asset.current_version_id)
+            .outerjoin(first, (first.asset_id == Asset.id) & (first.version_no == 1))
+        ):
+            self.assets[asset.id] = asset
+            self._root_order[asset.id] = (observed_at, asset.id)
+            if version:
+                self.versions[version.id] = version
+        if ids is not None:
+            self._loaded.update(ids)
+        for (col,) in rows(
+            select(ColumnVersion)
+            .join(Asset, Asset.current_version_id == ColumnVersion.asset_version_id)
+            .order_by(ColumnVersion.ordinal)
+        ):
+            self.columns.setdefault(col.asset_version_id, {})[col.name] = col
+        for definition, parse in rows(
+            select(Definition, ParseResult)
+            .join(Asset, Asset.current_version_id == Definition.asset_version_id)
+            .outerjoin(
+                ParseResult,
+                (ParseResult.definition_id == Definition.id) & (ParseResult.parser_version == PARSER_VERSION),
+            )
+        ):
+            self.definitions[definition.asset_version_id] = definition
+            if parse:
+                self.parses[definition.id] = parse
+
+        upstream = set()
+        for (edge,) in rows(
+            select(LineageEdge)
+            .where(LineageEdge.status == "active", LineageEdge.origin.in_(("parsed", "manual")))
+            .order_by(LineageEdge.created_at, LineageEdge.id),
+            LineageEdge.target_asset_id,
         ):
             self.edges.setdefault(edge.target_asset_id, []).append(edge)
-        self.links = {
-            link.source_asset_id: link
-            for link in session.scalars(select(IdentityLink).where(IdentityLink.superseded_at.is_(None)))
-        }
+            if edge.source_asset_id:
+                upstream.add(edge.source_asset_id)
+        for (link,) in rows(
+            select(IdentityLink).where(IdentityLink.superseded_at.is_(None)), IdentityLink.source_asset_id
+        ):
+            self.links[link.source_asset_id] = link
+            if link.target_asset_id:
+                upstream.add(link.target_asset_id)
+        if self.scope is not None:
+            self._load_boundary(upstream - self.scope - self._boundary_status.keys())
+
+    def _load_boundary(self, upstream: set[str]) -> None:
+        # 表级边只需要存活状态；列级边优先复用指纹，不展开上游定义和边。
+        ids = list(upstream)
+        self._boundary_status.update(dict.fromkeys(ids))
+        for start in range(0, len(ids), 5000):
+            batch = ids[start : start + 5000]
+            self._boundary_status.update(
+                self.session.execute(select(Asset.id, Asset.status).where(Asset.id.in_(batch))).all()
+            )
+            for row in self.session.scalars(
+                select(ColumnFingerprint).where(
+                    ColumnFingerprint.asset_id.in_(batch), ColumnFingerprint.superseded_at.is_(None)
+                )
+            ):
+                self.cached[row.asset_id, row.column_name] = Fingerprint(
+                    row.fingerprint, row.status, row.reason, row.detail
+                )
+
+    def load_missing(self, asset_id: str) -> None:
+        if self.scope is not None and asset_id not in self._loaded:
+            self._load([asset_id])
+
+    def is_active(self, asset_id: str | None) -> bool:
+        asset = self.assets.get(asset_id)
+        return asset.status == "active" if asset else self._boundary_status.get(asset_id) == "active"
 
     def column(self, asset_id: str, name: str) -> ColumnVersion | None:
         asset = self.assets.get(asset_id)
@@ -107,6 +169,9 @@ def compute_fingerprints(state: GraphState) -> dict[tuple[str, str], Fingerprint
         key = (asset_id, column)
         if key in memo:
             return memo[key]
+        if key in state.cached:
+            return state.cached[key]
+        state.load_missing(asset_id)
         if key in active:
             return Fingerprint(sha256_json(["cycle", asset_id, column]), "unknown", "血缘存在环")
         active.add(key)
@@ -173,8 +238,7 @@ def compute_fingerprints(state: GraphState) -> dict[tuple[str, str], Fingerprint
         statuses, reasons, parts_v, parts_i = [], [], [], []
         for edge in values + influences:
             if edge.relation == "table":
-                source = state.assets.get(edge.source_asset_id or "")
-                if source is None or source.status != "active":
+                if not state.is_active(edge.source_asset_id):
                     statuses.append("broken" if edge.source_asset_id else "unknown")
                     reasons.append(f"来源表 {edge.source_ref} " + ("已删除" if edge.source_asset_id else "未采集"))
                 parts_i.append(["table", edge.source_asset_id or edge.source_ref])
@@ -207,9 +271,11 @@ def compute_fingerprints(state: GraphState) -> dict[tuple[str, str], Fingerprint
             {"expression": expression, "value_sources": len(values), "influences": len(influences)},
         )
 
-    for asset in state.assets.values():
+    # 环的递归入口依赖遍历顺序。限定范围和全量查询使用同一顺序。
+    for asset_id in sorted(state.assets, key=state._root_order.__getitem__):
+        asset = state.assets[asset_id]
         if asset.status != "active" or not asset.current_version_id:
             continue
         for name in state.column_names(asset.id):
             fp(asset.id, name)
-    return memo
+    return memo if state.scope is None else {key: fp for key, fp in memo.items() if key[0] in state.scope}

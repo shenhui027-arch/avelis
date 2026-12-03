@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, or_, select, tuple_
+from sqlalchemy import and_, func, literal_column, or_, select, tuple_
 from sqlalchemy.orm import Session, aliased
 
 from avelis import audit
@@ -315,7 +315,8 @@ def list_assets(
         stmt = stmt.where(Asset.status == "active")
     if q:
         # 每个词都匹配限定名、数据源名称或类型代码；忽略第 8 个词之后的内容，保持参数兼容。
-        name = Asset.catalog_name + "." + Asset.db_name + "." + Asset.name
+        dot = literal_column("'.'")
+        name = Asset.catalog_name + dot + Asset.db_name + dot + Asset.name
         for word in q.split()[:8]:
             needle = word.lower()
             stmt = stmt.where(

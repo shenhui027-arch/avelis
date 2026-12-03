@@ -137,6 +137,7 @@ reply_language = "auto"           # 分析与问数的回答语言。AVELIS_REPL
 # 采集与后台任务
 # ============================================================
 [collect]
+hive_describe_concurrency = 4     # 同时读取表结构的 Hive 连接数，1–16。AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY
 interval_minutes = 15             # 新建数据源的默认采集间隔，分钟（每个数据源可单独修改）。AVELIS_COLLECT_INTERVAL_MINUTES
 ddl_audit_slack_seconds = 5       # DDL 审计归因的时钟容差，秒。AVELIS_DDL_AUDIT_SLACK_SECONDS
 

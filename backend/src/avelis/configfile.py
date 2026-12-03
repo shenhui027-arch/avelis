@@ -94,6 +94,7 @@ CONFIG_KEYS = {
     "query.semantic_cache_max_entries": ConfigKey("AVELIS_ASK_SEMANTIC_CACHE_MAX_ENTRIES", int, 200),
     "query.rpm_limit": ConfigKey("AVELIS_ASK_RPM_LIMIT", int, 60),
     "agent.reply_language": ConfigKey("AVELIS_REPLY_LANGUAGE", str, "auto"),
+    "collect.hive_describe_concurrency": ConfigKey("AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY", int, 4),
     "collect.interval_minutes": ConfigKey("AVELIS_COLLECT_INTERVAL_MINUTES", int, 15),
     "collect.ddl_audit_slack_seconds": ConfigKey("AVELIS_DDL_AUDIT_SLACK_SECONDS", int, 5),
     "worker.schedule_seconds": ConfigKey("AVELIS_WORKER_SCHEDULE_SECONDS", int, 60),

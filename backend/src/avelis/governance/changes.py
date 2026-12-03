@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections import deque
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from avelis import audit, cache
@@ -35,6 +35,25 @@ from avelis.models import (
 )
 
 RESOLUTIONS = ("restored", "new_version", "retired")
+
+
+def _update_referencing_answers(session: Session, version_ids, *, restored: bool = False) -> None:
+    ids = sorted(set(version_ids))
+    for offset in range(0, len(ids), 500):
+        batch = ids[offset : offset + 500]
+        if session.get_bind().dialect.name == "sqlite":
+            elements = func.json_each(Answer.metric_version_ids).table_valued("value")
+            refs = select(1).select_from(elements).where(elements.c.value.in_(batch)).exists()
+        else:
+            refs = or_(*(Answer.metric_version_ids.contains([vid]) for vid in batch))
+        stmt = update(Answer).where(refs)
+        if restored:
+            stmt = stmt.where(Answer.recheck_status == "needs_recheck").values(recheck_status="reconfirmed")
+        else:
+            stmt = stmt.where(Answer.status == "answered", Answer.recheck_status.is_(None)).values(
+                recheck_status="needs_recheck"
+            )
+        session.execute(stmt.execution_options(synchronize_session="fetch"))
 
 
 def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list[dict[str, Any]]) -> None:
@@ -133,9 +152,6 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
                 )
             )
         cache.invalidate_tag(f"metric_version:{version.id}")
-        for answer in session.scalars(select(Answer).where(Answer.status == "answered")):
-            if version.id in (answer.metric_version_ids or []) and answer.recheck_status is None:
-                answer.recheck_status = "needs_recheck"
         audit.record(
             session,
             None,
@@ -149,6 +165,7 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
 
     # 2b. 派生指标：锁定的组成版本受影响，派生版本随之受影响并生成复核任务
     affected_ids = {v.id for v in affected_versions}
+    _update_referencing_answers(session, affected_ids)
     for derived in session.scalars(
         select(MetricVersion).where(
             MetricVersion.kind == "derived", MetricVersion.status.in_(("published", "pending_review"))
@@ -337,9 +354,7 @@ def _resolve_metric(
             transition(session, version, "pending_review", actor, f"复核：依赖已恢复，回到待批准。{note}")
             return
         transition(session, version, "published", actor, f"复核：已恢复原定义。{note}")
-        for answer in session.scalars(select(Answer).where(Answer.recheck_status == "needs_recheck")):
-            if version.id in (answer.metric_version_ids or []):
-                answer.recheck_status = "reconfirmed"
+        _update_referencing_answers(session, [version.id], restored=True)
         return
     if resolution == "new_version":
         if not linked_id:

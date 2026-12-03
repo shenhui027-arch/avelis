@@ -201,6 +201,7 @@ Automatic migration and administrator initialization are enabled by default, eve
 
 | Configuration file | Environment variable | Default | Description |
 |---|---|---|---|
+| `[collect] hive_describe_concurrency` | `AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY` | `4` | Concurrent Hive connections for collecting table descriptions (1–16) |
 | `[collect] interval_minutes` | `AVELIS_COLLECT_INTERVAL_MINUTES` | `15` | Default collection interval for new data sources, minutes (each data source can change it) |
 | `[collect] ddl_audit_slack_seconds` | `AVELIS_DDL_AUDIT_SLACK_SECONDS` | `5` | Clock tolerance at both ends of the DDL attribution window, seconds |
 | `[worker] schedule_seconds` | `AVELIS_WORKER_SCHEDULE_SECONDS` | `60` | Interval for business job scans and the independent Webhook delivery loop, seconds |
