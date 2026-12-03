@@ -29,7 +29,10 @@ def test_catalog_indexes_use_autocommit_and_recover_invalid_indexes(monkeypatch,
             if not permitted:
                 raise ProgrammingError(str(sql), {}, PermissionError("extension denied"))
 
-        def scalar(self, query, params):
+        def scalar(self, query, params=None):
+            if "pg_extension" in str(query):  # 扩展所在 schema：建索引时用它限定运算符类
+                assert "autocommit" not in state and permitted
+                return "public"
             assert state[-1] == "autocommit" and "indisvalid" in str(query)
             return params["name"] == migration.ANSWER_INDEX
 
@@ -54,7 +57,7 @@ def test_catalog_indexes_use_autocommit_and_recover_invalid_indexes(monkeypatch,
         assert "rolled back" in state and "pg_trgm" in caplog.text
     assert ddl[-2] == f"DROP INDEX CONCURRENTLY IF EXISTS {migration.ANSWER_INDEX}"
     assert ddl[-1].endswith("ON answer USING gin (metric_version_ids jsonb_path_ops)")
-    assert sum("gin_trgm_ops" in stmt for stmt in ddl) == (6 if permitted else 0)
+    assert sum("public.gin_trgm_ops" in stmt for stmt in ddl) == (6 if permitted else 0)
     ddl.clear()
     migration.downgrade()
     assert len(ddl) == 7 and all(stmt.startswith("DROP INDEX CONCURRENTLY IF EXISTS ") for stmt in ddl)
