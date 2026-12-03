@@ -19,6 +19,11 @@ from avelis.i18n import current_locale, gettext
 from avelis.models import Dashboard, User
 
 
+def card_tag(dashboard_id: str, card_id: str) -> str:
+    """一张探索卡片在所有读者下的缓存标签：刷新时整体作废，读者重新打开即按本人身份重查。"""
+    return f"dashboard-explore:{dashboard_id}:{card_id}"
+
+
 def _cache_scope(source: exploration.ExploreSource, validated: exploration.Validated, roles: set[str]) -> str:
     # 同一用户也可能被撤销脱敏豁免，或在缓存有效期内换用新的行级策略或资产版本。
     return sha256_json(
@@ -151,5 +156,6 @@ def explore_card_data(
     ):
         ids = set(query["asset_ids"]) | set(query["upstream_asset_ids"])
         scope = _cache_scope(result.source, result.validated, roles)
-        ask._cache_put(key, {"scope": scope, "data": view}, ttl, [f"asset:{aid}" for aid in sorted(ids)])
+        tags = [f"asset:{aid}" for aid in sorted(ids)] + [card_tag(dashboard.id, card_id)]
+        ask._cache_put(key, {"scope": scope, "data": view}, ttl, tags)
     return view

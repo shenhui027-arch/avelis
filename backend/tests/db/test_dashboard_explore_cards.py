@@ -41,6 +41,7 @@ def world(factory, monkeypatch):
     tag = uuid4().hex[:10]
     owner_id, reader_id = factory.user(), factory.user()
     stored = {}
+    tagged: dict[str, set[str]] = {}
     reads = []
 
     def cache_get(key):
@@ -50,9 +51,18 @@ def world(factory, monkeypatch):
     def cache_put(key, value, ttl_seconds, tags):
         assert ttl_seconds > 0
         stored[key] = value
+        for tag in tags:
+            tagged.setdefault(tag, set()).add(key)
+
+    def invalidate_tag(tag):
+        keys = tagged.pop(tag, set())
+        for key in keys:
+            stored.pop(key, None)
+        return len(keys)
 
     monkeypatch.setattr(cache, "cache_get", cache_get)
     monkeypatch.setattr(cache, "cache_put", cache_put)
+    monkeypatch.setattr(cache, "invalidate_tag", invalidate_tag)
     with session_scope() as s:
         owner, reader = s.get(User, owner_id), s.get(User, reader_id)
         domain = Domain(code=f"dv{tag}", name="Visible", owner_id=owner.id)
@@ -359,4 +369,27 @@ def test_scheduled_refresh_replays_explore_as_owner_and_updates_card_state(world
     assert users == [w.owner.id, w.owner.id]
     assert len(w.cache_reads) == reads_before
     assert w.board.refresh_state[card["id"]]["row_count"] == 1
+    assert data.card_data(w.s, w.owner, w.board.id, card["id"])["rows"] == [[2]]
+
+
+def test_refresh_discards_every_readers_cached_explore_rows(world, monkeypatch):
+    w = world
+    card = _pin(w)
+    executed = []
+
+    class Connector:
+        def describe_objects(self, objects, **kwargs):
+            return {(w.schema, "sample_a"): {"columns": [("n", "BIGINT")]}}
+
+        def execute_explore(self, sql, **kwargs):
+            executed.append(sql)
+            return QueryResult(["value"], [[len(executed)]], False)
+
+    monkeypatch.setattr(engines, "query_connector", lambda *args: Connector())
+    before = data.card_data(w.s, w.reader, w.board.id, card["id"])
+    assert data.card_data(w.s, w.reader, w.board.id, card["id"])["cache_hit"]
+    assert refresh.run_refresh(w.s, w.board.id, trigger="manual", job_id=None)["status"] == "succeeded"
+    # 刷新以创建人身份执行；读者之前缓存的行随刷新作废，重新打开时按本人身份重查到新结果
+    after = data.card_data(w.s, w.reader, w.board.id, card["id"])
+    assert before["rows"] == [[1]] and not after["cache_hit"] and after["rows"] == [[3]]
     assert data.card_data(w.s, w.owner, w.board.id, card["id"])["rows"] == [[2]]

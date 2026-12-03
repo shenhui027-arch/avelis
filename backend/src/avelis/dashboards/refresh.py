@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from avelis import audit, cache, jobs
 from avelis.analysis import service as analysis
 from avelis.config import get_settings
-from avelis.dashboards import data, service
+from avelis.dashboards import data, explore_cards, service
 from avelis.db import session_scope, utcnow
 from avelis.events import EventType
 from avelis.governance.errors import Invalid
@@ -117,6 +117,9 @@ def run_refresh(session: Session, dashboard_id: str, *, trigger: str, job_id: st
             for code in card["metric_codes"]:
                 if code in versions:
                     _invalidate_versions(session, versions[code][1], invalidated)
+            if (card.get("source") or {}).get("type") == "explore":
+                # 读者的探索卡片缓存按人分开；刷新时整体作废，打开着的看板随后重取到的是新结果
+                cache.invalidate_tag(explore_cards.card_tag(dashboard_id, card["id"]))
         except RedisError:
             result = {"status": "error", "error_code": "cache_invalidation_failed"}
         else:
