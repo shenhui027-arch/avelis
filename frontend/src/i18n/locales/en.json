@@ -2631,7 +2631,6 @@
   "这段时间没有数据": "No data for this period",
   "看板名称": "Dashboard name",
   "放弃修改并重新载入": "Discard changes and reload",
-  "添加文字卡片": "Add text card",
   "卡片标题": "Card title",
   "移除卡片": "Remove card",
   "宽度": "Width",
@@ -2672,7 +2671,6 @@
   "特高": "Extra tall",
   "窗口较窄，卡片按位置排成一列；加宽窗口后可以拖动和调整大小": "The window is narrow, so cards are stacked in order. Widen the window to drag and resize them.",
   "卡片设置": "Card settings",
-  "拖动卡片标题栏移动位置、拖动右下角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。": "Drag a card's title bar to move it and its bottom-right corner to resize it; other cards make room automatically. Select a card to edit it in the panel on the right. A data card's definitions, dimensions and filters come from the question it was pinned from. Saving creates a new version that you can restore from the version history.",
   "点选画布上的卡片，在这里修改标题、呈现方式和时间窗口。": "Select a card on the canvas to change its title, presentation and time window here.",
   "文字卡片": "Text card",
   "你看不到这张卡片的口径，只能调整位置、大小或移除": "You can't see the definitions this card uses, so you can only move, resize or remove it.",
@@ -2707,5 +2705,14 @@
   "去向": "Target",
   "细分": "Breakdown",
   "下限": "Min",
-  "上限": "Max"
+  "上限": "Max",
+  "切换图种": "Chart type",
+  "放大查看": "Expand",
+  "小节标题": "Section title",
+  "分隔线": "Divider",
+  "添加组件": "Add elements",
+  "文字": "Text",
+  "拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。": "Drag a card's title bar to move it; drag its left, right or bottom edge or either bottom corner to resize it. Other cards move out of the way. Select a card to edit it on the right. A data card's metric, dimensions and filters come from the question it was pinned from. Saving creates a new version, which you can restore from version history.",
+  "支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题或一条分隔线时，作为不带边框的小节标题或分隔线显示": "Supports # headings, - lists, **bold** and --- dividers. A card with only one heading line or one divider is shown without a border, as a section title or divider.",
+  "单行": "One row"
 }

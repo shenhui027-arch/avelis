@@ -1,5 +1,9 @@
 /* 共享看板（ADR 0025）：列表货架（整行等高）与 12 栏卡片画布（react-grid-layout）。只用令牌与 kit.css 的语气类，浅色深色主题共用。 */
 
+/* 看板列表与看板页直接挂在路由下：页面自己纵向滚动（外层 .av-main 会裁切溢出）；编辑面板的吸顶也以此为滚动容器 */
+.av-dash, .av-dash-list { height: 100%; min-height: 0; overflow-y: auto; }
+.av-dash > *, .av-dash-list > * { flex-shrink: 0; }
+
 /* --- 列表 --------------------------------------------------------------------------------------- */
 .av-dash-list__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-3); align-items: stretch; }
 .av-dash-tile {
@@ -41,13 +45,37 @@
   background: var(--bg-surface); box-shadow: var(--shadow-glass);
 }
 .av-dash-card--text { background: color-mix(in srgb, var(--mod-ask-subtle) 45%, var(--bg-surface)); }
-.av-dash-card__hd { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.av-dash-card__title { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font: var(--type-body-strong); text-overflow: ellipsis; white-space: nowrap; }
-.av-dash-card__tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); }
+/* 卡片窄到放不下标题与工具时，工具换到下一行靠右，标题不被挤没 */
+.av-dash-card__hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-width: 0; }
+.av-dash-card__title { flex: 1 1 auto; min-width: min(96px, 100%); max-width: 100%; margin: 0; overflow: hidden; color: var(--text-primary); font: var(--type-body-strong); text-overflow: ellipsis; white-space: nowrap; }
+.av-dash-card__tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+/* 标题栏工具位：图表的图种切换与导出放在这里，卡片正文全部留给图 */
+.av-dash-card__slot { display: inline-flex; align-items: center; gap: var(--space-1); }
+.av-dash-card__slot:empty { display: none; }
+.av-chartpanel__tools { display: inline-flex; align-items: center; gap: var(--space-1); }
+.av-chartpanel__pick { width: 128px; }
 .av-dash-card__note { margin: 0; color: var(--text-tertiary); font: var(--type-caption); }
 .av-dash-card__bd { flex: 1; min-height: 0; overflow: auto; }
 .av-dash-card__bd .av-answer-result { box-shadow: none; }
 .av-dash-card__text { margin: 0; color: var(--text-secondary); font: var(--type-body); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 文字卡片的轻量格式 */
+.av-dash-text { display: flex; flex-direction: column; gap: var(--space-2); color: var(--text-secondary); font: var(--type-body); overflow-wrap: anywhere; }
+.av-dash-text p { margin: 0; white-space: pre-wrap; }
+.av-dash-text ul { margin: 0; padding-left: 1.25em; }
+.av-dash-text li + li { margin-top: 2px; }
+.av-dash-text strong { color: var(--text-primary); font-weight: 600; }
+.av-dash-heading { margin: 0; color: var(--text-primary); }
+.av-dash-heading--1 { font: 600 20px/28px var(--font-sans); }
+.av-dash-heading--2 { font: 600 16px/24px var(--font-sans); }
+.av-dash-heading--3 { font: var(--type-body-strong); }
+.av-dash-rule { flex: 1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line-strong); }
+/* 版面元素（只有一个标题或一条分隔线）：不画卡片框，标题左侧带模块色短条 */
+.av-dash-card--bare { justify-content: center; padding: 0 var(--space-1); border-color: transparent; background: none; box-shadow: none; }
+.av-dash-card--bare .av-dash-card__hd { min-height: 100%; }
+.av-dash-card--bare .av-dash-heading { flex: 1; min-width: 0; overflow: hidden; padding-left: var(--space-2); border-left: 3px solid var(--mod-ask);
+  text-overflow: ellipsis; white-space: nowrap; }
+.av-dash-card--bare.av-dash-card--edit { border-color: var(--line-subtle); }
+.av-dash-card--bare.is-selected { border-color: var(--mod-ask); }
 .av-dash-card__ft { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
 .av-dash-card__empty { margin: var(--space-4) 0; text-align: center; }
 .av-dash-card__lock { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-2); height: 100%; color: var(--text-tertiary); font: var(--type-body-compact); text-align: center; }
@@ -56,18 +84,59 @@
 .av-dash-card__bd .av-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .av-dash-card__bd .av-kpi { padding: 0; border: 0; background: none; }
 
-/* 网格里的图表随卡片高度伸缩，卡片里不出现第二条滚动条；单列时图表保持自身高度 */
-.av-dash-canvas .react-grid-item .av-dash-card__bd > .av-chartpanel { height: 100%; }
-.av-dash-canvas .react-grid-item .av-dash-card__bd > .av-chartpanel > .av-echart { flex: 1 1 0; min-height: 96px; height: auto !important; }
+/* 图表填满卡片：随卡片（或放大视图）的高度伸缩，卡片里不出现第二条滚动条 */
+.av-chartpanel--fill { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.av-chartpanel--fill > .av-echart--fill { flex: 1 1 0; min-height: 96px; }
+.av-dash-card__bd:has(> .av-chartpanel--fill) { display: flex; flex-direction: column; overflow: hidden; }
+.av-dash-card__bd > .av-chartpanel--fill { flex: 1; }
 
-/* 拖动时的落点与右下角把手：用模块色，浅色深色主题都看得清 */
+/* 放大查看：抽屉里给图表固定的可视高度 */
+.av-dash-expand { display: flex; flex-direction: column; gap: var(--space-3); }
+.av-dash-expand__body { display: flex; flex-direction: column; height: min(70vh, 680px); min-height: 320px; }
+.av-dash-expand__body > .av-chartpanel--fill { flex: 1; }
+
+/* 拖动时的落点：用模块色，浅色深色主题都看得清 */
 .av-dash-canvas .react-grid-item.react-grid-placeholder {
   border: 1px dashed var(--mod-ask); border-radius: var(--radius-lg); background: var(--mod-ask-subtle); opacity: 1;
 }
-.av-dash-canvas .react-grid-item > .react-resizable-handle { z-index: 1; }
-.av-dash-canvas .react-grid-item > .react-resizable-handle::after { right: 5px; bottom: 5px; width: 7px; height: 7px; border-color: var(--text-tertiary); }
-.av-dash-canvas.is-editing .react-grid-item > .react-resizable-handle { opacity: 1; }
-.av-dash-canvas.is-editing .react-grid-item > .react-resizable-handle:hover::after { border-color: var(--mod-ask); }
+/* 编辑时的 12 栏参考线（栏宽与间距由页面按容器宽度算好写进变量） */
+.av-dash-canvas.is-editing .react-grid-layout {
+  border-radius: var(--radius-lg);
+  background-image: repeating-linear-gradient(to right,
+    color-mix(in srgb, var(--mod-ask) 7%, transparent) 0 var(--dash-col, 0px),
+    transparent var(--dash-col, 0px) calc(var(--dash-col, 0px) + var(--dash-gap, 0px)));
+}
+
+/* 改大小把手：左、右、下三条边是整条热区（悬停卡片时显示中间的短条），下方两角是角标 */
+.av-dash-canvas .react-grid-item > .react-resizable-handle { z-index: 2; opacity: 0; transition: opacity var(--dur-fast) var(--ease-out); }
+.av-dash-canvas.is-editing .react-grid-item:hover > .react-resizable-handle,
+.av-dash-canvas.is-editing .react-grid-item.resizing > .react-resizable-handle { opacity: 1; }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-se,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-sw { z-index: 3; width: 18px; height: 18px; }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-se::after,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-sw::after {
+  right: 5px; bottom: 5px; width: 7px; height: 7px; border-right: 2px solid var(--text-tertiary); border-bottom: 2px solid var(--text-tertiary);
+}
+.av-dash-canvas .react-grid-item > .react-resizable-handle-se:hover::after,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-sw:hover::after { border-color: var(--mod-ask); }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-e,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-w { top: var(--space-5); bottom: var(--space-5); width: 12px; height: auto; margin-top: 0; transform: none; }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-e { right: -6px; }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-w { left: -6px; }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-s { right: var(--space-5); bottom: -6px; left: var(--space-5); width: auto; height: 12px; margin-left: 0; transform: none; }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-e::after,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-w::after,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-s::after {
+  top: 50%; right: auto; bottom: auto; left: 50%; width: 4px; height: 28px; border: 0; border-radius: 999px;
+  background: var(--line-strong); transform: translate(-50%, -50%);
+}
+.av-dash-canvas .react-grid-item > .react-resizable-handle-s::after { width: 28px; height: 4px; }
+.av-dash-canvas .react-grid-item > .react-resizable-handle-e:hover::after,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-w:hover::after,
+.av-dash-canvas .react-grid-item > .react-resizable-handle-s:hover::after,
+.av-dash-canvas .react-grid-item.resizing > .react-resizable-handle::after { background: var(--mod-ask); }
+.av-dash-canvas .react-grid-item.resizing > .react-resizable-handle-se::after,
+.av-dash-canvas .react-grid-item.resizing > .react-resizable-handle-sw::after { background: none; }
 
 /* 编辑：虚线边框表示可摆放；标题栏是拖动把手；选中卡片用模块色描边 */
 .av-dash-card--edit { border-style: dashed; cursor: pointer; }
@@ -76,11 +145,17 @@
 .av-dash-card.is-selected { border-style: solid; border-color: var(--mod-ask); box-shadow: 0 0 0 3px var(--mod-ask-subtle); }
 .av-dash-card__grip { color: var(--text-tertiary); font: var(--type-caption); letter-spacing: -2px; }
 
-/* 单列（容器窄于 720px）：按位置顺序堆叠，高度随内容 */
+/* 单列（容器窄于 720px）：按位置顺序堆叠；数据卡片给定高度（图表按卡片高度伸缩），文字卡片随内容 */
 .av-dash-stack { display: flex; flex-direction: column; gap: var(--space-3); }
 .av-dash-stack__item { display: flex; flex-direction: column; }
-.av-dash-stack .av-dash-card { flex: 1; height: auto; }
-.av-dash-stack .av-dash-card__bd { overflow: visible; }
+.av-dash-stack .av-dash-card { flex: 1; }
+.av-dash-stack .av-dash-card--text { height: auto; }
+.av-dash-stack .av-dash-card--bare { min-height: 36px; }
+
+/* 编辑时的添加组件条 */
+.av-dash-add { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: 2px; border: 1px solid var(--line-subtle);
+  border-radius: 999px; background: var(--bg-surface); }
+.av-dash-add__label { display: inline-flex; align-items: center; gap: 4px; padding: 0 var(--space-2); color: var(--text-tertiary); font: var(--type-caption); }
 
 /* 编辑布局：画布 + 右侧卡片设置面板；较窄时面板移到画布上方 */
 .av-dash-edit { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); align-items: start; }

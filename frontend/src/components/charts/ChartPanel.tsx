@@ -1,5 +1,6 @@
 // 结果的图：后端给出默认图与可切换的候选（同一份数据），这里只负责切换、渲染与导出。KPI 用 HTML，其余懒加载 ECharts。
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import { useNumberStyle } from "../../api/hooks";
 import { Select } from "../controls";
@@ -23,8 +24,14 @@ export const KIND_LABEL: Record<ChartKind, string> = {
 /** 分段按钮里直接列出的候选数；其余放进“更多图表”下拉，窄卡片里也不换成多行。 */
 const INLINE_KINDS = 3;
 
-/** 图与表切换：view 为 "table" 时只显示 children（表格）。 */
-export function ChartPanel({ charts, title, children }: { charts: ChartSpec[]; title: string; children?: ReactNode }) {
+/**
+ * 图与表切换：view 为 "table" 时只显示 children（表格）。
+ * fill：图随容器高度伸缩（看板卡片、放大查看）。toolbar：不传时切换条在图上方；传入元素时把图种切换与导出收进
+ * 这个工具位（看板卡片标题栏），图区只留图本身；传 null 时不显示工具（编辑画布、工具位尚未挂载）。
+ */
+export function ChartPanel({ charts, title, children, fill = false, toolbar }: {
+  charts: ChartSpec[]; title: string; children?: ReactNode; fill?: boolean; toolbar?: HTMLElement | null;
+}) {
   const style = useNumberStyle();
   const [index, setIndex] = useState(0);
   const [view, setView] = useState<"chart" | "table">("chart");
@@ -44,9 +51,25 @@ export function ChartPanel({ charts, title, children }: { charts: ChartSpec[]; t
     const a = document.createElement("a");
     a.href = url; a.download = `${title || "chart"}.png`; a.click();
   };
+  const inline = toolbar === undefined;
+  const pngButton = view === "chart" && spec.kind !== "kpi" ? (!inline
+    ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" onClick={() => void download()}
+      title={t("下载图片")} aria-label={t("下载图片")}><Icon name="download" small /></button>
+    : <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => void download()} title={t("下载图片")}>
+      <Icon name="download" small />PNG</button>) : null;
+  // 外部工具位：一个下拉列出全部图种与表格，旁边是导出；卡片里不再占一行
+  const compactBar = toolbar ? createPortal(<span className="av-chartpanel__tools" onClick={(e) => e.stopPropagation()}>
+    <Select className="av-chartpanel__pick" label={t("切换图种")} value={view === "table" ? "table" : String(index)}
+      onChange={(v) => { if (v === "table") setView("table"); else pick(Number(v)); }}>
+      {charts.map((c, i) => <option key={c.kind} value={String(i)}>{KIND_LABEL[c.kind]}</option>)}
+      <option value="table">{t("表格")}</option>
+    </Select>
+    {pngButton}
+  </span>, toolbar) : null;
   return (
-    <section className="av-chartpanel" aria-label={t("图表")}>
-      <div className="av-chartpanel__bar" onClick={(e) => e.stopPropagation()}>
+    <section className={`av-chartpanel${fill ? " av-chartpanel--fill" : ""}`} aria-label={t("图表")}>
+      {compactBar}
+      {inline ? <div className="av-chartpanel__bar" onClick={(e) => e.stopPropagation()}>
         <div className="av-chartpanel__kinds">
           <div className="av-seg" role="group" aria-label={t("视图")}>
             {charts.slice(0, INLINE_KINDS).map((c, i) => <button key={c.kind} type="button" aria-pressed={view === "chart" && i === index}
@@ -59,14 +82,13 @@ export function ChartPanel({ charts, title, children }: { charts: ChartSpec[]; t
             {more.map((c, j) => <option key={c.kind} value={String(INLINE_KINDS + j)}>{KIND_LABEL[c.kind]}</option>)}
           </Select> : null}
         </div>
-        {view === "chart" && spec.kind !== "kpi" ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => void download()} title={t("下载图片")}>
-          <Icon name="download" small />PNG</button> : null}
-      </div>
-      {view === "chart" && spec.title && spec.kind !== "kpi" ? <h3 className="av-chartpanel__title">{spec.title}</h3> : null}
+        {pngButton}
+      </div> : null}
+      {view === "chart" && spec.title && spec.kind !== "kpi" && inline ? <h3 className="av-chartpanel__title">{spec.title}</h3> : null}
       {view === "table" ? table : spec.kind === "kpi" ? <KpiCards kpis={spec.kpis} /> : <>
         <ErrorBoundary compact label={t("图表渲染失败")}>
           <Suspense fallback={<div className="av-chartpanel__loading" />}>
-            <EChart ref={canvas} spec={spec} style={style} label={title} />
+            <EChart ref={canvas} spec={spec} style={style} label={title} fill={fill} />
           </Suspense>
         </ErrorBoundary>
         <ChartNote spec={spec} fullTable={children != null} />
