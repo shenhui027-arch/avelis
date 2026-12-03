@@ -1375,6 +1375,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
 
     from reportlab.graphics.shapes import Circle, Drawing, Line, Polygon, Rect, String
     from reportlab.lib.colors import HexColor
+    from reportlab.pdfbase.pdfmetrics import stringWidth
 
     kind, series = spec["kind"], spec["series"]
     title = title if title is not None else spec.get("title")
@@ -1385,6 +1386,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             for item, shares in zip(series, spec["shares"], strict=True)
         ]
     ranked_rows = []
+    has_tree_children = False
     if kind == "funnel":
         unit = series[0]["unit"]
         for category, value, rate in zip(spec["categories"], series[0]["values"], spec["conversion"], strict=True):
@@ -1393,9 +1395,15 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                 label += f"  ·  {gettext('相对上一项')} {_formatted(rate, {'kind': 'share'})}"
             ranked_rows.append((category_label(category), value, label))
     elif kind == "treemap":
-        ranked_rows = [
-            (node["name"], node["value"], _formatted(node["value"], series[0]["unit"])) for node in spec["tree"]
-        ]
+        unit = series[0]["unit"]
+        for node in spec["tree"]:
+            if children := node.get("children"):
+                has_tree_children = True
+                for child in children:
+                    name = f"{node['name']} · {child['name']}"
+                    ranked_rows.append((name, child["value"], _formatted(child["value"], unit)))
+            else:
+                ranked_rows.append((node["name"], node["value"], _formatted(node["value"], unit)))
     elif kind == "sankey":
         ranked_rows = [
             (f"{link['source']} → {link['target']}", link["value"], _formatted(link["value"], series[0]["unit"]))
@@ -1433,7 +1441,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         elif kind == "gauge":
             height = 45 + header
         elif ranked_rows:
-            # 大量根节点分两栏排版；所有已物化条目都保留，单张图能装进 PDF 一页。
+            # 条目较多时分栏排版，保证单张图能装进 PDF 一页。
             columns = math.ceil(len(ranked_rows) / 32)
             rows_per_column = math.ceil(len(ranked_rows) / columns)
             height = max(55, rows_per_column * 16 + 22) + header
@@ -1445,10 +1453,13 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             height = math.ceil(len(indicators) / columns) * group_height + 12 + header
         drawing = Drawing(width, height)
 
-    def text(x, y, value, *, color=GRAY, size=7, anchor="start", limit=None):
+    def text(x, y, value, *, color=GRAY, size=7, anchor="start", limit=None, shrink=False):
         value = str(value)
         if limit:
-            value = _ellipsis(value, font, size, limit)
+            if shrink:
+                size *= min(1, limit / max(1, stringWidth(value, font, size)))
+            else:
+                value = _ellipsis(value, font, size, limit)
         drawing.add(String(x, y, value, fontName=font, fontSize=size, fillColor=HexColor(color), textAnchor=anchor))
 
     if title:
@@ -1482,20 +1493,26 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             y -= 22
         return drawing
     if ranked_rows:
-        from reportlab.pdfbase.pdfmetrics import stringWidth
-
         column_width = width / columns
         # 所有栏共用同一尺度；合并的“其他”有时大于第一个成员。
         peak = max(row[1] for row in ranked_rows) or 1
         value_width = min(column_width * 0.46, max(stringWidth(label, font, 7) for _, _, label in ranked_rows))
-        label_width = column_width * (0.44 if kind == "sankey" else 0.30)
+        label_width = column_width * (0.44 if kind == "sankey" or has_tree_children else 0.30)
         bar_width = column_width - label_width - value_width - 20
         for column in range(columns):
             group = ranked_rows[column * rows_per_column : (column + 1) * rows_per_column]
             x = column * column_width
             for row, (name, value, label) in enumerate(group):
                 y = height - header - 15 - 16 * row
-                text(x, y, name, size=8, limit=label_width - 6, color=category_color(name, GRAY))
+                text(
+                    x,
+                    y,
+                    name,
+                    size=8,
+                    limit=label_width - 6,
+                    shrink=has_tree_children,
+                    color=category_color(name, GRAY),
+                )
                 drawing.add(
                     Rect(
                         x + label_width,
@@ -1506,7 +1523,14 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                         strokeColor=None,
                     )
                 )
-                text(x + label_width + bar_width + 4, y, label, limit=value_width + 2, color=category_color(name, DARK))
+                text(
+                    x + label_width + bar_width + 4,
+                    y,
+                    label,
+                    limit=value_width + 2,
+                    shrink=has_tree_children,
+                    color=category_color(name, DARK),
+                )
         return drawing
     if kind == "radar":
         # 每个指标使用后端给定的上限及单位，各条仍标原值，不把不同量纲放到同一数轴。
