@@ -570,3 +570,16 @@ def test_export_service_secrets_keeps_literal_plus_in_url_passwords(monkeypatch,
     config.main(["export-service-secrets", str(tmp_path)])
     assert (tmp_path / "postgres_password").read_text(encoding="utf-8") == "a+b+c"
     assert (tmp_path / "redis_password").read_text(encoding="utf-8") == "c+d"
+
+
+def test_hive_describe_concurrency_from_toml_and_environment(monkeypatch, tmp_path):
+    key = "AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY"
+    assert settings().collect_hive_describe_concurrency == 4
+    write_toml(monkeypatch, tmp_path, "[collect]\nhive_describe_concurrency = 1\n")
+    assert config.build_settings().collect_hive_describe_concurrency == 1
+    monkeypatch.setenv(key, "16")
+    assert config.build_settings().collect_hive_describe_concurrency == 16
+    for invalid in ("0", "17", "1.5"):
+        monkeypatch.setenv(key, invalid)
+        with pytest.raises(ValueError, match=key):
+            config.build_settings()

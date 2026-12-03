@@ -89,6 +89,7 @@ class Settings:
     answer_cache_seconds: int = 300
     dashboard_min_refresh_minutes: int = 10
     collect_interval_minutes: int = 15
+    collect_hive_describe_concurrency: int = 4
     unassigned_asset_policy: str = "deny"
     ask_live_check: bool = True
     require_column_comments: bool = False
@@ -322,6 +323,9 @@ def _build_settings(env: dict[str, str]) -> Settings:
         query_mem_limit_bytes=_positive_int(env, "AVELIS_QUERY_MEM_LIMIT_BYTES", Settings.query_mem_limit_bytes),
         query_max_rows=_positive_int(env, "AVELIS_QUERY_MAX_ROWS", Settings.query_max_rows),
         answer_cache_seconds=_positive_int(env, "AVELIS_ANSWER_CACHE_SECONDS", Settings.answer_cache_seconds),
+        collect_hive_describe_concurrency=_bounded_int(
+            env, "AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY", Settings.collect_hive_describe_concurrency, 16
+        ),
         collect_interval_minutes=_bounded_int(
             env, "AVELIS_COLLECT_INTERVAL_MINUTES", Settings.collect_interval_minutes, 1440
         ),
@@ -530,6 +534,7 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
         "AVELIS_PORT": 65535,
         "AVELIS_DB_PORT": 65535,
         "AVELIS_COLLECT_INTERVAL_MINUTES": 1440,
+        "AVELIS_COLLECT_HIVE_DESCRIBE_CONCURRENCY": 16,
         "AVELIS_WEBHOOK_CONCURRENCY": 64,
     }
     for spec in CONFIG_KEYS.values():

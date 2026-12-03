@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -47,6 +48,7 @@ from impala.dbapi import connect
 from impala.error import Error as ImpylaError
 from sqlglot import exp
 
+from avelis.config import get_settings
 from avelis.connectors.base import (
     ObservedAsset,
     ObservedColumn,
@@ -327,22 +329,42 @@ class HiveConnector:
                     f"配置的库 {'、'.join(missing)} 在 SHOW DATABASES 中不可见"
                     "（不存在或采集账号无权限），本次采集不更新目录"
                 )
-            for db in databases:
-                for name in self._table_names(cur, db):
-                    # 读不到某张表的结构时整次采集失败：跳过会被当成“已删除”，产生错误的变更
-                    described = self._describe(self._rows(cur, f"DESCRIBE FORMATTED {_quote(db)}.{_quote(name)}"))
-                    kind = KINDS.get(described.table_type)
-                    definition = self._definition(cur, db, name, kind, described)
-                    if kind in ("view", "materialized_view") and definition is None:
-                        warnings.append(f"视图 {db}.{name} 未读到定义")
-                    if kind is None:
-                        warnings.append(f"{db}.{name} 的类型 {described.table_type or '未知'} 按普通表采集")
-                    assets.append(self._observed(db, name, described, definition))
+            tables = [(db, name) for db in databases for name in self._table_names(cur, db)]
         except ImpylaError as exc:
             raise RuntimeError(_first_line(exc)) from exc
         finally:
             conn.close()
+        if tables:
+            workers = min(get_settings().collect_hive_describe_concurrency, len(tables))
+            # 连续分段。map 按提交顺序交付，表、告警及首先上报的错误都沿用原库表顺序。
+            batches = (tables[i * len(tables) // workers : (i + 1) * len(tables) // workers] for i in range(workers))
+            try:
+                with ThreadPoolExecutor(max_workers=workers) as pool:
+                    for batch in pool.map(self._describe_batch, batches):
+                        for asset, warning in batch:
+                            assets.append(asset)
+                            if warning:
+                                warnings.append(warning)
+            except ImpylaError as exc:
+                raise RuntimeError(_first_line(exc)) from exc
         return Snapshot(server_identity=identity, assets=assets, warnings=warnings)
+
+    def _describe_batch(self, tables: list[tuple[str, str]]) -> list[tuple[ObservedAsset, str | None]]:
+        results = []
+        with closing(self._connect(timeout=120)) as conn:
+            cur = self._cursor(conn)
+            for db, name in tables:
+                rows = self._rows(cur, f"DESCRIBE FORMATTED {_quote(db)}.{_quote(name)}")
+                described = self._describe(rows)
+                kind = KINDS.get(described.table_type)
+                definition = self._definition(cur, db, name, kind, described)
+                warning = None
+                if kind in ("view", "materialized_view") and definition is None:
+                    warning = f"视图 {db}.{name} 未读到定义"
+                if kind is None:
+                    warning = f"{db}.{name} 的类型 {described.table_type or '未知'} 按普通表采集"
+                results.append((self._observed(db, name, described, definition), warning))
+        return results
 
     # --- 问数执行与执行前核对 -------------------------------------------------------
 
