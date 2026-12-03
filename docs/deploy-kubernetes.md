@@ -80,7 +80,7 @@ app 的存活探针访问 `/api/health`。就绪探针另行检查数据库、Re
 | `skills.s3.endpoint`、`skills.s3.region` | 空 | 端点留空时使用 AWS 默认端点；区域可空 |
 | `app.replicas`、`worker.replicas` | 均为 2 | 各自超过一个副本时创建 `minAvailable: 1` 的 PDB |
 | `app.shutdownGraceSeconds` | 20 | Uvicorn 关停宽限期，0–300 秒。Pod 在此基础上多留 10 秒 |
-| `worker.slots`、`worker.terminationGracePeriodSeconds` | 1、60 | 前者注入 `AVELIS_WORKER_SLOTS`，后者是 Pod 停止宽限期 |
+| `worker.slots`、`worker.terminationGracePeriodSeconds` | 2、60 | 前者注入 `AVELIS_WORKER_SLOTS`，后者是 Pod 停止宽限期 |
 | `app.resources`、`worker.resources` | 各请求 250m CPU、512Mi 内存，上限 2 CPU、2Gi 内存 | 分别配置容器资源 |
 | `service.port`、`ingress.enabled` | 80、false | 启用 Ingress 时填写 `ingress.host`，可配置 `className` 和 `tls` |
 | `serviceAccount.create`、`name`、`annotations` | false、空、空 | 引用预建账号时三个进程共用。选择由 Chart 创建账号时 app 与 worker 使用该账号，前置迁移 Job 使用命名空间的默认账号 |

@@ -36,7 +36,7 @@ app:
 
 worker:
   replicas: 2
-  slots: 1
+  slots: 2
   terminationGracePeriodSeconds: 60
   resources:
     requests: {cpu: 250m, memory: 512Mi}
