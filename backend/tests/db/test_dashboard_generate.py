@@ -115,15 +115,15 @@ def test_generate_mixed_sources_in_one_private_version(factory, monkeypatch):
         assert session.scalar(select(DashboardShare.id).where(DashboardShare.dashboard_id == dashboard.id)) is None
         [v1] = session.scalars(select(DashboardVersion).where(DashboardVersion.dashboard_id == dashboard.id))
         assert v1.version == 1
-        assert len({card["id"] for card in v1.cards}) == 4
+        assert len({card["id"] for card in v1.cards}) == 3
+        # 小节标题与说明合成一张占一行的标题卡；关键数字排在本节最前，同一行等高、补满 12 栏
         assert [(c["x"], c["y"], c["width"], c["height"]) for c in v1.cards] == [
             (0, 0, 12, 1),
-            (0, 1, 12, 2),
-            (0, 3, 8, 8),
-            (8, 3, 3, 4),
+            (0, 1, 3, 8),
+            (3, 1, 9, 8),
         ]
-        heading, note, governed, explored = v1.cards
-        assert (heading["text"], note["text"]) == ("## Group A", "See both views")
+        heading, explored, governed = v1.cards
+        assert heading["text"] == "## Group A\n\nSee both views"
         assert governed["source"] == {"type": "dataset", "run_id": run.id, "dataset_seq": 1}
         assert governed["pinned_versions"] == {code: version.id} and governed["preference"] == {"kind": "area"}
         assert explored["source"] == {"type": "explore", "run_id": run.id, "dataset_seq": 2}
@@ -132,4 +132,4 @@ def test_generate_mixed_sources_in_one_private_version(factory, monkeypatch):
         assert skipped == [{"dataset": "D3", "title": "Invalid", "reason": "只能固定保存了查询意图的受治理数据集"}]
         [event] = session.scalars(select(AuditEvent).where(AuditEvent.object_id == dashboard.id))
         assert event.action == "dashboard.create"
-        assert event.detail["origin_run_id"] == run.id and event.detail["card_count"] == 4
+        assert event.detail["origin_run_id"] == run.id and event.detail["card_count"] == 3

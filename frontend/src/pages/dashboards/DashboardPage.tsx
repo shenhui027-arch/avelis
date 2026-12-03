@@ -117,13 +117,13 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
       <div className="av-dash__hd-main">
         <div className="av-pagehd__title">
           <h1>{d.title}</h1>
+          {d.description ? <Hint text={d.description} /> : null}
           <span className="av-tag">{ROLE_LABEL[d.role]}</span>
           <span className="av-tag av-mono" title={t("看板内容版本")}>v{d.current_version}</span>
           {d.shared ? <Pill tone="info"><Icon name="share" small />{t("已分享")}</Pill> : null}
           {origin ? <Link to={`/analysis/runs/${origin}`} className="av-dash__origin" title={t("由一次分析生成，点开查看生成过程与依据")}>
             <Pill tone="info"><Icon name="sparkle" small />{t("AI 生成")}</Pill></Link> : null}
         </div>
-        {d.description ? <p className="av-dash__desc">{d.description}</p> : null}
         <p className="av-caption av-dash__status">
           {waiting !== undefined ? <><Dot tone="info" />{t("正在刷新…")}</>
             : state ? <><Dot tone={STATE_TONE[state]} />{REFRESH_LABEL[state]}
@@ -248,12 +248,15 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
     selected && "is-selected"].filter(Boolean).join(" ");
   const settings = editing ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("卡片设置")}
     aria-label={t("卡片设置")} aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect?.(); }}><Icon name="edit" small /></button> : null;
-  // 只有一个标题或一条分隔线的文字卡片是版面元素：不画卡片框，内容本身就是标题栏（编辑时可拖动）
+  // 版面元素（标题、带说明的小节标题、分隔线）：不画卡片框，内容本身就是标题栏（编辑时可拖动）
   if (bare) return (
     <section className={cls} aria-label={card.title} onClick={onSelect}>
       <header className="av-dash-card__hd">
         {editing ? <span className="av-dash-card__grip" aria-hidden>⋮⋮</span> : null}
-        {bare.type === "divider" ? <hr className="av-dash-rule" /> : <TextHeading block={bare} />}
+        {bare.type === "divider" ? <hr className="av-dash-rule" />
+          : bare.type === "section" ? <div className="av-dash-section"><TextHeading block={bare.heading} />
+            <Hint text={bare.note.map((part) => part.text).join("")} /></div>
+          : <TextHeading block={bare} />}
         {settings ? <span className="av-dash-card__tools">{settings}</span> : null}
       </header>
     </section>
@@ -262,7 +265,8 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
     <section className={cls} aria-label={card.title} onClick={onSelect}>
       <header className="av-dash-card__hd">
         {editing ? <span className="av-dash-card__grip" aria-hidden>⋮⋮</span> : null}
-        <h2 className="av-dash-card__title" title={card.title}>{card.title}</h2>
+        <span className="av-dash-card__name"><h2 className="av-dash-card__title" title={card.title}>{card.title}</h2>
+          {card.note ? <Hint text={card.note} /> : null}</span>
         <span className="av-dash-card__tools">
           {!editing && !isText ? <span ref={setSlot} className="av-dash-card__slot" /> : null}
           {out?.version_changed ? <Pill tone="warn" title={versionNote(out)}>{t("口径已更新")}</Pill> : null}
@@ -277,7 +281,6 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
           </>}
         </span>
       </header>
-      {card.note ? <p className="av-dash-card__note">{card.note}</p> : null}
       <div className="av-dash-card__bd">
         {isText ? card.text ? <TextBody text={card.text} /> : <p className="av-dash-card__text">{editing ? t("在卡片设置里填写文字内容") : ""}</p>
           : forbidden || out?.status === "forbidden" ? <div className="av-dash-card__lock">
@@ -502,7 +505,7 @@ function CardSettings({ d, card, onChange, onRemove }: {
       {forbidden ? <p className="av-caption">{t("你看不到这张卡片的口径，只能调整位置、大小或移除")}</p> : <>
         <label className="av-field"><span className="av-label">{t("卡片标题")}</span>
           <input className="av-input" value={card.title} maxLength={200} onChange={(e) => onChange({ title: e.target.value })} /></label>
-        {card.kind === "text" ? <label className="av-field"><span className="av-label">{t("文字内容")} <Hint text={t("支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题或一条分隔线时，作为不带边框的小节标题或分隔线显示")} /></span>
+        {card.kind === "text" ? <label className="av-field"><span className="av-label">{t("文字内容")} <Hint text={t("支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题（可在下面跟一段说明）或一条分隔线时，作为不带边框的小节标题或分隔线显示")} /></span>
           <textarea className="av-textarea" rows={6} maxLength={4000} value={card.text ?? ""}
             placeholder={t("写给读者的说明，例如这张看板怎么看")} onChange={(e) => onChange({ text: e.target.value })} /></label> : <>
           <div className="av-field"><span className="av-label">{t("呈现为")}</span>

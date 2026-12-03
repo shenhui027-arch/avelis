@@ -31,7 +31,15 @@ assert.deepEqual(textBlocks("# 标题\r\n正文").map((b) => b.type), ["heading"
 // 版面元素
 assert.equal(bareBlock("## 小节标题")?.type, "heading");
 assert.equal(bareBlock("---")?.type, "divider");
-assert.equal(bareBlock("## 标题\n正文"), null);
+const section = bareBlock("## 标题\n\n说明 **重点**");
+assert.equal(section?.type, "section");
+assert.deepEqual(section.heading.content, [{ text: "标题", strong: false }]);
+assert.deepEqual(section.note, [{ text: "说明 ", strong: false }, { text: "重点", strong: true }]);
+assert.equal(bareBlock("## 标题\n正文")?.type, "section");
+assert.equal(bareBlock("### 小标题\n正文"), null);
+assert.equal(bareBlock("## 标题\n\n正文\n\n- 列表"), null);
+assert.equal(bareBlock("## 标题\n\n第一段\n\n第二段"), null);
+assert.equal(bareBlock("正文"), null);
 assert.equal(bareBlock(""), null);
 
 console.log("textBlocks: ok");

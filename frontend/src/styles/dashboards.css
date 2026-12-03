@@ -32,7 +32,6 @@
 .av-dash__hd .av-pagehd__title h1 { margin: 0; color: var(--text-primary); font: var(--type-title-lg); }
 .av-dash__origin { display: inline-flex; text-decoration: none; }
 .av-dash__origin:hover .av-pill { filter: brightness(0.96); }
-.av-dash__desc { margin: 0; max-width: 80ch; color: var(--text-secondary); font: var(--type-body); white-space: pre-wrap; }
 .av-dash__status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; }
 .av-dash__status .av-dot { margin-right: 2px; }
 .av-dash__actions { flex-wrap: wrap; justify-content: flex-end; }
@@ -49,7 +48,9 @@
 .av-dash-card--text { background: color-mix(in srgb, var(--mod-ask-subtle) 45%, var(--bg-surface)); }
 /* 卡片窄到放不下标题与工具时，工具换到下一行靠右，标题不被挤没 */
 .av-dash-card__hd { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); min-width: 0; }
-.av-dash-card__title { flex: 1 1 auto; min-width: min(96px, 100%); max-width: 100%; margin: 0; overflow: hidden; color: var(--text-primary); font: var(--type-body-strong); text-overflow: ellipsis; white-space: nowrap; }
+/* 标题与说明提示挨在一起；说明不占正文，悬停图标查看 */
+.av-dash-card__name { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-1); min-width: min(96px, 100%); max-width: 100%; }
+.av-dash-card__title { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font: var(--type-body-strong); text-overflow: ellipsis; white-space: nowrap; }
 .av-dash-card__tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
 /* 标题栏工具位：图表的图种切换与导出放在这里，卡片正文全部留给图 */
 .av-dash-card__slot { display: inline-flex; align-items: center; gap: var(--space-1); }
@@ -76,6 +77,10 @@
 .av-dash-card--bare .av-dash-card__hd { min-height: 100%; }
 .av-dash-card--bare .av-dash-heading { flex: 1; min-width: 0; overflow: hidden; padding-left: var(--space-2); border-left: 3px solid var(--mod-ask);
   text-overflow: ellipsis; white-space: nowrap; }
+/* 带说明的小节标题：只显示标题，说明收进标题旁的提示图标 */
+.av-dash-section { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-1); padding-left: var(--space-2);
+  border-left: 3px solid var(--mod-ask); }
+.av-dash-card--bare .av-dash-section .av-dash-heading { flex: 0 1 auto; padding-left: 0; border-left: 0; }
 .av-dash-card--bare.av-dash-card--edit { border-color: var(--line-subtle); }
 .av-dash-card--bare.is-selected { border-color: var(--mod-ask); }
 .av-dash-card__ft { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }

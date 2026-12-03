@@ -2711,7 +2711,7 @@
   "添加组件": "Add elements",
   "文字": "Text",
   "拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。": "Drag a card's title bar to move it; drag its left, right or bottom edge or either bottom corner to resize it. Other cards move out of the way. Select a card to edit it on the right. A data card's metric, dimensions and filters come from the question it was pinned from. Saving creates a new version, which you can restore from version history.",
-  "支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题或一条分隔线时，作为不带边框的小节标题或分隔线显示": "Supports # headings, - lists, **bold** and --- dividers. A card with only one heading line or one divider is shown without a border, as a section title or divider.",
+  "支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题（可在下面跟一段说明）或一条分隔线时，作为不带边框的小节标题或分隔线显示": "Supports # headings, - lists, **bold** and --- dividers. A card with only one heading line (optionally followed by one paragraph of notes) or one divider is shown without a border, as a section title or divider.",
   "单行": "One row",
   "生成看板": "Dashboard generation",
   "只在有人点“立即刷新”时刷新。": "Refreshes only when someone clicks \"Refresh now\".",
