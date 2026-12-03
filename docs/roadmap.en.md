@@ -38,8 +38,8 @@ The five phases follow the strict sequence `M1 → M2 → M3 → M4 → M5`. **`
 | M4 | Data security compliance, observability and CI | Completed | M3 | Add TLS / CA and read-only sessions across all 8 connectors, `MultiFernet` key rotation, PII masking, RLS, audit & hash-chain UI, JSON logs, `/metrics`, Postgres + Valkey CI and `sqlglot` convergence |
 | v1.3 | Evidence discovery and cold start | Completed (v1.3.0) | M4 | Connect "find evidence → user confirms → check the report", bulk-import historical SQL into the verified query library, and run one E2 evaluation on a complex pilot warehouse |
 | v1.4 | MCP dual mode | Completed (v1.4.0) | v1.3 | Add context-mode search and governed read-only queries to the existing tools, plus whole-analysis delegation (submit, check status, answer confirmations, cancel) |
-| v1.5 | Experience governance and report delivery | Planned (next) | v1.4 | Detect duplicate and conflicting experiences for human arbitration; deliver report-ready events from scheduled analyses through generic webhooks and in-app notifications |
-| v1.6 | Shared dashboards | Planned | v1.5 | Pin analysis results as dashboard cards with layout, sharing to users or business domains, copying, version restore and scheduled refresh; readers see data under their own permissions |
+| v1.5 | Experience governance and report delivery | Completed (v1.5.0) | v1.4 | Detect duplicate and conflicting experiences for human arbitration; deliver report-ready events from scheduled analyses through generic webhooks and in-app notifications |
+| v1.6 | Shared dashboards | Planned (next) | v1.5 | Pin analysis results as dashboard cards with layout, sharing to users or business domains, copying, version restore and scheduled refresh; readers see data under their own permissions |
 | M5 | 10k-table scale and multi-replica HA | Final phase (Planned) | v1.3–v1.6 | Remove the global row lock for batch or sharded hash chains with streaming cursor purge, add incremental 10k-table collection with `pg_trgm` / GIN indexes, multi-slot workers, cross-replica SSE Pub/Sub, object storage and Helm zero-downtime ops |
 
 ## M1: Auth security baseline and commercial login redesign (Completed)
@@ -145,7 +145,7 @@ The pilot uses the TPC-DS multi-channel retail model: sales and returns fact tab
 - **Whole-analysis delegation**: an external client can submit a full analysis, check progress and results, answer confirmation questions raised during the analysis, and cancel the run. Runs reuse the existing asynchronous analysis, model selection, budget and step records and can be reviewed on the web. Permissions follow the user the token represents, and costs are charged to that user.
 - The MCP settings page can enable the two modes separately and shows the tools actually exposed.
 
-### v1.5: Experience governance and report delivery (Planned)
+### v1.5: Experience governance and report delivery (Completed, v1.5.0)
 
 - **Experience deduplication and conflict arbitration**: detect duplicate or conflicting experiences by asset, metric and scope, show the original wording, source and conditions side by side, and let a person merge, keep different scopes or reject. Merging creates a traceable new version; conflicts are never overwritten automatically before arbitration; sharing to a business domain still requires review by someone else.
 - **Weekly report delivery**: scheduled analyses emit a report-ready event when they succeed, fail or pause, delivered through generic webhooks (signed, retried, redeliverable) and in-app notifications. Messages carry only the status and a link; they contain no result rows, SQL or attachments, and opening the link checks the visitor's own permissions.
