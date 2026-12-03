@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "avelis.name" . }}
+  labels: {{- include "avelis.labels" . | nindent 4 }}
+  annotations: {{- include "avelis.prerequisite" . | nindent 4 }}
+data:
+  avelis.toml: |
+    {{- .Values.config | nindent 4 }}

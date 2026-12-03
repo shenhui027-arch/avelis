@@ -17,6 +17,7 @@ dependencies = [
     "cryptography==50.0.2",
     "sqlglot",
     "redis==8.1.0",
+    "boto3==1.44.18",
     "pyjwt==2.15.1",
     "httpx==0.28.1",
     "pwdlib[argon2]==0.3.1",

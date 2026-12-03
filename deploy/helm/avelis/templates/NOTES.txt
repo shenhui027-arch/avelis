@@ -1,0 +1,9 @@
+查看 app 与 worker 的滚动更新进度
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "avelis.name" . }}-app
+  kubectl -n {{ .Release.Namespace }} rollout status deployment/{{ include "avelis.name" . }}-worker
+
+通过本地端口访问
+  kubectl -n {{ .Release.Namespace }} port-forward service/{{ include "avelis.name" . }} 8080:{{ .Values.service.port }}
+  http://localhost:8080/api/health/ready
+
+首次登录使用 admin / 123456，请登录后修改口令。

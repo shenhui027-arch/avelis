@@ -35,7 +35,10 @@ def no_external_connections(monkeypatch):
 
 @pytest.mark.parametrize("module", [bootstrap, db, jobs, server])
 def test_startup_modules_import_without_reading_settings(monkeypatch, module):
-    from avelis import config
+    from avelis import config, lifecycle
+
+    # 导入临时模块时把其资源注册在本测试中，避免替换真实模块的回调。
+    monkeypatch.setattr(lifecycle, "_callbacks", {})
 
     def forbidden():
         pytest.fail("模块导入时不得读取 Settings")
@@ -271,6 +274,27 @@ def test_bootstrap_init_admin_reports_validation_failure_with_exit(monkeypatch):
         bootstrap.main(["init-admin"])
 
 
+def test_schema_status_caches_only_script_head_and_releases_each_connection(monkeypatch):
+    engine = MagicMock()
+    connection = engine.connect.return_value.__enter__.return_value
+    scripts = Mock()
+    scripts.from_config.return_value.get_current_head.return_value = "latest"
+    context = Mock()
+    context.configure.return_value.get_current_heads.side_effect = [(), ("old",), ("latest",)]
+    monkeypatch.setattr(bootstrap, "get_engine", lambda: engine)
+    monkeypatch.setattr(bootstrap, "ScriptDirectory", scripts)
+    monkeypatch.setattr(bootstrap, "MigrationContext", context)
+    bootstrap._schema_head.cache_clear()
+    try:
+        for current in (None, "old", "latest"):
+            assert bootstrap.schema_status() == {"current": current, "head": "latest", "ok": current == "latest"}
+        scripts.from_config.assert_called_once()
+        context.configure.assert_called_with(connection)
+        assert engine.connect.call_count == engine.connect.return_value.__exit__.call_count == 3
+    finally:
+        bootstrap._schema_head.cache_clear()
+
+
 def test_uvicorn_options_preserve_defaults(settings):
     from avelis.observability import build_uvicorn_log_config
 
@@ -278,6 +302,7 @@ def test_uvicorn_options_preserve_defaults(settings):
         "host": "127.0.0.1",
         "port": 8000,
         "workers": 1,
+        "timeout_graceful_shutdown": 20,
         "proxy_headers": False,
         "log_level": "info",
         "access_log": False,
@@ -289,13 +314,20 @@ def test_uvicorn_options_pass_configured_workers_and_disable_outer_proxy_headers
     from avelis.observability import build_uvicorn_log_config
 
     settings = dataclasses.replace(
-        settings, host="0.0.0.0", port=8080, workers=3, forwarded_allow_ips="10.0.0.1,10.0.0.2", log_level="warning"
+        settings,
+        host="0.0.0.0",
+        port=8080,
+        workers=3,
+        forwarded_allow_ips="10.0.0.1,10.0.0.2",
+        log_level="warning",
+        shutdown_grace_seconds=45,
     )
     options = server.uvicorn_options(settings)
     assert options == {
         "host": "0.0.0.0",
         "port": 8080,
         "workers": 3,
+        "timeout_graceful_shutdown": 45,
         "proxy_headers": False,
         "log_level": "warning",
         "access_log": False,
@@ -462,7 +494,7 @@ def test_server_admin_failure_logs_error_without_leaking_connection(monkeypatch,
 def test_database_pool_settings_reach_both_engine_and_session_factory(monkeypatch, settings):
     db._engine.cache_clear()
     db._session_factory.cache_clear()
-    create_engine = Mock(side_effect=[object(), object()])
+    create_engine = Mock(side_effect=[Mock(), Mock()])
     sessionmaker = Mock(side_effect=[object(), object()])
     monkeypatch.setattr(db, "create_engine", create_engine)
     monkeypatch.setattr(db, "sessionmaker", sessionmaker)

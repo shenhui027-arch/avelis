@@ -30,6 +30,7 @@ def uvicorn_options(settings: Settings) -> dict:
         "host": settings.host,
         "port": settings.port,
         "workers": settings.workers,
+        "timeout_graceful_shutdown": settings.shutdown_grace_seconds,
         "proxy_headers": False,
         "log_level": settings.log_level,
         "access_log": False,

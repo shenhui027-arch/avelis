@@ -14,7 +14,8 @@ from pathlib import Path
 from avelis.config import get_settings
 from avelis.governance.errors import Conflict, Invalid
 from avelis.i18n import Msg
-from avelis.skills.package import _MAX_SKILL_MD_BYTES, PackageResult, _path_parts, _split_skill_md
+from avelis.skills import object_store
+from avelis.skills.package import _MAX_SKILL_MD_BYTES, PackageResult, _path_parts, _split_skill_md, validate_zip
 
 log = logging.getLogger(__name__)
 
@@ -58,9 +59,63 @@ def _zip_path(name: str, version: int) -> Path:
     return _checked(root(), ".versions", *_path_parts(name), f"{version}.zip")
 
 
+def _extract(staged: Path, result: PackageResult) -> None:
+    for path, content in result._members:
+        member = staged.joinpath(*_path_parts(path))
+        if content is None:
+            member.mkdir(parents=True, exist_ok=True)
+        else:
+            member.parent.mkdir(parents=True, exist_ok=True)
+            member.write_bytes(content)
+
+
+def _cache_paths(name: str, version: int) -> tuple[Path, Path]:
+    parent = _checked(root(), ".cache", *_path_parts(name))
+    if not isinstance(version, int):
+        raise OSError("Invalid skill cache version")
+    return _checked(parent, str(version)), _checked(parent, f"{version}.zip")
+
+
+def _cached_version(name: str, version: int) -> tuple[Path, Path]:
+    directory, archive = _cache_paths(name, version)
+    if directory.is_dir() and archive.is_file():
+        return directory, archive
+
+    data = object_store.download(name, version)
+    result = validate_zip(data)
+    if not result.ok or result.name != name:
+        raise OSError("Invalid stored skill package")
+    directory.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".tmp-", dir=directory.parent) as work:
+        staged = Path(work) / "files"
+        staged.mkdir()
+        _extract(staged, result)
+        staged_zip = Path(work) / "archive.zip"
+        staged_zip.write_bytes(data)
+        # 两个路径都只暴露完整内容。归档先就位，版本目录改名成功即表示缓存可用。
+        if not archive.is_file():
+            try:
+                staged_zip.replace(archive)
+            except PermissionError:
+                # Windows 上另一个读者可能已打开先就位的同版本归档。
+                if not archive.is_file():
+                    raise
+        try:
+            staged.rename(directory)
+        except OSError:
+            # Windows 与 POSIX 对已存在的非空目录返回的错误不同，核对实际就位的两个路径。
+            directory, archive = _cache_paths(name, version)
+            if not directory.is_dir() or not archive.is_file():
+                raise
+    return _cache_paths(name, version)
+
+
 @_storage_errors
 def zip_path(name: str, version: int) -> Path:
-    archive = _zip_path(name, version)
+    if get_settings().skills_storage == "s3":
+        _, archive = _cached_version(name, version)
+    else:
+        archive = _zip_path(name, version)
     if not archive.is_file():
         raise FileNotFoundError(errno.ENOENT, "Skill archive missing", archive)
     with archive.open("rb"):
@@ -69,6 +124,11 @@ def zip_path(name: str, version: int) -> Path:
 
 @_storage_errors
 def write_version(name: str, version: int, data: bytes, result: PackageResult, *, replace_orphan: bool = False) -> None:
+    if get_settings().skills_storage == "s3":
+        if replace_orphan:
+            discard_version(name, version)
+        object_store.write_version(name, version, data)
+        return
     target = _version_dir(name, version)
     archive = _zip_path(name, version)
     if target.exists() or archive.exists():
@@ -79,14 +139,7 @@ def write_version(name: str, version: int, data: bytes, result: PackageResult, *
     staged = Path(tempfile.mkdtemp(prefix=".tmp-", dir=target.parent))
     reserved = False
     try:
-        for path, content in result._members:
-            member = staged.joinpath(*_path_parts(path))
-            if content is None:
-                member.mkdir(parents=True, exist_ok=True)
-            else:
-                member.parent.mkdir(parents=True, exist_ok=True)
-                member.write_bytes(content)
-
+        _extract(staged, result)
         # 独占创建归档，为同版本的目录改名保留唯一写入权。
         with archive.open("xb") as stream:
             reserved = True
@@ -107,14 +160,19 @@ def write_version(name: str, version: int, data: bytes, result: PackageResult, *
 
 @_storage_errors
 def discard_version(name: str, version: int) -> None:
-    directory = _version_dir(name, version)
+    if get_settings().skills_storage == "s3":
+        directory, archive = _cache_paths(name, version)
+        object_store.delete(name, version)
+    else:
+        directory, archive = _version_dir(name, version), None
     try:
         if directory.is_dir():
             shutil.rmtree(directory)
         else:
             directory.unlink(missing_ok=True)
     finally:
-        _zip_path(name, version).unlink(missing_ok=True)
+        # local 沿用原来的清理顺序，在删除归档的当下检查路径。
+        (archive if archive is not None else _zip_path(name, version)).unlink(missing_ok=True)
 
 
 def _publication_paths(name: str) -> tuple[Path, Path]:
@@ -126,6 +184,9 @@ def _publication_paths(name: str) -> tuple[Path, Path]:
 
 @_storage_errors
 def publish(name: str, version: int) -> None:
+    if get_settings().skills_storage == "s3":
+        object_store.publish(name, version)
+        return
     target, staging = _publication_paths(name)
     staging.mkdir(exist_ok=True)
     work = Path(tempfile.mkdtemp(prefix=f"{name}-", dir=staging))
@@ -151,6 +212,9 @@ def publish(name: str, version: int) -> None:
 
 @_storage_errors
 def unpublish(name: str) -> None:
+    if get_settings().skills_storage == "s3":
+        object_store.delete(name)
+        return
     target, staging = _publication_paths(name)
     if not target.exists():
         return
@@ -163,7 +227,10 @@ def unpublish(name: str) -> None:
 
 
 def _file_path(name: str, version: int, path: str) -> Path:
-    directory = _version_dir(name, version)
+    if get_settings().skills_storage == "s3":
+        directory, _ = _cached_version(name, version)
+    else:
+        directory = _version_dir(name, version)
     file = _checked(directory, *_path_parts(path))
     if not file.resolve().is_relative_to(directory):
         raise OSError(errno.ELOOP, "Skill file resolves outside its version directory", file)

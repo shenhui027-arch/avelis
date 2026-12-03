@@ -1,0 +1,27 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "avelis.name" . }}-migrate
+  labels: {{- include "avelis.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        {{- include "avelis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      restartPolicy: Never
+      {{- if not .Values.serviceAccount.create }}
+      serviceAccountName: {{ include "avelis.account" . | quote }}
+      {{- end }}
+      {{- include "avelis.pod" . | nindent 6 }}
+      containers:
+        - name: migrate
+          command: ["python", "-m", "avelis.bootstrap", "migrate"]
+          {{- include "avelis.container" . | nindent 10 }}
+          env:
+            {{- include "avelis.env" . | nindent 12 }}

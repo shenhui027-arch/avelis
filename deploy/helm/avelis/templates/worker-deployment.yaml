@@ -1,0 +1,30 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "avelis.name" . }}-worker
+  labels: {{- include "avelis.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "avelis.labels" . | nindent 6 }}
+      app.kubernetes.io/component: worker
+  template:
+    metadata:
+      labels:
+        {{- include "avelis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      annotations: {{- include "avelis.checksums" . | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.worker.terminationGracePeriodSeconds }}
+      serviceAccountName: {{ include "avelis.account" . | quote }}
+      {{- include "avelis.pod" . | nindent 6 }}
+      containers:
+        - name: worker
+          command: ["python", "-m", "avelis.jobs"]
+          {{- include "avelis.container" . | nindent 10 }}
+          resources: {{- toYaml .Values.worker.resources | nindent 12 }}
+          env:
+            {{- include "avelis.env" . | nindent 12 }}
+            - name: AVELIS_WORKER_SLOTS
+              value: {{ .Values.worker.slots | quote }}

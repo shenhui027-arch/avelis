@@ -114,6 +114,7 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8000
     workers: int = 1
+    shutdown_grace_seconds: int = 20
     public_url: str = ""
     mcp_enabled: bool = True
     mcp_registration_max_per_hour: int = 20
@@ -142,6 +143,13 @@ class Settings:
     import_max_bytes: int = 20 * 1024**2
     import_max_batch_bytes: int = 100 * 1024**2
     skills_dir: str = "/var/lib/avelis/skills"
+    skills_storage: str = "local"
+    skills_s3_endpoint: str = ""
+    skills_s3_bucket: str = ""
+    skills_s3_prefix: str = "avelis/skills/"
+    skills_s3_region: str = ""
+    skills_s3_access_key: str = ""
+    skills_s3_secret_key: str = ""
     skills_max_zip_bytes: int = 10 * 1024**2
     skills_max_unpacked_bytes: int = 50 * 1024**2
     skills_max_files: int = 500
@@ -374,6 +382,7 @@ def _build_settings(env: dict[str, str]) -> Settings:
         host=_nonempty_string(env, "AVELIS_HOST", Settings.host),
         port=_bounded_int(env, "AVELIS_PORT", Settings.port, 65535),
         workers=_positive_int(env, "AVELIS_WORKERS", Settings.workers),
+        shutdown_grace_seconds=_nonnegative_int(env, "AVELIS_SHUTDOWN_GRACE_SECONDS", Settings.shutdown_grace_seconds),
         public_url=public_url,
         mcp_enabled=mcp_enabled,
         mcp_registration_max_per_hour=_positive_int(
@@ -420,6 +429,13 @@ def _build_settings(env: dict[str, str]) -> Settings:
         import_max_bytes=_positive_int(env, "AVELIS_IMPORT_MAX_BYTES", Settings.import_max_bytes),
         import_max_batch_bytes=_positive_int(env, "AVELIS_IMPORT_MAX_BATCH_BYTES", Settings.import_max_batch_bytes),
         skills_dir=_nonempty_string(env, "AVELIS_SKILLS_DIR", Settings.skills_dir),
+        skills_storage=_enum(env, "AVELIS_SKILLS_STORAGE", Settings.skills_storage, ("local", "s3")),
+        skills_s3_endpoint=env.get("AVELIS_SKILLS_S3_ENDPOINT", "").strip(),
+        skills_s3_bucket=env.get("AVELIS_SKILLS_S3_BUCKET", "").strip(),
+        skills_s3_prefix=env.get("AVELIS_SKILLS_S3_PREFIX", Settings.skills_s3_prefix),
+        skills_s3_region=env.get("AVELIS_SKILLS_S3_REGION", "").strip(),
+        skills_s3_access_key=env.get("AVELIS_SKILLS_S3_ACCESS_KEY", "").strip(),
+        skills_s3_secret_key=env.get("AVELIS_SKILLS_S3_SECRET_KEY", ""),
         skills_max_zip_bytes=_positive_int(env, "AVELIS_SKILLS_MAX_ZIP_BYTES", Settings.skills_max_zip_bytes),
         skills_max_unpacked_bytes=_positive_int(
             env, "AVELIS_SKILLS_MAX_UNPACKED_BYTES", Settings.skills_max_unpacked_bytes
@@ -542,6 +558,9 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
                     _nonnegative_int(values, key, default)
                 elif key in bounded:
                     _bounded_int(values, key, default, bounded[key])
+                elif key == "AVELIS_SHUTDOWN_GRACE_SECONDS":
+                    if _nonnegative_int(values, key, default) > 300:
+                        raise ValueError(gettext("关停宽限期须在 0 到 300 秒之间"))
                 elif key == "AVELIS_REDIS_PORT":
                     # 演示环境原样拼接此端口；只在新增分项连接方式中校验范围。
                     if values.get("AVELIS_REDIS_HOST"):
@@ -585,6 +604,12 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
             _nonempty_string(values, key, default)
         except ValueError as exc:
             values.problem(key, str(exc))
+    try:
+        storage = _enum(values, "AVELIS_SKILLS_STORAGE", Settings.skills_storage, ("local", "s3"))
+        if storage == "s3" and not values.get("AVELIS_SKILLS_S3_BUCKET", "").strip():
+            values.problem("AVELIS_SKILLS_S3_BUCKET", gettext("使用 S3 技能存储时必须指定存储桶"))
+    except ValueError as exc:
+        values.problem("AVELIS_SKILLS_STORAGE", str(exc))
     try:
         _enum(values, "AVELIS_NUMBER_STYLE", Settings.number_style, ("cn", "intl"))
     except ValueError as exc:

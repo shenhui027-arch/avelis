@@ -6,6 +6,7 @@ import asyncio
 import importlib
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -167,6 +168,52 @@ def test_ready_rejects_unsuccessful_ping(configure, monkeypatch):
         response = client.get("/api/health/ready")
     assert response.status_code == 503
     assert response.json()["failed"] == ["redis"]
+
+
+@pytest.mark.parametrize(
+    "auto,current,expected_code", [("false", "previous", 503), ("false", "latest", 200), ("true", "previous", 200)]
+)
+def test_ready_schema_versions(configure, monkeypatch, auto, current, expected_code):
+    engine = MagicMock()
+    engine.connect.return_value.__enter__.return_value.scalar.return_value = 1
+    monkeypatch.setattr(api_app, "get_engine", lambda: engine)
+    monkeypatch.setattr(api_app, "cache_client", lambda: SimpleNamespace(ping=lambda: True))
+    check = Mock(return_value={"current": current, "head": "latest", "ok": current == "latest"})
+    monkeypatch.setattr(api_app, "schema_status", check)
+    with TestClient(configure(AVELIS_AUTO_MIGRATE=auto)) as client:
+        assert client.get("/api/health").json() == {"status": "ok"}
+        check.assert_not_called()
+        response = client.get("/api/health/ready")
+    assert response.status_code == expected_code
+    if auto == "true":
+        check.assert_not_called()
+        assert response.json() == {"status": "ok"}
+    else:
+        check.assert_called_once_with()
+        body = response.json()
+        assert (body["current"], body["head"]) == (current, "latest")
+        assert body.get("failed", []) == (["migrations"] if current != "latest" else [])
+
+
+def test_ready_schema_read_failure_does_not_expose_connection(configure, monkeypatch):
+    engine = MagicMock()
+    engine.connect.return_value.__enter__.return_value.scalar.return_value = 1
+    monkeypatch.setattr(api_app, "get_engine", lambda: engine)
+    monkeypatch.setattr(api_app, "cache_client", lambda: SimpleNamespace(ping=lambda: True))
+    monkeypatch.setattr(api_app, "schema_status", Mock(side_effect=RuntimeError("private-connection")))
+    with TestClient(configure(AVELIS_AUTO_MIGRATE="false")) as client:
+        response = client.get("/api/health/ready")
+    assert response.status_code == 503
+    assert response.json() == {"status": "error", "failed": ["migrations"], "current": None, "head": None}
+
+
+@pytest.mark.parametrize("mcp", ["true", "false"])
+def test_lifespan_shuts_down_with_and_without_mcp(configure, monkeypatch, mcp):
+    close = Mock()
+    monkeypatch.setattr(api_app.lifecycle, "shutdown", close)
+    with TestClient(configure(AVELIS_MCP_ENABLED=mcp)):
+        close.assert_not_called()
+    close.assert_called_once_with()
 
 
 def test_import_app_does_not_read_settings(monkeypatch):
