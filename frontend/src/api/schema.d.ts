@@ -4770,6 +4770,8 @@ export interface components {
         ChainIssueOut: {
             /** Kind */
             kind: string;
+            /** Shard */
+            shard?: number | null;
             /** Seq */
             seq?: number | null;
             /** Table */
@@ -4867,6 +4869,8 @@ export interface components {
             window: {
                 [key: string]: unknown;
             };
+            /** Chain Shard */
+            chain_shard: number;
             /** Chain Seq */
             chain_seq?: number | null;
             /** Row Hash */
@@ -7140,6 +7144,13 @@ export interface components {
             head?: {
                 [key: string]: unknown;
             } | null;
+            /**
+             * Shards
+             * @default []
+             */
+            shards?: {
+                [key: string]: unknown;
+            }[];
             first_break?: components["schemas"]["ChainIssueOut"] | null;
             /** Issue Count */
             issue_count: number;

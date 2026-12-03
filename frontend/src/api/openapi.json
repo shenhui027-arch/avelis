@@ -16433,6 +16433,17 @@
       "type": "string",
       "title": "Kind"
      },
+     "shard": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shard"
+     },
      "seq": {
       "anyOf": [
        {
@@ -16705,6 +16716,10 @@
       "type": "object",
       "title": "Window"
      },
+     "chain_shard": {
+      "type": "integer",
+      "title": "Chain Shard"
+     },
      "chain_seq": {
       "anyOf": [
        {
@@ -16739,7 +16754,8 @@
      "datasource_id",
      "datasource",
      "detected_at",
-     "window"
+     "window",
+     "chain_shard"
     ],
     "title": "ChangeRecordOut"
    },
@@ -23366,6 +23382,15 @@
        }
       ],
       "title": "Head"
+     },
+     "shards": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Shards",
+      "default": []
      },
      "first_break": {
       "anyOf": [
