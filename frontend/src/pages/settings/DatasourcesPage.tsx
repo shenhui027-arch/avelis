@@ -7,7 +7,7 @@ import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useDatasources, useEngines, useTimeZone } from "../../api/hooks";
 import { ACTIVE_JOB_STATUSES, useJob, useTrackedJob } from "../../api/jobs";
 import { formatTime } from "../../format";
-import { SettingsTabs, useRoles } from "../../layout/Shell";
+import { SettingsTabs, useMe, useRoles } from "../../layout/Shell";
 import {
   Banner, ConfirmDialog, Crumbs, Drawer, Empty, Hint, Icon, PaneHeader, Pill, Plat, QueryState, Select, Status, Switch, useMessage,
 } from "../../components/ui";
@@ -157,12 +157,20 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
   })), ["datasources"]);
   // 采集排进后台作业队列，由 worker 执行；这里只跟踪作业状态，结束后按该次采集的结果给出提示
   const queryClient = useQueryClient();
-  const [collectJobId, setCollectJobId] = useTrackedJob(`collect.${ds.id}`);
+  // 作业只对发起人可读：记录按用户区分，换账号登录后不会去轮询别人的作业
+  const me = useMe().data;
+  const [collectJobId, setCollectJobId] = useTrackedJob(`collect.${me?.id ?? "anon"}.${ds.id}`);
   const collectJob = useJob(collectJobId);
   const collectActive = !!collectJobId && (!collectJob.data || ACTIVE_JOB_STATUSES.has(collectJob.data.status));
   const collect = useAction(() => unwrap(api.POST("/api/datasources/{datasource_id}/collect", {
     params: { path: { datasource_id: ds.id }, query: { wait: false } },
   })), ["datasources", "runs"]);
+  // 作业读不到（已被清理或无权读取）时不再跟踪，按钮恢复可用，状态回到数据源最近一次采集
+  useEffect(() => {
+    if (!collectJobId || !collectJob.isError) return;
+    setCollectJobId(null);
+    void queryClient.invalidateQueries({ queryKey: ["datasources"] });
+  }, [collectJob.isError, collectJobId, queryClient, setCollectJobId]);
   useEffect(() => {
     const job = collectJob.data;
     if (!collectJobId || !job || ACTIVE_JOB_STATUSES.has(job.status)) return;
