@@ -152,7 +152,7 @@ def create_mcp_app(settings, session_maker=None):
     session_maker = session_maker or (lambda: db.session_factory()())
     server = ModeAwareServer(
         "Avelis",
-        version="1.8.0",
+        version="1.8.1",
         subscriptions=False,
         session_maker=session_maker,
     )
