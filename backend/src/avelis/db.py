@@ -8,12 +8,14 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
+from weakref import WeakSet
 
 from sqlalchemy import DateTime, MetaData, String, Text, create_engine, text
 from sqlalchemy import inspect as sa_inspect
@@ -24,6 +26,7 @@ from sqlalchemy.types import TypeDecorator
 
 from avelis.cache import LockBusy
 from avelis.config import get_settings
+from avelis.lifecycle import register_shutdown
 
 NAMING = {
     "ix": "ix_%(column_0_label)s",
@@ -69,10 +72,28 @@ LongText = Text()
 JsonType = JSONB()
 IdType = String(32)
 
+# lru_cache 不公开缓存项。弱引用也能找到被 LRU 淘汰、仍由会话工厂持有的引擎。
+_engines: WeakSet[Engine] = WeakSet()
+
+
+def close_engines() -> None:
+    engines = list(_engines)
+    _session_factory.cache_clear()
+    _engine.cache_clear()
+    _engines.clear()
+    for engine in engines:
+        try:
+            engine.dispose()
+        except Exception:
+            logging.getLogger(__name__).exception("关闭数据库引擎失败")
+
+
+register_shutdown("database", close_engines)
+
 
 @lru_cache(maxsize=4)
 def _engine(url: str, pool_size: int = 5, max_overflow: int = 10, pool_recycle_seconds: int = 1800) -> Engine:
-    return create_engine(
+    engine = create_engine(
         url,
         pool_pre_ping=True,
         pool_size=pool_size,
@@ -80,6 +101,9 @@ def _engine(url: str, pool_size: int = 5, max_overflow: int = 10, pool_recycle_s
         pool_recycle=pool_recycle_seconds,
         future=True,
     )
+    _engines.add(engine)
+    register_shutdown("database", close_engines)
+    return engine
 
 
 def get_engine() -> Engine:

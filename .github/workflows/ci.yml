@@ -210,6 +210,26 @@ jobs:
         if: always()
         run: docker rm -f avelis-smoke || true
 
+  helm:
+    name: Helm Chart 检查
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.4
+      - name: helm lint
+        run: helm lint deploy/helm/avelis --set skills.storage=s3 --set skills.s3.bucket=ci-bucket
+      - name: helm template（s3 与 local 两种技能存储）
+        run: |
+          helm template avelis deploy/helm/avelis --set skills.storage=s3 --set skills.s3.bucket=ci-bucket > /dev/null
+          helm template avelis deploy/helm/avelis --set skills.storage=local --set skills.persistence.existingClaim=avelis-skills > /dev/null
+      - name: 未配置技能存储时模板必须报错
+        run: |
+          if helm template avelis deploy/helm/avelis --set skills.storage=local > /dev/null 2>&1; then
+            echo "未提供 existingClaim 时 helm template 应该失败"; exit 1
+          fi
+
   security-audit:
     name: 依赖安全审计
     runs-on: ubuntu-latest

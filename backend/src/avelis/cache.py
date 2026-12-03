@@ -20,12 +20,14 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import lru_cache
 from typing import Any
+from weakref import WeakSet
 
 import redis
 from redis.exceptions import RedisError
 
 from avelis.config import get_settings
 from avelis.connectors.base import sha256_json
+from avelis.lifecycle import register_shutdown
 
 JOB_QUEUE = "avelis:jobs"
 # 旧版本（≤ 1.0.11 / 1.1.0 之前）所有 worker 共用的心跳键：新 worker 仍续写它，供滚动更新期间的旧版 app 读取，
@@ -36,11 +38,30 @@ WORKER_HEARTBEATS = "avelis:worker:heartbeats"
 # 心跳有效期：超过这么久没有上报的 worker 视为不在（每 20 秒上报一次，留两次余量）。
 WORKER_HEARTBEAT_TTL = 60
 logger = logging.getLogger(__name__)
+_clients: WeakSet[redis.Redis] = WeakSet()
+
+
+def close_clients() -> None:
+    clients = list(_clients)
+    _client.cache_clear()
+    _clients.clear()
+    for connection in clients:
+        try:
+            # from_url 创建的客户端拥有其连接池，close 会断开池内连接。
+            connection.close()
+        except Exception:
+            logger.exception("关闭 Redis 连接池失败")
+
+
+register_shutdown("redis", close_clients)
 
 
 @lru_cache(maxsize=2)
 def _client(url: str) -> redis.Redis:
-    return redis.Redis.from_url(url, decode_responses=True, socket_timeout=5, socket_connect_timeout=3)
+    connection = redis.Redis.from_url(url, decode_responses=True, socket_timeout=5, socket_connect_timeout=3)
+    _clients.add(connection)
+    register_shutdown("redis", close_clients)
+    return connection
 
 
 def client() -> redis.Redis:

@@ -1,0 +1,55 @@
+{{- $grace := .Values.app.shutdownGraceSeconds }}
+{{- if or (not (regexMatch "^[0-9]+$" (toString $grace))) (gt (int $grace) 300) }}
+{{- fail "app.shutdownGraceSeconds must be an integer between 0 and 300" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "avelis.name" . }}-app
+  labels: {{- include "avelis.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.app.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      {{- include "avelis.labels" . | nindent 6 }}
+      app.kubernetes.io/component: app
+  template:
+    metadata:
+      labels:
+        {{- include "avelis.labels" . | nindent 8 }}
+        app.kubernetes.io/component: app
+      annotations: {{- include "avelis.checksums" . | nindent 8 }}
+    spec:
+      terminationGracePeriodSeconds: {{ add $grace 10 }}
+      serviceAccountName: {{ include "avelis.account" . | quote }}
+      {{- include "avelis.pod" . | nindent 6 }}
+      containers:
+        - name: app
+          command: ["python", "-m", "avelis.server"]
+          {{- include "avelis.container" . | nindent 10 }}
+          resources: {{- toYaml .Values.app.resources | nindent 12 }}
+          env:
+            {{- include "avelis.env" . | nindent 12 }}
+            - name: AVELIS_AUTO_MIGRATE
+              value: "false"
+            - name: AVELIS_AUTO_INIT_ADMIN
+              value: "true"
+            - name: AVELIS_SHUTDOWN_GRACE_SECONDS
+              value: {{ $grace | quote }}
+          ports:
+            - name: http
+              containerPort: 8000
+          livenessProbe:
+            httpGet: {path: /api/health, port: http}
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet: {path: /api/health/ready, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 5

@@ -2490,6 +2490,12 @@ msgstr "Passed skill validation"
 msgid "技能文件路径不能包含符号链接"
 msgstr "Skill file paths must not contain symbolic links"
 
+msgid "关停宽限期须在 0 到 300 秒之间"
+msgstr "The shutdown grace period must be between 0 and 300 seconds"
+
+msgid "使用 S3 技能存储时必须指定存储桶"
+msgstr "An S3 bucket is required for S3 skill storage"
+
 msgid "技能版本文件已存在"
 msgstr "Files for this skill version already exist"
 

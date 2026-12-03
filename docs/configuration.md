@@ -96,6 +96,7 @@ Redis 协议服务（Redis、Valkey 均可）。优先级：`url` → 分项（�
 | `host` | `AVELIS_HOST` | `127.0.0.1`（镜像内 `0.0.0.0`） | 监听地址 |
 | `port` | `AVELIS_PORT` | `8000` | 监听端口（Docker 对外端口在 Compose 里设置） |
 | `workers` | `AVELIS_WORKERS` | `1` | 进程数（uvicorn workers） |
+| `shutdown_grace_seconds` | `AVELIS_SHUTDOWN_GRACE_SECONDS` | `20` | Uvicorn 等待请求结束的秒数，范围 0–300 |
 | `public_url` | `AVELIS_PUBLIC_URL` | 空（按请求推导 MCP 对外地址） | 对外访问地址，如 `http://10.0.0.5:8080`；配置后用于启动日志、跨域白名单与 OAuth issuer，详见下节 |
 | `frontend_dir` | `AVELIS_FRONTEND_DIR` | 空（镜像内 `/app/frontend/dist`） | 构建好的前端目录；设置后同一端口托管前端，SPA 路由回退到 `index.html`。相对路径按仓库根目录解析 |
 | `forwarded_allow_ips` | `AVELIS_FORWARDED_ALLOW_IPS` | `127.0.0.1` | ASGI 应用内 `ProxyHeadersMiddleware` 信任的代理地址，用于处理 `X-Forwarded-For` 与 `X-Forwarded-Proto`（逗号分隔，`*` 为全部）；Forward Auth 未设共享密钥时仍按改写前的直连对端 IP 校验此白名单 |
@@ -224,7 +225,14 @@ MCP 工具使用令牌所代表用户的现有业务域权限，并受授权范�
 
 | 配置文件 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
-| `dir` | `AVELIS_SKILLS_DIR` | `/var/lib/avelis/skills` | 技能存储目录。app 与 worker 共享 |
+| `dir` | `AVELIS_SKILLS_DIR` | `/var/lib/avelis/skills` | local 模式由 app 与 worker 共享，s3 模式保存本机缓存 |
+| `storage` | `AVELIS_SKILLS_STORAGE` | `local` | 技能存储方式，可选 local 或 s3 |
+| `s3_endpoint` | `AVELIS_SKILLS_S3_ENDPOINT` | 空 | 对象存储端点，留空使用 AWS 默认端点 |
+| `s3_bucket` | `AVELIS_SKILLS_S3_BUCKET` | 空 | S3 存储桶，s3 模式必填 |
+| `s3_prefix` | `AVELIS_SKILLS_S3_PREFIX` | `avelis/skills/` | 版本与上架归档的对象键前缀 |
+| `s3_region` | `AVELIS_SKILLS_S3_REGION` | 空 | AWS 区域，可空 |
+| `s3_access_key` | `AVELIS_SKILLS_S3_ACCESS_KEY` | 空 | 访问密钥 ID，留空使用 boto3 默认凭据链 |
+| `s3_secret_key` | `AVELIS_SKILLS_S3_SECRET_KEY` | 空 | 访问密钥，可通过 s3_secret_key_file 引用 |
 | `max_zip_bytes` | `AVELIS_SKILLS_MAX_ZIP_BYTES` | `10485760` | 上传 ZIP 的大小上限，字节 |
 | `max_unpacked_bytes` | `AVELIS_SKILLS_MAX_UNPACKED_BYTES` | `52428800` | ZIP 解压后的总大小上限，字节 |
 | `max_files` | `AVELIS_SKILLS_MAX_FILES` | `500` | ZIP 条目数上限，包含目录 |

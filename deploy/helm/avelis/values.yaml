@@ -1,0 +1,57 @@
+image:
+  repository: avelis
+  tag: "" # 默认取 Chart.appVersion
+  pullPolicy: IfNotPresent
+
+# 在同一命名空间预建 Secret，或通过 --set-string 提供下面三个必填值。
+existingSecret: ""
+secrets:
+  AVELIS_DATABASE_URL: ""
+  AVELIS_REDIS_URL: ""
+  AVELIS_SECRET: ""
+  AVELIS_SKILLS_S3_ACCESS_KEY: ""
+  AVELIS_SKILLS_S3_SECRET_KEY: ""
+
+config: |
+  [server]
+  host = "0.0.0.0"
+  port = 8000
+
+skills:
+  storage: local
+  persistence:
+    existingClaim: "" # local 需要已绑定的 ReadWriteMany PVC
+  s3:
+    endpoint: ""
+    bucket: ""
+    prefix: "avelis/skills/"
+    region: ""
+
+app:
+  replicas: 2
+  shutdownGraceSeconds: 20
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+
+worker:
+  replicas: 2
+  slots: 1
+  terminationGracePeriodSeconds: 60
+  resources:
+    requests: {cpu: 250m, memory: 512Mi}
+    limits: {cpu: "2", memory: 2Gi}
+
+serviceAccount:
+  create: false
+  name: "" # 留空使用命名空间的 default，create=true 时使用 release 名
+  annotations: {}
+
+service:
+  port: 80
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls: []

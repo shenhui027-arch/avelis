@@ -21,6 +21,7 @@ from typing import Any, Callable
 
 from avelis import cache
 from avelis.db import utcnow
+from avelis.lifecycle import register_shutdown
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,7 @@ _CHANNEL = "avelis:live"
 _publish_lock = threading.Lock()
 _publish_after = 0.0
 _subscriber: threading.Thread | None = None
+_subscriber_stop = threading.Event()
 
 
 @dataclass
@@ -79,17 +81,27 @@ def _receive(message: dict) -> None:
 
 
 def _subscribe() -> None:
-    while True:
+    while not _subscriber_stop.is_set():
         try:
             with _client().pubsub(ignore_subscribe_messages=True) as subscription:
                 subscription.subscribe(_CHANNEL)
-                while True:
+                while not _subscriber_stop.is_set():
                     message = subscription.get_message(timeout=1)
                     if message:
                         _receive(message)
         except Exception as exc:
+            if _subscriber_stop.is_set():
+                return
             log.warning("订阅分析进度失败：%s", type(exc).__name__)
-            time.sleep(BACKOFF_SECONDS)
+            _subscriber_stop.wait(BACKOFF_SECONDS)
+
+
+def stop_subscriber() -> None:
+    """进程关停时先停订阅，再由 cache 关闭 Redis 客户端（lifecycle 逆序执行）。"""
+    _subscriber_stop.set()
+    thread = _subscriber
+    if thread is not None and thread is not threading.current_thread():
+        thread.join(timeout=2)
 
 
 def generation(run_id: str) -> int:
@@ -109,8 +121,10 @@ def wait_for_update(run_id: str, known_gen: int, timeout: float = 0.3) -> int:
     global _subscriber
     with _WAITERS_LOCK:
         if _subscriber is None or not _subscriber.is_alive():
+            _subscriber_stop.clear()
             _subscriber = threading.Thread(target=_subscribe, name="avelis-live", daemon=True)
             _subscriber.start()
+            register_shutdown("live", stop_subscriber)
         entry = _WAITERS.setdefault(run_id, _Waiter())
         entry.condition.wait_for(lambda: entry.generation != known_gen, timeout=max(timeout, 0.01))
         return entry.generation

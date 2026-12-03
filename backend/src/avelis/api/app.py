@@ -17,6 +17,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.routing import Match
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
+from avelis import lifecycle
 from avelis.api import (
     analysis,
     ask,
@@ -43,6 +44,7 @@ from avelis.api import (
 from avelis.api.deps import ACCESS_COOKIE, try_authenticated_user
 from avelis.api.metrics import register_metrics_route, request_session
 from avelis.api.schemas import WorkerHealthOut
+from avelis.bootstrap import schema_status
 from avelis.cache import LockBusy, worker_heartbeat_status
 from avelis.cache import client as cache_client
 from avelis.config import Settings, get_settings
@@ -187,12 +189,15 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(application):
-        if mcp_app is None:
-            yield
-        else:
-            # ASGI mount 不会自动进入子应用 lifespan；SDK 的 session manager 在此启动。
-            async with mcp_app.router.lifespan_context(mcp_app):
+        try:
+            if mcp_app is None:
                 yield
+            else:
+                # ASGI mount 不会自动进入子应用 lifespan；先退出子应用，再关闭共享连接。
+                async with mcp_app.router.lifespan_context(mcp_app):
+                    yield
+        finally:
+            lifecycle.shutdown()
 
     frontend_dir = settings.frontend_dir
     if frontend_dir is not None:
@@ -290,9 +295,19 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
                 failed.append("redis")
         except Exception:
             failed.append("redis")
+        versions = {}
+        if not settings.auto_migrate:
+            try:
+                status = schema_status()
+                versions = {"current": status["current"], "head": status["head"]}
+                if not status["ok"]:
+                    failed.append("migrations")
+            except Exception:
+                versions = {"current": None, "head": None}
+                failed.append("migrations")
         if failed:
-            return JSONResponse(status_code=503, content={"status": "error", "failed": failed})
-        return JSONResponse(content={"status": "ok"})
+            return JSONResponse(status_code=503, content={"status": "error", "failed": failed, **versions})
+        return JSONResponse(content={"status": "ok", **versions})
 
     if settings.metrics_enabled:
         register_metrics_route(app, settings)
