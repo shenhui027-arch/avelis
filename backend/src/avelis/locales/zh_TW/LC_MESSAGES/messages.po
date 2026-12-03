@@ -3090,6 +3090,12 @@ msgstr "對比期須提供完整日期，並同時提供本期日期"
 msgid "provider_id 和 model_id 必须同时提供"
 msgstr "provider_id 和 model_id 必須同時提供"
 
+msgid "请求键须为 1 到 128 个字符，只能包含英文字母、数字和 . _ : -"
+msgstr "請求鍵須為 1 到 128 個字元，只能包含英文字母、數字和 . _ : -"
+
+msgid "该请求键已用于另一组参数，请换一个请求键"
+msgstr "這個請求鍵已用於另一組參數，請換一個請求鍵"
+
 msgid "wait_seconds 须为 0 到 20"
 msgstr "wait_seconds 須為 0 到 20"
 

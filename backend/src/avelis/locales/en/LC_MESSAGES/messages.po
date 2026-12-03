@@ -3085,6 +3085,12 @@ msgstr "Provide both dates for the comparison period and both dates for the curr
 msgid "provider_id 和 model_id 必须同时提供"
 msgstr "Provide provider_id and model_id together"
 
+msgid "请求键须为 1 到 128 个字符，只能包含英文字母、数字和 . _ : -"
+msgstr "The request key must be 1 to 128 characters long and may contain only A-Z, a-z, 0-9, and . _ : -"
+
+msgid "该请求键已用于另一组参数，请换一个请求键"
+msgstr "This request key was already used with different arguments. Use a new request key."
+
 msgid "wait_seconds 须为 0 到 20"
 msgstr "wait_seconds must be between 0 and 20"
 
