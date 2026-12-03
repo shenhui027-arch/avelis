@@ -11,7 +11,7 @@ from reportlab.lib.colors import HexColor
 from avelis.analysis import export
 from avelis.analysis.figures import _shows, report_figures
 from avelis.i18n import locale_context
-from tests.unit.test_charts_v2_kinds import select
+from tests.unit.test_charts_v2_kinds import categorical_data, chart_data, select
 from tests.unit.test_charts_v3 import v3_data
 
 
@@ -337,7 +337,8 @@ def test_funnel_draws_finite_bars_and_formats_very_large_values():
 
 @pytest.mark.parametrize("kind", ["treemap", "sankey", "dumbbell", "radar"])
 def test_grouped_and_ranked_fallbacks_cover_every_displayed_value(kind):
-    spec, shapes = rendered_shapes(kind)
+    spec = select(categorical_data() if kind == "treemap" else v3_data(kind), kind)
+    shapes = list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
     labels = " ".join(shape.text for shape in shapes if isinstance(shape, String))
     if kind == "treemap":
         count = len(spec["tree"])
@@ -353,6 +354,80 @@ def test_grouped_and_ranked_fallbacks_cover_every_displayed_value(kind):
         count = sum(len(s["values"]) for s in spec["series"])
         assert all(s["name"] in labels for s in spec["series"])
     assert len([shape for shape in shapes if isinstance(shape, Rect)]) == count
+
+
+@pytest.fixture
+def regional_treemap_view():
+    data = chart_data(
+        ["region", "city", "a"],
+        [["华东", "上海", 60], ["华东", "南京", 40], ["华南", "广州", 55], ["华南", "深圳", 45]],
+        dimensions=["region", "city"],
+        units={"a": {"kind": "level", "unit": "元", "additive": True}},
+    )
+    source = view()
+    source["datasets"][0].update(
+        columns=data["columns"],
+        rows=data["rows"],
+        row_count=len(data["rows"]),
+        column_roles=data["roles"],
+        meta={"units": data["units"]},
+    )
+    source["report"]["figures"] = [{"dataset": "D1", "kind": "treemap"}]
+    return source
+
+
+def test_treemap_pdf_draws_children_with_parent_and_currency(regional_treemap_view):
+    [figure] = report_figures(regional_treemap_view)
+    shapes = list(drawing_shapes(export._spec_chart(figure["chart"], "Helvetica", title="")))
+    labels = [shape.text for shape in shapes if isinstance(shape, String)]
+    assert labels == ["华东 · 上海", "60元", "华东 · 南京", "40元", "华南 · 广州", "55元", "华南 · 深圳", "45元"]
+    widths = [shape.width for shape in shapes if isinstance(shape, Rect)]
+    assert len(widths) == 4
+    assert widths[0] > 0
+    assert widths == pytest.approx([widths[0] * value / 60 for value in (60, 40, 55, 45)])
+
+
+def test_treemap_brief_html_includes_each_child_with_its_parent(regional_treemap_view):
+    html = export.to_html(regional_treemap_view, audience="brief")
+    svg = html.partition("<figure>")[2].partition("</figure>")[0]
+    for label, amount in (
+        ("华东 · 上海", "60元"),
+        ("华东 · 南京", "40元"),
+        ("华南 · 广州", "55元"),
+        ("华南 · 深圳", "45元"),
+    ):
+        assert label in svg and amount in svg
+
+
+def test_treemap_preserves_other_children_and_standalone_roots():
+    spec = chart("treemap")
+    spec.update(
+        categories=["华东", "西北", "华南"],
+        series=[series(values=[65, 20, 30], unit={"kind": "level", "unit": "元", "additive": True})],
+        others={"count": 4},
+        tree=[
+            {"name": "华东", "value": 65, "children": [{"name": "其他", "value": 15}, {"name": "上海", "value": 50}]},
+            {"name": "西北", "value": 20},
+            {"name": "华南", "value": 30, "children": [{"name": "广州", "value": 22}, {"name": "其他", "value": 8}]},
+        ],
+    )
+    shapes = list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
+    labels = [shape.text for shape in shapes if isinstance(shape, String)]
+    assert labels == [
+        *("华东 · 其他", "15元", "华东 · 上海", "50元", "西北", "20元"),
+        *("华南 · 广州", "22元", "华南 · 其他", "8元"),
+    ]
+    assert len([shape for shape in shapes if isinstance(shape, Rect)]) == 5
+
+
+def test_treemap_keeps_full_child_labels_across_columns():
+    parent = "北部区域第一组"
+    rows = [[parent, f"观测地点第 {index} 号", index] for index in range(1, 51)]
+    spec = select(chart_data(["region", "site", "a"], rows, dimensions=["region", "site"]), "treemap")
+    shapes = list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
+    labels = {shape.text for shape in shapes if isinstance(shape, String)}
+    assert all(f"{region} · {site}" in labels for region, site, _ in rows)
+    assert len([shape for shape in shapes if isinstance(shape, Rect)]) == len(rows)
 
 
 def test_calendar_draws_date_labels_and_an_observation_per_nonempty_day():
