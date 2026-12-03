@@ -36,6 +36,7 @@ from avelis.ask import service as ask_service
 from avelis.ask.intent import business_today
 from avelis.config import get_settings
 from avelis.db import session_scope, utcnow
+from avelis.events import EventType
 from avelis.governance import access, experiences, joins
 from avelis.governance.errors import Conflict, Forbidden, GovernanceError, Invalid, NotFound
 from avelis.i18n import Msg, current_locale, gettext, locale_context, translate
@@ -48,6 +49,7 @@ from avelis.models import (
     Metric,
     Notification,
     User,
+    WebhookSubscription,
 )
 from avelis.skills import service as skill_service
 from avelis.skills.storage import SkillStorageError
@@ -1078,6 +1080,7 @@ def create_task(
     skills: list[str] | None = None,
     model: dict | None = None,
     reasoning_effort: str | None = None,
+    delivery: dict | None = None,
 ) -> AnalysisTask:
     access.require_role(session, user, "analyst", "steward", "reviewer")
     resolve_window(window, date.today())  # 先校验
@@ -1086,6 +1089,7 @@ def create_task(
     if not cleaned_question:
         raise Invalid("请输入要分析的问题")
     choice = modelcfg.analysis_model_choice(session, model, reasoning_effort)
+    targets = _validate_delivery(session, (delivery or {}).get("webhook_ids"))
     task = AnalysisTask(
         title=title.strip() or cleaned_question[:60],
         question=cleaned_question,
@@ -1096,18 +1100,57 @@ def create_task(
         model_choice=choice,
         reasoning_effort=choice["reasoning_effort"] if choice else reasoning_effort,
         status="active",
+        delivery=targets,
     )
     if task.schedule_cron:
         task.next_run_at = next_run(task.schedule_cron, utcnow())
     session.add(task)
     session.flush()
-    audit.record(session, user, "analysis_task.create", "analysis_task", task.id, cron=task.schedule_cron)
+    audit.record(
+        session,
+        user,
+        "analysis_task.create",
+        "analysis_task",
+        task.id,
+        cron=task.schedule_cron,
+        delivery=targets.get("webhook_ids", []),
+    )
     return task
+
+
+def delivery_targets(session: Session, user: User) -> list[dict[str, str]]:
+    """任务所有者可选的投递目标：已启用、可供任务选择且订阅了报告就绪事件的订阅，只给编号与名称（ADR 0024）。"""
+    access.require_role(session, user, "analyst", "steward", "reviewer")
+    rows = sorted(_selectable_subscriptions(session), key=lambda row: (row.name, row.id))
+    return [{"id": row.id, "name": row.name} for row in rows]
+
+
+def _selectable_subscriptions(session: Session, ids: list[str] | None = None) -> list[WebhookSubscription]:
+    stmt = select(WebhookSubscription).where(
+        WebhookSubscription.enabled.is_(True), WebhookSubscription.task_selectable.is_(True)
+    )
+    if ids is not None:
+        stmt = stmt.where(WebhookSubscription.id.in_(ids))
+    # event_types 是 JSON 列表：在 Python 里判断，不依赖数据库的 JSON 包含运算
+    return [row for row in session.scalars(stmt) if EventType.ANALYSIS_REPORT_READY in (row.event_types or [])]
+
+
+def _validate_delivery(session: Session, webhook_ids: list[str] | None) -> dict:
+    """投递目标必须是已启用、可供任务选择且订阅了报告就绪事件的订阅；空列表表示不投递。"""
+    ids = list(dict.fromkeys(str(item) for item in webhook_ids or []))
+    if not ids:
+        return {}
+    found = {row.id for row in _selectable_subscriptions(session, ids)}
+    if any(item not in found for item in ids):
+        raise Invalid("投递目标不存在或不可供定时任务选择")
+    return {"webhook_ids": ids}
 
 
 def update_task(session: Session, user: User, task: AnalysisTask, changes: dict) -> AnalysisTask:
     if task.owner_id != user.id and not access.is_admin(session, user):
         raise Forbidden("只有任务发起人或管理员可以修改")
+    if "delivery" in changes:  # 先校验，不合法时不改动任务
+        delivery = _validate_delivery(session, (changes["delivery"] or {}).get("webhook_ids"))
     if "window" in changes:
         resolve_window(changes["window"], date.today())
         task.window = changes["window"] or {}
@@ -1147,18 +1190,16 @@ def update_task(session: Session, user: User, task: AnalysisTask, changes: dict)
         cleaned_title = changes["title"].strip()
         if cleaned_title:
             task.title = cleaned_title
+    if "delivery" in changes:
+        task.delivery = delivery
     task.next_run_at = (
         next_run(task.schedule_cron, utcnow()) if task.schedule_cron and task.status == "active" else None
     )
     task.updated_at = utcnow()
-    audit.record(
-        session,
-        user,
-        "analysis_task.update",
-        "analysis_task",
-        task.id,
-        **{k: v for k, v in changes.items() if k in ("status", "schedule_cron")},
-    )
+    recorded = {k: v for k, v in changes.items() if k in ("status", "schedule_cron")}
+    if "delivery" in changes:
+        recorded["delivery"] = list((task.delivery or {}).get("webhook_ids") or [])  # 只记订阅编号
+    audit.record(session, user, "analysis_task.update", "analysis_task", task.id, **recorded)
     return task
 
 
@@ -1201,9 +1242,7 @@ def _report_ready(
     )
 
 
-def _pause(
-    session: Session, task: AnalysisTask, reason: str, *, trigger: str, run: AnalysisRun | None = None
-) -> None:
+def _pause(session: Session, task: AnalysisTask, reason: str, *, trigger: str, run: AnalysisRun | None = None) -> None:
     task.status, task.paused_reason, task.next_run_at = "paused", reason, None
     task.updated_at = utcnow()
     _notify(session, task.owner_id, "analysis_paused", f"分析任务已暂停：{task.title}", reason, TASKS_LINK)

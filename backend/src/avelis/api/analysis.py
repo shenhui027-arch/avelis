@@ -26,7 +26,7 @@ from avelis.api.deps import ACCESS_COOKIE, current_user, get_session
 from avelis.api.sse import KEEPALIVE_FRAME, format_sse, sse_response
 from avelis.config import get_settings
 from avelis.db import session_factory, utcnow
-from avelis.governance import access, experiences
+from avelis.governance import access, experience_conflicts, experiences
 from avelis.governance.errors import Invalid, NotFound
 from avelis.i18n import Msg, current_locale, translate
 from avelis.models import (
@@ -68,6 +68,7 @@ class TaskCreate(BaseModel):
     skills: list[str] | None = None
     model: S.AnalysisModelIn | None = None
     reasoning_effort: str | None = None
+    delivery: S.TaskDeliveryIn | None = None
 
     @field_validator("question")
     @classmethod
@@ -88,6 +89,7 @@ class TaskPatch(BaseModel):
     reasoning_effort: str | None = None
     status: str | None = None
     reason: str | None = None
+    delivery: S.TaskDeliveryIn | None = None
 
     @field_validator("question")
     @classmethod
@@ -533,6 +535,26 @@ def list_experiences(
     return experiences.list_experiences(session, user, scope=scope, domain_id=domain_id, review_status=review_status)
 
 
+# 裁决路由定义在 /analysis/experiences/{experience_id}/... 之前，固定路径不会被路径参数吞掉（ADR 0024）
+@router.get("/analysis/experiences/conflicts", response_model=S.ExperienceConflictsOut)
+def list_experience_conflicts(
+    scope: Literal["personal", "domain"] = "personal",
+    domain_id: str | None = None,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    return experience_conflicts.list_candidates(session, user, scope=scope, domain_id=domain_id)
+
+
+@router.post("/analysis/experiences/conflicts/resolve", response_model=S.ExperienceArbitrationOut)
+def resolve_experience_conflict(
+    body: S.ExperienceArbitrateIn, user: User = Depends(current_user), session: Session = Depends(get_session)
+) -> dict:
+    result = experience_conflicts.resolve(session, user, **body.model_dump())
+    session.commit()
+    return result
+
+
 @router.post("/analysis/experiences", status_code=201, response_model=S.ExperienceOut)
 def save_experience(
     body: S.ExperienceCandidate, user: User = Depends(current_user), session: Session = Depends(get_session)
@@ -856,8 +878,15 @@ def create_task(body: TaskCreate, user: User = Depends(current_user), session: S
             skills=body.skills,
             model=body.model.model_dump() if body.model else None,
             reasoning_effort=body.reasoning_effort,
+            delivery=body.delivery.model_dump() if body.delivery else None,
         )
     )
+
+
+@router.get("/analysis/delivery-targets", response_model=list[S.DeliveryTargetOut])
+def list_delivery_targets(user: User = Depends(current_user), session: Session = Depends(get_session)) -> list[dict]:
+    """定时任务可选的投递目标：只给订阅编号与名称（ADR 0024）。"""
+    return analysis.delivery_targets(session, user)
 
 
 @router.get("/analysis/tasks", response_model=list[S.AnalysisTaskOut])

@@ -129,10 +129,12 @@ def test_governance_events_migration_roundtrip_preserves_audit_and_stored_snapsh
         assert delivery["delivered_at"] is None
         assert delivery["last_error"] is None
         for model, table in ((WebhookSubscription, subscription), (EventOutbox, outbox)):
-            # 0020 predates the nullable dead_at column introduced by 0024.
+            # 0020 predates dead_at (0024) and task_selectable (0033).
             columns = set(model.__table__.columns.keys())
             if model is EventOutbox:
                 columns -= {"dead_at"}
+            if model is WebhookSubscription:
+                columns -= {"task_selectable"}
             assert columns == set(table.columns.keys())
         foreign_keys = inspect(connection).get_foreign_keys("event_outbox")
         assert len(foreign_keys) == 1

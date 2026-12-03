@@ -3072,3 +3072,51 @@ msgstr "Reply using answer in answer_analysis"
 
 msgid "分析确认参数无效"
 msgstr "Invalid analysis confirmation arguments"
+
+msgid "业务域里有与它重复或冲突、尚未裁决的已批准经验，请先裁决"
+msgstr "This domain has approved experiences that duplicate or conflict with this one and have not been arbitrated. Arbitrate them first."
+
+msgid "业务域视角需要指定业务域"
+msgstr "Specify a domain for the domain view"
+
+msgid "适用条件最多 {limit} 字"
+msgstr "Applicability conditions can be up to {limit} characters"
+
+msgid "只有有效经验可以裁决"
+msgstr "Only active experiences can be arbitrated"
+
+msgid "候选对不在该视角的经验池内"
+msgstr "This pair is not in the experience pool for this view"
+
+msgid "无效的裁决决定"
+msgstr "Invalid arbitration decision"
+
+msgid "候选对必须是两条不同的经验"
+msgstr "A candidate pair must consist of two different experiences"
+
+msgid "经验已有新版本，请刷新后再裁决"
+msgstr "The experience has a newer version. Refresh and arbitrate again."
+
+msgid "这两条经验不构成重复或冲突"
+msgstr "These two experiences are neither duplicates nor in conflict"
+
+msgid "该候选对已裁决"
+msgstr "This pair has already been arbitrated"
+
+msgid "个人视角不能合并或撤销业务域经验"
+msgstr "Domain experiences cannot be merged or revoked from the personal view"
+
+msgid "合并必须给出合并后的正文"
+msgstr "Provide the merged content"
+
+msgid "各自保留需要为每条经验写明适用条件"
+msgstr "To keep both, state an applicability condition for each experience"
+
+msgid "两条经验的适用条件不能相同"
+msgstr "The two experiences must have different applicability conditions"
+
+msgid "投递目标不存在或不可供定时任务选择"
+msgstr "The delivery target does not exist or is not available to scheduled tasks"
+
+msgid "可供定时任务选择的订阅必须订阅报告就绪事件"
+msgstr "A subscription available to scheduled tasks must subscribe to the report ready event"
