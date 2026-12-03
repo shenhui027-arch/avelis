@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import logging
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -113,14 +114,23 @@ def get_engine() -> Engine:
     )
 
 
+LOCK_POLL_SECONDS = 1.0
+
+
 @contextmanager
-def advisory_lock(key: str) -> Iterator[None]:
-    """独占连接持有会话锁，直到采集退出；连接断开时 PostgreSQL 自动释放。"""
+def advisory_lock(key: str, wait_seconds: float = 0) -> Iterator[None]:
+    """独占连接持有会话锁，直到采集退出；连接断开时 PostgreSQL 自动释放。
+
+    wait_seconds > 0 时每隔 LOCK_POLL_SECONDS 再试一次，到期仍拿不到才报 LockBusy。
+    """
     with get_engine().connect() as connection:
         connection = connection.execution_options(isolation_level="AUTOCOMMIT")
-        acquired = connection.scalar(text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"), {"key": key})
-        if not acquired:
-            raise LockBusy(key)
+        deadline = time.monotonic() + wait_seconds
+        while not connection.scalar(text("SELECT pg_try_advisory_lock(hashtextextended(:key, 0))"), {"key": key}):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise LockBusy(key)
+            time.sleep(min(LOCK_POLL_SECONDS, remaining))
         try:
             yield
         finally:

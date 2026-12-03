@@ -63,6 +63,40 @@ def test_advisory_lock_busy_does_not_run_body_or_unlock(lock_connection):
     engine.connect.return_value.__exit__.assert_called_once()
 
 
+def _fake_clock(monkeypatch):
+    clock = [100.0]
+
+    def sleep(seconds):
+        assert 0 < seconds <= db.LOCK_POLL_SECONDS
+        clock[0] += seconds
+
+    monkeypatch.setattr(db, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+    return clock
+
+
+def test_advisory_lock_waits_and_retries_until_acquired(lock_connection, monkeypatch):
+    _, connection = lock_connection
+    connection.scalar.side_effect = [False, False, True, True]
+    clock = _fake_clock(monkeypatch)
+    with db.advisory_lock("collect:source", wait_seconds=60):
+        assert connection.scalar.call_count == 3
+        assert clock[0] == 100.0 + 2 * db.LOCK_POLL_SECONDS
+    assert "pg_advisory_unlock" in str(connection.scalar.call_args.args[0])
+
+
+def test_advisory_lock_gives_up_when_wait_expires(lock_connection, monkeypatch):
+    _, connection = lock_connection
+    connection.scalar.side_effect = None
+    connection.scalar.return_value = False
+    clock = _fake_clock(monkeypatch)
+    with pytest.raises(LockBusy):
+        with db.advisory_lock("collect:source", wait_seconds=2.5):
+            pytest.fail("等待到期仍未获得锁时不能执行采集")
+    assert clock[0] == 102.5
+    assert connection.scalar.call_count == 4
+    assert all("pg_try_advisory_lock" in str(call.args[0]) for call in connection.scalar.call_args_list)
+
+
 def test_advisory_lock_unlocks_when_collection_raises(lock_connection):
     _, connection = lock_connection
     with pytest.raises(ValueError, match="采集失败"):
@@ -88,8 +122,8 @@ def test_collect_now_uses_postgres_lock_without_redis(monkeypatch, fails):
     events = []
 
     @contextmanager
-    def lock(key):
-        events.append(("lock", key))
+    def lock(key, wait_seconds=0):
+        events.append(("lock", key, wait_seconds))
         try:
             yield
         finally:
@@ -109,10 +143,26 @@ def test_collect_now_uses_postgres_lock_without_redis(monkeypatch, fails):
     else:
         assert jobs.collect_now("source", trigger="manual", actor_id="actor") == "run-id"
     assert events == [
-        ("lock", "collect:source"),
+        ("lock", "collect:source", 0),
         ("collect", "source", {"trigger": "manual", "actor_id": "actor"}),
         ("unlock", "collect:source"),
     ]
+
+
+@pytest.mark.parametrize("attempt, wait", [(1, 0), (2, 90), (3, 90)])
+def test_collect_now_waits_for_lock_only_when_taking_over(monkeypatch, attempt, wait):
+    waits = []
+
+    @contextmanager
+    def lock(key, wait_seconds=0):
+        waits.append(wait_seconds)
+        yield
+
+    monkeypatch.setattr(jobs, "advisory_lock", lock)
+    monkeypatch.setattr(jobs, "_takeover_lock_wait", lambda: 90)
+    monkeypatch.setattr(jobs, "run_collection", lambda *args, **kwargs: "run-id")
+    assert jobs.collect_now("source", trigger="manual", actor_id=None, job_id="job", attempt=attempt) == "run-id"
+    assert waits == [wait]
 
 
 class JobSession:
