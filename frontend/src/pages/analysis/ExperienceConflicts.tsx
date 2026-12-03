@@ -45,7 +45,8 @@ export function ExperienceConflicts() {
       {maintained.length ? (
         <div className="av-conflicts__scope">
           <span className="av-label">{t("裁决范围")}</span>
-          <Select label={t("裁决范围")} value={view} onChange={setView} style={{ width: 240 }}>
+          <Select label={t("裁决范围")} value={view} onChange={(next) => { setView(next); setMessage(null); }}
+            style={{ width: 240 }}>
             <option value="personal">{t("我的经验")}</option>
             {maintained.map((d) => <option key={d.id} value={d.id}>{t("业务域：{{name}}", { name: d.name })}</option>)}
           </Select>

@@ -56,7 +56,7 @@
 
 新增治理事件类型 `analysis.report_ready`（只追加，符合 ADR 0018）：定时任务的一次运行进入终态（完成、失败）或任务因权限、需要澄清而暂停时产生。
 
-- 载荷只含：`run_id`、`task_id`、`status`（succeeded / unverified / failed / paused）、`trigger`、`link`（运行页地址；配置了 `AVELIS_PUBLIC_URL` 时为绝对地址，否则为相对路径）。不含报告正文、结果行、SQL 或附件。完成为 `success`，失败与暂停为 `failure`。
+- 载荷只含：`run_id`、`task_id`、`status`（succeeded / unverified / failed / paused）、`trigger`、`job_id`（后台作业编号，事件通用字段）、`link`（运行页地址；配置了 `AVELIS_PUBLIC_URL` 时为绝对地址，否则为相对路径）。不含报告正文、结果行、SQL 或附件。完成为 `success`，失败与暂停为 `failure`。
 - 打开链接时按访问者自己的权限核验：运行页只对发起人与管理员可见。
 - 投递沿用现有订阅、签名、重试与重投。
 

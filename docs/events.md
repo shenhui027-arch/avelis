@@ -24,7 +24,7 @@
 | `lineage_import.failed` | `import.failed`；同名 action 用于失败守卫 | `failure` | 创建导入、补参或导入后台任务抛出异常，或 worker 回收运行超时的导入任务。 |
 | `attribution.unavailable` | `attribution.unavailable` | `success` | 采集归因不可用，且原因是 `no_permission` 或 `not_enabled`。这里的 success 表示成功记录了“归因不可用”这一事实，不表示归因成功。其他归因不可用原因不产生此类型。 |
 | `auth.login_failure_threshold` | `auth.login_failure_threshold` | `failure` | 按“用户名 + 来源地址”计数，失败次数首次达到配置阈值。锁定期间后续请求不重复发阈值事件；账号不存在时 object.id 可为 `null`。 |
-| `analysis.report_ready` | `analysis.report_ready` | `success`；状态为 `failed` 或 `paused` 时为 `failure` | 分析任务的一次运行完成、失败，或任务因权限、需要澄清、配额等原因暂停（ADR 0024）。detail 只有 `run_id`（任务未能创建运行时为空）、`task_id`、`status`（`succeeded` / `unverified` / `failed` / `paused`）、`trigger`（`schedule` / `manual`）和 `link`（运行页地址，配置了 `AVELIS_PUBLIC_URL` 时为绝对地址）；不含报告正文、结果、SQL 或报错原文，failure 的 error 为固定的 `ANALYSIS_FAILED` / `ANALYSIS_PAUSED`。设为“可供定时任务选择”（`task_selectable`）的订阅只接收选中了它的任务的此类事件。 |
+| `analysis.report_ready` | `analysis.report_ready` | `success`；状态为 `failed` 或 `paused` 时为 `failure` | 分析任务的一次运行完成、失败，或任务因权限、需要澄清、配额等原因暂停（ADR 0024）。detail 只有 `run_id`（任务未能创建运行时为空）、`task_id`、`status`（`succeeded` / `unverified` / `failed` / `paused`）、`trigger`（`schedule` / `manual`）、`job_id`（负责这次运行的后台作业编号，与其他事件相同）和 `link`（运行页地址，配置了 `AVELIS_PUBLIC_URL` 时为绝对地址）；不含报告正文、结果、SQL 或报错原文，failure 的 error 为固定的 `ANALYSIS_FAILED` / `ANALYSIS_PAUSED`。设为“可供定时任务选择”（`task_selectable`）的订阅只接收选中了它的任务的此类事件。 |
 | `webhook.test` | 无（直接入箱；操作审计为 `webhook_subscription.test`） | `success` | 只由“发送测试”产生，仅投递给被测试的订阅，不受其 event_types 或 outcomes 过滤。不可订阅，接收方可按此类型忽略测试事件。 |
 
 ## 事件契约与脱敏
