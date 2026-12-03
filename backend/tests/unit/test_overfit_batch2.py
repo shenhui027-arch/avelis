@@ -101,8 +101,9 @@ def test_metric_time_migration_and_model_defaults(monkeypatch):
 def test_metric_time_migration_is_the_single_head_after_conversations():
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
-    # 0034 接在 v1.5 的 0033 之后，迁移链仍只有一个 head。
-    assert scripts.get_heads() == ["0034_shared_dashboards"]
+    # 生成看板迁移接在共享看板迁移之后，迁移链仍只有一个 head。
+    assert scripts.get_heads() == ["0035_ai_dashboards"]
+    assert scripts.get_revision("0035_ai_dashboards").down_revision == "0034_shared_dashboards"
     assert scripts.get_revision("0034_shared_dashboards").down_revision == "0033_exp_arbitration_delivery"
     assert scripts.get_revision("0033_exp_arbitration_delivery").down_revision == "0032_username_ci_unique"
     assert all(len(rev.revision) <= 32 for rev in scripts.walk_revisions())
@@ -935,18 +936,18 @@ def test_analysis_governed_monthly_coverage_uses_query_grain(monkeypatch):
 def test_analysis_exploration_passes_business_timezone(monkeypatch, engine):
     import json
 
+    from avelis.analysis import exploration as ana_exploration
     from avelis.analysis import tools as ana_tools
     from avelis.config import build_settings
     from tests.unit.test_analysis_explore_tool import explore_box as ana_explore_box
 
     box, connector = ana_explore_box(monkeypatch, engine)
-    monkeypatch.setattr(
-        ana_tools,
-        "get_settings",
-        lambda: build_settings(
-            {"AVELIS_SECRET": "offline-unit-test-secret-0123456789", "AVELIS_BUSINESS_TIMEZONE": "America/New_York"}
-        ),
+    settings = build_settings(
+        {"AVELIS_SECRET": "offline-unit-test-secret-0123456789", "AVELIS_BUSINESS_TIMEZONE": "America/New_York"}
     )
+    # 探索查询的执行已统一到 exploration.run_as（分析工具与看板卡片共用），业务时区在那里读取
+    monkeypatch.setattr(ana_tools, "get_settings", lambda: settings)
+    monkeypatch.setattr(ana_exploration, "get_settings", lambda: settings)
     out = json.loads(
         box.query_sql(
             sql="SELECT region, SUM(amount) AS total FROM d1.facts GROUP BY region", purpose="指标甲的补充证据"

@@ -87,6 +87,7 @@ class Settings:
     query_mem_limit_bytes: int = 2 * 1024**3
     query_max_rows: int = 1000
     answer_cache_seconds: int = 300
+    dashboard_min_refresh_minutes: int = 10
     collect_interval_minutes: int = 15
     unassigned_asset_policy: str = "deny"
     ask_live_check: bool = True
@@ -336,6 +337,9 @@ def _build_settings(env: dict[str, str]) -> Settings:
         in ("1", "true", "yes"),
         material_change_ratio=float(env.get("AVELIS_MATERIAL_CHANGE_RATIO", "0.01")),
         analysis_query_limit=int(env.get("AVELIS_ANALYSIS_QUERY_LIMIT", "20")),
+        dashboard_min_refresh_minutes=_nonnegative_int(
+            env, "AVELIS_DASHBOARD_MIN_REFRESH_MINUTES", Settings.dashboard_min_refresh_minutes
+        ),
         analysis_retrieval=env.get("AVELIS_ANALYSIS_RETRIEVAL", str(Settings.analysis_retrieval)).strip().lower()
         in ("1", "true", "yes"),
         analysis_investigation=env.get("AVELIS_ANALYSIS_INVESTIGATION", str(Settings.analysis_investigation))
@@ -520,6 +524,7 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
         "AVELIS_LOGIN_IP_MAX_FAILURES",
         "AVELIS_ASK_RPM_LIMIT",
         "AVELIS_ANALYSIS_RPM_LIMIT",
+        "AVELIS_DASHBOARD_MIN_REFRESH_MINUTES",
     }
     bounded = {
         "AVELIS_PORT": 65535,

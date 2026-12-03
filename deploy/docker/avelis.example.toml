@@ -183,6 +183,9 @@ spike_share = 0.5                # 时间集中度阈值，范围 (0, 1]，不�
 # ============================================================
 # 模型
 # ============================================================
+[dashboard]
+min_refresh_minutes = 10          # 看板定时刷新的最小间隔，分钟；0 表示不限制。AVELIS_DASHBOARD_MIN_REFRESH_MINUTES
+
 [model]
 # 单次模型请求超时，秒。AVELIS_MODEL_TIMEOUT_SECONDS
 timeout_seconds = 60

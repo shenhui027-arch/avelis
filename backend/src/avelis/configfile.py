@@ -121,6 +121,7 @@ CONFIG_KEYS = {
     "analysis.uniform_tolerance": ConfigKey("AVELIS_ANALYSIS_UNIFORM_TOLERANCE", float, 0.5),
     "analysis.spike_share": ConfigKey("AVELIS_ANALYSIS_SPIKE_SHARE", float, 0.5),
     "analysis.rpm_limit": ConfigKey("AVELIS_ANALYSIS_RPM_LIMIT", int, 30),
+    "dashboard.min_refresh_minutes": ConfigKey("AVELIS_DASHBOARD_MIN_REFRESH_MINUTES", int, 10),
     "model.timeout_seconds": ConfigKey("AVELIS_MODEL_TIMEOUT_SECONDS", int, 60),
     "model.provider": ConfigKey("AVELIS_MODEL_PROVIDER", str, ""),
     "model.name": ConfigKey("AVELIS_MODEL_NAME", str, ""),

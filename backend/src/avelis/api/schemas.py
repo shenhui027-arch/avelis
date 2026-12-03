@@ -1642,6 +1642,10 @@ class AnalysisRunOut(Out):
     skills: list[str] = Field(default_factory=list)
     status: str
     trigger: str
+    deliverable: Literal["report", "dashboard"] = "report"
+    deliverable_options: Json | None = None  # 产出看板时：refresh_cron、max_cards
+    dashboard_id: str | None = None
+    dashboard: Json | None = None
     title: str | None = None
     verified: bool | None = None
     window: Json = Field(default_factory=dict)
@@ -2164,9 +2168,9 @@ class DashboardCardWindow(BaseModel):
 
 
 class DashboardCardSource(BaseModel):
-    """固定来源：问数回答，或分析运行里的受治理数据集（序号 = D1、D2… 的数字）。"""
+    """固定来源：问数回答，或分析运行里的受治理、探索数据集（序号 = D1、D2… 的数字）。"""
 
-    type: Literal["answer", "dataset"]
+    type: Literal["answer", "dataset", "explore"]
     answer_id: str | None = Field(default=None, max_length=64)
     run_id: str | None = Field(default=None, max_length=64)
     dataset_seq: int | None = Field(default=None, ge=1)
@@ -2175,9 +2179,16 @@ class DashboardCardSource(BaseModel):
     def complete(self) -> DashboardCardSource:
         if self.type == "answer" and not self.answer_id:
             raise ValueError("answer source needs answer_id")
-        if self.type == "dataset" and not (self.run_id and self.dataset_seq):
+        if self.type in ("dataset", "explore") and not (self.run_id and self.dataset_seq):
             raise ValueError("dataset source needs run_id and dataset_seq")
         return self
+
+
+class DashboardCardQueryOut(Out):
+    datasource_id: str
+    datasource: str | None = None
+    engine: str | None = None
+    sql: str
 
 
 class DashboardCardOut(Out):
@@ -2194,6 +2205,7 @@ class DashboardCardOut(Out):
     note: str | None = None
     text: str | None = None  # 文字卡片
     source: DashboardCardSource | None = None
+    query: DashboardCardQueryOut | None = None
     intent: Json | None = None
     metric_codes: list[str] = Field(default_factory=list)
     pinned_versions: dict[str, str] = Field(default_factory=dict)  # 口径代码 → 固定时的版本编号
@@ -2270,6 +2282,7 @@ class DashboardSummaryOut(Out):
     title: str
     description: str | None = None
     owner: UserRefOut
+    origin_run_id: str | None = None
     role: DashboardRole
     current_version: int
     card_count: int
@@ -2302,7 +2315,7 @@ class DashboardUpdateIn(BaseModel):
 
 
 class DashboardPinIn(BaseModel):
-    """固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。"""
+    """固定自己的问数回答、受治理数据集或已执行的探索查询，追加到画布底部。"""
 
     source: DashboardCardSource
     kind: Literal["chart", "kpi", "table"] = "chart"
@@ -2339,6 +2352,7 @@ class DashboardCardDataOut(Out):
     error_code: str | None = None
     message: str | None = None
     answer_id: str | None = None  # 本次取数生成或复用的问数回答，读者可打开查看依据
+    explore: Json | None = None
     columns: list[str] = Field(default_factory=list)
     rows: list[list[Any]] = Field(default_factory=list)
     row_count: int = 0

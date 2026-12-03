@@ -239,6 +239,12 @@ The default of 4 lets slow and healthy subscriptions deliver concurrently while 
 
 Successful delivery snapshots are retained for 30 days and dead snapshots for 90 days by default, allowing time for troubleshooting and manual repair while limiting storage growth. Each worker scan deletes at most 500 expired records of each state, `delivered` and `dead`, for at most 1000 records in total alongside OAuth cleanup, independently of the history cleanup interval. Each state uses its own retention period and batch allowance so a continuous delivered backlog cannot starve dead-record cleanup. `SKIP LOCKED` leaves rows currently in use for a later scan. `pending` records are never purged. Entering the dead state sets `dead_at`; redelivery clears it. Migration `0024` backfills existing dead records with the migration time, giving them a full retention period after upgrade rather than deleting them immediately. Event creation time is not used to infer when a record became dead.
 
+### Dashboards `[dashboard]`
+
+| Config file | Environment variable | Default | Description |
+|---|---|---|---|
+| `min_refresh_minutes` | `AVELIS_DASHBOARD_MIN_REFRESH_MINUTES` | `10` | Minimum interval between scheduled dashboard refreshes, in minutes. When a refresh schedule is saved (including one chosen while generating a dashboard with AI), the next 24 intervals are checked and the schedule is rejected if any is shorter. Set to `0` for no limit |
+
 ### Analysis agent `[analysis]`
 
 Budget per analysis; when any limit is reached, the agent stops fetching data and finishes the report.
