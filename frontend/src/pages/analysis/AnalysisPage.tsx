@@ -21,6 +21,7 @@ import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
 import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
+import { GeneratedDashboardResult, type GeneratedDashboard } from "../dashboards/GenerateDashboard";
 import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { ArchivedConversations } from "../../layout/Conversations";
@@ -791,7 +792,9 @@ function RunDetail({ id }: { id: string }) {
         const r = latest.data ?? runData;
         const live = ["queued", "running", "waiting"].includes(r.status);
         const done = r.status === "succeeded";
-        const onContinue = done && !continueWith.pending ? (text: string) => continueWith.send(text) : undefined;
+        // 产出看板的运行没有报告可续问：完成后不显示续问框
+        const followable = done && r.deliverable !== "dashboard";
+        const onContinue = followable && !continueWith.pending ? (text: string) => continueWith.send(text) : undefined;
         return (
           <>
             <div className="av-analysis__scroll">
@@ -799,7 +802,7 @@ function RunDetail({ id }: { id: string }) {
                 <TurnById id={tid} turn={i + 1} total={total} onContinue={onContinue} autoFollow={id === latestId} /></div>)}
               {continueWith.error ? <div className="av-banner av-banner--danger av-turn__error" role="alert">{continueWith.error}</div> : null}
             </div>
-            {live || done ? <div className="av-dock">{live ? <Interject run={r} /> : <FollowupForm run={r} />}</div> : null}
+            {live || followable ? <div className="av-dock">{live ? <Interject run={r} /> : <FollowupForm run={r} />}</div> : null}
           </>
         );
       }}
@@ -827,6 +830,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
   const [error, setError] = useState<string | null>(null);
   const [editingQuestion, setEditingQuestion] = useState(false);
   const [draftQuestion, setDraftQuestion] = useState(r.question);
+  const dashboardRun = r.deliverable === "dashboard";
   const retryRun = useAction((questionText: string) => {
     const mc = r.model_choice as ModelChoice | null | undefined;
     const common = {
@@ -835,6 +839,11 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       ...(mc ? { model: { provider_id: mc.provider_id, model_id: mc.model_id } } : {}),
       ...(r.reasoning_effort ?? mc?.reasoning_effort ? { reasoning_effort: r.reasoning_effort ?? mc?.reasoning_effort } : {}),
     };
+    if (dashboardRun) { // 重发产出看板的运行：沿用原来的刷新计划与卡片数量
+      return unwrap(api.POST("/api/analysis/runs", {
+        body: { question: questionText, deliverable: "dashboard", dashboard: r.deliverable_options ?? undefined, ...common } as never,
+      }));
+    }
     if (r.parent_run_id) {
       return unwrap(api.POST("/api/analysis/runs/{run_id}/followup", {
         params: { path: { run_id: r.parent_run_id } },
@@ -889,12 +898,13 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
             <span>{formatTime(r.created_at, tz)}</span>
             {total > 1 ? <span className="av-turn__no">{t("第 {{turn}} 轮", { turn })}</span> : null}
             {r.trigger === "mcp" ? <span className="av-tag" title={t("由外部 AI 工具通过 MCP 发起，确认也可以在这里完成")}>{t("来自 MCP")}</span> : null}
+            {dashboardRun ? <span className="av-tag"><Icon name="sparkle" small />{t("生成看板")}</span> : null}
           </p>
         </div>
         <div className="av-doc__actions">
           <RunState run={r} />
           {lookup && answer ? <BasisState a={answer} /> : null}
-          {done && !lookup && !chartEdit ? <ExportMenu run={r} onError={setError} /> : null}
+          {done && !lookup && !chartEdit && !dashboardRun ? <ExportMenu run={r} onError={setError} /> : null}
         </div>
       </header>
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
@@ -1015,7 +1025,8 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
           role={verification.ok === false ? "status" : undefined}>{report.summary}</p> : null}
         <Figures runId={r.id} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
       </> : null}
-      {(done || stopped) && !lookup && !chartEdit ? <>
+      {done && dashboardRun && r.dashboard ? <GeneratedDashboardResult result={r.dashboard as GeneratedDashboard} /> : null}
+      {(done || stopped) && !lookup && !chartEdit && !dashboardRun ? <>
         <section className="av-doc__summary" aria-label={t("摘要")}>
           <p><Segments segments={report.fields?.summary?.segments} text={report.summary} /></p>
           <div className="av-doc__verdict">

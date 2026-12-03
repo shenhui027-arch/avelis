@@ -30,6 +30,8 @@
 .av-dash__hd { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .av-dash__hd-main { display: flex; flex: 1 1 420px; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .av-dash__hd .av-pagehd__title h1 { margin: 0; color: var(--text-primary); font: var(--type-title-lg); }
+.av-dash__origin { display: inline-flex; text-decoration: none; }
+.av-dash__origin:hover .av-pill { filter: brightness(0.96); }
 .av-dash__desc { margin: 0; max-width: 80ch; color: var(--text-secondary); font: var(--type-body); white-space: pre-wrap; }
 .av-dash__status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; }
 .av-dash__status .av-dot { margin-right: 2px; }
@@ -174,6 +176,18 @@
   .av-dash-edit { grid-template-columns: minmax(0, 1fr); }
   .av-dash-panel { position: static; order: -1; }
 }
+
+/* --- AI 生成看板：抽屉里的校验提示与分析页里的生成结果 ---------------------------------------------- */
+.av-dash-generate__error { color: var(--danger); font: var(--type-caption); }
+.av-dash-generated {
+  display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-4); border: 1px solid var(--line-subtle);
+  border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-glass);
+}
+.av-dash-generated__main { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.av-dash-generated__text { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.av-dash-generated__text strong { overflow: hidden; color: var(--text-primary); font: var(--type-body-strong); text-overflow: ellipsis; white-space: nowrap; }
+.av-dash-generated__skipped { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-2) 0 0; padding: 0; list-style: none; }
+.av-dash-generated__skipped li { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-2); }
 
 /* --- 抽屉 ---------------------------------------------------------------------------------------- */
 .av-dash-shares, .av-dash-versions { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }

@@ -1,4 +1,4 @@
-// 看板列表（ADR 0025）：我创建的与分享给我的；新建空看板，或在问数回答、分析数据集上“固定到看板”。
+// 看板列表（ADR 0025、0027）：我创建的与分享给我的；AI 按目标生成看板，或新建空看板、在问数回答与分析数据集上“固定到看板”。
 import { useState } from "react";
 import { Link, useNavigate } from "react-router";
 
@@ -9,10 +9,12 @@ import { formatRelative } from "../../format";
 import { t } from "../../i18n";
 import { describeCron } from "../analysis/CronPicker";
 import { REFRESH_LABEL, ROLE_LABEL, useDashboards, type DashboardScope, type DashboardSummary } from "./dashboardApi";
+import { GenerateDashboardDrawer } from "./GenerateDashboard";
 
 export function DashboardsPage() {
   const [scope, setScope] = useState<DashboardScope>("all");
   const [creating, setCreating] = useState(false);
+  const [generating, setGenerating] = useState(false);
   const list = useDashboards(scope);
   return (
     <div className="av-page av-dash-list">
@@ -24,16 +26,21 @@ export function DashboardsPage() {
           <Seg<DashboardScope> label={t("看板范围")} value={scope} onChange={setScope} options={[
             { value: "all", label: t("全部") }, { value: "mine", label: t("我创建的") }, { value: "shared", label: t("分享给我的") }]} />
         </div>
-        <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setCreating(true)}>
-          <Icon name="plus" small />{t("新建看板")}</button>
+        <div className="av-actions">
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setCreating(true)}>
+            <Icon name="plus" small />{t("新建看板")}</button>
+          <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
+            <Icon name="sparkle" small />{t("AI 生成看板")}</button>
+        </div>
       </header>
       <QueryState query={list} rows={4} isEmpty={(d) => !d.length}
-        emptyText={scope === "shared" ? t("还没有人把看板分享给你") : t("还没有看板：在问数回答或分析数据集上点“固定到看板”，或先新建一张空看板")}
-        emptyAction={scope === "shared" ? undefined : <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setCreating(true)}>
-          <Icon name="plus" small />{t("新建看板")}</button>}>
+        emptyText={scope === "shared" ? t("还没有人把看板分享给你") : t("还没有看板：写下想看什么让 AI 生成，或在问数回答、分析数据集上点“固定到看板”")}
+        emptyAction={scope === "shared" ? undefined : <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
+          <Icon name="sparkle" small />{t("AI 生成看板")}</button>}>
         {(items) => <div className="av-dash-list__grid">{items.map((d) => <DashboardTile key={d.id} d={d} />)}</div>}
       </QueryState>
       {creating ? <CreateDashboardDrawer onClose={() => setCreating(false)} /> : null}
+      {generating ? <GenerateDashboardDrawer onClose={() => setGenerating(false)} /> : null}
     </div>
   );
 }
