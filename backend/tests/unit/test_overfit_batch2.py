@@ -101,8 +101,9 @@ def test_metric_time_migration_and_model_defaults(monkeypatch):
 def test_metric_time_migration_is_the_single_head_after_conversations():
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
-    # 0032_username_ci_unique 接在 M4B（0031）之后，迁移链仍只有一个 head
-    assert scripts.get_heads() == ["0032_username_ci_unique"]
+    # 0033_exp_arbitration_delivery（v1.5）接在 0032 之后，迁移链仍只有一个 head
+    assert scripts.get_heads() == ["0033_exp_arbitration_delivery"]
+    assert scripts.get_revision("0033_exp_arbitration_delivery").down_revision == "0032_username_ci_unique"
     assert all(len(rev.revision) <= 32 for rev in scripts.walk_revisions())
     assert scripts.get_revision("0032_username_ci_unique").down_revision == "0031_m4b_pii_and_rls"
     assert scripts.get_revision("0031_m4b_pii_and_rls").down_revision == "0030_m3b_multi_model_ledger"

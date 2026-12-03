@@ -1181,6 +1181,17 @@ class ExperienceRejectIn(BaseModel):
     note: str = Field(min_length=1, max_length=1000, pattern=r"\S")
 
 
+class ExperienceSourceOut(Out):
+    run_id: str
+    checkpoint: str
+    user_text: str = ""
+    arbitration_id: str | None = None  # 裁决生成的版本记下裁决编号（ADR 0024）
+
+
+ExperienceKind = Literal["join", "driver", "alias", "rule", "preference", "negative"]
+ExperienceDecision = Literal["merge", "keep_both", "keep_a", "keep_b", "dismiss"]
+
+
 class ExperienceOut(Out):
     id: str
     owner_id: str
@@ -1197,13 +1208,73 @@ class ExperienceOut(Out):
     created_at: str
     version_id: str
     version: int
-    kind: Literal["join", "driver", "alias", "rule", "preference", "negative"]
+    kind: ExperienceKind
     content: str
     refs: list[ExperienceRef]
-    source: ExperienceSource
+    source: ExperienceSourceOut
     confirmed_by: str
     confirmed_at: str
     superseded_by: str | None = None
+    applies_when: str | None = None
+    replaces: list[str] = Field(default_factory=list)
+
+
+# --- 经验重复与冲突裁决（ADR 0024） ------------------------------------------------
+
+
+class ExperienceConflictOut(Out):
+    category: Literal["duplicate", "conflict"]
+    similarity: float
+    scope: Literal["personal", "domain"]
+    domain_id: str | None = None
+    shared_refs: list[ExperienceRef] = Field(default_factory=list)
+    a: ExperienceOut
+    b: ExperienceOut
+    decisions: list[ExperienceDecision]
+
+
+class ExperienceConflictsOut(Out):
+    items: list[ExperienceConflictOut]
+    truncated: bool = False
+
+
+class ExperienceArbitrateIn(BaseModel):
+    scope: Literal["personal", "domain"]
+    domain_id: str | None = Field(default=None, max_length=64)
+    experience_a_id: str = Field(min_length=1, max_length=64)
+    version_a: int = Field(ge=1)
+    experience_b_id: str = Field(min_length=1, max_length=64)
+    version_b: int = Field(ge=1)
+    decision: ExperienceDecision
+    kind: ExperienceKind | None = None
+    content: str | None = Field(default=None, max_length=4000)
+    applies_when: str | None = Field(default=None, max_length=300)
+    applies_when_a: str | None = Field(default=None, max_length=300)
+    applies_when_b: str | None = Field(default=None, max_length=300)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ExperienceArbitrationResultOut(Out):
+    experience_id: str
+    version: int
+
+
+class ExperienceArbitrationOut(Out):
+    id: str
+    scope: Literal["personal", "domain"]
+    domain_id: str | None = None
+    category: Literal["duplicate", "conflict"]
+    decision: ExperienceDecision
+    status: Literal["applied", "pending_review", "rejected"]
+    experience_a_id: str
+    version_a: int
+    experience_b_id: str
+    version_b: int
+    results: list[ExperienceArbitrationResultOut] = Field(default_factory=list)
+    note: str | None = None
+    decided_by: str
+    decided_at: str | None = None
+    experiences: list[ExperienceOut] = Field(default_factory=list)
 
 
 class AnalysisStepOut(Out):
@@ -1544,6 +1615,28 @@ class CronPreviewOut(Out):
     error: str | None = None
 
 
+class TaskDeliveryIn(BaseModel):
+    """定时任务的报告就绪投递目标（ADR 0024）：只能选管理员标为可供任务选择的订阅。"""
+
+    webhook_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=10)
+
+    @field_validator("webhook_ids")
+    @classmethod
+    def distinct_targets(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
+
+
+class TaskDeliveryOut(Out):
+    webhook_ids: list[str] = Field(default_factory=list)
+
+
+class DeliveryTargetOut(BaseModel):
+    """任务所有者只看到订阅名称，看不到地址与密钥（不放行额外字段）。"""
+
+    id: str
+    name: str
+
+
 class AnalysisTaskOut(Out):
     id: str
     title: str
@@ -1557,6 +1650,7 @@ class AnalysisTaskOut(Out):
     skills: list[str] = Field(default_factory=list)
     model_choice: AnalysisModelChoice | None = None
     reasoning_effort: str | None = None
+    delivery: TaskDeliveryOut = Field(default_factory=TaskDeliveryOut)
 
 
 class NotificationOut(Out):

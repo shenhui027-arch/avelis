@@ -45,6 +45,7 @@ class GovernanceEventType(StrEnum):
     USER_ANONYMIZED = "user.anonymized"
     DATA_POLICY_CHANGED = "data_policy.changed"
     ANALYSIS_EXPORTED = "analysis.exported"
+    ANALYSIS_REPORT_READY = "analysis.report_ready"
     HISTORY_VERIFY_FAILED = "history.verify_failed"
     WEBHOOK_TEST = "webhook.test"
 
@@ -78,6 +79,7 @@ ACTION_EVENT_TYPES: dict[str, EventType] = {
     "asset_rls_policy.update": EventType.DATA_POLICY_CHANGED,
     "asset_rls_policy.delete": EventType.DATA_POLICY_CHANGED,
     "analysis.export": EventType.ANALYSIS_EXPORTED,
+    "analysis.report_ready": EventType.ANALYSIS_REPORT_READY,
     "history.verify.failed": EventType.HISTORY_VERIFY_FAILED,
 }
 FAILURE_TYPES = frozenset(
@@ -231,8 +233,15 @@ _EXTERNAL_FIELDS = frozenset(
         "review_task_id",
         "replacement_version_id",
         "resolution",
+        "task_id",
+        "link",
     )
 )
+# 报告就绪事件按运行结果定 outcome（ADR 0024）；原因只用固定短语，不带报告或报错原文。
+_REPORT_FAILURES = {
+    "failed": ("ANALYSIS_FAILED", "分析运行失败"),
+    "paused": ("ANALYSIS_PAUSED", "分析任务已暂停"),
+}
 
 
 def prepare_audit(row: AuditEvent) -> None:
@@ -245,7 +254,14 @@ def prepare_audit(row: AuditEvent) -> None:
         return
     outcome = "failure" if event_type in FAILURE_TYPES else "success"
     metadata: dict[str, Any] = {"type": event_type.value, "outcome": outcome}
-    if outcome == "failure":
+    if event_type == EventType.ANALYSIS_REPORT_READY:
+        failure = _REPORT_FAILURES.get(str(row.detail.get("status")))
+        metadata["outcome"] = "failure" if failure else "success"
+        if failure:
+            metadata["error"] = {"code": failure[0], "reason": failure[1]}
+        # 任务选中的投递目标：可供任务选择的订阅只收选中它的任务的事件；只在内部元数据里，不进外部载荷
+        metadata["targets"] = [str(t) for t in row.detail.get("delivery_targets") or []]
+    elif outcome == "failure":
         metadata["error"] = {"code": event_type.name, "reason": "操作失败"}
     row.detail = {**row.detail, "_governance": metadata}
 
@@ -312,7 +328,14 @@ def _audit_outbox(session: Session, _flush_context, _instances) -> None:
             subscriptions.append(subscription)
     for row in audits:
         event = event_from_audit(row)
+        targets = set(row.detail["_governance"].get("targets") or [])
         for subscription in subscriptions:
+            if (
+                event.type == EventType.ANALYSIS_REPORT_READY
+                and getattr(subscription, "task_selectable", False)
+                and subscription.id not in targets
+            ):
+                continue
             if event.type in subscription.event_types and (
                 not subscription.outcomes or event.outcome in subscription.outcomes
             ):

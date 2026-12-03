@@ -7345,6 +7345,120 @@
     }
    }
   },
+  "/api/analysis/experiences/conflicts": {
+   "get": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "List Experience Conflicts",
+    "operationId": "list_experience_conflicts_api_analysis_experiences_conflicts_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "scope",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "personal",
+        "domain"
+       ],
+       "type": "string",
+       "default": "personal",
+       "title": "Scope"
+      }
+     },
+     {
+      "name": "domain_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Domain Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExperienceConflictsOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/experiences/conflicts/resolve": {
+   "post": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Resolve Experience Conflict",
+    "operationId": "resolve_experience_conflict_api_analysis_experiences_conflicts_resolve_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ExperienceArbitrateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ExperienceArbitrationOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
   "/api/analysis/experiences/{experience_id}/revoke": {
    "post": {
     "tags": [
@@ -8114,6 +8228,37 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
+  "/api/analysis/delivery-targets": {
+   "get": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "List Delivery Targets",
+    "description": "定时任务可选的投递目标：只给订阅编号与名称（ADR 0024）。",
+    "operationId": "list_delivery_targets_api_analysis_delivery_targets_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/DeliveryTargetOut"
+         },
+         "type": "array",
+         "title": "Response List Delivery Targets Api Analysis Delivery Targets Get"
         }
        }
       }
@@ -13849,6 +13994,9 @@
        }
       ],
       "title": "Reasoning Effort"
+     },
+     "delivery": {
+      "$ref": "#/components/schemas/TaskDeliveryOut"
      }
     },
     "additionalProperties": true,
@@ -17979,6 +18127,25 @@
     ],
     "title": "DefinitionOut"
    },
+   "DeliveryTargetOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "DeliveryTargetOut",
+    "description": "任务所有者只看到订阅名称，看不到地址与密钥（不放行额外字段）。"
+   },
    "Dimension": {
     "properties": {
      "name": {
@@ -18868,6 +19035,7 @@
      "user.anonymized",
      "data_policy.changed",
      "analysis.exported",
+     "analysis.report_ready",
      "history.verify_failed"
     ],
     "title": "EventType"
@@ -19003,6 +19171,297 @@
     "type": "object",
     "title": "ExperienceApproveIn"
    },
+   "ExperienceArbitrateIn": {
+    "properties": {
+     "scope": {
+      "type": "string",
+      "enum": [
+       "personal",
+       "domain"
+      ],
+      "title": "Scope"
+     },
+     "domain_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Domain Id"
+     },
+     "experience_a_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Experience A Id"
+     },
+     "version_a": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Version A"
+     },
+     "experience_b_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Experience B Id"
+     },
+     "version_b": {
+      "type": "integer",
+      "minimum": 1.0,
+      "title": "Version B"
+     },
+     "decision": {
+      "type": "string",
+      "enum": [
+       "merge",
+       "keep_both",
+       "keep_a",
+       "keep_b",
+       "dismiss"
+      ],
+      "title": "Decision"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "join",
+         "driver",
+         "alias",
+         "rule",
+         "preference",
+         "negative"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Kind"
+     },
+     "content": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 4000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Content"
+     },
+     "applies_when": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 300
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Applies When"
+     },
+     "applies_when_a": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 300
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Applies When A"
+     },
+     "applies_when_b": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 300
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Applies When B"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "scope",
+     "experience_a_id",
+     "version_a",
+     "experience_b_id",
+     "version_b",
+     "decision"
+    ],
+    "title": "ExperienceArbitrateIn"
+   },
+   "ExperienceArbitrationOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "personal",
+       "domain"
+      ],
+      "title": "Scope"
+     },
+     "domain_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Domain Id"
+     },
+     "category": {
+      "type": "string",
+      "enum": [
+       "duplicate",
+       "conflict"
+      ],
+      "title": "Category"
+     },
+     "decision": {
+      "type": "string",
+      "enum": [
+       "merge",
+       "keep_both",
+       "keep_a",
+       "keep_b",
+       "dismiss"
+      ],
+      "title": "Decision"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "applied",
+       "pending_review",
+       "rejected"
+      ],
+      "title": "Status"
+     },
+     "experience_a_id": {
+      "type": "string",
+      "title": "Experience A Id"
+     },
+     "version_a": {
+      "type": "integer",
+      "title": "Version A"
+     },
+     "experience_b_id": {
+      "type": "string",
+      "title": "Experience B Id"
+     },
+     "version_b": {
+      "type": "integer",
+      "title": "Version B"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/ExperienceArbitrationResultOut"
+      },
+      "type": "array",
+      "title": "Results"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "decided_by": {
+      "type": "string",
+      "title": "Decided By"
+     },
+     "decided_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Decided At"
+     },
+     "experiences": {
+      "items": {
+       "$ref": "#/components/schemas/ExperienceOut"
+      },
+      "type": "array",
+      "title": "Experiences"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "id",
+     "scope",
+     "category",
+     "decision",
+     "status",
+     "experience_a_id",
+     "version_a",
+     "experience_b_id",
+     "version_b",
+     "decided_by"
+    ],
+    "title": "ExperienceArbitrationOut"
+   },
+   "ExperienceArbitrationResultOut": {
+    "properties": {
+     "experience_id": {
+      "type": "string",
+      "title": "Experience Id"
+     },
+     "version": {
+      "type": "integer",
+      "title": "Version"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "experience_id",
+     "version"
+    ],
+    "title": "ExperienceArbitrationResultOut"
+   },
    "ExperienceCandidate": {
     "properties": {
      "kind": {
@@ -19042,6 +19501,101 @@
      "source"
     ],
     "title": "ExperienceCandidate"
+   },
+   "ExperienceConflictOut": {
+    "properties": {
+     "category": {
+      "type": "string",
+      "enum": [
+       "duplicate",
+       "conflict"
+      ],
+      "title": "Category"
+     },
+     "similarity": {
+      "type": "number",
+      "title": "Similarity"
+     },
+     "scope": {
+      "type": "string",
+      "enum": [
+       "personal",
+       "domain"
+      ],
+      "title": "Scope"
+     },
+     "domain_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Domain Id"
+     },
+     "shared_refs": {
+      "items": {
+       "$ref": "#/components/schemas/ExperienceRef"
+      },
+      "type": "array",
+      "title": "Shared Refs"
+     },
+     "a": {
+      "$ref": "#/components/schemas/ExperienceOut"
+     },
+     "b": {
+      "$ref": "#/components/schemas/ExperienceOut"
+     },
+     "decisions": {
+      "items": {
+       "type": "string",
+       "enum": [
+        "merge",
+        "keep_both",
+        "keep_a",
+        "keep_b",
+        "dismiss"
+       ]
+      },
+      "type": "array",
+      "title": "Decisions"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "category",
+     "similarity",
+     "scope",
+     "a",
+     "b",
+     "decisions"
+    ],
+    "title": "ExperienceConflictOut"
+   },
+   "ExperienceConflictsOut": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ExperienceConflictOut"
+      },
+      "type": "array",
+      "title": "Items"
+     },
+     "truncated": {
+      "type": "boolean",
+      "title": "Truncated",
+      "default": false
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "items"
+    ],
+    "title": "ExperienceConflictsOut"
    },
    "ExperienceOut": {
     "properties": {
@@ -19187,7 +19741,7 @@
       "title": "Refs"
      },
      "source": {
-      "$ref": "#/components/schemas/ExperienceSource"
+      "$ref": "#/components/schemas/ExperienceSourceOut"
      },
      "confirmed_by": {
       "type": "string",
@@ -19207,6 +19761,24 @@
        }
       ],
       "title": "Superseded By"
+     },
+     "applies_when": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Applies When"
+     },
+     "replaces": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Replaces"
      }
     },
     "additionalProperties": true,
@@ -19322,6 +19894,41 @@
      "checkpoint"
     ],
     "title": "ExperienceSource"
+   },
+   "ExperienceSourceOut": {
+    "properties": {
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "checkpoint": {
+      "type": "string",
+      "title": "Checkpoint"
+     },
+     "user_text": {
+      "type": "string",
+      "title": "User Text",
+      "default": ""
+     },
+     "arbitration_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Arbitration Id"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "run_id",
+     "checkpoint"
+    ],
+    "title": "ExperienceSourceOut"
    },
    "ExperienceSubmitIn": {
     "properties": {
@@ -19526,6 +20133,7 @@
      "user.anonymized",
      "data_policy.changed",
      "analysis.exported",
+     "analysis.report_ready",
      "history.verify_failed",
      "webhook.test"
     ],
@@ -25346,6 +25954,11 @@
       "type": "boolean",
       "title": "Enabled",
       "default": true
+     },
+     "task_selectable": {
+      "type": "boolean",
+      "title": "Task Selectable",
+      "default": false
      }
     },
     "additionalProperties": false,
@@ -25399,6 +26012,11 @@
      "enabled": {
       "type": "boolean",
       "title": "Enabled"
+     },
+     "task_selectable": {
+      "type": "boolean",
+      "title": "Task Selectable",
+      "default": false
      },
      "created_by": {
       "anyOf": [
@@ -25478,6 +26096,11 @@
      "enabled": {
       "type": "boolean",
       "title": "Enabled"
+     },
+     "task_selectable": {
+      "type": "boolean",
+      "title": "Task Selectable",
+      "default": false
      },
      "created_by": {
       "anyOf": [
@@ -25595,6 +26218,17 @@
        }
       ],
       "title": "Enabled"
+     },
+     "task_selectable": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Selectable"
      }
     },
     "additionalProperties": false,
@@ -25723,6 +26357,16 @@
        }
       ],
       "title": "Reasoning Effort"
+     },
+     "delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TaskDeliveryIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -25730,6 +26374,37 @@
      "question"
     ],
     "title": "TaskCreate"
+   },
+   "TaskDeliveryIn": {
+    "properties": {
+     "webhook_ids": {
+      "items": {
+       "type": "string",
+       "maxLength": 64,
+       "minLength": 1
+      },
+      "type": "array",
+      "maxItems": 10,
+      "title": "Webhook Ids"
+     }
+    },
+    "type": "object",
+    "title": "TaskDeliveryIn",
+    "description": "定时任务的报告就绪投递目标（ADR 0024）：只能选管理员标为可供任务选择的订阅。"
+   },
+   "TaskDeliveryOut": {
+    "properties": {
+     "webhook_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Webhook Ids"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "title": "TaskDeliveryOut"
    },
    "TaskOut": {
     "properties": {
@@ -25929,6 +26604,16 @@
        }
       ],
       "title": "Reason"
+     },
+     "delivery": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/TaskDeliveryIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",

@@ -651,6 +651,8 @@ class WebhookSubscription(Base):
     event_types: Mapped[list[str]] = mapped_column(JsonType, default=list, server_default="[]", nullable=False)
     outcomes: Mapped[list[str] | None] = mapped_column(JsonType)
     enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=sa_true(), nullable=False)
+    # 可供定时任务选择（ADR 0024）：打开后只接收选择了它的任务的报告就绪事件
+    task_selectable: Mapped[bool] = mapped_column(Boolean, default=False, server_default=sa_false(), nullable=False)
     secret_enc: Mapped[str] = mapped_column(Text, nullable=False)
     created_by: Mapped[str | None] = fk("app_user.id", nullable=True)
     created_at: Mapped[datetime] = mapped_column(
@@ -1037,6 +1039,8 @@ class AnalysisTask(Base):
     paused_reason: Mapped[str | None] = mapped_column(Text)
     next_run_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
     last_run_id: Mapped[str | None] = mapped_column(IdType)
+    # 报告就绪事件的投递目标（ADR 0024）：{"webhook_ids": [可供任务选择的订阅 id…]}
+    delivery: Mapped[dict] = mapped_column(JsonType, default=dict, server_default="{}", nullable=False)
     created_at: Mapped[datetime] = created()
     updated_at: Mapped[datetime] = created()
 
@@ -1175,7 +1179,33 @@ class Experience(Base):
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     current_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", nullable=False)
+    # 裁决生成的待复核业务域经验：批准时把这些原经验标为已替代；批准前原经验照常生效（ADR 0024）
+    replaces: Mapped[list] = mapped_column(JsonType, default=list, server_default="[]", nullable=False)
     created_at: Mapped[datetime] = created()
+
+
+class ExperienceArbitration(Base):
+    """一次重复或冲突裁决（ADR 0024）：按双方经验与版本记录，已裁决的候选对不再出现。"""
+
+    __tablename__ = "experience_arbitration"
+    __table_args__ = (
+        Index("ix_experience_arbitration_pair", "experience_a_id", "version_a", "experience_b_id", "version_b"),
+    )
+    id: Mapped[str] = pk()
+    scope: Mapped[str] = mapped_column(String(16), nullable=False)  # personal | domain
+    domain_id: Mapped[str | None] = fk("domain.id", nullable=True, index=False)
+    category: Mapped[str] = mapped_column(String(16), nullable=False)  # duplicate | conflict
+    experience_a_id: Mapped[str] = fk("experience.id", index=False)
+    version_a: Mapped[int] = mapped_column(Integer, nullable=False)
+    experience_b_id: Mapped[str] = fk("experience.id", index=False)
+    version_b: Mapped[int] = mapped_column(Integer, nullable=False)
+    decision: Mapped[str] = mapped_column(String(16), nullable=False)  # merge | keep_both | keep_a | keep_b | dismiss
+    status: Mapped[str] = mapped_column(String(16), nullable=False)  # applied | pending_review | rejected
+    # 裁决后的经验状态 [{"experience_id", "version"}]：与原候选对一起决定哪些候选对不再出现
+    results: Mapped[list] = mapped_column(JsonType, default=list, server_default="[]", nullable=False)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_by: Mapped[str] = fk("app_user.id", index=False)
+    decided_at: Mapped[datetime] = created()
 
 
 class VerifiedQuery(Base):
@@ -1224,6 +1254,7 @@ class ExperienceVersion(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     refs: Mapped[list] = mapped_column(JsonType, default=list, nullable=False)
     source: Mapped[dict] = mapped_column(JsonType, default=dict, nullable=False)
+    applies_when: Mapped[str | None] = mapped_column(Text, nullable=True)  # 适用条件（ADR 0024），召回时一并给模型
     confirmed_by: Mapped[str] = fk("app_user.id", index=False)
     confirmed_at: Mapped[datetime] = created()
     superseded_by: Mapped[str | None] = fk("experience_version.id", nullable=True)

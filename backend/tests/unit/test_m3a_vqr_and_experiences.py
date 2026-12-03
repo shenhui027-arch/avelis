@@ -113,12 +113,15 @@ def test_migration_0029_postgresql_ddl_sqlite_roundtrip_and_model_parity(monkeyp
                 migration.upgrade()
             insp = inspect(conn)
             assert "verified_query" in insp.get_table_names()
+            later = {"experience": {"replaces"}}  # 0033（ADR 0024）新增的待批准替代关系
             for model in (VerifiedQuery, Experience, Answer):
                 table = model.__table__
+                skipped = later.get(table.name, set())
                 cols = {c["name"]: c for c in insp.get_columns(table.name)}
-                assert set(cols) == set(table.c.keys())
+                assert set(cols) == set(table.c.keys()) - skipped
                 for col in table.c:
-                    assert cols[col.name]["nullable"] == col.nullable
+                    if col.name not in skipped:
+                        assert cols[col.name]["nullable"] == col.nullable
 
             with Operations.context(MigrationContext.configure(conn)):
                 migration.downgrade()

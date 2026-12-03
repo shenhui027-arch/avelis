@@ -96,9 +96,11 @@ def test_migration_0028_ddl_and_model_parity(monkeypatch):
             migration.upgrade()
         inspector = inspect(conn)
         cols = {c["name"]: c for c in inspector.get_columns("analysis_task")}
-        assert set(cols) == set(AnalysisTask.__table__.c.keys())
+        later = {"delivery"}  # 0033（ADR 0024）新增的投递目标
+        assert set(cols) == set(AnalysisTask.__table__.c.keys()) - later
         for col in AnalysisTask.__table__.c:
-            assert cols[col.name]["nullable"] == col.nullable
+            if col.name not in later:
+                assert cols[col.name]["nullable"] == col.nullable
     engine.dispose()
 
 

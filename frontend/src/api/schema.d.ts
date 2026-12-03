@@ -2092,6 +2092,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/analysis/experiences/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Experience Conflicts */
+        get: operations["list_experience_conflicts_api_analysis_experiences_conflicts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/experiences/conflicts/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve Experience Conflict */
+        post: operations["resolve_experience_conflict_api_analysis_experiences_conflicts_resolve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/analysis/experiences/{experience_id}/revoke": {
         parameters: {
             query?: never;
@@ -2297,6 +2331,26 @@ export interface paths {
         put?: never;
         /** Create Task */
         post: operations["create_task_api_analysis_tasks_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/delivery-targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Delivery Targets
+         * @description 定时任务可选的投递目标：只给订阅编号与名称（ADR 0024）。
+         */
+        get: operations["list_delivery_targets_api_analysis_delivery_targets_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4009,6 +4063,7 @@ export interface components {
             model_choice?: components["schemas"]["AnalysisModelChoice"] | null;
             /** Reasoning Effort */
             reasoning_effort?: string | null;
+            delivery?: components["schemas"]["TaskDeliveryOut"];
         } & {
             [key: string]: unknown;
         };
@@ -5336,6 +5391,16 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * DeliveryTargetOut
+         * @description 任务所有者只看到订阅名称，看不到地址与密钥（不放行额外字段）。
+         */
+        DeliveryTargetOut: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+        };
         /** Dimension */
         Dimension: {
             /** Name */
@@ -5655,7 +5720,7 @@ export interface components {
          * EventType
          * @enum {string}
          */
-        EventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "history.verify_failed";
+        EventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "analysis.report_ready" | "history.verify_failed";
         /** EventTypeOut */
         EventTypeOut: {
             type: components["schemas"]["EventType"];
@@ -5710,6 +5775,97 @@ export interface components {
             /** Note */
             note?: string | null;
         };
+        /** ExperienceArbitrateIn */
+        ExperienceArbitrateIn: {
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "personal" | "domain";
+            /** Domain Id */
+            domain_id?: string | null;
+            /** Experience A Id */
+            experience_a_id: string;
+            /** Version A */
+            version_a: number;
+            /** Experience B Id */
+            experience_b_id: string;
+            /** Version B */
+            version_b: number;
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "merge" | "keep_both" | "keep_a" | "keep_b" | "dismiss";
+            /** Kind */
+            kind?: ("join" | "driver" | "alias" | "rule" | "preference" | "negative") | null;
+            /** Content */
+            content?: string | null;
+            /** Applies When */
+            applies_when?: string | null;
+            /** Applies When A */
+            applies_when_a?: string | null;
+            /** Applies When B */
+            applies_when_b?: string | null;
+            /** Note */
+            note?: string | null;
+        };
+        /** ExperienceArbitrationOut */
+        ExperienceArbitrationOut: {
+            /** Id */
+            id: string;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "personal" | "domain";
+            /** Domain Id */
+            domain_id?: string | null;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "duplicate" | "conflict";
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "merge" | "keep_both" | "keep_a" | "keep_b" | "dismiss";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "applied" | "pending_review" | "rejected";
+            /** Experience A Id */
+            experience_a_id: string;
+            /** Version A */
+            version_a: number;
+            /** Experience B Id */
+            experience_b_id: string;
+            /** Version B */
+            version_b: number;
+            /** Results */
+            results?: components["schemas"]["ExperienceArbitrationResultOut"][];
+            /** Note */
+            note?: string | null;
+            /** Decided By */
+            decided_by: string;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Experiences */
+            experiences?: components["schemas"]["ExperienceOut"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ExperienceArbitrationResultOut */
+        ExperienceArbitrationResultOut: {
+            /** Experience Id */
+            experience_id: string;
+            /** Version */
+            version: number;
+        } & {
+            [key: string]: unknown;
+        };
         /** ExperienceCandidate */
         ExperienceCandidate: {
             /**
@@ -5722,6 +5878,43 @@ export interface components {
             /** Refs */
             refs?: components["schemas"]["ExperienceRef"][];
             source: components["schemas"]["ExperienceSource"];
+        };
+        /** ExperienceConflictOut */
+        ExperienceConflictOut: {
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "duplicate" | "conflict";
+            /** Similarity */
+            similarity: number;
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "personal" | "domain";
+            /** Domain Id */
+            domain_id?: string | null;
+            /** Shared Refs */
+            shared_refs?: components["schemas"]["ExperienceRef"][];
+            a: components["schemas"]["ExperienceOut"];
+            b: components["schemas"]["ExperienceOut"];
+            /** Decisions */
+            decisions: ("merge" | "keep_both" | "keep_a" | "keep_b" | "dismiss")[];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ExperienceConflictsOut */
+        ExperienceConflictsOut: {
+            /** Items */
+            items: components["schemas"]["ExperienceConflictOut"][];
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated?: boolean;
+        } & {
+            [key: string]: unknown;
         };
         /** ExperienceOut */
         ExperienceOut: {
@@ -5774,13 +5967,17 @@ export interface components {
             content: string;
             /** Refs */
             refs: components["schemas"]["ExperienceRef"][];
-            source: components["schemas"]["ExperienceSource"];
+            source: components["schemas"]["ExperienceSourceOut"];
             /** Confirmed By */
             confirmed_by: string;
             /** Confirmed At */
             confirmed_at: string;
             /** Superseded By */
             superseded_by?: string | null;
+            /** Applies When */
+            applies_when?: string | null;
+            /** Replaces */
+            replaces?: string[];
         } & {
             [key: string]: unknown;
         };
@@ -5820,6 +6017,22 @@ export interface components {
              * @default
              */
             user_text?: string;
+        };
+        /** ExperienceSourceOut */
+        ExperienceSourceOut: {
+            /** Run Id */
+            run_id: string;
+            /** Checkpoint */
+            checkpoint: string;
+            /**
+             * User Text
+             * @default
+             */
+            user_text?: string;
+            /** Arbitration Id */
+            arbitration_id?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /** ExperienceSubmitIn */
         ExperienceSubmitIn: {
@@ -5886,7 +6099,7 @@ export interface components {
          * GovernanceEventType
          * @enum {string}
          */
-        GovernanceEventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "history.verify_failed" | "webhook.test";
+        GovernanceEventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "analysis.report_ready" | "history.verify_failed" | "webhook.test";
         /** GrainDeclare */
         GrainDeclare: {
             /** Columns */
@@ -7916,6 +8129,11 @@ export interface components {
              * @default true
              */
             enabled?: boolean;
+            /**
+             * Task Selectable
+             * @default false
+             */
+            task_selectable?: boolean;
         };
         /** SubscriptionOut */
         SubscriptionOut: {
@@ -7931,6 +8149,11 @@ export interface components {
             outcomes: ("success" | "failure")[] | null;
             /** Enabled */
             enabled: boolean;
+            /**
+             * Task Selectable
+             * @default false
+             */
+            task_selectable?: boolean;
             /** Created By */
             created_by: string | null;
             /**
@@ -7958,6 +8181,11 @@ export interface components {
             outcomes: ("success" | "failure")[] | null;
             /** Enabled */
             enabled: boolean;
+            /**
+             * Task Selectable
+             * @default false
+             */
+            task_selectable?: boolean;
             /** Created By */
             created_by: string | null;
             /**
@@ -7988,6 +8216,8 @@ export interface components {
             outcomes?: ("success" | "failure")[] | null;
             /** Enabled */
             enabled?: boolean | null;
+            /** Task Selectable */
+            task_selectable?: boolean | null;
         };
         /** Target */
         Target: {
@@ -8026,6 +8256,22 @@ export interface components {
             model?: components["schemas"]["AnalysisModelIn"] | null;
             /** Reasoning Effort */
             reasoning_effort?: string | null;
+            delivery?: components["schemas"]["TaskDeliveryIn"] | null;
+        };
+        /**
+         * TaskDeliveryIn
+         * @description 定时任务的报告就绪投递目标（ADR 0024）：只能选管理员标为可供任务选择的订阅。
+         */
+        TaskDeliveryIn: {
+            /** Webhook Ids */
+            webhook_ids?: string[];
+        };
+        /** TaskDeliveryOut */
+        TaskDeliveryOut: {
+            /** Webhook Ids */
+            webhook_ids?: string[];
+        } & {
+            [key: string]: unknown;
         };
         /** TaskOut */
         TaskOut: {
@@ -8074,6 +8320,7 @@ export interface components {
             status?: string | null;
             /** Reason */
             reason?: string | null;
+            delivery?: components["schemas"]["TaskDeliveryIn"] | null;
         };
         /** TestConnectionOut */
         TestConnectionOut: {
@@ -12994,6 +13241,71 @@ export interface operations {
             };
         };
     };
+    list_experience_conflicts_api_analysis_experiences_conflicts_get: {
+        parameters: {
+            query?: {
+                scope?: "personal" | "domain";
+                domain_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperienceConflictsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_experience_conflict_api_analysis_experiences_conflicts_resolve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExperienceArbitrateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExperienceArbitrationOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     revoke_experience_api_analysis_experiences__experience_id__revoke_post: {
         parameters: {
             query?: never;
@@ -13420,6 +13732,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_delivery_targets_api_analysis_delivery_targets_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryTargetOut"][];
                 };
             };
         };

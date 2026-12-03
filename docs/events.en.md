@@ -24,6 +24,7 @@ Types are append-only and must not be renamed. The table shows the outcome on th
 | `lineage_import.failed` | `import.failed`; the same-name action is used by failure guards | `failure` | Import creation, parameter updates, or a background import raises an exception, or the worker recovers a timed-out import job. |
 | `attribution.unavailable` | `attribution.unavailable` | `success` | Collection attribution is unavailable with cause `no_permission` or `not_enabled`. Success means the unavailability fact was recorded, not that attribution succeeded. Other unavailable causes do not emit this type. |
 | `auth.login_failure_threshold` | `auth.login_failure_threshold` | `failure` | The failure count for “username + source address” first reaches the configured threshold. Further requests during lockout do not repeat the threshold event. object.id can be `null` for an unknown account. |
+| `analysis.report_ready` | `analysis.report_ready` | `success`; `failure` when status is `failed` or `paused` | A run of an analysis task finished or failed, or the task was paused for permissions, clarification, quota and similar reasons (ADR 0024). detail contains only `run_id` (empty when the task could not create a run), `task_id`, `status` (`succeeded` / `unverified` / `failed` / `paused`), `trigger` (`schedule` / `manual`), `job_id` (the background job that ran it, as on other events), and `link` (the run page; absolute when `AVELIS_PUBLIC_URL` is set). It carries no report text, results, SQL or raw errors; the failure error code is the fixed `ANALYSIS_FAILED` / `ANALYSIS_PAUSED`. A subscription marked selectable by scheduled tasks (`task_selectable`) receives these events only for tasks that selected it. |
 | `webhook.test` | None (queued directly; the operation is audited as `webhook_subscription.test`) | `success` | Produced only by “Send test” and delivered only to the tested subscription, bypassing its event_types and outcomes filters. It cannot be subscribed to; receivers can ignore test events by this type. |
 
 ## Contract and redaction
@@ -158,9 +159,9 @@ All endpoints use existing Bearer authentication and require administrators. Exa
 
 | Method and path | Request | Success response |
 |---|---|---|
-| `GET /api/events/types` | None | `200`, `[{"type":"metric_version.submitted"}, ...]`, only the 14 subscribable types, excluding `webhook.test`. |
+| `GET /api/events/types` | None | `200`, `[{"type":"metric_version.submitted"}, ...]`, only the subscribable types, excluding `webhook.test`. |
 | `GET /api/webhook-subscriptions` | None | `200`, subscription array without secret. |
-| `POST /api/webhook-subscriptions` | name, url, nonempty event_types; optional outcomes and enabled | `201`, subscription and one-time secret. |
+| `POST /api/webhook-subscriptions` | name, url, nonempty event_types; optional outcomes, enabled and task_selectable (when true, event_types must include `analysis.report_ready`, otherwise `422`) | `201`, subscription and one-time secret. |
 | `PATCH /api/webhook-subscriptions/{id}` | Partial update of the same fields; outcomes=null clears filtering | `200`, subscription without secret. |
 | `DELETE /api/webhook-subscriptions/{id}` | None | `204`, empty body; deletes all of the subscription's outbox items. |
 | `POST /api/webhook-subscriptions/{id}/rotate-secret` | None | `200`, subscription and one-time new secret. |

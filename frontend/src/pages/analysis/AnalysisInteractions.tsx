@@ -36,7 +36,7 @@ const SOURCE: Record<string, [string, "ok" | "info" | "warn" | ""]> = {
   upstream: [t("元数据"), "ok"], experience: [t("经验"), "info"], inferred: [t("推断"), "warn"], user: [t("你的补充"), ""],
 };
 const ITEM_STATUS: Record<string, string> = { confirmed: t("已确认"), rejected: t("已否决"), unconfirmed: t("未确认"), grounded: t("有依据") };
-const EXP_KIND: Record<string, string> = { join: t("关联"), driver: t("驱动因素"), alias: t("别名"), rule: t("规则"), preference: t("偏好"),
+export const EXP_KIND: Record<string, string> = { join: t("关联"), driver: t("驱动因素"), alias: t("别名"), rule: t("规则"), preference: t("偏好"),
   negative: t("否定") };
 
 function SourcePill({ source }: { source: string }) {
@@ -495,6 +495,12 @@ export function ExperienceList({
                       ) : null}
                       {e.review_note ? (
                         <span className="av-caption av-experience__review-note">{t("审核意见：{{note}}", { note: e.review_note })}</span>
+                      ) : null}
+                      {e.applies_when ? (
+                        <span className="av-caption av-experience__review-note">{t("适用条件：{{text}}", { text: e.applies_when })}</span>
+                      ) : null}
+                      {e.replaces?.length && e.review_status === "pending" ? (
+                        <Pill tone="info" title={t("由重复与冲突裁决生成")}>{t("批准后替代 {{count}} 条原经验", { count: e.replaces.length })}</Pill>
                       ) : null}
                       {e.scope === "domain" && e.review_status === "pending" && isMaintainer && selfReview ? (
                         <span className="av-status av-status--warn">{t("不能审核自己提交的经验")}</span>

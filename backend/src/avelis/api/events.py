@@ -38,6 +38,7 @@ class SubscriptionCreate(BaseModel):
     event_types: list[SubscribableEventType] = Field(min_length=1, max_length=100)
     outcomes: list[Outcome] | None = Field(default=None, min_length=1, max_length=2)
     enabled: bool = True
+    task_selectable: bool = False
 
     @field_validator("name", "url")
     @classmethod
@@ -56,6 +57,7 @@ class SubscriptionUpdate(BaseModel):
     event_types: list[SubscribableEventType] | None = Field(default=None, min_length=1, max_length=100)
     outcomes: list[Outcome] | None = Field(default=None, min_length=1, max_length=2)
     enabled: bool | None = None
+    task_selectable: bool | None = None
 
     @field_validator("name", "url")
     @classmethod
@@ -72,6 +74,7 @@ class SubscriptionOut(BaseModel):
     event_types: list[SubscribableEventType]
     outcomes: list[Outcome] | None
     enabled: bool
+    task_selectable: bool = False
     created_by: str | None
     created_at: datetime
     updated_at: datetime
@@ -111,6 +114,12 @@ def _validate_url(url: str) -> None:
         raise HTTPException(422, str(exc)) from None
 
 
+def _require_report_ready(task_selectable: bool | None, event_types: list | None) -> None:
+    """可供定时任务选择的订阅只用来投递报告就绪事件，必须订阅它（ADR 0024）。"""
+    if task_selectable and events.EventType.ANALYSIS_REPORT_READY not in (event_types or []):
+        raise HTTPException(422, "可供定时任务选择的订阅必须订阅报告就绪事件")
+
+
 def _subscription(session: Session, subscription_id: str) -> WebhookSubscription:
     subscription = session.scalar(
         select(WebhookSubscription).where(WebhookSubscription.id == subscription_id).with_for_update()
@@ -144,6 +153,7 @@ def create_subscription(
 ) -> dict:
     access.require_role(session, user, "admin")
     _validate_url(body.url)
+    _require_report_ready(body.task_selectable, body.event_types)
     secret = secrets.token_urlsafe(32)
     subscription = WebhookSubscription(
         name=body.name,
@@ -151,6 +161,7 @@ def create_subscription(
         event_types=list(dict.fromkeys(body.event_types)),
         outcomes=list(dict.fromkeys(body.outcomes)) if body.outcomes else None,
         enabled=body.enabled,
+        task_selectable=body.task_selectable,
         secret_enc=encrypt_secret(secret),
         created_by=user.id,
     )
@@ -177,6 +188,11 @@ def update_subscription(
     for key in ("event_types", "outcomes"):
         if changes.get(key) is not None:
             changes[key] = list(dict.fromkeys(changes[key]))
+    # 按更新后的结果检查，不合法时不改动订阅
+    _require_report_ready(
+        changes.get("task_selectable", subscription.task_selectable),
+        changes.get("event_types", subscription.event_types),
+    )
     for key, value in changes.items():
         setattr(subscription, key, value)
     subscription.updated_at = utcnow()

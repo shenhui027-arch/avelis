@@ -200,6 +200,9 @@ def _view(experience: Experience, version: ExperienceVersion) -> dict[str, Any]:
         "confirmed_by": version.confirmed_by,
         "confirmed_at": version.confirmed_at.isoformat(),
         "superseded_by": version.superseded_by,
+        # 适用条件随召回进入模型上下文（ADR 0024）；replaces 是批准后将替代的原经验
+        "applies_when": getattr(version, "applies_when", None),
+        "replaces": list(getattr(experience, "replaces", None) or []),
     }
 
 
@@ -221,8 +224,10 @@ def _owned(session: Session, actor: User, experience_id: str, *, lock: bool = Fa
     return experience
 
 
-def _dedup_key(kind: str, content: str, refs: list[dict]) -> tuple:
-    return kind, content.strip(), tuple(sorted({(ref["object_type"], ref["object_id"]) for ref in refs}))
+def _dedup_key(kind: str, content: str, refs: list[dict], applies_when: str | None = None) -> tuple:
+    # 适用条件不同的经验是裁决后各自保留的两条（ADR 0024），批准与召回时不能互相去重
+    refs_key = tuple(sorted({(ref["object_type"], ref["object_id"]) for ref in refs}))
+    return kind, content.strip(), refs_key, (applies_when or "").strip()
 
 
 def list_experiences(
@@ -443,7 +448,8 @@ def approve_experience(session: Session, actor: User, experience_id: str, *, not
         raise Conflict("只有有效且待审核的业务域经验可以批准")
     version = _current(session, experience)
     _resolve_refs(session, actor, version.refs, domain_id=experience.domain_id)
-    target_key = _dedup_key(version.kind, version.content, version.refs)
+    target_key = _dedup_key(version.kind, version.content, version.refs, getattr(version, "applies_when", None))
+    replaces = set(getattr(experience, "replaces", None) or [])
     for other in session.scalars(
         select(Experience).where(
             Experience.scope == "domain",
@@ -452,11 +458,19 @@ def approve_experience(session: Session, actor: User, experience_id: str, *, not
             Experience.review_status == "approved",
         )
     ):
-        if other.id == experience.id:
+        if other.id == experience.id or other.id in replaces:
             continue
         other_ver = _current(session, other)
-        if _dedup_key(other_ver.kind, other_ver.content, other_ver.refs) == target_key:
+        if (
+            _dedup_key(other_ver.kind, other_ver.content, other_ver.refs, getattr(other_ver, "applies_when", None))
+            == target_key
+        ):
             raise Conflict("该业务域已存在相同的已共享经验")
+    # 新经验不能悄悄盖过旧经验：与已批准经验重复或冲突、尚未裁决时先裁决（ADR 0024）
+    from avelis.governance import experience_conflicts
+
+    if experience_conflicts.blocking_for_approval(session, experience, version):
+        raise Conflict("业务域里有与它重复或冲突、尚未裁决的已批准经验，请先裁决")
     experience.review_status = "approved"
     experience.reviewed_by = actor.id
     experience.reviewed_at = utcnow()
@@ -470,6 +484,7 @@ def approve_experience(session: Session, actor: User, experience_id: str, *, not
         domain_id=experience.domain_id,
         note=experience.review_note,
     )
+    experience_conflicts.on_approved(session, actor, experience, version)
     session.flush()
     return _view(experience, version)
 
@@ -502,6 +517,9 @@ def reject_experience(session: Session, actor: User, experience_id: str, *, note
         domain_id=experience.domain_id,
         note=reason,
     )
+    from avelis.governance import experience_conflicts
+
+    experience_conflicts.on_rejected(session, actor, experience)
     session.flush()
     return _view(experience, version)
 
@@ -701,7 +719,7 @@ def recall(
         ):
             continue
         item = _view(exp, ver)
-        dedup = _dedup_key(ver.kind, ver.content, ver.refs)
+        dedup = _dedup_key(ver.kind, ver.content, ver.refs, getattr(ver, "applies_when", None))
         matches.append((score, 0 if exp.scope == "personal" else 1, exp.id, dedup, item))
 
     matches.sort(key=lambda m: (-round(m[0], 9), m[1], m[2]))

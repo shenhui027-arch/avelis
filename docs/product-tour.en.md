@@ -87,6 +87,8 @@ What you confirm or correct during analyses is kept as personal experience (rule
 
 ![Personal experience](images/en/experiences.png)
 
+As experience accumulates, some of it repeats or disagrees. “Duplicates & conflicts” in the experience library lists, side by side, two pieces of experience that say the same thing, or two that say different things about the same object, and you choose to merge them, keep both (stating when each applies), keep one, or leave them as they are. Domain maintainers can also switch to a business domain to arbitrate shared experience; the result replaces the originals only after another maintainer approves it. Experience with a stated condition is given to the model together with that condition.
+
 ## Skills
 
 “Skills” in the sidebar is a skill marketplace. Packages follow the open [Agent Skills](https://agentskills.io) format: a zip holding one skill folder with a `SKILL.md`, optionally with reference files and scripts. Anyone can upload; an admin reviews a skill before it is listed. Each user enables listed skills for themselves, and none are enabled by default. Scripts in a package are stored and viewable but never executed.
@@ -194,6 +196,8 @@ Further down is “Column sources”: each column lists its source columns, the 
 Data sources, models, users, business calendar, notifications and MCP access. The data source page shows the connection, endpoint aliases, collection scope and interval, and the result of each collection run.
 
 ![Settings: data sources](images/en/settings.png)
+
+A notification subscription can be marked “Selectable by scheduled tasks”. The owner of a scheduled task picks it as a delivery target in the task (only the subscription name is shown), and each time a scheduled run finishes or fails, or the task is paused, the subscription receives a “Scheduled analysis report ready” event: just the run status and a link to the run page, with no report content; opening the link checks the viewer's own permissions.
 
 ### MCP access
 

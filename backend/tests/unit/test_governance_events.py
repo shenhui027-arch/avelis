@@ -458,6 +458,7 @@ def test_failure_event_requires_error_and_all_event_names_are_append_only(databa
         "user.anonymized",
         "data_policy.changed",
         "analysis.exported",
+        "analysis.report_ready",
         "history.verify_failed",
         "webhook.test",
     ]
