@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.8.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0)
+[![version](https://img.shields.io/badge/version-v1.8.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1)
 
 [Highlights](#highlights) · [What's new](#whats-new) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 | Version | Added |
 |---|---|
+| **v1.8.1** | Fixes: collection takeovers wait for the lock instead of failing; MCP delegation retries with a request key no longer start a second analysis; domain keep-both results take effect only when both are approved; dashboard refreshes are tied to the saved version and exploration cards no longer serve pre-refresh cache; two-level treemap exports show every child |
 | **v1.8.0** | 10k-table scale and multi-replica HA: the history hash chain is split into 16 shards, with streaming verification and batched retention purges; collection writes only changed assets, recomputes fingerprints and identity links only where affected, and catalog search uses trigram indexes; background jobs carry leases, workers run several slots and another worker takes over when a process exits; analysis progress streams across replicas; skill packages can live in S3-compatible object storage; adds a system status page and a Kubernetes Helm chart |
 | **v1.7.0** | Chart, table and dashboard upgrade: percent-stacked bars, stacked areas, funnels, treemaps, Sankey, dumbbell, radar, gauge, calendar heatmaps and key figures with trends, charts that adapt to card size, and result tables with conditional formatting and totals; dashboard canvas with edge resizing, column guides and layout blocks; AI generates a dashboard from a goal, saves it directly and refreshes it on schedule; exploratory queries can be pinned as cards that rerun under each reader's own permissions; a minimum refresh interval and live-updating open dashboards |
 | **v1.6.0** | Shared dashboards: pin answers or governed analysis datasets as dashboard cards (chart, key figures, table, text) on a 12-column canvas where cards are dragged and resized freely, with version history, restore and copy; share with users or business domains while every reader queries under their own permissions and sees only a placeholder for definitions they cannot access; scheduled or manual refresh with a refresh-finished event for notification subscriptions; new MCP dashboard tools |
