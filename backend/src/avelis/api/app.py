@@ -34,6 +34,7 @@ from avelis.api import (
     mcp_settings,
     model_settings,
     skills,
+    system,
     workbench,
 )
 from avelis.api import (
@@ -310,6 +311,7 @@ def create_app(*, settings: Settings | None = None) -> FastAPI:
         dashboards,
         model_settings,
         system_settings,
+        system,
         imports,
         interchange,
         mcp_settings,

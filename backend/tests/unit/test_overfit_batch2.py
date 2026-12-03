@@ -102,7 +102,7 @@ def test_metric_time_migration_is_the_single_head_after_conversations():
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
     scripts = ScriptDirectory.from_config(config)
     # 生成看板迁移接在共享看板迁移之后，迁移链仍只有一个 head。
-    assert scripts.get_heads() == ["0035_ai_dashboards"]
+    assert scripts.get_heads() == ["0038_job_leases"]
     assert scripts.get_revision("0035_ai_dashboards").down_revision == "0034_shared_dashboards"
     assert scripts.get_revision("0034_shared_dashboards").down_revision == "0033_exp_arbitration_delivery"
     assert scripts.get_revision("0033_exp_arbitration_delivery").down_revision == "0032_username_ci_unique"

@@ -101,6 +101,9 @@ class Settings:
     worker_schedule_seconds: int = 60
     worker_stale_seconds: int = 30
     worker_running_timeout_seconds: int = 3600
+    worker_slots: int = 2
+    worker_lease_seconds: int = 90
+    worker_shutdown_grace_seconds: int = 30
     webhook_allow_private_urls: bool = False
     webhook_concurrency: int = 4
     webhook_max_attempts: int = 8
@@ -241,10 +244,10 @@ def _unit_interval(env: dict[str, str], key: str, default: float) -> float:
     return value
 
 
-def _bounded_int(env: dict[str, str], key: str, default: int, maximum: int) -> int:
-    value = _positive_int(env, key, default)
-    if value > maximum:
-        raise ValueError(f"{key} 必须在 1–{maximum} 之间")
+def _bounded_int(env: dict[str, str], key: str, default: int, maximum: int, minimum: int = 1) -> int:
+    value = _nonnegative_int(env, key, default) if minimum == 0 else _positive_int(env, key, default)
+    if not minimum <= value <= maximum:
+        raise ValueError(f"{key} 必须在 {minimum}–{maximum} 之间")
     return value
 
 
@@ -353,6 +356,11 @@ def _build_settings(env: dict[str, str]) -> Settings:
         worker_schedule_seconds=int(env.get("AVELIS_WORKER_SCHEDULE_SECONDS", "60")),
         worker_stale_seconds=int(env.get("AVELIS_WORKER_STALE_SECONDS", "30")),
         worker_running_timeout_seconds=int(env.get("AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS", "3600")),
+        worker_slots=_bounded_int(env, "AVELIS_WORKER_SLOTS", Settings.worker_slots, 16),
+        worker_lease_seconds=_bounded_int(env, "AVELIS_WORKER_LEASE_SECONDS", Settings.worker_lease_seconds, 600, 30),
+        worker_shutdown_grace_seconds=_bounded_int(
+            env, "AVELIS_WORKER_SHUTDOWN_GRACE_SECONDS", Settings.worker_shutdown_grace_seconds, 600, 0
+        ),
         webhook_allow_private_urls=_boolean(
             env, "AVELIS_WEBHOOK_ALLOW_PRIVATE_URLS", Settings.webhook_allow_private_urls
         ),
@@ -531,6 +539,7 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
         "AVELIS_DB_PORT": 65535,
         "AVELIS_COLLECT_INTERVAL_MINUTES": 1440,
         "AVELIS_WEBHOOK_CONCURRENCY": 64,
+        "AVELIS_WORKER_SLOTS": 16,
     }
     for spec in CONFIG_KEYS.values():
         key, default = spec.env, spec.default
@@ -542,6 +551,10 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
                     _nonnegative_int(values, key, default)
                 elif key in bounded:
                     _bounded_int(values, key, default, bounded[key])
+                elif key == "AVELIS_WORKER_LEASE_SECONDS":
+                    _bounded_int(values, key, default, 600, 30)
+                elif key == "AVELIS_WORKER_SHUTDOWN_GRACE_SECONDS":
+                    _bounded_int(values, key, default, 600, 0)
                 elif key == "AVELIS_REDIS_PORT":
                     # 演示环境原样拼接此端口；只在新增分项连接方式中校验范围。
                     if values.get("AVELIS_REDIS_HOST"):

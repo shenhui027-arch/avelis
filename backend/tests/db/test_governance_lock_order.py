@@ -36,6 +36,7 @@ def test_failed_run_and_event_commit_before_guard_and_reclaim(factory, monkeypat
         session.flush()
         datasource_id = ds.id
         job_id = jobs._enqueue(session, "collect", {"datasource_id": ds.id}, actor_id)
+        session.get(Job, job_id).attempts = 2  # 最后一次尝试，验证终态与审计的锁顺序
         subscription = WebhookSubscription(
             name=f"failure-gap-{new_id()}",
             url="https://example.invalid/hook",
@@ -78,7 +79,7 @@ def test_failed_run_and_event_commit_before_guard_and_reclaim(factory, monkeypat
                 )
                 committed_counts.append((len(audits), len(outbox)))
                 assert outbox[0].event_id == audits[0].id
-                job.started_at = utcnow() - timedelta(minutes=5)
+                job.lease_until = utcnow() - timedelta(seconds=1)
             assert job_id in jobs.abandoned_jobs(older_than_seconds=60)
             raise
 
@@ -191,6 +192,7 @@ def test_normal_failure_and_reclaimer_lock_job_first_and_emit_once(factory, monk
             object_id = imported.id
         payload = {"datasource_id": ds.id} if kind == "collect" else {"batch_id": object_id}
         job_id = jobs._enqueue(session, kind, payload, actor_id)
+        session.get(Job, job_id).attempts = 2  # 最后一次尝试，验证终态与审计的锁顺序
         if kind == "import":
             imported.job_id = job_id
         subscription = WebhookSubscription(
@@ -238,7 +240,7 @@ def test_normal_failure_and_reclaimer_lock_job_first_and_emit_once(factory, monk
     def fail_work(*_args, **_kwargs):
         # 此时初始运行事务已提交，快照/解析未持有 Job 或对象写锁。
         with session_scope() as session:
-            session.get(Job, job_id).started_at = utcnow() - timedelta(minutes=5)
+            session.get(Job, job_id).lease_until = utcnow() - timedelta(seconds=1)
         thread.failing, thread.locked_job = True, False
         failure_ready.set()
         if winner == "reclaim":
@@ -315,6 +317,7 @@ def test_collection_and_reclaimer_lock_job_first_without_deadlock(factory, monke
         session.flush()
         datasource_id = ds.id
         job_id = jobs._enqueue(session, "collect", {"datasource_id": ds.id, "trigger": "manual"}, actor_id)
+        session.get(Job, job_id).attempts = 2  # 最后一次尝试，验证终态与审计的锁顺序
         subscription = WebhookSubscription(
             name=f"lock-{new_id()}",
             url="https://example.invalid/hook",
@@ -348,7 +351,7 @@ def test_collection_and_reclaimer_lock_job_first_without_deadlock(factory, monke
 
     def snapshot():
         with session_scope() as session:
-            session.get(Job, job_id).started_at = utcnow() - timedelta(minutes=5)
+            session.get(Job, job_id).lease_until = utcnow() - timedelta(seconds=1)
         thread.finishing = True
         snapshot_ready.set()
         if winner == "reclaim":

@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
@@ -202,6 +202,37 @@ class ScopeAddOut(Out):
 class WorkerHealthOut(Out):
     alive: bool
     last_seen: str | None = None
+
+
+class WorkerJobOut(Out):
+    job_id: str
+    kind: str
+    started_at: datetime
+
+
+class WorkerStatusOut(Out):
+    id: str
+    last_seen: datetime
+    host: str | None = None
+    pid: int | None = None
+    slots: int | None = None
+    long_slots: int | None = None
+    version: str | None = None
+    running: list[WorkerJobOut] | None = None
+
+
+class JobQueueOut(Out):
+    kind: str
+    queued: int
+    running: int
+    oldest_queued_at: datetime | None
+
+
+class SystemStatusOut(Out):
+    workers: list[WorkerStatusOut]
+    queues: list[JobQueueOut]
+    expired_leases: int
+    redis: bool
 
 
 # --- 数据源 -----------------------------------------------------------------------

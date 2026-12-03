@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from avelis import cache, events, jobs
+from avelis.config import build_settings
 from avelis.dashboards import data, refresh, service
 from avelis.db import utcnow
 from avelis.models import AuditEvent, Job, Notification
@@ -126,6 +127,7 @@ def test_refresh_records_card_status_event_and_notifies_only_failure(
 
 
 def test_manual_refresh_route_and_worker_commit_terminal_result(board_api, monkeypatch):
+    monkeypatch.setattr(jobs, "get_settings", lambda: build_settings({"AVELIS_SECRET": "offline-job-settings"}))
     db = board_api.db
     dashboard = _board(db, cards=0)
     calls = []
