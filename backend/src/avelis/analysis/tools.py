@@ -30,7 +30,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlglot import exp
 from sqlglot.errors import ParseError, TokenError
 
-from avelis.analysis import attribution, calc, explore, investigation, measures, retrieval, sandbox
+from avelis.analysis import attribution, calc, exploration, explore, investigation, measures, retrieval, sandbox
 from avelis.analysis.grounding import Cause, NumberRef, Part, decode_parts, describe_scope, resolve, scope_key
 from avelis.analysis.measures import col, like
 from avelis.ask import service
@@ -71,7 +71,7 @@ QUERY_ROLES = {"analyst", "steward", "reviewer", "admin"}
 PREVIEW_ROWS = 40
 MODEL_ROWS = 60  # 一次返回给模型的数据行上限；完整数据集保存在库中
 
-# 可在同轮内并发执行的只读/计算工具；submit_report、chart、load_skill 严禁并发。
+# 可在同轮内并发执行的只读/计算工具；收尾工具、chart、load_skill 严禁并发。
 CONCURRENT_READ_ONLY_TOOLS: frozenset[str] = frozenset(
     {
         "search_metrics",
@@ -189,22 +189,15 @@ def _worker_session_factory(session: Any):
 
 @dataclass
 class Budget:
-    (
-        """预算按工具类别分开（ADR 0009 第 7 点第 7 条）：
-    - tool_calls 是总调用次数，其中最后 report_reserve 次留给 submit_report："""
-        """其他工具最多执行 tool_calls − report_reserve 次，
-      submit_report 每轮最多尝试 report_reserve 次（解析失败后可以重交），这几次总是可用，被拒绝的调用不占用它们；
-    - queries 是查询类工具（query_metric、query_sql、sample_values、explain_change 的子查询）共用的额度，
-      用完只停用查询类工具，计算工具与 submit_report 照常可用；
-    - explore 是其中探索查询的单独上限。"""
-    )
+    """总调用次数里预留 report_reserve 次给本轮收尾工具，允许修正后重交。
+    查询类工具共用 queries 额度，探索查询另受 explore 限制。"""
 
     tool_calls: int = field(default_factory=lambda: get_settings().analysis_tool_calls)
     queries: int = field(default_factory=lambda: get_settings().analysis_query_limit)
     seconds: int = field(default_factory=lambda: get_settings().analysis_seconds)
     # 探索查询（含 sample_values）单独计数，失败、重试、修订都算（ADR 0009 第 6 点）
     explore: int = field(default_factory=lambda: get_settings().analysis_explore_limit)
-    report_reserve: int = 2  # 总调用次数里保留最后几次给 submit_report（参数解析失败时可以重交一次）
+    report_reserve: int = 2  # 收尾工具的预留次数，参数解析失败时可以重交一次
     # 模型请求（含失败与重试）与累计 token 的上限（任务书第 13 节，manifest b0.budget）：
     # 到上限后不再请求模型，记为预算截止。
     # token 上限是 E1 前统一修订的值（manifest b0.token_cap_decision）：第 13 节的 16 万输入 / 2.4 万输出装不下 B0，
@@ -218,12 +211,13 @@ class Budget:
     used_input_tokens: int = 0
     used_output_tokens: int = 0
     used_calls: int = 0  # 全部调用（含被拒绝的），只用于记录
-    used_tools: int = 0  # submit_report 以外执行了的调用
-    used_reports: int = 0  # 本轮 submit_report 的尝试次数（修订时清零）
-    reports_total: int = 0  # 累计的 submit_report 尝试次数（修订不清零，参与总预算）
+    used_tools: int = 0  # 收尾工具以外执行了的调用
+    used_reports: int = 0  # 本轮收尾工具的尝试次数（修订时清零）
+    reports_total: int = 0  # 累计收尾次数，参与总预算
     used_queries: int = 0
     used_explore: int = 0
     started: float = field(default_factory=time.monotonic)
+    closing_tool: str = "submit_report"
     _last_input_tokens: int | None = field(default=None, init=False, repr=False)
     _last_input_messages: tuple[Any, ...] = field(default=(), init=False, repr=False)
     _blocked_input_estimate: int | None = field(default=None, init=False, repr=False)
@@ -231,6 +225,19 @@ class Budget:
 
     # 与 E1 注入字符的口径一致：按 1 字符 ≤ 1 token 预留输入，作为保守上界，避免下一次请求越过累计上限。
     _INPUT_TOKENS_PER_CHAR = 1
+
+    @classmethod
+    def for_deliverable(cls, deliverable: str, options: dict | None) -> "Budget":
+        budget = cls()
+        if deliverable == "dashboard":
+            budget.for_dashboard((options or {}).get("max_cards", 12))
+        return budget
+
+    def for_dashboard(self, max_cards: int) -> None:
+        extra_queries = max(0, max_cards + 4 - self.queries)
+        self.queries += extra_queries
+        self.tool_calls += extra_queries
+        self.closing_tool = "submit_dashboard"
 
     def estimate_input_tokens(
         self, messages: list[Any], tools: list[StructuredTool] | None = None, *, force: bool = False, full: bool = False
@@ -290,7 +297,8 @@ class Budget:
                 "output_tokens": self.output_tokens,
                 "report_reserve": self.report_reserve,
             },
-            # tool_calls：执行了的调用（其他工具与累计的 submit_report 尝试），不超过上限；attempts 另含被拒绝的调用
+            **({"closing_tool": self.closing_tool} if self.closing_tool == "submit_dashboard" else {}),
+            # tool_calls 计执行过的调用，attempts 另含被拒绝的调用
             "used": {
                 "tool_calls": self.used_tools + self.reports_total,
                 "attempts": self.used_calls,
@@ -341,6 +349,7 @@ class Budget:
             "report_reserve",
         )
         budget = cls(**{k: limits.get(k, saved.get(k)) for k in keys if k in saved or k in limits})
+        budget.closing_tool = view.get("closing_tool", "submit_report")
         budget.used_tools = max(0, int(used.get("tool_calls") or 0) - int(used.get("reports") or 0))
         budget.reports_total = int(used.get("reports") or 0)
         budget.used_reports = int(used.get("current_reports") or 0)
@@ -361,10 +370,9 @@ class Budget:
         return None
 
     def spent(self) -> str | None:
-        """执行循环结束的条件之一：总调用次数用完。其他工具的次数用完后只剩 submit_report 的预留次数，
-        预留次数也用完（本轮再也交不了报告）才算用完；其余情况由统一截止时间兜底。"""
+        """用完收尾工具的预留次数后结束本轮。"""
         if self.used_reports >= self.report_reserve:
-            return f"submit_report 本轮已尝试 {self.used_reports} 次"
+            return gettext("{tool} 本轮已尝试 {count} 次", tool=self.closing_tool, count=self.used_reports)
         return None
 
     def remaining(self) -> float:
@@ -372,10 +380,14 @@ class Budget:
         return self.started + self.seconds - time.monotonic()
 
     def exhausted(self) -> str | None:
-        """submit_report 以外的工具不能再调用的原因：只剩留给 submit_report 的次数，或统一截止时间已到。
-        以前各轮的 submit_report 尝试照样占用总预算（修订只重置本轮的尝试次数）。"""
+        """只剩收尾工具的预留次数，或统一截止时间已到。以前各轮的收尾尝试照样占用总预算。"""
         if self.used_tools + (self.reports_total - self.used_reports) >= self.tool_calls - self.report_reserve:
-            return f"工具调用已达上限 {self.tool_calls} 次（最后 {self.report_reserve} 次留给 submit_report）"
+            return gettext(
+                "工具调用已达上限 {limit} 次（最后 {reserve} 次留给 {tool}）",
+                limit=self.tool_calls,
+                reserve=self.report_reserve,
+                tool=self.closing_tool,
+            )
         if self.remaining() <= 0:
             return f"分析时长已超过 {self.seconds} 秒"
         return None
@@ -887,6 +899,34 @@ class ReportArgs(BaseModel):
         return decode_parts(value)
 
 
+class DashboardCardSpec(BaseModel):
+    dataset: str = Field(description="本次运行的数据集编号，如 D3")
+    kind: Literal["chart", "kpi", "table"]
+    title: str = Field(max_length=200)
+    chart_kind: str | None = None
+    size: Literal["small", "medium", "large", "full"] = "medium"
+    note: str | None = Field(default=None, max_length=500)
+
+    @field_validator("chart_kind")
+    @classmethod
+    def known_chart_kind(cls, value: str | None) -> str | None:
+        from avelis.dashboards.generate import chart_preference
+
+        return value if chart_preference(value) else None
+
+
+class DashboardSectionSpec(BaseModel):
+    title: str = Field(max_length=80)
+    note: str | None = Field(default=None, max_length=500)
+    cards: list[DashboardCardSpec] = Field(min_length=1)
+
+
+class DashboardArgs(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    sections: list[DashboardSectionSpec]
+    description: str | None = None
+
+
 # --- 工具箱 ---------------------------------------------------------------------------
 
 
@@ -922,6 +962,9 @@ class AnalysisToolbox:
         self.plan: dict | None = None  # 理解阶段的 scope（运行记录里的 plan）
         self.scope: Scope | None = None
         self.report: dict | None = None
+        self.dashboard_spec: dict | None = None
+        if getattr(run, "deliverable", None) == "dashboard":
+            self.budget.for_dashboard(self.max_cards)
         self.figures: list[dict] = []
         self.permission_lost: str | None = None  # 发起人失去权限的原因：之后一律拒绝，分析停止
         self.denials: list[dict] = []  # 明确的权限拒绝（口径或来源无权访问）
@@ -948,6 +991,26 @@ class AnalysisToolbox:
         self.loaded_skills: dict[str, dict] = {}
         self.used_skill_versions: dict[str, dict] = {}
         self.interjections: list[dict] = []  # 已消费的插话批次，跨阶段和暂停恢复保留，始终追加在消息末尾
+
+    @property
+    def max_cards(self) -> int:
+        return (getattr(self.run, "deliverable_options", None) or {}).get("max_cards", 12)
+
+    @property
+    def submitted(self) -> bool:
+        return (self.dashboard_spec if self.budget.closing_tool == "submit_dashboard" else self.report) is not None
+
+    def _submit_only(self, reason: str) -> str:
+        if self.budget.closing_tool == "submit_dashboard":
+            return gettext("{reason}：只能调用 submit_dashboard 提交看板", reason=reason)
+        return f"{reason}：只能调用 submit_report 提交报告，并在 unexplained 中说明未完成的部分"
+
+    def _queries_exhausted(self, reason: str) -> str:
+        return gettext(
+            "{reason}：查询类工具已停用，请基于已有数据集继续，计算工具与 {tool} 仍可用",
+            reason=reason,
+            tool=self.budget.closing_tool,
+        )
 
     def _lock(self) -> threading.RLock:
         lock = self.__dict__.get("_state_lock")
@@ -1094,6 +1157,7 @@ class AnalysisToolbox:
 
     _SNAPSHOT_FIELDS = (
         "plan",
+        "dashboard_spec",
         "explanations",
         "denials",
         "precheck_notes",
@@ -1960,11 +2024,7 @@ class AnalysisToolbox:
 
     # -- 统一分发 --
     def dispatch(self, name: str, args: Any, *, only_report: bool = False) -> str:
-        (
-            """模型的每一次工具调用都从这里进入：参数校验之前就计数（未知工具、参数无效、重复提交计划都算）。
-        其他工具的次数用完后只能调用 submit_report（被拒绝的调用不占用它的预留次数）。"""
-            """only_report：时间将尽，只接受 submit_report。"""
-        )
+        """参数校验前计数。只剩预留次数或时间将尽时优先收尾，被拒绝的调用不占用预留次数。"""
         self.check_executor()
         with self._lock():
             if self.stopped:
@@ -1974,17 +2034,20 @@ class AnalysisToolbox:
                 tools_map = {t.name: t for t in self.tools()}
                 self._tools = tools_map
             self.budget.used_calls += 1
-            if name == "submit_report":
+            if name == self.budget.closing_tool:
                 if self.budget.used_reports >= self.budget.report_reserve:
                     self._step("tool", name, {}, "denied", {"error": "提交次数已用完"})
-                    return _json({"error": f"submit_report 本轮已尝试 {self.budget.used_reports} 次，不能再提交"})
+                    message = gettext(
+                        "{tool} 本轮已尝试 {count} 次，不能再提交", tool=name, count=self.budget.used_reports
+                    )
+                    return _json({"error": message})
                 self.budget.used_reports += 1
                 self.budget.reports_total += 1
             else:
                 # 重看已有数据集不查库：只能交报告时也允许（压缩后靠它找回证据），仍计入工具调用次数
                 over = (
                     None
-                    if name == "view_dataset"
+                    if name == "view_dataset" and self.budget.closing_tool == "submit_report"
                     else self.budget.exhausted() or ("分析时长即将用完" if only_report else None)
                 )
                 if over:
@@ -1995,9 +2058,7 @@ class AnalysisToolbox:
                         "denied",
                         {"error": over},
                     )
-                    return _json(
-                        {"error": f"{over}：只能调用 submit_report 提交报告，并在 unexplained 中说明未完成的部分"}
-                    )
+                    return _json({"error": self._submit_only(over)})
                 self.budget.used_tools += 1
             tool = tools_map.get(name)
             used_reports_now = self.budget.used_reports
@@ -2023,7 +2084,7 @@ class AnalysisToolbox:
                     "error": f"工具 {name} 的{message}，请修正这一处后重交"
                     + (
                         "（还可以重交一次）"
-                        if name == "submit_report" and used_reports_now < report_reserve_now
+                        if name == self.budget.closing_tool and used_reports_now < report_reserve_now
                         else ""
                     )
                 }
@@ -2042,7 +2103,7 @@ class AnalysisToolbox:
                     "error": message
                     + (
                         "（还可以重交一次）"
-                        if name == "submit_report" and self.budget.used_reports < self.budget.report_reserve
+                        if name == self.budget.closing_tool and self.budget.used_reports < self.budget.report_reserve
                         else ""
                     )
                 }
@@ -2515,7 +2576,7 @@ class AnalysisToolbox:
         self.budget.used_calls += 1
         if over := self.budget.exhausted():
             self._step("tool", "reference_tables", {"code": code}, "denied", {"error": over})
-            return _json({"error": f"{over}：只能调用 submit_report 提交报告，并在 unexplained 中说明未完成的部分"})
+            return _json({"error": self._submit_only(over)})
         self.budget.used_tools += 1
 
         def run():
@@ -2771,6 +2832,15 @@ class AnalysisToolbox:
             },
         }
         self._step("note", "submit_report", {"title": self.report["title"]}, "ok", {"claims": len(claims)})
+        return _json({"ok": True})
+
+    def submit_dashboard(self, title: str, sections: list[DashboardSectionSpec], description: str | None = None) -> str:
+        self.dashboard_spec = {
+            "title": title,
+            "description": description,
+            "sections": [_model(DashboardSectionSpec, section).model_dump() for section in sections],
+        }
+        self._step("note", "submit_dashboard", {"title": title}, "ok", {"sections": len(sections)})
         return _json({"ok": True})
 
     # -- 上下文 --
@@ -3262,9 +3332,7 @@ class AnalysisToolbox:
             if reused is None and scanned is None:
                 exhausted = self.budget.queries_exhausted()
                 if exhausted:
-                    raise ValueError(
-                        f"{exhausted}：查询类工具已停用，请基于已有数据集继续，计算工具与 submit_report 仍可用"
-                    )
+                    raise ValueError(self._queries_exhausted(exhausted))
                 self.budget.used_queries += 1
         if reused is not None:
             for code in args.metric_codes:  # 复用前同样核对来源闭包的权限与当前可查询状态（撤权后不再交付）
@@ -3414,8 +3482,8 @@ class AnalysisToolbox:
         return self._view(f"D{ds.seq}", ds), ds, "ok"
 
     # -- 探索查询 --
-    EXPLORE_MAX_SECONDS = 60
-    EXPLORE_MEM_LIMIT = 2 * 1024**3
+    EXPLORE_MAX_SECONDS = exploration.EXPLORE_MAX_SECONDS
+    EXPLORE_MEM_LIMIT = exploration.EXPLORE_MEM_LIMIT
 
     def explore_available(self) -> bool:
         """有开启了探索查询、引擎有探索档案的数据源时才提供 query_sql / sample_values。"""
@@ -3485,159 +3553,67 @@ class AnalysisToolbox:
     ) -> tuple[dict, AnalysisDataset | None, str]:
         """探索查询：计数 → 按资产路由数据源与档案 → 允许清单校验与绑定（标准 SQL → 目标方言）→ 物理身份核对 →
         权限复核 → 执行 → 交付前权限复核 → 保存为 explore 数据集。拒绝时不发到数据库；每次都记审计。"""
-        from avelis.analysis import exploration
-
         with self._lock():
             exhausted = self.budget.queries_exhausted()
             if exhausted:
-                raise ValueError(
-                    f"{exhausted}：查询类工具已停用，请基于已有数据集继续，计算工具与 submit_report 仍可用"
-                )
+                raise ValueError(self._queries_exhausted(exhausted))
             if self.budget.used_explore >= self.budget.explore:
                 raise ValueError(f"探索查询已达上限 {self.budget.explore} 次：请基于已有数据集继续")
             self.budget.used_explore += 1
             self.budget.used_queries += 1
             step = self.budget.used_explore
         attempt = exploration.ExploreAttempt()
-        max_rows = max_rows or get_settings().query_max_rows
-        limits = {"max_rows": max_rows, "mem_limit_bytes": self.EXPLORE_MEM_LIMIT}
 
         def before_validate() -> None:
             if self.budget.remaining() <= self.SUBQUERY_RESERVE_SECONDS:
                 raise exploration.ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
 
-        def timeout_for() -> int:
-            return int(min(self.EXPLORE_MAX_SECONDS, self.budget.remaining() - 5))
+        def authorize() -> None:
+            try:
+                self._authorize()
+            except PermissionLost as exc:
+                raise exploration.ExploreRejected("binding", "permission_lost", exc.message) from exc
 
         try:
-            execution = exploration.execute_query(
+            result = exploration.run_as(
                 self.session,
                 self.user,
                 sql_text,
-                attempt,
-                limits=limits,
-                timezone_for=lambda: get_settings().business_timezone,
-                timeout_for=timeout_for,
+                purpose=purpose,
+                origin="analysis",
+                max_rows=max_rows or get_settings().query_max_rows,
+                timeout_seconds=self.EXPLORE_MAX_SECONDS,
+                run_id=self.run.id,
+                step=step,
+                attempt=attempt,
                 before_validate=before_validate,
-                authorize=self._authorize,
+                timeout_for=lambda: int(min(self.EXPLORE_MAX_SECONDS, self.budget.remaining() - 5)),
+                authorize=authorize,
             )
         except exploration.ExploreRejected as e:
-            exploration.record(
-                self.session,
-                self.user,
-                self.run.id,
-                step=step,
-                source=attempt.source,
-                purpose=purpose,
-                outcome="withheld" if attempt.sent else "rejected",
-                validated=attempt.validated,
-                error=e,
-                limits=limits,
-            )
+            if e.code == "permission_lost":
+                with self._lock():
+                    self.permission_lost = e.message
+                return (
+                    {"error": f"{e.message}：之后的取数与上下文一律拒绝，分析停止", "status": "denied"},
+                    None,
+                    "denied",
+                )
             return e.view() | ({"sent_to_database": True, "note": "结果未交付"} if attempt.sent else {}), None, "error"
         except QueryError as e:
-            exploration.record(
-                self.session,
-                self.user,
-                self.run.id,
-                step=step,
-                source=attempt.source,
-                purpose=purpose,
-                outcome="failed",
-                validated=attempt.validated,
-                error=e,
-                limits=limits,
-            )
             return {"error": f"探索查询执行失败：{e.message}", "code": e.code}, None, "error"
-        except PermissionLost as e:
-            with self._lock():
-                self.permission_lost = e.message
-            exploration.record(
-                self.session,
-                self.user,
-                self.run.id,
-                step=step,
-                source=attempt.source,
-                purpose=purpose,
-                outcome="withheld" if attempt.sent else "rejected",
-                validated=attempt.validated,
-                error=exploration.ExploreRejected("binding", "permission_lost", e.message),
-                limits=limits,
-            )
-            return {"error": f"{e.message}：之后的取数与上下文一律拒绝，分析停止", "status": "denied"}, None, "denied"
-        source, validated = attempt.source, attempt.validated
-        assert source is not None and validated is not None and execution is not None
-        result, col_policy_specs = execution
-        exploration.record(
-            self.session,
-            self.user,
-            self.run.id,
-            step=step,
-            source=source,
-            purpose=purpose,
-            outcome="ok",
-            validated=validated,
-            result=result,
-            limits=limits,
-            identity=exploration.execution_identity(self.session, source.datasource),
-        )
-        from avelis.governance import data_policy
 
-        user_roles = access.roles_of(self.session, self.user)
-        dataset_rows, pii_applied = data_policy.apply_pii_masking(
-            list(result.columns),
-            result.rows,
-            col_policy_specs,
-            user_roles=user_roles,
-            for_llm=False,
-        )
-        pii_column_specs = {
-            validated.columns[idx].name: {
-                "classification": spec[0],
-                "strategy": spec[1],
-                "exempt_roles": list(spec[2]),
-                "masked": not bool(user_roles & set(spec[2])),
-            }
-            for idx, spec in col_policy_specs.items()
-        }
-        rls_entries = [
-            {"asset_id": t.asset_id, "qualified": t.qualified, "predicates": list(t.rls_predicates)}
-            for t in validated.tables
-            if t.rls_predicates
-        ]
         ds = self._dataset(
             "explore",
             title,
-            list(result.columns),
-            dataset_rows,
+            result.columns,
+            result.rows,
             truncated=result.truncated,
-            meta={
-                "sql": validated.sql,
-                "datasource_id": source.datasource.id,
-                "query_warnings": list(getattr(result, "warnings", None) or []),
-                "datasource": source.datasource.name,
-                "engine": source.datasource.kind,
-                "profile": validated.profile,
-                "sqlglot": validated.sqlglot,
-                "purpose": purpose,
-                "tables": [
-                    {"asset_id": t.asset_id, "asset_version_id": t.asset_version_id, "qualified": t.qualified}
-                    for t in validated.tables
-                ],
-                "upstream_asset_ids": sorted({asset_id for t in validated.tables for asset_id, _ in t.upstream}),
-                "units": exploration.units(validated.columns),
-                "intent": {"group_by": list(getattr(validated, "group_by", []))},
-                "time_column": getattr(validated, "time_column", None),
-                "column_evidence": exploration.evidence(validated.columns),
-                "preview": preview,
-                **({"pii_column_specs": pii_column_specs} if pii_column_specs else {}),
-                **({"pii_masking": pii_applied} if pii_applied else {}),
-                **({"rls_applied": rls_entries} if rls_entries else {}),
-            },
+            meta={**result.meta, "preview": preview, "standard_sql": sql_text},
         )
         view = self._view(f"D{ds.seq}", ds)
-        view["sql"] = validated.sql
-        view["datasource"], view["engine"] = source.datasource.name, source.datasource.kind
+        view["sql"] = result.validated.sql
+        view["datasource"], view["engine"] = result.source.datasource.name, result.source.datasource.kind
         view["note"] = "探索查询（未经口径审核）：引用这些数字的结论会带探索标记；" + (
             "这是有范围的取值预览，不是全集。" if preview else "量纲由后端按表达式推断。"
         )
@@ -4846,7 +4822,9 @@ class AnalysisToolbox:
                 "受控只读 Python 计算沙箱：多数据集关联合并、分组汇总或自定义确定性计算（赋值给 result）；"
                 "非白名单常量会标为假设计算",
             ),
-            t(
+            t(self.submit_dashboard, DashboardArgs, "提交最终看板的小节和数据卡片")
+            if self.budget.closing_tool == "submit_dashboard"
+            else t(
                 self.submit_report,
                 ReportArgs,
                 "提交最终报告：结论分事实 / 计算 / 推断 / 建议，事实与计算必须引用数据集",

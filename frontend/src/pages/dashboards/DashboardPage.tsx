@@ -3,9 +3,9 @@
 // 编辑：拖标题栏移动，拖左右下边缘或下方两角改大小，其余卡片自动让位；点选卡片在右侧面板改标题、呈现方式、图种与
 // 时间窗口；可加小节标题、文字与分隔线。数据卡片的口径与查询只能经“固定到看板”产生。容器较窄时按位置排成单列。
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import ReactGridLayout, { useContainerWidth, type Layout } from "react-grid-layout";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
@@ -18,7 +18,7 @@ import { t } from "../../i18n";
 import { describeCron } from "../analysis/CronPicker";
 import { ResultTable } from "../ask/AskPage";
 import type { AskResult } from "../ask/presentation";
-import { EvidenceDrawer, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
+import { EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
 import {
   canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, REFRESH_LABEL, ROLE_LABEL, TEXT_HEIGHT_OPTIONS, useCardData, useDashboard, WIDTH_OPTIONS,
   type CardData, type CardKind, type Dashboard, type DashboardCard,
@@ -29,10 +29,20 @@ type Panel = "share" | "versions" | "refresh" | null;
 
 export function DashboardPage() {
   const { id } = useParams();
-  const query = useDashboard(id);
+  const [editing, setEditing] = useState(false);
+  const query = useDashboard(id, { live: !editing });
   const location = useLocation();
   const navigate = useNavigate();
-  const [editing, setEditing] = useState(false);
+  const qc = useQueryClient();
+  // 刷新时间变了（定时刷新、别人点了立即刷新）：重新取卡片数据。首次加载与切换看板不算
+  const refreshedAt = query.data?.refresh?.last_refreshed_at ?? null;
+  const seen = useRef<{ id?: string; at?: string | null }>({});
+  useEffect(() => {
+    if (!query.data) return;
+    const prev = seen.current;
+    seen.current = { id, at: refreshedAt };
+    if (prev.id === id && prev.at !== undefined && prev.at !== refreshedAt) void qc.invalidateQueries({ queryKey: ["dashboard-card", id] });
+  }, [id, refreshedAt, query.data, qc]);
   const [panel, setPanel] = useState<Panel>(null);
   const copied = (location.state as { copiedSkipped?: number } | null)?.copiedSkipped;
   useEffect(() => { setEditing(false); setPanel(null); }, [id]);
@@ -95,26 +105,25 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
     params: { path: { dashboard_id: d.id } } })), ["dashboards"]);
   useEffect(() => {
     if (waiting === undefined) return;
-    if (r.last_refreshed_at !== waiting) {
-      setWaiting(undefined);
-      void qc.invalidateQueries({ queryKey: ["dashboard-card", d.id] });
-      return;
-    }
+    if (r.last_refreshed_at !== waiting) { setWaiting(undefined); return; } // 卡片由 DashboardPage 按刷新时间变化重取
     const poll = window.setInterval(() => void qc.invalidateQueries({ queryKey: ["dashboard", d.id] }), 3000);
     const stop = window.setTimeout(() => { setWaiting(undefined); setSlow(true); }, 120_000);
     return () => { window.clearInterval(poll); window.clearTimeout(stop); };
   }, [waiting, r.last_refreshed_at, d.id, qc]);
   const state = r.status;
+  const origin = d.origin_run_id ?? null;
   return (
     <header className="av-dash__hd">
       <div className="av-dash__hd-main">
         <div className="av-pagehd__title">
           <h1>{d.title}</h1>
+          {d.description ? <Hint text={d.description} /> : null}
           <span className="av-tag">{ROLE_LABEL[d.role]}</span>
           <span className="av-tag av-mono" title={t("看板内容版本")}>v{d.current_version}</span>
           {d.shared ? <Pill tone="info"><Icon name="share" small />{t("已分享")}</Pill> : null}
+          {origin ? <Link to={`/analysis/runs/${origin}`} className="av-dash__origin" title={t("由一次分析生成，点开查看生成过程与依据")}>
+            <Pill tone="info"><Icon name="sparkle" small />{t("AI 生成")}</Pill></Link> : null}
         </div>
-        {d.description ? <p className="av-dash__desc">{d.description}</p> : null}
         <p className="av-caption av-dash__status">
           {waiting !== undefined ? <><Dot tone="info" />{t("正在刷新…")}</>
             : state ? <><Dot tone={STATE_TONE[state]} />{REFRESH_LABEL[state]}
@@ -157,6 +166,9 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
     </header>
   );
 }
+
+/** 探索查询卡片（ADR 0027）：固定的是一条 SQL，每次以读者本人身份重放；没有口径与时间窗口。 */
+const isExplore = (c: DashboardCard) => c.source?.type === "explore";
 
 function windowText(w: unknown): string {
   const win = (w ?? {}) as { start?: string; end?: string; compare_start?: string; compare_end?: string };
@@ -223,6 +235,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
 }) {
   const forbidden = card.access === "forbidden";
   const isText = card.kind === "text";
+  const explore = isExplore(card);
   const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden);
   const [evidence, setEvidence] = useState(false);
   const out = data.data;
@@ -235,12 +248,15 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
     selected && "is-selected"].filter(Boolean).join(" ");
   const settings = editing ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("卡片设置")}
     aria-label={t("卡片设置")} aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect?.(); }}><Icon name="edit" small /></button> : null;
-  // 只有一个标题或一条分隔线的文字卡片是版面元素：不画卡片框，内容本身就是标题栏（编辑时可拖动）
+  // 版面元素（标题、带说明的小节标题、分隔线）：不画卡片框，内容本身就是标题栏（编辑时可拖动）
   if (bare) return (
     <section className={cls} aria-label={card.title} onClick={onSelect}>
       <header className="av-dash-card__hd">
         {editing ? <span className="av-dash-card__grip" aria-hidden>⋮⋮</span> : null}
-        {bare.type === "divider" ? <hr className="av-dash-rule" /> : <TextHeading block={bare} />}
+        {bare.type === "divider" ? <hr className="av-dash-rule" />
+          : bare.type === "section" ? <div className="av-dash-section"><TextHeading block={bare.heading} />
+            <Hint text={bare.note.map((part) => part.text).join("")} /></div>
+          : <TextHeading block={bare} />}
         {settings ? <span className="av-dash-card__tools">{settings}</span> : null}
       </header>
     </section>
@@ -249,21 +265,22 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
     <section className={cls} aria-label={card.title} onClick={onSelect}>
       <header className="av-dash-card__hd">
         {editing ? <span className="av-dash-card__grip" aria-hidden>⋮⋮</span> : null}
-        <h2 className="av-dash-card__title" title={card.title}>{card.title}</h2>
+        <span className="av-dash-card__name"><h2 className="av-dash-card__title" title={card.title}>{card.title}</h2>
+          {card.note ? <Hint text={card.note} /> : null}</span>
         <span className="av-dash-card__tools">
           {!editing && !isText ? <span ref={setSlot} className="av-dash-card__slot" /> : null}
           {out?.version_changed ? <Pill tone="warn" title={versionNote(out)}>{t("口径已更新")}</Pill> : null}
-          {card.window?.mode === "rolling" ? <span className="av-tag" title={t("保持区间长度，随日期向后平移")}>{t("滚动")}</span> : null}
+          {card.window?.mode === "rolling" && !explore ? <span className="av-tag" title={t("保持区间长度，随日期向后平移")}>{t("滚动")}</span> : null}
+          {explore ? <span className="av-tag" title={t("未经口径审核的探索查询：按你本人的权限重新校验与执行")}>{t("探索查询")}</span> : null}
           {state?.status === "error" ? <Pill tone="danger" title={t("最近一次计划刷新时这张卡片查询失败")}>{t("刷新失败")}</Pill> : null}
           {settings ?? <>
             {out?.status === "ok" && out.rows?.length ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm"
               title={t("放大查看")} aria-label={t("放大查看")} onClick={() => setExpanded(true)}><Icon name="expand" small /></button> : null}
-            {out?.answer_id ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("查看取数依据")}
+            {out?.answer_id || out?.explore ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("查看取数依据")}
               aria-label={t("查看取数依据")} onClick={() => setEvidence(true)}><Icon name="info" small /></button> : null}
           </>}
         </span>
       </header>
-      {card.note ? <p className="av-dash-card__note">{card.note}</p> : null}
       <div className="av-dash-card__bd">
         {isText ? card.text ? <TextBody text={card.text} /> : <p className="av-dash-card__text">{editing ? t("在卡片设置里填写文字内容") : ""}</p>
           : forbidden || out?.status === "forbidden" ? <div className="av-dash-card__lock">
@@ -279,7 +296,8 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
         {windowText(out.window)}
         {out.row_count ? <span>{t("{{count}} 行", { count: out.row_count })}{out.truncated ? t("（已截断）") : ""}</span> : null}
       </footer> : null}
-      {evidence && out?.answer_id ? <EvidenceDrawer answerId={out.answer_id} title={card.title} onClose={() => setEvidence(false)} /> : null}
+      {evidence && out?.answer_id ? <EvidenceDrawer answerId={out.answer_id} title={card.title} onClose={() => setEvidence(false)} />
+        : evidence && out?.explore ? <ExploreEvidenceDrawer evidence={out.explore as ExploreEvidence} title={card.title} onClose={() => setEvidence(false)} /> : null}
       {expanded && out ? <Drawer title={card.title} width={1120} onClose={() => setExpanded(false)}>
         <div className="av-dash-expand">
           {card.note ? <p className="av-dash-card__note">{card.note}</p> : null}
@@ -487,16 +505,17 @@ function CardSettings({ d, card, onChange, onRemove }: {
       {forbidden ? <p className="av-caption">{t("你看不到这张卡片的口径，只能调整位置、大小或移除")}</p> : <>
         <label className="av-field"><span className="av-label">{t("卡片标题")}</span>
           <input className="av-input" value={card.title} maxLength={200} onChange={(e) => onChange({ title: e.target.value })} /></label>
-        {card.kind === "text" ? <label className="av-field"><span className="av-label">{t("文字内容")} <Hint text={t("支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题或一条分隔线时，作为不带边框的小节标题或分隔线显示")} /></span>
+        {card.kind === "text" ? <label className="av-field"><span className="av-label">{t("文字内容")} <Hint text={t("支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题（可在下面跟一段说明）或一条分隔线时，作为不带边框的小节标题或分隔线显示")} /></span>
           <textarea className="av-textarea" rows={6} maxLength={4000} value={card.text ?? ""}
             placeholder={t("写给读者的说明，例如这张看板怎么看")} onChange={(e) => onChange({ text: e.target.value })} /></label> : <>
           <div className="av-field"><span className="av-label">{t("呈现为")}</span>
             <Seg<DataKind> label={t("呈现为")} value={card.kind as DataKind} options={KIND_OPTIONS} onChange={(kind) => onChange({ kind })} /></div>
           {card.kind === "chart" ? <ChartKindField d={d} card={card} onChange={onChange} /> : null}
-          <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
+          {isExplore(card) ? <p className="av-caption">{t("探索查询卡片固定的是一条 SQL，没有时间窗口；每次按读者本人的权限重新执行。")}</p>
+            : <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
             <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={card.window?.mode ?? "fixed"}
               options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]}
-              onChange={(mode) => onChange({ window: { ...(card.window ?? {}), mode } })} /></div>
+              onChange={(mode) => onChange({ window: { ...(card.window ?? {}), mode } })} /></div>}
           <label className="av-field"><span className="av-label">{t("卡片说明")}</span>
             <input className="av-input" value={card.note ?? ""} maxLength={1000} placeholder={t("可选")}
               onChange={(e) => onChange({ note: e.target.value })} /></label>

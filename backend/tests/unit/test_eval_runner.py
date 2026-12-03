@@ -89,11 +89,20 @@ def test_confirm_all_executes_resumed_job_without_a_worker(monkeypatch):
     from avelis import db, jobs
     from avelis.analysis import service
     from avelis.api import analysis, deps
-    from avelis.models import AnalysisDataset, AnalysisMessage, AnalysisRun, AnalysisStep, AnalysisTask, Job, User
+    from avelis.models import (
+        AnalysisDataset,
+        AnalysisMessage,
+        AnalysisRun,
+        AnalysisStep,
+        AnalysisTask,
+        Dashboard,
+        Job,
+        User,
+    )
 
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     metadata = MetaData()
-    for model in (User, AnalysisTask, AnalysisRun, AnalysisStep, AnalysisDataset, AnalysisMessage, Job):
+    for model in (User, AnalysisTask, AnalysisRun, Dashboard, AnalysisStep, AnalysisDataset, AnalysisMessage, Job):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
             if isinstance(column.type, JSONB):

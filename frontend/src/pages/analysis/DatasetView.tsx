@@ -107,6 +107,9 @@ export function DatasetView({ runId, refId, onClose, onOpen, onDownload, canReru
         {d ? <div className="av-actions">
           {d.kind === "governed" && d.meta?.intent ? <PinToDashboardButton source={{ type: "dataset", run_id: runId, dataset_seq: Number(refId.slice(1)) }}
             defaultTitle={d.title} defaultKind={d.rows.length === 1 ? "kpi" : "chart"} /> : null}
+          {d.kind === "explore" && d.meta?.standard_sql && !d.meta?.preview ? <PinToDashboardButton
+            source={{ type: "explore", run_id: runId, dataset_seq: Number(refId.slice(1)) }}
+            defaultTitle={d.title} defaultKind={d.rows.length === 1 ? "kpi" : "chart"} /> : null}
           {d.rerunnable && canRerun ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setRerun(true)}>
             <Icon name="refresh" small />{t("换时间重跑")}</button> : null}
           <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={downloading} onClick={() => {

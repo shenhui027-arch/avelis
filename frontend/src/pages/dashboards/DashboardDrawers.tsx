@@ -1,4 +1,4 @@
-// 看板的抽屉：分享（创建人）、版本历史（恢复需可编辑）、刷新计划与投递（创建人）、卡片取数依据（读者本人的回答）。
+// 看板的抽屉：分享（创建人）、版本历史（恢复需可编辑）、刷新计划与投递（创建人）、卡片取数依据（读者本人的回答或探索查询）。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -6,7 +6,7 @@ import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import { Evidence } from "../ask/AskPage";
 import { CronPicker } from "../analysis/CronPicker";
-import { ConfirmDialog, Drawer, Hint, Icon, QueryState, Select } from "../../components/ui";
+import { Code, ConfirmDialog, Drawer, Hint, Icon, QueryState, Select } from "../../components/ui";
 import { SearchSelect } from "../../components/controls";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
@@ -138,8 +138,9 @@ export function RefreshDrawer({ d, onClose }: { d: Dashboard; onClose: () => voi
         onError: (e) => setError(errorText(e)) })}>{save.isPending ? t("保存中…") : t("保存")}</button>
     </div>}>
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
-      <div className="av-field"><span className="av-label">{t("什么时候刷新")}</span><CronPicker value={cron} onChange={setCron} /></div>
-      <span className="av-caption">{t("留空表示只手动刷新。刷新在后台按你的权限重查全部卡片；其他人打开时仍按各自的权限取数。")}</span>
+      <div className="av-field"><span className="av-label">{t("什么时候刷新")}</span><CronPicker value={cron} onChange={setCron}
+        noneHint={t("只在有人点“立即刷新”时刷新。")} /></div>
+      <span className="av-caption">{t("刷新在后台以你的身份重查全部卡片，部分失败或失败时给你发站内通知；其他人打开时仍按各自的权限取数，打开着的看板会自动换上新数据。刷新间隔不能短于系统下限（默认 10 分钟）。")}</span>
       <fieldset className="av-field av-schedule__delivery">
         <legend className="av-label">{t("刷新完成后通知到")} <Hint text={t("除了部分失败或失败时给你发站内通知，还可以把“看板刷新完成”推送到团队的通知渠道；只发送刷新状态、卡片数和链接，不含数据")} /></legend>
         <QueryState query={targets} rows={1} compact isEmpty={(x) => !x.length}
@@ -168,6 +169,37 @@ export function EvidenceDrawer({ answerId, title, onClose }: { answerId: string;
     <Drawer title={t("取数依据：{{title}}", { title })} width={640} onClose={onClose}>
       <p className="av-caption">{t("这是你本人按自己的权限做的一次取数，与其他读者互不共用。")}</p>
       <QueryState query={answer} rows={4}>{(a) => <Evidence a={a} />}</QueryState>
+    </Drawer>
+  );
+}
+
+export type ExploreEvidence = {
+  sql?: string; standard_sql?: string; datasource?: string | null; engine?: string | null; tables?: string[];
+  rls_applied?: boolean; masked_columns?: string[]; executed_at?: string | null;
+};
+
+/** 探索查询卡片的取数依据：这次以读者本人身份重放的 SQL（已按读者权限加行级过滤）、数据源、用到的表与脱敏列。 */
+export function ExploreEvidenceDrawer({ evidence, title, onClose }: { evidence: ExploreEvidence; title: string; onClose: () => void }) {
+  const tz = useTimeZone();
+  const tables = evidence.tables ?? [];
+  const masked = evidence.masked_columns ?? [];
+  return (
+    <Drawer title={t("取数依据：{{title}}", { title })} width={640} onClose={onClose}>
+      <div className="av-banner av-banner--warn" role="note">
+        {t("这张卡片来自探索查询，没有经过口径审核；SQL 每次都按你本人的权限重新校验和执行，与其他读者互不共用。")}
+      </div>
+      <dl className="av-kv">
+        <dt>{t("数据源")}</dt><dd>{evidence.datasource ?? "—"}{evidence.engine ? <span className="av-caption"> · {evidence.engine}</span> : null}</dd>
+        <dt>{t("用到的表")}</dt><dd>{tables.length ? tables.map((name) => <span key={name} className="av-tag av-mono">{name}</span>) : "—"}</dd>
+        <dt>{t("行级权限")}</dt><dd>{evidence.rls_applied ? t("已按你的行级权限过滤") : t("这些表对你没有行级过滤")}</dd>
+        <dt>{t("脱敏列")}</dt><dd>{masked.length ? masked.map((name) => <span key={name} className="av-tag av-mono">{name}</span>) : t("无")}</dd>
+        {evidence.executed_at ? <><dt>{t("执行时间")}</dt><dd>{formatTime(evidence.executed_at, tz)}</dd></> : null}
+      </dl>
+      {evidence.sql ? <><p className="av-section-label">{t("实际执行的 SQL")}</p><Code sql={evidence.sql} /></> : null}
+      {evidence.standard_sql && evidence.standard_sql !== evidence.sql ? <details className="av-fold">
+        <summary>{t("固定在看板上的 SQL（加权限过滤之前）")}</summary>
+        <Code sql={evidence.standard_sql} />
+      </details> : null}
     </Drawer>
   );
 }

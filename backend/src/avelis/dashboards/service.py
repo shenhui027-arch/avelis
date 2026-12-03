@@ -25,6 +25,7 @@ from sqlalchemy.orm import Session
 
 from avelis import audit
 from avelis.analysis import dataset_access
+from avelis.analysis.dataset_projection import build_column_roles
 from avelis.ask import service as ask
 from avelis.ask.intent import Intent, business_today, comparison_range
 from avelis.config import get_settings
@@ -39,6 +40,7 @@ from avelis.models import (
     Dashboard,
     DashboardShare,
     DashboardVersion,
+    Datasource,
     Domain,
     DomainMember,
     Metric,
@@ -167,6 +169,7 @@ def _summary(session: Session, dashboard: Dashboard, role: str, card_count: int,
         "title": dashboard.title,
         "description": dashboard.description,
         "owner": _user_ref(session, dashboard.owner_id),
+        "origin_run_id": dashboard.origin_run_id,
         "role": role,
         "current_version": dashboard.current_version,
         "card_count": card_count,
@@ -212,7 +215,22 @@ def list_dashboards(session: Session, user: User, *, scope: str = "all") -> list
     return result
 
 
-def _can_read_card(card: dict[str, Any], versions: dict) -> bool:
+def _can_query(session: Session, user: User) -> bool:
+    from avelis.analysis.service import identity_problem
+
+    current = session.get(User, user.id, populate_existing=True)
+    return identity_problem(session, current) is None
+
+
+def _can_read_card(session: Session, user: User, card: dict[str, Any], versions: dict) -> bool:
+    if (card.get("source") or {}).get("type") == "explore":
+        query = card["query"]
+        ids = set(query["asset_ids"])
+        return (
+            bool(ids)
+            and _can_query(session, user)
+            and dataset_access.can_read_assets(session, user, ids | set(query["upstream_asset_ids"]))
+        )
     codes = card.get("metric_codes") or []
     return card["kind"] == "text" or (bool(codes) and all(code in versions for code in codes))
 
@@ -225,7 +243,7 @@ def _visible_catalog(session: Session, user: User) -> ask.Catalog:
 
 
 def _visible_versions(session: Session, user: User, cards: list[dict[str, Any]]) -> dict:
-    if all(card["kind"] == "text" for card in cards):
+    if not any(card.get("metric_codes") for card in cards):
         return {}
     return _visible_catalog(session, user).versions
 
@@ -265,8 +283,18 @@ def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str
     projected = []
     refresh_cards = {}
     for card in cards:
-        if _can_read_card(card, versions):
-            projected.append({**card, "access": "ok"})
+        if _can_read_card(session, user, card, versions):
+            public = {**card, "access": "ok"}
+            if (card.get("source") or {}).get("type") == "explore":
+                query = card["query"]
+                datasource = session.get(Datasource, query["datasource_id"])
+                public["query"] = {
+                    "datasource_id": query["datasource_id"],
+                    "datasource": datasource.name if datasource else None,
+                    "engine": datasource.kind if datasource else None,
+                    "sql": query["standard_sql"],
+                }
+            projected.append(public)
             if card["id"] in dashboard.refresh_state:
                 state = dict(dashboard.refresh_state[card["id"]])
                 if role != "owner":
@@ -327,9 +355,15 @@ def _append_version(
 
 
 def _create(
-    session: Session, user: User, title: str, description: str | None, cards: list[dict[str, Any]]
+    session: Session,
+    user: User,
+    title: str,
+    description: str | None,
+    cards: list[dict[str, Any]],
+    *,
+    origin_run_id: str | None = None,
 ) -> Dashboard:
-    dashboard = Dashboard(owner_id=user.id, title=title, description=description)
+    dashboard = Dashboard(owner_id=user.id, title=title, description=description, origin_run_id=origin_run_id)
     session.add(dashboard)
     session.flush()
     _append_version(session, user, dashboard, version=1, title=title, description=description, cards=cards)
@@ -400,7 +434,7 @@ def update_dashboard(
         card = existing.get(patch["id"])
         if card is None:
             if patch.get("kind") != "text":
-                raise Invalid("新增数据卡片必须从回答或受治理数据集固定")
+                raise Invalid("新增数据卡片必须从回答或分析数据集固定")
             width, height = _DEFAULT_CARD_SIZE["text"]
             card = {
                 "id": patch["id"],
@@ -411,7 +445,7 @@ def update_dashboard(
                 "height": height,
             }
         card = {**card, **{key: patch[key] for key in _LAYOUT_FIELDS if patch.get(key) is not None}}
-        if _can_read_card(card, visible):
+        if _can_read_card(session, user, card, visible):
             kind = patch.get("kind")
             if kind is not None and kind != card["kind"]:
                 if kind not in _DEFAULT_CARD_SIZE or "text" in (card["kind"], kind):
@@ -423,6 +457,8 @@ def update_dashboard(
             )
             if card["kind"] != "text" and (mode := patch.get("window_mode")):
                 window = dict(card["window"])
+                if mode != "fixed" and card["source"]["type"] == "explore":
+                    raise Invalid("探索查询卡片只支持固定区间")
                 if mode == "rolling" and window.get("span_days") is None:
                     raise Invalid("滚动窗口需要有效的日期范围，结束日期不得晚于今天")
                 card["window"] = {**window, "mode": mode}
@@ -464,38 +500,7 @@ def _answer_versions(session: Session, answer: Answer) -> dict[str, str]:
     return versions
 
 
-def _pin_source(session: Session, user: User, source: dict) -> tuple[str, dict, dict, dict | None]:
-    if source["type"] == "answer":
-        answer = session.get(Answer, source["answer_id"])
-        if answer is None or answer.asked_by != user.id:
-            raise NotFound("答案不存在或无权访问")
-        if answer.origin not in ("ask", "mcp") or answer.status != "answered":
-            raise Invalid("只能固定已成功的受治理问数回答")
-        return answer.question, answer.intent, _answer_versions(session, answer), (answer.evidence or {}).get("chart")
-    run = session.get(AnalysisRun, source["run_id"])
-    if run is None or run.user_id != user.id:
-        raise NotFound("分析运行不存在或不属于当前用户")
-    dataset = session.scalar(
-        select(AnalysisDataset).where(AnalysisDataset.run_id == run.id, AnalysisDataset.seq == source["dataset_seq"])
-    )
-    if dataset is None:
-        raise NotFound("数据集不存在")
-    meta = dataset.meta or {}
-    if dataset.kind != "governed" or not meta.get("intent"):
-        raise Invalid("只能固定保存了查询意图的受治理数据集")
-    dataset_access.require_dataset_access(session, user, dataset)
-    return dataset.title, meta["intent"], meta.get("versions") or {}, meta.get("chart")
-
-
-def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> Dashboard:
-    """校验调用者拥有受治理来源，并将卡片追加到画布底部左侧。"""
-    dashboard = _locked(session, user, dashboard_id, "editor")
-    current = _current(session, dashboard)
-    _check_card_count(len(current.cards) + 1)
-    source = fields["source"]
-    title, raw_intent, versions, preference = _pin_source(session, user, source)
-    source_keys = ("type", "answer_id") if source["type"] == "answer" else ("type", "run_id", "dataset_seq")
-    source = {key: source[key] for key in source_keys}
+def _governed_query(raw_intent: dict, versions: dict, window_mode: str) -> dict:
     try:
         intent = Intent.model_validate(raw_intent)
     except ValidationError:
@@ -505,26 +510,111 @@ def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> 
         raise Invalid("只能固定包含口径的查询")
     if intent.compare and intent.compare != "custom" and intent.start_date and intent.end_date:
         intent.compare_start, intent.compare_end = comparison_range(intent.start_date, intent.end_date, intent.compare)
-    cards = _cards_with_layout(current.cards)
-    kind = fields.get("kind", "chart")
-    default_width, default_height = _DEFAULT_CARD_SIZE[kind]
-    width, height = fields.get("width"), fields.get("height")
-    card_id = new_id()
-    card = {
-        "id": card_id,
-        "kind": kind,
-        "title": fields.get("title") or title[:200],
-        "x": 0,
-        "y": _layout_bottom(cards),
-        "width": default_width if width is None else width,
-        "height": default_height if height is None else height,
-        "source": source,
+    return {
         "intent": intent.model_dump(mode="json"),
         "metric_codes": codes,
         "pinned_versions": {code: versions[code] for code in codes if code in versions},
-        "window": _window(intent, fields.get("window_mode", "fixed")),
-        "preference": fields.get("preference") if fields.get("preference") is not None else preference,
+        "window": _window(intent, window_mode),
     }
+
+
+def _pin_source(session: Session, user: User, source: dict, window_mode: str) -> tuple[str, dict, dict | None]:
+    if source["type"] == "answer":
+        answer = session.get(Answer, source["answer_id"])
+        if answer is None or answer.asked_by != user.id:
+            raise NotFound("答案不存在或无权访问")
+        if answer.origin not in ("ask", "mcp") or answer.status != "answered":
+            raise Invalid("只能固定已成功的受治理问数回答")
+        query = _governed_query(answer.intent, _answer_versions(session, answer), window_mode)
+        return answer.question, query, (answer.evidence or {}).get("chart")
+    explore = source["type"] == "explore"
+    run = session.get(AnalysisRun, source["run_id"])
+    if run is None or run.user_id != user.id:
+        if explore:
+            raise Invalid("只能固定通过校验并执行过的探索查询")
+        raise NotFound("分析运行不存在或不属于当前用户")
+    dataset = session.scalar(
+        select(AnalysisDataset).where(AnalysisDataset.run_id == run.id, AnalysisDataset.seq == source["dataset_seq"])
+    )
+    if dataset is None:
+        if explore:
+            raise Invalid("只能固定通过校验并执行过的探索查询")
+        raise NotFound("数据集不存在")
+    meta = dataset.meta or {}
+    if explore:
+        if dataset.kind != "explore" or meta.get("preview"):
+            raise Invalid("只能固定通过校验并执行过的探索查询")
+        if not meta.get("standard_sql"):
+            raise Invalid("这个探索结果来自旧版本，请重新运行分析后再固定")
+        if window_mode != "fixed":
+            raise Invalid("探索查询卡片只支持固定区间")
+        tables = meta.get("tables") or []
+        if not meta.get("datasource_id") or not tables or not all(table.get("asset_id") for table in tables):
+            raise Invalid("只能固定通过校验并执行过的探索查询")
+        if not _can_query(session, user):
+            raise Forbidden("你已没有该数据的访问权限")
+        dataset_access.require_dataset_access(session, user, dataset)
+        query = {
+            "query": {
+                "standard_sql": meta["standard_sql"],
+                "datasource_id": meta["datasource_id"],
+                "asset_ids": list(dict.fromkeys(table["asset_id"] for table in tables)),
+                "upstream_asset_ids": meta.get("upstream_asset_ids") or [],
+                "columns": dataset.columns,
+                "units": meta.get("units") or {},
+                "column_roles": build_column_roles(dataset.columns, meta),
+            },
+            "metric_codes": [],
+            "pinned_versions": {},
+            "window": {"mode": "fixed"},
+        }
+        return dataset.title, query, meta.get("chart")
+    if dataset.kind != "governed" or not meta.get("intent"):
+        raise Invalid("只能固定保存了查询意图的受治理数据集")
+    dataset_access.require_dataset_access(session, user, dataset)
+    return dataset.title, _governed_query(meta["intent"], meta.get("versions") or {}, window_mode), meta.get("chart")
+
+
+def build_data_card(
+    session: Session,
+    user: User,
+    *,
+    source: dict,
+    kind: str = "chart",
+    title: str | None = None,
+    note: str | None = None,
+    preference: dict | None = None,
+    window_mode: str = "fixed",
+    width: int | None = None,
+    height: int | None = None,
+) -> dict:
+    """从调用者自己的来源生成可重放的卡片定义，由调用方安排位置。"""
+    source_title, query, saved_preference = _pin_source(session, user, source, window_mode)
+    source_keys = ("type", "answer_id") if source["type"] == "answer" else ("type", "run_id", "dataset_seq")
+    default_width, default_height = _DEFAULT_CARD_SIZE[kind]
+    return {
+        "id": new_id(),
+        "kind": kind,
+        "title": title or source_title[:200],
+        "note": note,
+        "x": 0,
+        "y": 0,
+        "width": default_width if width is None else width,
+        "height": default_height if height is None else height,
+        "source": {key: source[key] for key in source_keys},
+        **query,
+        "preference": preference if preference is not None else saved_preference,
+    }
+
+
+def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> Dashboard:
+    """校验调用者的来源，并将卡片追加到画布底部左侧。"""
+    dashboard = _locked(session, user, dashboard_id, "editor")
+    current = _current(session, dashboard)
+    _check_card_count(len(current.cards) + 1)
+    cards = _cards_with_layout(current.cards)
+    card = build_data_card(session, user, **fields)
+    card["y"] = _layout_bottom(cards)
     version = current.version + 1
     _append_version(
         session,
@@ -535,7 +625,7 @@ def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> 
         description=current.description,
         cards=[*cards, card],
     )
-    audit.record(session, user, "dashboard.pin", "dashboard", dashboard.id, version=version, card_id=card_id)
+    audit.record(session, user, "dashboard.pin", "dashboard", dashboard.id, version=version, card_id=card["id"])
     return dashboard
 
 
@@ -585,7 +675,7 @@ def copy_dashboard(session: Session, user: User, dashboard_id: str) -> tuple[Das
     dashboard, _ = get_dashboard(session, user, dashboard_id)
     current = _current(session, dashboard)
     versions = _visible_versions(session, user, current.cards)
-    cards = [card for card in _cards_with_layout(current.cards) if _can_read_card(card, versions)]
+    cards = [card for card in _cards_with_layout(current.cards) if _can_read_card(session, user, card, versions)]
     suffix = gettext("（副本）")
     copied = _create(session, user, current.title[: 200 - len(suffix)] + suffix, current.description, cards)
     skipped = len(current.cards) - len(cards)
@@ -652,6 +742,13 @@ def delete_dashboard(session: Session, user: User, dashboard_id: str) -> None:
     dashboard.status, dashboard.updated_at = "deleted", utcnow()
     dashboard.refresh_cron = dashboard.next_refresh_at = dashboard.paused_reason = None
     dashboard.delivery = {}
+    if dashboard.origin_run_id:
+        run = session.get(AnalysisRun, dashboard.origin_run_id)
+        if run is not None and run.dashboard_id == dashboard.id:
+            run.dashboard_id = None
+            report = run.report or {}
+            if report.get("dashboard"):
+                run.report = {**report, "dashboard": {**report["dashboard"], "deleted": True}}
     session.execute(delete(DashboardShare).where(DashboardShare.dashboard_id == dashboard_id))
     audit.record(session, user, "dashboard.delete", "dashboard", dashboard_id)
     session.flush()

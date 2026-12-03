@@ -1,5 +1,5 @@
-// “固定到看板”（ADR 0025）：只能固定自己的问数回答或自己分析里的受治理数据集；固定的是查询意图与口径，
-// 不是这一刻的数字——之后每位读者打开看板时按自己的权限重新取数。
+// “固定到看板”（ADR 0025、0027）：只能固定自己的问数回答、自己分析里的受治理数据集或执行过的探索查询；
+// 固定的是查询意图与口径（探索查询固定的是那条 SQL），不是这一刻的数字——之后每位读者打开看板时按自己的权限重新取数。
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -9,7 +9,7 @@ import { Drawer, Hint, Icon, Seg, Select } from "../../components/ui";
 import { t } from "../../i18n";
 import { canEdit, KIND_OPTIONS, useDashboards, type CardKind } from "./dashboardApi";
 
-type Source = { type: "answer"; answer_id: string } | { type: "dataset"; run_id: string; dataset_seq: number };
+type Source = { type: "answer"; answer_id: string } | { type: "dataset" | "explore"; run_id: string; dataset_seq: number };
 const NEW = "__new__";
 
 /** 回答能否固定：已作答、带受治理口径（后端还会校验提问人与来源）。 */
@@ -47,6 +47,7 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
   const [title, setTitle] = useState(defaultTitle.slice(0, 200));
   const [kind, setKind] = useState<Exclude<CardKind, "text">>(defaultKind);
   const [mode, setMode] = useState<"fixed" | "rolling">("fixed");
+  const explore = source.type === "explore";
   const [error, setError] = useState<string | null>(null);
   const pin = useAction(async () => {
     let id = chosen;
@@ -57,7 +58,7 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
     }
     await unwrap(api.POST("/api/dashboards/{dashboard_id}/cards", {
       params: { path: { dashboard_id: id! } },
-      body: { source, kind, title: title.trim() || null, window_mode: mode },
+      body: { source, kind, title: title.trim() || null, window_mode: explore ? "fixed" : mode },
     }));
     return { id: id!, title: name };
   }, ["dashboards", "dashboard"]);
@@ -70,7 +71,8 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
         {pin.isPending ? t("固定中…") : t("固定")}</button>
     </div>}>
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
-      <p className="av-caption">{t("固定的是这次取数的口径、维度、筛选和时间窗口，不是此刻的数字。看板上的卡片每次都按读者自己的权限重新取数。卡片放在看板底部，之后可以在看板上拖动、调整大小。")}</p>
+      {explore ? <div className="av-banner av-banner--warn" role="note">{t("探索查询没有经过口径审核。固定的是这条 SQL，不是此刻的数字；每位读者打开看板时按自己的权限重新校验和执行，看不到的表或行不会显示。")}</div>
+        : <p className="av-caption">{t("固定的是这次取数的口径、维度、筛选和时间窗口，不是此刻的数字。看板上的卡片每次都按读者自己的权限重新取数。卡片放在看板底部，之后可以在看板上拖动、调整大小。")}</p>}
       <div className="av-field"><span className="av-label">{t("看板")}</span>
         {chosen === null ? <span className="av-caption">{t("加载中…")}</span>
           : <Select label={t("看板")} value={chosen} onChange={setTarget}>
@@ -84,9 +86,9 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
         <input className="av-input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} /></label>
       <div className="av-field"><span className="av-label">{t("呈现为")}</span>
         <Seg<Exclude<CardKind, "text">> label={t("呈现为")} value={kind} options={KIND_OPTIONS} onChange={setKind} /></div>
-      <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
+      {explore ? null : <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
         <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={mode} onChange={setMode}
-          options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]} /></div>
+          options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]} /></div>}
     </Drawer>
   );
 }

@@ -451,4 +451,52 @@ for (const size of [wide, smallCard, narrow, { width: 200, height: 500 }]) {
   assert.deepEqual(opt.visualMap.text, [withUnit.calendar.max + "次", withUnit.calendar.min + "次"]);
 }
 assert.ok(render("calendar", narrow).calendar.cellSize[0] < calendar.calendar.cellSize[0]);
+
+// 文字自适应：字号随卡片尺寸缩放（分析页设计尺寸不变），环形图中心与仪表读数按内圈宽度挑字号，末端标签按实际长度留边。
+{
+  const fontsOf = (opt) => {
+    const sizes = [];
+    const walk = (node, key) => {
+      if (Array.isArray(node)) node.forEach((item) => walk(item, key));
+      else if (node && typeof node === "object") for (const [k, v] of Object.entries(node)) walk(v, k);
+      else if (key === "fontSize" && typeof node === "number") sizes.push(node);
+    };
+    walk({ ...opt, tooltip: undefined });
+    return sizes;
+  };
+  assert.equal(mod.fontScale(fixtureOf("line")), 1);
+  assert.equal(mod.fontScale(fixtureOf("line"), { width: 900, height: 280 }), 1);
+  assert.equal(mod.fontScale(fixtureOf("line"), { width: 1400, height: 800 }), 1.3);
+  assert.equal(mod.fontScale(fixtureOf("line"), { width: 300, height: 160 }), 0.85);
+  for (const kind of ["line", "bar", "funnel", "treemap", "sankey", "radar", "heatmap", "calendar", "dumbbell"]) {
+    const base = Math.max(...fontsOf(render(kind, { width: 560, height: 360 })));
+    const big = Math.max(...fontsOf(render(kind, { width: 1400, height: 900 })));
+    const small = fontsOf(render(kind, { width: 300, height: 160 }));
+    assert.ok(big > base, `${kind}: 大卡字号应放大 ${big} > ${base}`);
+    assert.ok(Math.min(...small) >= 9, `${kind}: 小卡字号不低于 9px`);
+  }
+
+  const longDonut = { ...donut, total: 21895812.34,
+    series: donut.series.map((s) => ({ ...s, unit: { kind: "level", unit: "元", additive: true } })) };
+  const centerOf = (size) => mod.chartOption(longDonut, "cn", theme, size).series[0].label;
+  const fits = (label) => {
+    const text = label.formatter({ dataIndex: 0 }).match(/\{value\|([^}]*)\}/)[1];
+    return mod.textWidth(text, label.rich.value.fontSize, true) <= label.width;
+  };
+  const cardSizes = [{ width: 380, height: 250 }, { width: 300, height: 200 }, { width: 900, height: 520 }];
+  for (const size of cardSizes) assert.ok(fits(centerOf(size)), `环形图中心合计放得进内圈：${JSON.stringify(size)}`);
+  assert.ok(centerOf(cardSizes[1]).rich.value.fontSize < centerOf(cardSizes[2]).rich.value.fontSize);
+  assert.equal(centerOf(cardSizes[0]).overflow, "truncate");
+
+  const gaugeSpec = fixtureOf("gauge");
+  for (const size of [narrow, wide, { width: 260, height: 180 }]) {
+    const detail = mod.chartOption(gaugeSpec, "cn", theme, size).series[0].detail;
+    assert.ok(mod.textWidth(detail.formatter(gaugeSpec.gauge.value), detail.fontSize, true) <= detail.width);
+  }
+
+  const named = (name) => ({ ...smallLine, series: smallLine.series.slice(0, 1).map((s) => ({ ...s, name })) });
+  const rightOf = (name) => mod.chartOption(named(name), "cn", theme, wide).grid.right;
+  assert.ok(rightOf("甲") < rightOf("华东区域线上渠道"), "末端标签按名称长度留边");
+  assert.ok(rightOf("华东区域线上渠道合计（含退款冲减后的净额口径）") <= wide.width * 0.26 + 12, "末端标签留边有上限");
+}
 console.log("chartOption gallery, responsive layout and materialized specs: ok");

@@ -3248,3 +3248,69 @@ msgstr "將自己的問數回答釘選到看板。"
 
 msgid "保存看板标题、说明和卡片顺序。传入卡片列表时，省略的卡片会删除，空说明可清除说明。Save metadata and card order at a base version. Omitted cards in a supplied list are removed."
 msgstr "儲存看板標題、說明和卡片順序。傳入卡片清單時，省略的卡片會刪除。傳入空白說明可清除說明。"
+
+msgid "只能固定通过校验并执行过的探索查询"
+msgstr "只能釘選已通過驗證並執行過的探索查詢"
+
+msgid "这个探索结果来自旧版本，请重新运行分析后再固定"
+msgstr "這個探索結果來自舊版，請重新執行分析後再釘選"
+
+msgid "探索查询卡片只支持固定区间"
+msgstr "探索查詢卡片只支援固定的時間範圍"
+
+msgid "新增数据卡片必须从回答或分析数据集固定"
+msgstr "新增資料卡片必須從回答或分析資料集釘選"
+
+msgid "刷新间隔不能短于 {minutes} 分钟"
+msgstr "更新間隔不得少於 {minutes} 分鐘"
+
+msgid "没有可以放进看板的结果"
+msgstr "沒有可加入看板的結果"
+
+msgid "探索查询的输出列与固定时不一致"
+msgstr "探索查詢的輸出欄位與釘選時不一致"
+
+msgid "探索查询的来源与固定时不一致"
+msgstr "探索查詢的來源與釘選時不一致"
+
+msgid "该数据源已关闭探索查询"
+msgstr "這個資料來源已停用探索查詢"
+
+msgid "该引擎不支持探索查询"
+msgstr "這個引擎不支援探索查詢"
+
+msgid "探索查询未通过校验"
+msgstr "探索查詢未通過驗證"
+
+msgid "数据集不存在或已不可读"
+msgstr "資料集不存在，或你已無權讀取"
+
+msgid "只能使用受治理查询或已执行的探索查询"
+msgstr "只能使用受治理查詢或已執行的探索查詢"
+
+msgid "同一数据集不能重复成卡"
+msgstr "同一個資料集只能放在一張卡片上"
+
+msgid "数据卡片数量超过上限 {limit}"
+msgstr "資料卡片數量超過上限 {limit} 張"
+
+msgid "至少需要一张可用的数据卡片"
+msgstr "至少需要一張可用的資料卡片"
+
+msgid "模型在预算内没有提交看板"
+msgstr "模型未能在預算內提交看板"
+
+msgid "工具调用已达上限 {limit} 次（最后 {reserve} 次留给 {tool}）"
+msgstr "工具呼叫已達 {limit} 次上限，最後 {reserve} 次保留給 {tool}"
+
+msgid "{tool} 本轮已尝试 {count} 次"
+msgstr "本輪已嘗試呼叫 {tool} 共 {count} 次"
+
+msgid "{tool} 本轮已尝试 {count} 次，不能再提交"
+msgstr "本輪已嘗試呼叫 {tool} 共 {count} 次，無法再次提交"
+
+msgid "{reason}：只能调用 submit_dashboard 提交看板"
+msgstr "{reason}。只能呼叫 submit_dashboard 提交看板"
+
+msgid "{reason}：查询类工具已停用，请基于已有数据集继续，计算工具与 {tool} 仍可用"
+msgstr "{reason}。查詢工具已停用，請使用現有資料集繼續。計算工具與 {tool} 仍可使用"

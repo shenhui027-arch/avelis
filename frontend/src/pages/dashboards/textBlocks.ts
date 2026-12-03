@@ -57,9 +57,15 @@ export function textBlocks(source: string): Block[] {
   return blocks;
 }
 
-/** 只有一个标题或一条分隔线的文字卡片当作版面元素（小节标题、分隔线），不画卡片边框。 */
-export function bareBlock(source: string): Extract<Block, { type: "heading" | "divider" }> | null {
+type Heading = Extract<Block, { type: "heading" }>;
+export type Bare = Heading | { type: "divider" } | { type: "section"; heading: Heading; note: Inline[] };
+
+/** 版面元素不画卡片边框：只有一个标题或一条分隔线；或一个一、二级标题下面跟一段说明（带说明的小节标题）。 */
+export function bareBlock(source: string): Bare | null {
   const blocks = textBlocks(source);
-  const only = blocks.length === 1 ? blocks[0] : null;
-  return only && (only.type === "heading" || only.type === "divider") ? only : null;
+  const [first, second] = blocks;
+  if (blocks.length === 1 && (first.type === "heading" || first.type === "divider")) return first;
+  if (blocks.length === 2 && first.type === "heading" && first.level <= 2 && second.type === "paragraph")
+    return { type: "section", heading: first, note: second.content };
+  return null;
 }

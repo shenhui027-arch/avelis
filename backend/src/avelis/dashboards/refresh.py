@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from itertools import pairwise
 from typing import Any
 
 from redis.exceptions import RedisError
@@ -11,10 +13,11 @@ from sqlalchemy.orm import Session
 from avelis import audit, cache, jobs
 from avelis.analysis import service as analysis
 from avelis.config import get_settings
-from avelis.dashboards import data, service
+from avelis.dashboards import data, explore_cards, service
 from avelis.db import session_scope, utcnow
 from avelis.events import EventType
-from avelis.i18n import gettext
+from avelis.governance.errors import Invalid
+from avelis.i18n import Msg, gettext
 from avelis.models import Dashboard, Job, MetricVersion, User
 
 KIND = "dashboard_refresh"
@@ -114,6 +117,9 @@ def run_refresh(session: Session, dashboard_id: str, *, trigger: str, job_id: st
             for code in card["metric_codes"]:
                 if code in versions:
                     _invalidate_versions(session, versions[code][1], invalidated)
+            if (card.get("source") or {}).get("type") == "explore":
+                # 读者的探索卡片缓存按人分开；刷新时整体作废，打开着的看板随后重取到的是新结果
+                cache.invalidate_tag(explore_cards.card_tag(dashboard_id, card["id"]))
         except RedisError:
             result = {"status": "error", "error_code": "cache_invalidation_failed"}
         else:
@@ -158,13 +164,26 @@ def run_refresh(session: Session, dashboard_id: str, *, trigger: str, job_id: st
     return result
 
 
+def refresh_schedule(refresh_cron: str | None) -> tuple[str | None, datetime | None]:
+    """校验接下来 24 个触发间隔，返回规范化的 cron 与首次刷新时间。"""
+    cron = " ".join((refresh_cron or "").split())
+    if not cron:
+        return None, None
+    triggers = [analysis.next_run(cron, utcnow())]
+    for _ in range(24):
+        triggers.append(analysis.next_run(cron, triggers[-1]))
+    minutes = get_settings().dashboard_min_refresh_minutes
+    if min((end - start).total_seconds() for start, end in pairwise(triggers)) < minutes * 60:
+        raise Invalid(Msg("刷新间隔不能短于 {minutes} 分钟", minutes=minutes))
+    return cron, triggers[0]
+
+
 def update_settings(
     session: Session, user: User, dashboard_id: str, *, refresh_cron: str | None, delivery: dict[str, Any] | None
 ) -> None:
     """创建人设置计划与投递目标，复用定时任务的校验。"""
     dashboard = service._locked(session, user, dashboard_id, "owner")
-    cron = " ".join((refresh_cron or "").split()) or None
-    next_refresh = analysis.next_run(cron, utcnow()) if cron else None
+    cron, next_refresh = refresh_schedule(refresh_cron)
     targets = analysis._validate_delivery(
         session, (delivery or {}).get("webhook_ids"), event=EventType.DASHBOARD_REFRESHED
     )

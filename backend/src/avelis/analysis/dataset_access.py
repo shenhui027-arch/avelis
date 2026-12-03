@@ -13,6 +13,20 @@ from avelis.governance.errors import Forbidden, GovernanceError
 from avelis.models import AnalysisDataset, Answer, Asset, Metric, MetricVersion, User
 
 
+def can_read_assets(session: Session, user: User, ids: set[str], allowed: set[str] | None = None) -> bool:
+    """复查所有已记录的资产，以及它们当前的上游。"""
+    if any(session.get(Asset, asset_id, populate_existing=True) is None for asset_id in ids):
+        return False
+    if allowed is None:
+        allowed = access.domain_ids(session, user)
+    closure = ask_service.upstream_closure(session, list(ids))
+    for asset_id in closure:
+        asset = session.get(Asset, asset_id, populate_existing=True)
+        if asset is None or not access.can_read_asset(session, user, asset, allowed):
+            return False
+    return True
+
+
 def can_read_dataset(
     session: Session, user: User, dataset: AnalysisDataset, datasets: Mapping[str, AnalysisDataset] | None = None
 ) -> bool:
@@ -21,15 +35,6 @@ def can_read_dataset(
     known = datasets
     checked: dict[str, bool] = {}
     versions_checked: dict[str, bool] = {}
-
-    def assets_visible(ids: set[str]) -> bool:
-        if any(session.get(Asset, asset_id, populate_existing=True) is None for asset_id in ids):
-            return False
-        closure = ask_service.upstream_closure(session, list(ids))
-        return all(
-            access.can_read_asset(session, user, session.get(Asset, asset_id, populate_existing=True), allowed)
-            for asset_id in closure
-        )
 
     def version_visible(version_id: str) -> bool:
         if version_id in versions_checked:
@@ -43,7 +48,7 @@ def can_read_dataset(
             result = all(version_visible(c["version_id"]) for c in version.components or [])
         else:
             try:
-                result = assets_visible(set(ask_service.version_sources(session, version)))
+                result = can_read_assets(session, user, set(ask_service.version_sources(session, version)), allowed)
             except GovernanceError:
                 result = False
         versions_checked[version_id] = result
@@ -58,7 +63,7 @@ def can_read_dataset(
                 metric = session.get(Metric, version.metric_id, populate_existing=True) if version else None
                 if metric is None or metric.domain_id not in allowed:
                     return False
-            return assets_visible(set(meta.get("asset_ids") or []))
+            return can_read_assets(session, user, set(meta.get("asset_ids") or []), allowed)
         # 旧上下文只保存显示名：按当时固定列结构定位，找不到来源时不交付历史行。
         rows = [dict(zip(d.columns, row)) for row in d.rows]
         asset_names = (
@@ -85,7 +90,7 @@ def can_read_dataset(
                 session.get(Metric, m.id, populate_existing=True).domain_id not in allowed for m in metrics
             ):
                 return False
-        return assets_visible(ids)
+        return can_read_assets(session, user, ids, allowed)
 
     def visible(d: AnalysisDataset) -> bool:
         nonlocal known
@@ -113,10 +118,14 @@ def can_read_dataset(
                 if answer
                 else set()
             )
-            result = bool(ids) and all(version_visible(v) for v in ids) and assets_visible(sources)
+            result = (
+                bool(ids) and all(version_visible(v) for v in ids) and can_read_assets(session, user, sources, allowed)
+            )
         elif d.kind in ("explore", "ungoverned"):
             ids = {table["asset_id"] for table in meta.get("tables") or [] if table.get("asset_id")}
-            result = bool(ids) and assets_visible(ids | set(meta.get("upstream_asset_ids") or []))
+            result = bool(ids) and can_read_assets(
+                session, user, ids | set(meta.get("upstream_asset_ids") or []), allowed
+            )
         elif d.kind == "context":
             result = context_visible(d, meta)
         else:

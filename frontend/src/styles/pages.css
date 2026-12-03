@@ -1324,9 +1324,12 @@ button.av-runlog__toggle:hover .av-runlog__title { color: var(--accent-text); }
 /* 模型对结果的一句话说明：正文字号，不是灰色脚注 */
 /* 指标卡：本期值为主，变化按期望方向着色，未知时中性 */
 .av-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-3); }
-.av-kpi { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--line-subtle); border-radius: var(--radius-md); background: var(--bg-raised); min-width: 0; }
+.av-kpi { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3) var(--space-4); border: 1px solid var(--line-subtle); border-radius: var(--radius-md); background: var(--bg-raised); min-width: 0; container-type: inline-size; }
 .av-kpi__label { color: var(--text-tertiary); font: var(--type-caption); }
 .av-kpi__value { color: var(--text-primary); font: 500 26px/34px var(--font-sans); }
+/* 图表的关键数字：字号取“卡片宽度的 15%”与“刚好放下整个数值”中较小者，限定在 16–36px；cqi 以 .av-kpi 的内容宽度为准 */
+.av-kpi__value.is-fit { font-size: clamp(16px, min(15cqi, 94cqi / var(--em, 6)), 36px); line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .av-kpi__delta { display: flex; flex-wrap: wrap; gap: 4px var(--space-3); font: var(--type-caption); color: var(--text-secondary); }
 .av-kpi__delta { align-items: center; }
 .av-kpi__chg { display: inline-flex; align-items: center; padding: 0 var(--space-2); border-radius: 999px; background: var(--bg-active); color: var(--text-secondary); font-weight: 500; font-variant-numeric: tabular-nums; }

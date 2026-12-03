@@ -1,5 +1,5 @@
 // 结果的图：后端给出默认图与可切换的候选（同一份数据），这里只负责切换、渲染与导出。KPI 用 HTML，其余懒加载 ECharts。
-import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useNumberStyle } from "../../api/hooks";
@@ -8,7 +8,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { Icon } from "../Icon";
 import { t } from "../../i18n";
 import { formatValue } from "../../numbers";
-import { changeColorTone, type ChartKind, type ChartKpi, type ChartSpec } from "./chartOption";
+import { changeColorTone, textWidth, type ChartKind, type ChartKpi, type ChartSpec } from "./chartOption";
 import type { EChartHandle } from "./EChart";
 
 const EChart = lazy(() => import("./EChart"));
@@ -203,10 +203,13 @@ export function KpiCards({ kpis }: { kpis: ChartKpi[] }) {
     <div className="av-kpis">
       {kpis.map((k) => {
         const tone = changeColorTone(k.change, k.polarity);
+        const value = formatValue(k.value, k.unit, style);
+        // 数值字号随卡片宽度与数值本身的长度缩放（--em 为估算的字宽，单位是字号），长数值不截断
+        const fit = { "--em": textWidth(value, 1).toFixed(2) } as CSSProperties;
         return (
           <div key={k.column} className={`av-kpi${k.trend ? " has-trend" : ""}`}>
             <span className="av-kpi__label">{k.label}</span>
-            <span className="av-kpi__value">{formatValue(k.value, k.unit, style)}</span>
+            <span className="av-kpi__value is-fit" style={fit} title={value}>{value}</span>
             {k.previous != null || k.change != null ? (
               <span className="av-kpi__delta">
                 {k.change != null ? <span className={`av-kpi__chg${tone ? ` is-${tone}` : ""}`}>

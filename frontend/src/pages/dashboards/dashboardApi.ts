@@ -46,9 +46,11 @@ export const useDashboards = (scope: DashboardScope) => useQuery({
   queryFn: ({ signal }) => unwrap(api.GET("/api/dashboards", { params: { query: { scope } }, signal })),
 });
 
-export const useDashboard = (id: string | undefined) => useQuery({
+/** live：页面在前台时每分钟同步一次看板状态，定时刷新完成后读者不用重新打开（见 DashboardPage 的卡片重取）。 */
+export const useDashboard = (id: string | undefined, { live = false }: { live?: boolean } = {}) => useQuery({
   queryKey: ["dashboard", id], enabled: !!id,
   queryFn: ({ signal }) => fetchDashboard(id!, signal),
+  refetchInterval: live ? 60_000 : false,
   retry: (count, error) => (error as { status?: number }).status !== 404 && count < 2,
 });
 

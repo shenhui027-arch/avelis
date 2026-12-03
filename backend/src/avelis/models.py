@@ -1061,6 +1061,9 @@ class Dashboard(Base):
     __table_args__ = (Index("ix_dashboard_owner", "owner_id"),)
     id: Mapped[str] = pk()
     owner_id: Mapped[str] = fk("app_user.id", index=False)
+    origin_run_id: Mapped[str | None] = mapped_column(
+        IdType, ForeignKey("analysis_run.id", ondelete="SET NULL", use_alter=True)
+    )
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     description: Mapped[str | None] = mapped_column(Text)
     current_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
@@ -1117,7 +1120,10 @@ class AnalysisRun(Base):
     """一次分析：计划、步骤、数据集、报告与核验结果。报告中的事实与计算类数字必须能在引用的数据集中找到。"""
 
     __tablename__ = "analysis_run"
-    __table_args__ = (Index("ix_analysis_run_user", "user_id", "created_at"),)
+    __table_args__ = (
+        Index("ix_analysis_run_user", "user_id", "created_at"),
+        CheckConstraint("deliverable IN ('report', 'dashboard')", name="deliverable"),
+    )
     id: Mapped[str] = pk()
     task_id: Mapped[str | None] = fk("analysis_task.id", nullable=True)
     parent_run_id: Mapped[str | None] = fk("analysis_run.id", nullable=True)
@@ -1134,6 +1140,9 @@ class AnalysisRun(Base):
     user_id: Mapped[str] = fk("app_user.id", index=False)
     question: Mapped[str] = mapped_column(Text, nullable=False)
     trigger: Mapped[str] = mapped_column(String(16), nullable=False)  # manual | schedule
+    deliverable: Mapped[str] = mapped_column(String(16), default="report", server_default="report", nullable=False)
+    deliverable_options: Mapped[dict] = mapped_column(JsonType, default=dict, server_default="{}", nullable=False)
+    dashboard_id: Mapped[str | None] = mapped_column(IdType, ForeignKey("dashboard.id", ondelete="SET NULL"))
     status: Mapped[str] = mapped_column(
         String(16), nullable=False
     )  # queued | running | waiting | succeeded | failed | stopped | clarify

@@ -13,7 +13,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from avelis.db import Base
-from avelis.models import AnalysisRun, AnalysisTask, User
+from avelis.models import AnalysisRun, AnalysisTask, Dashboard, User
 
 
 def load_migration():
@@ -136,7 +136,7 @@ def test_conversation_migration_enforces_existing_root_reference():
 def test_root_run_defaults_conversation_to_explicit_or_generated_id():
     engine = create_engine("sqlite://")
     metadata = MetaData()
-    for model in (User, AnalysisTask, AnalysisRun):
+    for model in (User, AnalysisTask, AnalysisRun, Dashboard):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
             if isinstance(column.type, JSONB):

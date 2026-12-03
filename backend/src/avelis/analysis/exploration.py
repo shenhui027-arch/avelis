@@ -13,8 +13,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -32,9 +34,14 @@ from avelis.analysis.explore import (
     profile_for,
     validate,
 )
+from avelis.config import get_settings
 from avelis.connectors.base import QueryError, QueryResult
 from avelis.governance import access, data_policy
+from avelis.i18n import gettext
 from avelis.models import Asset, AssetVersion, ColumnVersion, Datasource, DatasourceCredential, Definition, User
+
+EXPLORE_MAX_SECONDS = 60
+EXPLORE_MEM_LIMIT = 2 * 1024**3
 
 
 @dataclass
@@ -51,16 +58,29 @@ class ExploreAttempt:
     sent: bool = False
 
 
+@dataclass
+class ExploreRun:
+    source: ExploreSource
+    validated: Validated
+    columns: list[str]
+    rows: list[list]
+    truncated: bool
+    meta: dict
+
+
 def explore_source(session: Session, ref: str) -> ExploreSource:
     """按名称或编号找可以探索的数据源：开关开启、引擎有探索档案、具备问数执行能力。"""
-    from avelis.engines import dialect_of, engine_of
+    from avelis.engines import UnsupportedEngine, dialect_of, engine_of
     from avelis.engines.base import QUERY
 
     ds = session.get(Datasource, ref) or session.scalar(select(Datasource).where(Datasource.name == ref))
     if ds is None:
         raise ExploreRejected("binding", "datasource_unknown", f"数据源 {ref} 不存在")
     profile = profile_for(ds.kind)
-    engine = engine_of(ds)
+    try:
+        engine = engine_of(ds)
+    except UnsupportedEngine as exc:
+        raise ExploreRejected("binding", "engine_unsupported", gettext("该引擎不支持探索查询")) from exc
     if profile is None or not engine.supports(QUERY):
         raise ExploreRejected("binding", "engine_unsupported", f"{engine.label} 尚不支持探索查询")
     if not ds.allow_exploration:
@@ -283,6 +303,23 @@ def recheck_access(session: Session, user: User, validated: Validated) -> None:
                 )
 
 
+@contextmanager
+def _connector_errors(dashboard: bool) -> Iterator[None]:
+    """部分连接器的初始化和物理核对直接抛驱动异常；看板只向读者交付稳定错误码。"""
+    if not dashboard:
+        yield
+        return
+    from cryptography.fernet import InvalidToken
+    from pymysql.err import MySQLError
+
+    from avelis.engines import CapabilityMissing, CredentialMissing, UnsupportedEngine
+
+    try:
+        yield
+    except (CredentialMissing, CapabilityMissing, UnsupportedEngine, InvalidToken, MySQLError, OSError, ValueError):
+        raise QueryError("query_failed", None, gettext("看板卡片查询失败")) from None
+
+
 def execute_query(
     session: Session,
     user: User,
@@ -295,6 +332,9 @@ def execute_query(
     before_validate: Callable[[], None] | None = None,
     authorize: Callable[[], None] | None = None,
     may_execute: Callable[[], bool] | None = None,
+    expected_columns: list[str] | None = None,
+    expected_binding: dict | None = None,
+    dashboard: bool = False,
 ) -> tuple[QueryResult, dict[int, tuple[str, str, tuple[str, ...]]]] | None:
     """共用查询管线；保留已完成的阶段供调用方审计，校验后停止时返回 None。"""
     from avelis.engines import query_connector
@@ -306,14 +346,23 @@ def execute_query(
     max_rows = limits["max_rows"]
     validated = validate(sql_text, source.profile, resolver(session, user, source), max_rows=max_rows)
     attempt.validated = validated
+    if expected_columns is not None and [c.name for c in validated.columns] != expected_columns:
+        raise ExploreRejected("contract", "columns_changed", gettext("探索查询的输出列与固定时不一致"))
+    if expected_binding is not None and (
+        source.datasource.id != expected_binding["datasource_id"]
+        or {t.asset_id for t in validated.tables} != set(expected_binding["asset_ids"])
+        or {aid for t in validated.tables for aid, _ in t.upstream} != set(expected_binding["upstream_asset_ids"])
+    ):
+        raise ExploreRejected("binding", "binding_changed", gettext("探索查询的来源与固定时不一致"))
     if may_execute is not None and not may_execute():
         return None
 
-    connector = query_connector(session, source.datasource)
-    check_timeout = timeout_for()
-    if check_timeout <= 0:
-        raise ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
-    live_check(connector, validated, timeout_seconds=check_timeout)
+    with _connector_errors(dashboard):
+        connector = query_connector(session, source.datasource)
+        check_timeout = timeout_for()
+        if check_timeout <= 0:
+            raise ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")
+        live_check(connector, validated, timeout_seconds=check_timeout)
     if authorize is not None:
         authorize()
     recheck_access(session, user, validated)
@@ -325,13 +374,14 @@ def execute_query(
     attempt.sent = True
     started = time.perf_counter()
     try:
-        result = connector.execute_explore(
-            validated.sql,
-            timeout_seconds=timeout,
-            max_rows=max_rows,
-            mem_limit_bytes=limits["mem_limit_bytes"],
-            timezone=timezone_for(),
-        )
+        with _connector_errors(dashboard):
+            result = connector.execute_explore(
+                validated.sql,
+                timeout_seconds=timeout,
+                max_rows=max_rows,
+                mem_limit_bytes=limits["mem_limit_bytes"],
+                timezone=timezone_for(),
+            )
     except QueryError as exc:
         METRICS.observe_datasource_query(
             getattr(source.datasource, "kind", "unknown"), exc.code or "error", time.perf_counter() - started
@@ -360,6 +410,127 @@ def execute_query(
             common_exempt = tuple(sorted(set.intersection(*(set(m[2]) for m in matched))))
             specs[idx] = (cls, strategy, common_exempt)
     return result, specs
+
+
+def run_as(
+    session: Session,
+    user: User,
+    standard_sql: str,
+    *,
+    purpose: str,
+    origin: str,
+    max_rows: int,
+    timeout_seconds: int,
+    expected_columns: list[str] | None = None,
+    expected_binding: dict | None = None,
+    run_id: str | None = None,
+    step: int | None = None,
+    attempt: ExploreAttempt | None = None,
+    before_validate: Callable[[], None] | None = None,
+    timeout_for: Callable[[], int] | None = None,
+    authorize: Callable[[], None] | None = None,
+) -> ExploreRun:
+    """按当前用户路由、绑定、执行与遮蔽，记录本次查询的来源与结果。分析工具另有运行预算和执行权复核。"""
+    attempt = attempt or ExploreAttempt()
+    limits = {"max_rows": max_rows, "mem_limit_bytes": EXPLORE_MEM_LIMIT}
+    deadline = time.monotonic() + timeout_seconds
+
+    def log(
+        outcome: str,
+        *,
+        error: ExploreRejected | QueryError | None = None,
+        result: QueryResult | None = None,
+        identity: str | None = None,
+    ) -> None:
+        record(
+            session,
+            user,
+            run_id,
+            step=step,
+            source=attempt.source,
+            purpose=purpose,
+            origin=origin,
+            outcome=outcome,
+            validated=attempt.validated,
+            error=error,
+            result=result,
+            limits=limits,
+            identity=identity,
+        )
+
+    try:
+        execution = execute_query(
+            session,
+            user,
+            standard_sql,
+            attempt,
+            limits=limits,
+            timezone_for=lambda: get_settings().business_timezone,
+            timeout_for=timeout_for or (lambda: math.ceil(deadline - time.monotonic())),
+            before_validate=before_validate,
+            authorize=authorize,
+            expected_columns=expected_columns,
+            expected_binding=expected_binding,
+            dashboard=origin == "dashboard",
+        )
+    except ExploreRejected as exc:
+        log("withheld" if attempt.sent else "rejected", error=exc)
+        raise
+    except QueryError as exc:
+        if origin == "dashboard" and not attempt.sent:
+            log("rejected", error=ExploreRejected("binding", exc.code or "query_failed", gettext("看板卡片查询失败")))
+        else:
+            log("failed", error=exc)
+        raise
+
+    source, validated = attempt.source, attempt.validated
+    assert source is not None and validated is not None and execution is not None
+    result, specs = execution
+    columns = list(result.columns)
+    user_roles = access.roles_of(session, user)
+    rows, pii_applied = data_policy.apply_pii_masking(columns, result.rows, specs, user_roles=user_roles, for_llm=False)
+    pii_column_specs = {
+        columns[idx]: {
+            "classification": spec[0],
+            "strategy": spec[1],
+            "exempt_roles": list(spec[2]),
+            "masked": not bool(user_roles & set(spec[2])),
+        }
+        for idx, spec in specs.items()
+    }
+    rls_entries = _rls_entries(validated)
+    meta = {
+        "sql": validated.sql,
+        "datasource_id": source.datasource.id,
+        "query_warnings": list(getattr(result, "warnings", None) or []),
+        "datasource": source.datasource.name,
+        "engine": source.datasource.kind,
+        "profile": validated.profile,
+        "sqlglot": validated.sqlglot,
+        "purpose": purpose,
+        "tables": [
+            {"asset_id": t.asset_id, "asset_version_id": t.asset_version_id, "qualified": t.qualified}
+            for t in validated.tables
+        ],
+        "upstream_asset_ids": sorted({asset_id for t in validated.tables for asset_id, _ in t.upstream}),
+        "units": units(validated.columns),
+        "intent": {"group_by": list(getattr(validated, "group_by", []))},
+        "time_column": getattr(validated, "time_column", None),
+        "column_evidence": evidence(validated.columns),
+        **({"pii_column_specs": pii_column_specs} if pii_column_specs else {}),
+        **({"pii_masking": pii_applied} if pii_applied else {}),
+        **({"rls_applied": rls_entries} if rls_entries else {}),
+    }
+    log("ok", result=result, identity=execution_identity(session, source.datasource))
+    return ExploreRun(source, validated, columns, rows, result.truncated, meta)
+
+
+def _rls_entries(validated: Validated) -> list[dict]:
+    return [
+        {"asset_id": t.asset_id, "qualified": t.qualified, "predicates": list(t.rls_predicates)}
+        for t in validated.tables
+        if t.rls_predicates
+    ]
 
 
 def units(columns: list[OutputColumn]) -> dict[str, dict]:
@@ -410,6 +581,7 @@ def record(
     limits: dict | None = None,
     identity: str | None = None,
     channel: str = "analysis",
+    origin: str | None = None,
 ) -> None:
     detail: dict[str, Any] = {
         "run_id": run_id,
@@ -418,6 +590,8 @@ def record(
         "outcome": outcome,
         "sent_to_database": outcome in ("ok", "failed") or (run_id is None and outcome == "withheld"),
     }
+    if origin is not None:
+        detail["origin"] = origin
     if source is not None:
         detail.update(
             datasource_id=source.datasource.id,
@@ -442,11 +616,7 @@ def record(
             ],
             columns=[{"name": c.name, "deps": c.deps} for c in validated.columns],
         )
-        rls_entries = [
-            {"asset_id": t.asset_id, "qualified": t.qualified, "predicates": list(t.rls_predicates)}
-            for t in validated.tables
-            if t.rls_predicates
-        ]
+        rls_entries = _rls_entries(validated)
         if rls_entries:
             detail["rls_applied"] = rls_entries
     if isinstance(error, ExploreRejected):
@@ -465,24 +635,32 @@ def record(
         detail["limits"] = limits
     if identity:
         detail["execution_identity"] = identity
-    if run_id is None:
+    if run_id is None and origin is not None:
+        audit.record(
+            session, user, "analysis.explore", "datasource", source.datasource.id if source else None, **detail
+        )
+    elif run_id is None:
         audit.record(session, user, "analysis.explore", "mcp_tool", "query_data", channel=channel, **detail)
     else:
         audit.record(session, user, "analysis.explore", "analysis_run", run_id, **detail)
 
 
 __all__ = [
+    "EXPLORE_MAX_SECONDS",
+    "EXPLORE_MEM_LIMIT",
     "ExploreAttempt",
     "ExploreRejected",
+    "ExploreRun",
     "ExploreSource",
     "evidence",
     "execute_query",
     "explore_source",
     "live_check",
     "record",
-    "route",
     "recheck_access",
     "resolver",
+    "route",
+    "run_as",
     "units",
     "validate",
 ]

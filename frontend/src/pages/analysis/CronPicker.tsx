@@ -75,7 +75,8 @@ function formatRun(iso: string, tz: string) {
     day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
 }
 
-export function CronPicker({ value, onChange }: { value: string; onChange: (expr: string) => void }) {
+/** noneHint：选“不定时”时的说明（默认是定时任务的说法，看板等场景传自己的）。 */
+export function CronPicker({ value, onChange, noneHint }: { value: string; onChange: (expr: string) => void; noneHint?: string }) {
   const [s, setS] = useState<State>(() => parseCron(value));
   const set = (patch: Partial<State>) => { const next = { ...s, ...patch }; setS(next); onChange(buildCron(next)); };
   const expr = buildCron(s);
@@ -124,7 +125,7 @@ export function CronPicker({ value, onChange }: { value: string; onChange: (expr
 
       <div className="av-cron__summary">
         <b>{describeCron(expr)}</b>
-        {s.mode === "none" ? <span>{t("保存后可以在“定时任务”里随时手动运行。")}</span>
+        {s.mode === "none" ? <span>{noneHint ?? t("保存后可以在“定时任务”里随时手动运行。")}</span>
           : preview.data?.error ? <span className="av-cron__error">{preview.data.error}</span>
           : preview.data?.runs.length ? <>
             <span>{t("接下来 {{count}} 次（{{tz}}）", { count: preview.data.runs.length, tz: preview.data.timezone })}</span>
