@@ -32,7 +32,14 @@ def upgrade() -> None:
         log.warning("无法启用 pg_trgm，跳过目录三元组索引：%s", exc.orig)
         indexes = {}
     else:
-        indexes = {name: (table, expr + " gin_trgm_ops") for name, (table, expr) in TRIGRAM.items()}
+        # 扩展可能早已装在别的 schema（如 public），而当前 search_path 不含它：运算符类按扩展所在 schema 写全名。
+        schema = conn.scalar(
+            sa.text(
+                "SELECT quote_ident(n.nspname) FROM pg_extension e "
+                "JOIN pg_namespace n ON n.oid = e.extnamespace WHERE e.extname = 'pg_trgm'"
+            )
+        )
+        indexes = {name: (table, f"{expr} {schema}.gin_trgm_ops") for name, (table, expr) in TRIGRAM.items()}
     indexes[ANSWER_INDEX] = ("answer", "metric_version_ids jsonb_path_ops")
     with op.get_context().autocommit_block():
         conn = op.get_bind()

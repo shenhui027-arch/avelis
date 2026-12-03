@@ -56,12 +56,14 @@ def isolated_event_schema():
 
 def migrate(engine, revision, *, downgrade=False):
     config = Config(str(Path(__file__).resolve().parents[2] / "alembic.ini"))
-    with engine.begin() as connection:
+    # 不预先开事务：由 alembic 自己开启，迁移里的 autocommit_block（CREATE INDEX CONCURRENTLY）才能提交前序事务。
+    with engine.connect() as connection:
         config.attributes["connection"] = connection
         if downgrade:
             command.downgrade(config, revision)
         else:
             command.upgrade(config, revision)
+        connection.commit()
 
 
 def assert_history(engine, expected_hash):
