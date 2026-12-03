@@ -20,7 +20,7 @@ import os
 import re
 from collections.abc import Callable
 from datetime import date, datetime
-from decimal import Decimal
+from decimal import Decimal, localcontext
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
@@ -595,8 +595,12 @@ def _formatted(value: Any, meta: dict | None = None) -> str:
     if value is None:
         return "—"
     n = number(value)
+    if n is None:
+        return str(value)
     unit = _unit(meta)
-    return _localized_number(display(n, unit), unit["unit"]) if n is not None else str(value)
+    with localcontext() as context:
+        context.prec = max(context.prec, n.adjusted() + max(0, unit["scale"].adjusted()) + 8)
+        return _localized_number(display(n, unit), unit["unit"])
 
 
 def _table_value(value: Any, meta: dict | None = None) -> str:
@@ -1199,20 +1203,36 @@ def _nice_ticks(lo: float, hi: float, count: int = 4) -> list[float]:
     import math
 
     raw = (hi - lo) / count
+    if raw < 1e-300 or max(abs(lo), abs(hi)) > 1e300:
+        # 浮点边界附近向外取整会溢出，端点本身仍是合法刻度。
+        return sorted({lo, hi, 0.0} if lo < 0 < hi else {lo, hi})
     magnitude = 10 ** math.floor(math.log10(raw))
     step = next(m * magnitude for m in (1, 2, 2.5, 5, 10) if m * magnitude >= raw)
     start, end = math.floor(lo / step), math.ceil(hi / step)
     return [i * step for i in range(start, end + 1)]
 
 
+def _chart_fraction(value: float, lo: float, hi: float) -> float:
+    """跨越极大的正负值时先缩小坐标，避免有限端点之差溢出。"""
+    import math
+
+    span = hi - lo
+    if math.isinf(span):
+        return (value * 0.5 - lo * 0.5) / (hi * 0.5 - lo * 0.5)
+    return (value - lo) / span
+
+
 def _axis_label(value: float, unit: dict | None) -> str:
     """坐标轴刻度按量纲换算；比率之差复用数据标注的换算与百分点文案。"""
     meta = _unit(unit)
-    if meta["kind"] == "delta" and meta["of_ratio"] and not meta["unit"]:
-        return _localized_number(display(number(value), meta)).removeprefix("+")
-    if meta["kind"] in ("rate_change", "share") or (meta["kind"] == "ratio" and not meta["unit"]):
-        return _localized_number(compact(number(value) * 100, 1, strip=True)) + "%"
-    return _localized_number(compact(number(value) * (meta["scale"] if meta["kind"] != "ratio" else 1), 2, strip=True))
+    n = number(value)
+    with localcontext() as context:
+        context.prec = max(context.prec, n.adjusted() + max(0, meta["scale"].adjusted()) + 8)
+        if meta["kind"] == "delta" and meta["of_ratio"] and not meta["unit"]:
+            return _localized_number(display(n, meta)).removeprefix("+")
+        if meta["kind"] in ("rate_change", "share") or (meta["kind"] == "ratio" and not meta["unit"]):
+            return _localized_number(compact(n * 100, 1, strip=True)) + "%"
+        return _localized_number(compact(n * (meta["scale"] if meta["kind"] != "ratio" else 1), 2, strip=True))
 
 
 def _bar_chart(
@@ -1359,6 +1379,28 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
     kind, series = spec["kind"], spec["series"]
     title = title if title is not None else spec.get("title")
     header = 22 if title else 0
+    if kind == "percent_stacked_bar":
+        series = [
+            {**item, "values": shares, "unit": {"kind": "share"}}
+            for item, shares in zip(series, spec["shares"], strict=True)
+        ]
+    ranked_rows = []
+    if kind == "funnel":
+        unit = series[0]["unit"]
+        for category, value, rate in zip(spec["categories"], series[0]["values"], spec["conversion"], strict=True):
+            label = _formatted(value, unit)
+            if rate is not None:
+                label += f"  ·  {gettext('上一步转化率')} {_formatted(rate, {'kind': 'share'})}"
+            ranked_rows.append((category_label(category), value, label))
+    elif kind == "treemap":
+        ranked_rows = [
+            (node["name"], node["value"], _formatted(node["value"], series[0]["unit"])) for node in spec["tree"]
+        ]
+    elif kind == "sankey":
+        ranked_rows = [
+            (f"{link['source']} → {link['target']}", link["value"], _formatted(link["value"], series[0]["unit"]))
+            for link in spec["flow"]["links"]
+        ]
     if kind == "multiples":
         panels = [
             _spec_chart_data(_chart_panel(spec, index), font, title=s["name"], width=width)
@@ -1380,12 +1422,27 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             "waterfall",
             "heatmap",
             "scatter",
+            "stacked_area",
+            "calendar",
         )
         height = (max(100, len(spec["categories"]) * 19 + 60) if horizontal and kind != "donut" else 190) + header
         if kind == "heatmap":
             height = max(190, len(spec["heatmap"]["y_categories"]) * 22 + 75) + header
         if kind == "kpi":
-            height = max(45, len(spec["kpis"]) * 22 + 10) + header
+            height = max(45, 10 + sum(40 if k.get("trend") else 22 for k in spec["kpis"])) + header
+        elif kind == "gauge":
+            height = 45 + header
+        elif ranked_rows:
+            # 大量根节点分两栏排版；所有已物化条目都保留，单张图能装进 PDF 一页。
+            columns = math.ceil(len(ranked_rows) / 32)
+            rows_per_column = math.ceil(len(ranked_rows) / columns)
+            height = max(55, rows_per_column * 16 + 22) + header
+        elif kind == "radar":
+            members = spec["radar"]["series"]
+            indicators = spec["radar"]["indicators"]
+            columns = 2 if len(indicators) > 4 else 1
+            group_height = len(members) * 14 + 29
+            height = math.ceil(len(indicators) / columns) * group_height + 12 + header
         drawing = Drawing(width, height)
 
     def text(x, y, value, *, color=GRAY, size=7, anchor="start", limit=None):
@@ -1398,24 +1455,116 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         text(0, height - 14, title, color=DARK, size=10, limit=width)
     if kind == "multiples":
         return drawing
-    if kind == "kpi":
-        for i, kpi in enumerate(spec["kpis"]):
-            text(
-                0,
-                height - header - 20 - i * 22,
-                f"{kpi['label']}  {_formatted(kpi['value'], kpi['unit'])}",
-                size=10,
-                color=DARK,
-            )
-        return drawing
-    categories = spec["categories"]
-    if not categories or not series:
-        return drawing
-    colors = [VIZ_NEUTRAL if s.get("other") else VIZ_PALETTE[i % len(VIZ_PALETTE)] for i, s in enumerate(series)]
     highlight = set(spec.get("highlight") or [])
 
     def category_color(category, color):
         return color if not highlight or category_label(category) in highlight else VIZ_DIM
+
+    if kind in ("kpi", "gauge"):
+        y = height - header - 20
+        cards = spec["kpis"] if kind == "kpi" else [spec["gauge"]]
+        for kpi in cards:
+            unit = kpi["unit"]
+            text(0, y, f"{kpi['label']}  {_formatted(kpi['value'], unit)}", size=10, color=DARK, limit=width)
+            if kpi.get("trend"):
+                percentage = unit.get("kind") in ("share", "rate_change") or (
+                    unit.get("kind") == "ratio" and not unit.get("unit")
+                )
+                delta_unit = {"kind": "delta", "of_ratio": True} if percentage else {**unit, "kind": "delta"}
+                previous = kpi.get("previous_label") or gettext("上一期")
+                details = [
+                    f"{previous} {_formatted(kpi['previous'], unit)}",
+                    f"{gettext('变化')} {_formatted(kpi['change'], delta_unit)}",
+                    f"{gettext('变化率')} {_formatted(kpi['rate'], {'kind': 'rate_change'})}",
+                ]
+                text(0, y - 14, "    ·    ".join(details), size=8, limit=width)
+                y -= 18
+            y -= 22
+        return drawing
+    if ranked_rows:
+        from reportlab.pdfbase.pdfmetrics import stringWidth
+
+        column_width = width / columns
+        # 所有栏共用同一尺度；合并的“其他”有时大于第一个成员。
+        peak = max(row[1] for row in ranked_rows) or 1
+        value_width = min(column_width * 0.46, max(stringWidth(label, font, 7) for _, _, label in ranked_rows))
+        label_width = column_width * (0.44 if kind == "sankey" else 0.30)
+        bar_width = column_width - label_width - value_width - 20
+        for column in range(columns):
+            group = ranked_rows[column * rows_per_column : (column + 1) * rows_per_column]
+            x = column * column_width
+            for row, (name, value, label) in enumerate(group):
+                y = height - header - 15 - 16 * row
+                text(x, y, name, size=8, limit=label_width - 6, color=category_color(name, GRAY))
+                drawing.add(
+                    Rect(
+                        x + label_width,
+                        y - 1,
+                        bar_width * (value / peak),
+                        8,
+                        fillColor=HexColor(category_color(name, VIZ_PALETTE[0])),
+                        strokeColor=None,
+                    )
+                )
+                text(x + label_width + bar_width + 4, y, label, limit=value_width + 2, color=category_color(name, DARK))
+        return drawing
+    if kind == "radar":
+        # 每个指标使用后端给定的上限及单位，各条仍标原值，不把不同量纲放到同一数轴。
+        column_width = width / columns
+        for index, indicator in enumerate(indicators):
+            x = (index % columns) * column_width
+            y = height - header - 15 - (index // columns) * group_height
+            unit = indicator["unit"]
+            text(x, y, indicator["name"], color=DARK, size=9, limit=column_width - 12)
+            left = x + column_width * 0.30
+            span = column_width * 0.42
+            for row, member in enumerate(members):
+                bar_y = y - 15 - row * 14
+                value = member["values"][index]
+                text(x, bar_y, member["name"], limit=left - x - 6)
+                drawing.add(
+                    Rect(
+                        left,
+                        bar_y - 1,
+                        span * (value / indicator["max"]),
+                        8,
+                        fillColor=HexColor(VIZ_PALETTE[row % len(VIZ_PALETTE)]),
+                        strokeColor=None,
+                    )
+                )
+                text(left + span + 4, bar_y, _formatted(value, unit), limit=column_width * 0.28 - 10)
+        return drawing
+    if kind == "calendar":
+        calendar = spec["calendar"]
+        first, last = (date.fromisoformat(day) for day in calendar["range"])
+        days = max(1, (last - first).days)
+        left, right, bottom, top = 58, width - 35, 34, height - header - 20
+        low, high = min(0, calendar["min"]), max(0, calendar["max"])
+        ticks = _nice_ticks(low, high if high != low else low + 1)
+        for tick in ticks:
+            y = bottom + _chart_fraction(tick, ticks[0], ticks[-1]) * (top - bottom)
+            drawing.add(Line(left, y, right, y, strokeColor=HexColor(LINE), strokeWidth=0.4))
+            text(left - 5, y - 2, _axis_label(tick, series[0]["unit"]), anchor="end")
+        previous = None
+        for day, value in calendar["cells"]:
+            if value is None:
+                previous = None
+                continue
+            offset = (date.fromisoformat(day) - first).days
+            x = left + offset / days * (right - left)
+            y = bottom + _chart_fraction(value, ticks[0], ticks[-1]) * (top - bottom)
+            if previous and offset == previous[0] + 1:
+                drawing.add(Line(previous[1], previous[2], x, y, strokeColor=HexColor(VIZ_PALETTE[0]), strokeWidth=1.2))
+            drawing.add(Circle(x, y, 1.8, fillColor=HexColor(VIZ_PALETTE[0]), strokeColor=None))
+            previous = offset, x, y
+        text(left, bottom - 14, first.isoformat())
+        text(right, bottom - 14, last.isoformat(), anchor="end")
+        return drawing
+
+    categories = spec["categories"]
+    if not categories or not series:
+        return drawing
+    colors = [VIZ_NEUTRAL if s.get("other") else VIZ_PALETTE[i % len(VIZ_PALETTE)] for i, s in enumerate(series)]
 
     if kind == "heatmap":
         heatmap = spec["heatmap"]
@@ -1475,7 +1624,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         def position(value, axis):
             low, high, _ = axes[axis]
             start, end = (left, right) if axis == 0 else (bottom, top)
-            return start + (value - low) / (high - low) * (end - start)
+            return start + _chart_fraction(value, low, high) * (end - start)
 
         for axis, (_, _, ticks) in enumerate(axes):
             for tick in ticks:
@@ -1512,7 +1661,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         band = (right - left) / len(categories)
 
         def level_position(value):
-            return bottom + (value - ticks[0]) / (ticks[-1] - ticks[0]) * (top - bottom)
+            return bottom + _chart_fraction(value, ticks[0], ticks[-1]) * (top - bottom)
 
         level_unit = {**series[0]["unit"], "kind": "level"}
         for tick in ticks:
@@ -1556,15 +1705,21 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         colors = [*colors, VIZ_PALETTE[1]]
     if kind == "donut":
         values = series[0]["values"]
-        total = sum(v or 0 for v in values)
+        shares = (spec.get("shares") or [None])[0]
+        if shares is None:
+            # 兼容旧规格，在 0–1 的尺度内归一化，避免值的合计越过浮点范围。
+            peak = max((value or 0 for value in values), default=0) or 1
+            scaled = [(value or 0) / peak for value in values]
+            total = sum(scaled) or 1
+            shares = [value / total for value in scaled]
         angle, cx, cy, radius = 90, 90, (height - header) / 2, 67
         for i, (category, value) in enumerate(zip(categories, values, strict=True)):
             color = (
                 VIZ_NEUTRAL if spec.get("others") and i == len(categories) - 1 else VIZ_PALETTE[i % len(VIZ_PALETTE)]
             )
             color = category_color(category, color)
-            if value is not None and value > 0 and total > 0:
-                end = angle + 360 * value / total
+            if shares[i] is not None and shares[i] > 0:
+                end = angle + 360 * shares[i]
                 steps = max(2, math.ceil((end - angle) / 4))
                 points = [cx, cy]
                 for step in range(steps + 1):
@@ -1597,23 +1752,26 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
     dual_axis = kind in ("combo", "pareto")
     values = [v for s in (series[:1] if dual_axis else series) for v in s["values"] if v is not None]
     lo, hi = min([0, *values]), max([0, *values])
-    if kind == "stacked_bar":
+    if kind in ("stacked_bar", "stacked_area"):
         lo = min([0, *(sum(min(0, s["values"][i] or 0) for s in series) for i in range(len(categories)))])
         hi = max([0, *(sum(max(0, s["values"][i] or 0) for s in series) for i in range(len(categories)))])
+    elif kind == "percent_stacked_bar":
+        lo, hi = 0, 1
     if lo == hi:
         hi = lo + 1
     ticks = _nice_ticks(lo, hi)
     lo, hi = ticks[0], ticks[-1]
-    labelled = kind not in ("line", "area") and len(categories) <= 20
-    if horizontal and labelled:
+    labelled = kind not in ("line", "area", "stacked_area") and len(categories) <= 20
+    if horizontal and labelled and kind != "percent_stacked_bar":
         # 条形末端外侧要放数值标注：两端各留出一段空白，标注不压到类目名或越出画布。
         pad = (hi - lo) * 0.14
-        lo, hi = (lo - pad if lo < 0 else lo), (hi + pad if hi > 0 else hi)
+        padded_lo, padded_hi = lo - pad if lo < 0 else lo, hi + pad if hi > 0 else hi
+        if math.isfinite(padded_lo) and math.isfinite(padded_hi):
+            lo, hi = padded_lo, padded_hi
     left, right, bottom, top = (105 if horizontal else 64), width - 65, 45, height - header - 25
-    span = hi - lo
 
     def coordinate(value):
-        return (left if horizontal else bottom) + (value - lo) / span * (
+        return (left if horizontal else bottom) + _chart_fraction(value, lo, hi) * (
             (right - left) if horizontal else (top - bottom)
         )
 
@@ -1628,7 +1786,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
     def series_coordinate(value, index):
         if not dual_axis or not index:
             return coordinate(value)
-        return bottom + (value - secondary_ticks[0]) / (secondary_ticks[-1] - secondary_ticks[0]) * (top - bottom)
+        return bottom + _chart_fraction(value, secondary_ticks[0], secondary_ticks[-1]) * (top - bottom)
 
     for tick in ticks:
         pos = coordinate(tick)
@@ -1642,6 +1800,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
     for tick in secondary_ticks:
         text(right + 5, series_coordinate(tick, 1) - 2, _axis_label(tick, series[1]["unit"]))
     band = ((top - bottom) if horizontal else (right - left)) / len(categories)
+    previous_bases = [0.0] * len(series)
     for i, category in enumerate(categories):
         center = top - band * (i + 0.5) if horizontal else left + band * (i + 0.5)
         if horizontal:
@@ -1661,6 +1820,22 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                 good = (value >= 0) == (polarity == "up_good")
                 color = (POSITIVE if good else NEGATIVE) if polarity else VIZ_NEUTRAL
             color = category_color(category, color)
+            if kind == "stacked_area":
+                base = positive
+                positive += value
+                upper = coordinate(positive)
+                if i and s["values"][i - 1] is not None:
+                    prev_base = previous_bases[j]
+                    prev_upper = coordinate(prev_base + s["values"][i - 1])
+                    points = [center - band, coordinate(prev_base), center - band, prev_upper]
+                    points.extend([center, upper, center, coordinate(base)])
+                    fill = Polygon(points, fillColor=HexColor(color), strokeColor=None)
+                    fill.fillOpacity = 0.55
+                    drawing.add(fill)
+                    drawing.add(Line(center - band, prev_upper, center, upper, strokeColor=HexColor(color)))
+                drawing.add(Circle(center, upper, 1.5, fillColor=HexColor(color), strokeColor=None))
+                previous_bases[j] = base
+                continue
             if kind in ("line", "area") or (dual_axis and s["mark"] == "line"):
                 x, y = center, series_coordinate(value, j)
                 if i and s["values"][i - 1] is not None:
@@ -1711,7 +1886,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                         )
                 continue
             start = 0
-            if kind == "stacked_bar":
+            if kind in ("stacked_bar", "percent_stacked_bar"):
                 start = positive if value >= 0 else negative
                 if value >= 0:
                     positive += value
@@ -1726,7 +1901,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                 drawing.add(
                     Rect(min(a, b), position, abs(b - a), breadth * 0.9, fillColor=HexColor(color), strokeColor=None)
                 )
-                if labelled and (len(series) == 1 or dual_axis):
+                if labelled and (len(series) == 1 or dual_axis or kind == "dumbbell"):
                     text(
                         b + (3 if value >= 0 else -3),
                         position + 2,
@@ -1739,7 +1914,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                 drawing.add(
                     Rect(position, min(a, b), breadth * 0.9, abs(b - a), fillColor=HexColor(color), strokeColor=None)
                 )
-                if labelled and (len(series) == 1 or dual_axis):
+                if labelled and (len(series) == 1 or dual_axis or kind == "dumbbell"):
                     text(
                         position + breadth / 2,
                         b + (3 if value >= 0 else -8),
@@ -1759,7 +1934,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
     for index, s in enumerate(series):
         for mark in _chart_marks(spec, index):
             # 堆叠图上平均线画不到本段的位置（会落进其他系列）；平均值已在图下注释里列出
-            if mark["type"] != "average" or kind == "stacked_bar":
+            if mark["type"] != "average" or kind in ("stacked_bar", "percent_stacked_bar", "stacked_area"):
                 continue
             position = series_coordinate(mark["value"], index)
             a, b = ((position, bottom), (position, top)) if horizontal else ((left, position), (right, position))

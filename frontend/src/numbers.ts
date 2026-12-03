@@ -2,7 +2,9 @@
 import { t } from "./i18n";
 
 export type NumberStyle = "cn" | "intl";
-export type UnitMeta = { kind?: string | null; unit?: string | null; scale?: number | string | null; of_ratio?: boolean | null };
+export type UnitMeta = { kind?: string | null; unit?: string | null; scale?: number | string | null; of_ratio?: boolean | null;
+  /** 口径登记的可加性：只有 true 时才做求和类变换（合计、堆叠）。 */
+  additive?: boolean | null };
 
 const KINDS = new Set(["level", "delta", "ratio", "rate_change", "share", "count", "unknown"]);
 

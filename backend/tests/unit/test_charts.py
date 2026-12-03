@@ -49,17 +49,27 @@ def charts(columns, rows, *, dimensions=(), time=None, kinds=None, intent=None, 
             "highlight",
         }
         expected_fields |= {
+            "donut": {"shares", "total"},
+            "stacked_bar": {"shares", "totals"},
+            "percent_stacked_bar": {"shares", "totals"},
+            "stacked_area": {"shares", "totals"},
             "pareto": {"cumulative"},
             "waterfall": {"waterfall"},
             "heatmap": {"heatmap"},
             "scatter": {"points"},
+            "funnel": {"conversion", "of_first"},
+            "treemap": {"tree"},
+            "sankey": {"flow"},
+            "radar": {"radar"},
+            "gauge": {"gauge"},
+            "calendar": {"calendar"},
         }.get(spec["kind"], set())
         assert set(spec) == expected_fields
         if spec["kind"] == "heatmap":
             assert len(spec["series"]) == 1 and spec["series"][0]["values"] == []
         elif spec["kind"] != "kpi":
             assert all(len(s["values"]) == len(spec["categories"]) for s in spec["series"])
-        if spec["reason"] != "time_by_dimension" or spec["others"] is None:
+        if spec["others"] is None or (spec["reason"] != "time_by_dimension" and spec["kind"] != "percent_stacked_bar"):
             assert all(s["other"] is False for s in spec["series"])
     return result
 
@@ -220,9 +230,7 @@ def test_same_units_multi_measure(temporal):
     assert [s["name"] for s in default["series"]] == ["a", "b"]
     assert default["categories"] == ["01", "02"]
     candidates = [spec for spec in candidates if spec["kind"] in LEGACY_KINDS]
-    assert len(candidates) == int(temporal)
-    if temporal:
-        assert candidates[0]["kind"] == "grouped_bar"
+    assert [spec["kind"] for spec in candidates] == (["grouped_bar", "kpi"] if temporal else [])
 
 
 @pytest.mark.parametrize("temporal", [False, True])
@@ -291,7 +299,7 @@ def test_ranking_sort_limit_and_other_total(order):
 def test_donut_only_for_additive_nonnegative_composition(kind, negative, candidate):
     result = charts(["d", "value"], [["a", -1 if negative else 1], ["b", 2]], dimensions=["d"], kinds={"value": kind})
     assert result[0]["reason"] == "composition"
-    assert len(result) == (2 if candidate else 1)
+    assert any(spec["kind"] == "donut" for spec in result) == candidate
     if candidate:
         assert result[1]["kind"] == "donut" and result[1]["series"] == result[0]["series"]
     assert charts(["d", "value"], [["a", 1]], dimensions=["d"], intent={"limit": 1})[0]["reason"] == "ranking"
@@ -336,7 +344,7 @@ def test_two_dimensions_flatten_single_measure(kind):
     assert spec["kind"] == "bar" and spec["orientation"] == "horizontal"
     assert spec["categories"] == ["a / y", "b / y", "a / x"]
     assert [s["values"] for s in spec["series"]] == [[3.0, 2.0, 1.0]]
-    assert len(result) == (2 if kind == "level" else 1)
+    assert ("donut" in [chart["kind"] for chart in result]) == (kind == "level")
     if kind == "level":
         assert result[1]["kind"] == "donut"
 

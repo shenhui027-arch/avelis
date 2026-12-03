@@ -180,8 +180,10 @@ def test_future_delta_only_projection_splits_of_ratio_panels(monkeypatch, tempor
     assert all(
         chart["kind"] == "multiples" or len(chart["series"]) == 1
         for chart in specs
-        if chart["kind"] not in {"combo", "scatter"}
+        if chart["kind"] not in {"combo", "scatter", "kpi"}
     )
     for chart in specs:
         if chart["kind"] == "combo":
             assert [series["axis"] for series in chart["series"]] == [0, 1]
+        if chart["kind"] == "kpi":
+            assert [card["column"] for card in chart["kpis"]] == columns[1:]

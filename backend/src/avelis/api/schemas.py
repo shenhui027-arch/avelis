@@ -1330,6 +1330,11 @@ class ChartSeries(Out):
     values: list[float | None]
 
 
+class ChartTrend(Out):
+    categories: list[Any]
+    values: list[float | None]
+
+
 class ChartKpi(Out):
     label: str
     column: str
@@ -1340,6 +1345,7 @@ class ChartKpi(Out):
     change: float | None
     rate: float | None
     previous_label: str | None
+    trend: ChartTrend | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ChartOthers(Out):
@@ -1389,6 +1395,65 @@ class ChartPoint(Out):
     size: float | None
 
 
+class ChartTreeLeaf(Out):
+    name: str
+    value: float = Field(ge=0)
+
+
+class ChartTreeNode(ChartTreeLeaf):
+    children: list[ChartTreeLeaf] | None = Field(default=None, exclude_if=lambda value: value is None)
+
+
+class ChartFlowNode(Out):
+    name: str
+    depth: Literal[0, 1]
+
+
+class ChartFlowLink(Out):
+    source: str
+    target: str
+    value: float = Field(ge=0)
+
+
+class ChartFlow(Out):
+    nodes: list[ChartFlowNode]
+    links: list[ChartFlowLink]
+
+
+class ChartRadarIndicator(Out):
+    name: str
+    max: float = Field(gt=0)
+    unit: Json
+
+
+class ChartRadarSeries(Out):
+    name: str
+    values: list[float]
+
+
+class ChartRadar(Out):
+    indicators: list[ChartRadarIndicator]
+    series: list[ChartRadarSeries]
+
+
+class ChartGauge(Out):
+    value: float
+    min: float
+    max: float
+    label: str
+    unit: Json
+
+
+class ChartCalendar(Out):
+    range: tuple[str, str]
+    cells: list[tuple[str, float | None]]
+    min: float
+    max: float
+
+
+ChartFraction = Annotated[float, Field(ge=0, le=1)]
+
+
 class ChartSpec(Out):
     kind: Literal[
         "kpi",
@@ -1405,6 +1470,15 @@ class ChartSpec(Out):
         "waterfall",
         "heatmap",
         "scatter",
+        "percent_stacked_bar",
+        "stacked_area",
+        "funnel",
+        "treemap",
+        "sankey",
+        "dumbbell",
+        "radar",
+        "gauge",
+        "calendar",
     ]
     title: str | None = None
     orientation: Literal["vertical", "horizontal"]
@@ -1431,6 +1505,20 @@ class ChartSpec(Out):
     waterfall: ChartWaterfall | None = Field(default=None, exclude_if=lambda value: value is None)
     heatmap: ChartHeatmap | None = Field(default=None, exclude_if=lambda value: value is None)
     points: list[ChartPoint] | None = Field(default=None, exclude_if=lambda value: value is None)
+    total: float | None = Field(default=None, exclude_if=lambda value: value is None)
+    totals: list[float | None] | None = Field(default=None, exclude_if=lambda value: value is None)
+    shares: list[list[ChartFraction | None]] | None = Field(
+        default=None,
+        description="与 series 和 categories 对齐的占比。环形图以整图合计为分母，堆叠图以所属类目合计为分母。",
+        exclude_if=lambda value: value is None,
+    )
+    conversion: list[ChartFraction | None] | None = Field(default=None, exclude_if=lambda value: value is None)
+    of_first: list[ChartFraction | None] | None = Field(default=None, exclude_if=lambda value: value is None)
+    tree: list[ChartTreeNode] | None = Field(default=None, exclude_if=lambda value: value is None)
+    flow: ChartFlow | None = Field(default=None, exclude_if=lambda value: value is None)
+    radar: ChartRadar | None = Field(default=None, exclude_if=lambda value: value is None)
+    gauge: ChartGauge | None = Field(default=None, exclude_if=lambda value: value is None)
+    calendar: ChartCalendar | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReportFigure(Out):

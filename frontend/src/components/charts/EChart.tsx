@@ -1,16 +1,26 @@
 // ECharts 画布（按需引入、单独分块懒加载）：主题从设计令牌读，深浅切换时重画；导出 PNG 用同一实例。
-import { BarChart, CustomChart, HeatmapChart, LineChart, PieChart, ScatterChart } from "echarts/charts";
-import { DataZoomComponent, GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent, TitleComponent, TooltipComponent, VisualMapComponent } from "echarts/components";
+import {
+  BarChart, CustomChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart,
+  SankeyChart, ScatterChart, TreemapChart,
+} from "echarts/charts";
+import {
+  AriaComponent, CalendarComponent, DataZoomComponent, GridComponent, LegendComponent,
+  MarkLineComponent, MarkPointComponent, RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent,
+} from "echarts/components";
 import * as echarts from "echarts/core";
+import { LabelLayout, UniversalTransition } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import { chartHeight, chartOption, type ChartSpec, type ChartTheme } from "./chartOption";
 import type { NumberStyle } from "../../numbers";
 
-// 标注（极值点、平均线）与稀疏热力图自定义底格均需按需注册
-echarts.use([BarChart, CustomChart, LineChart, PieChart, HeatmapChart, ScatterChart, VisualMapComponent, GridComponent, LegendComponent, TooltipComponent, DataZoomComponent, TitleComponent,
-  MarkPointComponent, MarkLineComponent, CanvasRenderer]);
+echarts.use([
+  BarChart, CustomChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart,
+  SankeyChart, ScatterChart, TreemapChart, AriaComponent, CalendarComponent, DataZoomComponent,
+  GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent,
+  RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent, LabelLayout, UniversalTransition, CanvasRenderer,
+]);
 
 function readTheme(): ChartTheme {
   const css = getComputedStyle(document.documentElement);
@@ -87,6 +97,7 @@ async function withNote(url: string, note: string, background: string, theme: Ch
 const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; label: string }>(function EChart({ spec, style, label }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
+  const [size, setSize] = useState<{ width: number; height: number }>();
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
 
@@ -94,16 +105,36 @@ const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; l
     if (!host.current) return;
     const instance = echarts.init(host.current, undefined, { renderer: "canvas" });
     chart.current = instance;
-    const resize = new ResizeObserver(() => instance.resize());
+    setSize({ width: instance.getWidth(), height: instance.getHeight() });
+    let timer: ReturnType<typeof setTimeout>;
+    const resize = new ResizeObserver(([entry]) => {
+      clearTimeout(timer);
+      const { width, height } = entry.contentRect;
+      if (width === instance.getWidth() && height === instance.getHeight()) return;
+      timer = setTimeout(() => {
+        instance.resize({ width, height });
+        setSize({ width, height });
+      }, 80);
+    });
     resize.observe(host.current);
-    return () => { resize.disconnect(); instance.dispose(); chart.current = null; };
+    return () => { clearTimeout(timer); resize.disconnect(); instance.dispose(); chart.current = null; };
   }, []);
 
   useEffect(() => {
-    const opt = chartOption(spec, style, theme);
-    if (reducedMotion) opt.animation = false;
-    chart.current?.setOption(opt, { notMerge: true });
-  }, [spec, style, theme, reducedMotion]);
+    const instance = chart.current;
+    if (!instance || !size) return;
+    const opt = chartOption(spec, style, theme, size);
+    if (reducedMotion) {
+      opt.animation = false;
+      // 矩形树图等系列自带动画默认值，需同时覆盖系列。
+      for (const series of opt.series) series.animation = false;
+    }
+    // 保留画布上的上一帧以便切图形变，同时移除新规格里用不到的轴、图例和坐标系。
+    instance.setOption(opt, { replaceMerge: [
+      "series", "grid", "xAxis", "yAxis", "legend", "tooltip", "title", "visualMap",
+      "calendar", "radar", "dataZoom", "axisPointer",
+    ] });
+  }, [spec, style, theme, reducedMotion, size]);
 
   useImperativeHandle(ref, () => ({
     png: async (note?: string) => {

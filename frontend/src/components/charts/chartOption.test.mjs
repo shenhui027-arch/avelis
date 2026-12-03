@@ -11,9 +11,12 @@ const url = (path, replace = (s) => s) => {
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 } }).outputText;
   return "data:text/javascript;base64," + Buffer.from(js).toString("base64");
 };
-const numbers = url("../../numbers.ts", (s) => s.replace(/^import \{ t \} from "\.\/i18n";$/m, "const t = (s) => s;"));
-const mod = await import(url("./chartOption.ts", (s) => s.replace('from "../../numbers"', `from "${numbers}"`)
-  .replace(/^import \{ t \} from "\.\.\/\.\.\/i18n";$/m, "const t = (s) => s;")));
+// 保留占位符替换，让画廊的成员名和期间在测试中也各自唯一。
+const withLocale = (source) => source.replace(/^import \{ t \} from "[^"]*\/i18n";$/m,
+  'const t = (key, values = {}) => key.replace(/{{(\\w+)}}/g, (token, name) => values[name] ?? token);');
+const numbers = url("../../numbers.ts", withLocale);
+const mod = await import(url("./chartOption.ts", (s) => withLocale(s).replace('from "../../numbers"', `from "${numbers}"`)));
+const { CHART_FIXTURES } = await import(url("./chartFixtures.ts", withLocale));
 
 const theme = { series: ["#s1", "#s2", "#s3", "#s4", "#s5", "#s6", "#s7", "#s8"], neutral: "#n", good: "#g", bad: "#b",
   grid: "#grid", axis: "#axis", text: "#t", muted: "#m", surface: "#bg", font: "sans", mono: "mono" };
@@ -72,9 +75,11 @@ const sparse = (kind, n) => spec({ kind, orientation: "vertical", categories: Ar
 option = mod.chartOption(sparse("multiples", 2), "cn", theme);
 assert.deepEqual(option.series.map((s) => s.showSymbol), [true, true]);
 option = mod.chartOption(sparse("multiples", 30), "cn", theme);
-assert.deepEqual(option.series.map((s) => s.showSymbol), [false, true]);
+assert.deepEqual(option.series.map((s) => s.showSymbol), [true, true]);
+assert.ok(option.series[0].data.at(-1).symbolSize > option.series[0].data[0].symbolSize);
 option = mod.chartOption(sparse("line", 30), "cn", theme);
-assert.deepEqual(option.series.map((s) => s.showSymbol), [false, true]);
+assert.deepEqual(option.series.map((s) => s.showSymbol), [true, true]);
+assert.ok(option.series[0].data.at(-1).symbolSize > option.series[0].data[0].symbolSize);
 // 分图里的柱形面板不需要数据点
 option = mod.chartOption(spec({ kind: "multiples", orientation: "vertical", categories: ["a", "b"], series: [series("甲", [1, null], { mark: "bar" })] }), "cn", theme);
 assert.equal(option.series[0].showSymbol, false);
@@ -189,3 +194,116 @@ console.log("chartOption line highlight: ok");
   assert.deepEqual(o.series[0].data[1], [1, 0, 2]);
   console.log("chartOption heatmap highlight: ok");
 }
+
+// 画廊通过与问数、报告相同的入口生成配置。合成系列（帕累托、哑铃等）也应支持图种切换。
+const wide = { width: 800, height: 360 };
+const fixtureOf = (kind) => CHART_FIXTURES.find(f => f.spec.kind === kind).spec;
+const render = (kind, size = wide) => mod.chartOption(fixtureOf(kind), "cn", theme, size);
+const expectedSeries = {
+  kpi: [], line: ["line"], area: ["line"], bar: ["bar"], grouped_bar: ["bar"], stacked_bar: ["bar"],
+  diverging_bar: ["bar"], donut: ["pie"], multiples: ["line"], combo: ["bar", "line"],
+  pareto: ["bar", "line"], waterfall: ["bar"], heatmap: ["heatmap"], scatter: ["scatter"],
+  percent_stacked_bar: ["bar"], stacked_area: ["line"], funnel: ["funnel"], treemap: ["treemap"],
+  sankey: ["sankey"], dumbbell: ["scatter"], radar: ["radar"], gauge: ["gauge"], calendar: ["heatmap"],
+};
+assert.deepEqual(new Set(CHART_FIXTURES.map(f => f.spec.kind)), new Set(Object.keys(expectedSeries)));
+assert.equal(new Set(CHART_FIXTURES.map(f => f.name)).size, CHART_FIXTURES.length);
+for (const { name, spec: example } of CHART_FIXTURES) {
+  const opt = mod.chartOption(example, "cn", theme, wide);
+  assert.equal(opt.aria.enabled, true, name);
+  assert.equal(opt.animationEasing, "cubicOut", name);
+  assert.ok(Array.isArray(opt.series), name);
+  const types = opt.series.map(s => s.type);
+  for (const type of expectedSeries[example.kind]) assert.ok(types.includes(type), name);
+  for (const s of opt.series) {
+    assert.ok(s.universalTransition === true || s.universalTransition?.enabled === true, name);
+  }
+}
+
+const trend = fixtureOf("kpi").kpis[0];
+assert.equal(trend.value, trend.trend.values.at(-1));
+assert.equal(trend.previous, trend.trend.values.at(-2));
+assert.equal(trend.previous_label, trend.trend.categories.at(-2));
+assert.equal(trend.change, trend.value - trend.previous);
+assert.equal(trend.rate, Number((trend.change / trend.previous).toFixed(4)));
+
+// 各尺寸都走同一份规格。单独缩窄和单独变矮均须进入紧凑档。
+const smallLine = CHART_FIXTURES.find(f => f.name === "紧凑折线").spec;
+function visible(component) {
+  return component != null && component.show !== false;
+}
+const relaxedLine = mod.chartOption(smallLine, "cn", theme, wide);
+assert.ok(visible(relaxedLine.legend));
+assert.equal(relaxedLine.series[0].endLabel.show, true);
+assert.ok(render("bar").series[0].showBackground);
+for (const size of [{ width: 359, height: 360 }, { width: 800, height: 199 }, { width: 320, height: 180 }]) {
+  const line = mod.chartOption(smallLine, "cn", theme, size);
+  assert.ok(!visible(line.legend));
+  assert.equal(line.series[0].showSymbol, false);
+  assert.ok(!visible(line.series[0].endLabel));
+  assert.ok(line.yAxis.splitNumber >= 2 && line.yAxis.splitNumber <= 3);
+  assert.ok(!visible(render("bar", size).series[0].label));
+  const pie = render("donut", size);
+  assert.ok(!visible(pie.legend));
+  assert.ok(!pie.series.some(s => s.label?.position === "outside" && visible(s.label)));
+}
+
+// 合计来自后端物化值；同一字段即使残留在不可加的规格里也不展示。
+const donut = fixtureOf("donut");
+function hasCenterTotal(opt) {
+  return opt.series.some(s => s.label?.position === "center" && visible(s.label)
+    && typeof s.label.formatter === "function" && s.label.formatter({ dataIndex: 0 }).includes("合计"));
+}
+assert.ok(hasCenterTotal(render("donut")));
+assert.ok(hasCenterTotal(render("donut", { width: 320, height: 180 })));
+const ratioDonut = { ...donut, series: donut.series.map(s => ({ ...s, unit: { kind: "ratio", additive: false } })) };
+assert.equal(hasCenterTotal(mod.chartOption(ratioDonut, "cn", theme, wide)), false);
+const relaxedPie = render("donut");
+assert.equal(relaxedPie.legend.orient, "vertical");
+assert.equal(relaxedPie.series[0].emphasis.label.position, "center");
+assert.ok(relaxedPie.series[0].emphasis.label.formatter({ dataIndex: 1 }).includes(donut.categories[1]));
+assert.ok(relaxedPie.legend.formatter(donut.categories[0]).includes("%"));
+
+const rawData = d => d && typeof d === "object" && "value" in d ? d.value : d;
+const percentSpec = fixtureOf("percent_stacked_bar");
+const percent = render("percent_stacked_bar");
+for (const [i, s] of percent.series.entries()) {
+  assert.deepEqual(s.data.map(rawData), percentSpec.shares[i]);
+  assert.ok(s.stack);
+}
+for (let j = 0; j < percentSpec.categories.length; j++) {
+  assert.ok(Math.abs(percentSpec.shares.reduce((sum, row) => sum + row[j], 0) - 1) < 1e-9);
+}
+// 故意逆序传入：数值行按原值降序，表头取规格里的显示期间，末行保留后端合计。
+const hover = percentSpec.series.map((s, seriesIndex) => ({
+  seriesIndex, dataIndex: 0, name: "raw-period", seriesName: s.name,
+  value: percentSpec.shares[seriesIndex][0],
+})).reverse();
+const html = percent.tooltip.formatter(hover);
+assert.ok(html.includes(percentSpec.categories[0]) && !html.includes("raw-period"));
+for (const s of percentSpec.series) assert.ok(html.includes(s.name) && html.includes(String(s.values[0])));
+assert.ok(html.indexOf(percentSpec.series[0].name) < html.indexOf(percentSpec.series[1].name));
+assert.ok(html.includes("51.6%") && html.includes("1240") && html.includes("合计"));
+const area = render("stacked_area");
+assert.ok(area.series.every(s => s.stack && s.stack === area.series[0].stack && s.areaStyle));
+assert.deepEqual(area.series[0].data.map(rawData), fixtureOf("stacked_area").series[0].values);
+const funnel = render("funnel").series[0];
+assert.equal(funnel.sort, "none");
+assert.deepEqual(funnel.data.map(rawData), fixtureOf("funnel").series[0].values);
+assert.ok(render("treemap").series[0].data.some(node => node.children?.length));
+const flow = render("sankey").series[0];
+assert.ok(flow.data.some(node => node.depth === 0) && flow.data.some(node => node.depth === 1));
+assert.equal(flow.links.length, fixtureOf("sankey").flow.links.length);
+assert.equal(render("dumbbell").series.filter(s => s.type === "scatter").length, 2);
+assert.equal(render("dumbbell").series[0].markLine.data.length, fixtureOf("dumbbell").categories.length);
+const radar = render("radar");
+assert.deepEqual(radar.radar.indicator.map(i => i.max), fixtureOf("radar").radar.indicators.map(i => i.max));
+assert.deepEqual(radar.series[0].data.map(s => s.value), fixtureOf("radar").radar.series.map(s => s.values));
+const gauge = render("gauge").series[0];
+assert.equal(gauge.pointer.show, false);
+assert.equal(gauge.progress.show, true);
+assert.equal(gauge.data[0].value, fixtureOf("gauge").gauge.value);
+const calendar = render("calendar");
+assert.equal(calendar.series[0].coordinateSystem, "calendar");
+assert.deepEqual(calendar.calendar.range, fixtureOf("calendar").calendar.range);
+console.log("chartOption gallery, responsive layout and materialized specs: ok");

@@ -7,6 +7,7 @@ import math
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 from itertools import zip_longest
 from typing import Literal
 
@@ -16,6 +17,18 @@ from avelis.analysis.grounding import number
 from avelis.i18n import gettext
 
 MAX_PANELS = 8
+_FIXED_VIEWS = {
+    "percent_stacked_bar",
+    "stacked_area",
+    "funnel",
+    "treemap",
+    "sankey",
+    "dumbbell",
+    "radar",
+    "gauge",
+    "calendar",
+    "kpi",
+}
 
 
 def category_label(value) -> str:
@@ -50,15 +63,37 @@ class ChartPreference(BaseModel):
         "waterfall",
         "heatmap",
         "scatter",
+        "percent_stacked_bar",
+        "stacked_area",
+        "funnel",
+        "treemap",
+        "sankey",
+        "dumbbell",
+        "radar",
+        "gauge",
+        "calendar",
+        "kpi",
     ] = Field(
         description=(
             "只能选该数据集可画的图种；area 展示少量时间系列，combo 展示不同单位的两个度量，"
             "pareto 展示非负可加度量的累计集中度，waterfall 展示成员对期间变化的贡献，"
-            "heatmap 展示时间与成员交叉的度量，scatter 展示两个度量的关系及可选的第三个大小度量"
+            "heatmap 展示时间与成员交叉的度量，scatter 展示两个度量的关系及可选的第三个大小度量。"
+            "percent_stacked_bar 比较不同类目或期间内各成员对非负可加度量的占比。"
+            "stacked_area 展示非负可加度量的总量和各成员贡献随时间的变化。"
+            "funnel 按值降序比较最多八个成员的相邻比值。"
+            "treemap 展示一至两层成员对非负可加度量的贡献。"
+            "sankey 展示两个维度之间的非负可加流量。"
+            "dumbbell 比较各成员上期和本期的两个水平值。"
+            "radar 比较少数成员或单行在三至八个指标上的轮廓。"
+            "gauge 展示单行占比或比率在其百分比量程中的位置。"
+            "kpi 展示单行指标，或一至四个时间序列各自的最新一期及变化。"
+            "calendar 按日展示至少二十八天的单个度量。"
         )
     )
     title: str = Field(max_length=40, description="用一句结论概括结果，不超过 40 字")
-    top_n: int | None = Field(None, ge=2, le=20, description="可选：横向条形或排名图保留前 N 项，其他图忽略")
+    top_n: int | None = Field(
+        None, ge=2, le=20, description="可选：横向条形或排名图保留前 N 项；固定展示范围的图不支持"
+    )
     measures: list[str] | None = Field(
         None,
         min_length=1,
@@ -98,12 +133,28 @@ class ChartPreference(BaseModel):
     def options(self, columns, rows, roles, units, polarity, intent=None) -> list[dict]:
         """严格校验展示偏好；工具调用失败时保留可选项，读取旧偏好时由 recommend 回退。"""
         selected_measures(columns, roles, self.measures)
-        options = _recommend(columns, rows, roles, units, polarity, intent, measures=self.measures)
+        options = _recommend(columns, rows, roles, units, polarity, intent, measures=self.measures)[:MAX_PANELS]
         selected = next((option for option in options if option["kind"] == self.kind), None)
         if selected is None:
             return options
-        if self.marks is not None and self.kind in ("heatmap", "scatter", "waterfall"):
+        if self.marks is not None and (self.kind in _FIXED_VIEWS or self.kind in ("heatmap", "scatter", "waterfall")):
             raise ValueError(gettext("{kind} 不支持 marks；请省略 marks。", kind=self.kind))
+        if self.kind in _FIXED_VIEWS:
+            if self.top_n is not None:
+                raise ValueError(gettext("{kind} 不支持 top_n；请省略 top_n。", kind=self.kind))
+            if self.sort is not None and self.kind != "funnel":
+                raise ValueError(gettext("{kind} 不支持 sort；请省略 sort。", kind=self.kind))
+            if self.kind == "funnel" and self.sort not in (None, "value_desc"):
+                raise ValueError(
+                    gettext("{kind} 只支持 value_desc 排序；请省略 sort 或使用 value_desc。", kind=self.kind)
+                )
+            if self.highlight is not None and self.kind not in (
+                "funnel",
+                "dumbbell",
+                "percent_stacked_bar",
+                "stacked_area",
+            ):
+                raise ValueError(gettext("{kind} 不支持 highlight；请省略 highlight。", kind=self.kind))
         if self.kind == "pareto" and self.sort not in (None, "value_desc"):
             raise ValueError(gettext("pareto 只支持 value_desc 排序；请省略 sort 或使用 value_desc。"))
         if self.kind == "waterfall" and self.sort is not None:
@@ -163,8 +214,7 @@ class ChartPreference(BaseModel):
                 gettext(
                     "不支持 {kind}；可选 kind：{available}",
                     kind=self.kind,
-                    available="、".join(option["kind"] for option in options if option["kind"] != "kpi")
-                    or gettext("无"),
+                    available="、".join(option["kind"] for option in options) or gettext("无"),
                 )
             )
         return selected
@@ -214,6 +264,11 @@ def additive(column: str, units: dict) -> bool:
     return (units.get(column) or {}).get("additive") is True
 
 
+def _summable(column, units):
+    unit = units.get(column) or {}
+    return additive(column, units) and unit.get("kind") not in ("ratio", "rate_change") and not unit.get("of_ratio")
+
+
 @dataclass(frozen=True)
 class _Structured:
     """数组、JSON 等结构化单元格的分组键：带类型比较，不会与内容相同的普通字符串合并；显示时转成文本。"""
@@ -235,6 +290,117 @@ def _number(value) -> float | None:
 def _sum(values) -> float | None:
     present = [value for value in values if value is not None]
     return _number(sum(present)) if present else None
+
+
+def _shares(values):
+    # 先缩放，避免有限原值之和溢出。零分母、含负数的组合没有组成占比。
+    present = [v for v in values if v is not None]
+    if not present or min(present) < 0 or max(present) == 0:
+        return [None] * len(values)
+    scale = max(present)
+    total = math.fsum(v / scale for v in present)
+    return [v / scale / total if v is not None else None for v in values]
+
+
+def _stack(chart):
+    columns = list(zip(*(s["values"] for s in chart["series"]), strict=True))
+    return {
+        **chart,
+        "totals": [_sum(values) for values in columns],
+        "shares": [list(items) for items in zip(*(_shares(values) for values in columns), strict=True)],
+    }
+
+
+def _unused_name(name: str, occupied: set[str]) -> str:
+    candidate = name
+    suffix = 2
+    while candidate in occupied:
+        candidate = f"{name} ({suffix})"
+        suffix += 1
+    return candidate
+
+
+def _member_names(keys, display=category_label):
+    names = {key: display(key) for key in keys}
+    reserved = set(names.values())
+    used = set()
+    for key, name in names.items():
+        if name in used:
+            name = _unused_name(name, reserved | used)
+            names[key] = name
+        used.add(name)
+    return names
+
+
+def _tree(entries: dict[tuple[str, ...], float], other: str) -> list[dict] | None:
+    if not entries or not math.isfinite(sum(entries.values())):
+        return None
+
+    def ranked(items):
+        return sorted(items, key=lambda item: (-item[1], item[0]))
+
+    def capped(items, limit):
+        if len(items) <= limit:
+            return items
+        tail = items[limit - 1 :]
+        other_name = _unused_name(other, {name for name, _ in items})
+        return ranked([*items[: limit - 1], (other_name, sum(amount for _, amount in tail))])
+
+    budget = 50
+    if len(next(iter(entries))) == 1:
+        items = ranked((name, amount) for (name,), amount in entries.items())
+        return [{"name": name, "value": amount} for name, amount in capped(items, budget)]
+
+    groups = defaultdict(list)
+    for (parent, child), amount in entries.items():
+        groups[parent].append((child, amount))
+    roots = capped(ranked((parent, sum(value for _, value in items)) for parent, items in groups.items()), budget)
+    children = {name: ranked(groups[name]) for name, _ in roots if name in groups}
+    # 每个根先留一格。展开最大的子项时，仍给该根未展开的尾部留一格，保住每个父项的总值。
+    limits = dict.fromkeys(children, 1)
+    expansion = ranked(((parent, name), amount) for parent, items in children.items() for name, amount in items[:-1])
+    for (parent, _), _amount in expansion[: budget - len(roots)]:
+        limits[parent] += 1
+
+    tree = []
+    for name, amount in roots:
+        node = {"name": name, "value": amount}
+        if name in children:
+            node["children"] = [
+                {"name": child, "value": value} for child, value in capped(children[name], limits[name])
+            ]
+        tree.append(node)
+    return tree
+
+
+def _flow(entries: dict[tuple[str, str], float], other: str) -> dict | None:
+    total = sum(entries.values())
+    if total <= 0 or not math.isfinite(total):
+        return None
+    ranked = sorted(entries.items(), key=lambda item: (-item[1], item[0]))
+    kept = ranked[:30]
+    # ECharts 以节点名识别端点。预留所有真实显示名，跨层同名及合并项都另取未占用的显示名。
+    reserved = {name for pair in entries for name in pair}
+    occupied = set()
+    names = {}
+    nodes = []
+    for depth in (0, 1):
+        for name in dict.fromkeys(pair[depth] for pair, _ in kept):
+            display = name if name not in occupied else _unused_name(name, reserved | occupied)
+            occupied.add(display)
+            names[depth, name] = display
+            nodes.append({"name": display, "depth": depth})
+        if len(ranked) > 30:
+            display = _unused_name(other, reserved | occupied)
+            occupied.add(display)
+            names[depth, None] = display
+            nodes.append({"name": display, "depth": depth})
+    links = [
+        {"source": names[0, source], "target": names[1, target], "value": value} for (source, target), value in kept
+    ]
+    if len(ranked) > 30:
+        links.append({"source": names[0, None], "target": names[1, None], "value": sum(v for _, v in ranked[30:])})
+    return {"nodes": nodes, "links": links}
 
 
 def _comparison_groups(columns: list[str], roles: dict) -> list[tuple[str, str, str, str]]:
@@ -309,7 +475,7 @@ def recommend(
     preference: dict | None = None,
 ) -> list[dict]:
     """校验可选展示偏好；非法偏好整体忽略，原始查询结果不变。"""
-    specs = _recommend(columns, rows, roles, units, polarity, intent)
+    specs = _recommend(columns, rows, roles, units, polarity, intent)[:MAX_PANELS]
     if not isinstance(preference, dict):
         return specs
     try:
@@ -410,7 +576,7 @@ def _recommend(
                 "column": x,
                 "label": roles[x].get("label") or x,
                 "role": roles[x]["role"],
-                "grain": roles[x].get("grain", intent.get("time_grain")) if roles[x]["role"] == "time" else None,
+                "grain": (roles[x].get("grain") or intent.get("time_grain")) if roles[x]["role"] == "time" else None,
             }
             if x
             else None,
@@ -505,6 +671,51 @@ def _recommend(
         ]
         return [chart]
 
+    def radar_candidate(names, values):
+        if not (3 <= len(measures) <= 8 and (2 <= len(names) <= 6 or len(rows) == len(names) == 1)):
+            return []
+        if any(v is None or v < 0 for items in values for v in items):
+            return []
+        axes = [series(c, items, axis=i) for i, (c, items) in enumerate(zip(measures, values, strict=True))]
+        chart = spec("radar", "multi_measure", dimension, names, axes)
+        chart["radar"] = {
+            "indicators": [{"name": s["label"], "max": max(s["values"]) or 1.0, "unit": s["unit"]} for s in axes],
+            "series": [
+                {"name": category_label(name), "values": list(items)}
+                for name, items in zip(names, zip(*values, strict=True), strict=True)
+            ],
+        }
+        return [chart]
+
+    def nonnegative_additive(column):
+        return _summable(column, units) and all(
+            (amount := value(row, column)) is not None and amount >= 0 for row in rows
+        )
+
+    def gauge_candidate():
+        if len(rows) != 1 or len(measures) != 1 or groups:
+            return []
+        column = measures[0]
+        unit = units.get(column) or {}
+        if unit.get("kind") == "share" or (unit.get("kind") == "ratio" and not unit.get("unit")):
+            upper = 1
+        elif unit.get("kind") == "ratio" and unit.get("unit") in ("%", "％"):
+            upper = 100  # 有单位的 ratio 按原值显示，如 62 %。
+        else:
+            return []
+        amount = value(rows[0], column)
+        if amount is None or not 0 <= amount <= upper:
+            return []
+        gauge = spec("gauge", "kpi", None, [], [])
+        gauge["gauge"] = {
+            "label": roles[column].get("label") or column,
+            "value": amount,
+            "min": 0,
+            "max": upper,
+            "unit": dict(unit),
+        }
+        return [gauge]
+
     if not time and not dimension and len(rows) == 1:
         comparisons = {group[0]: group for group in groups}
         kpis = []
@@ -523,7 +734,11 @@ def _recommend(
                     "previous_label": gettext(group[1].rsplit("·", 1)[1]) if group else None,
                 }
             )
-        return [spec("kpi", "kpi", None, [], [], kpis=kpis)]
+        result = [spec("kpi", "kpi", None, [], [], kpis=kpis)]
+        result.extend(gauge_candidate())
+        if not groups:
+            result.extend(radar_candidate([gettext("当前值")], [[k["value"]] for k in kpis]))
+        return result
 
     if groups and dimension and len(rows) >= 2:
 
@@ -629,6 +844,46 @@ def _recommend(
                     }
                     extra.append(waterfall)
         extra.extend(scatter_candidate())
+
+        def dumbbell_candidate():
+            current, previous, _, _ = groups[0]
+            unit = units.get(current) or {}
+            if time or len(measures) != 1 or _unit_identity(unit) != _unit_identity(units.get(previous)):
+                return []
+            can_merge = _summable(current, units) and _summable(previous, units)
+            endpoints = {}
+            for row in rows:
+                member = category(row)
+                start, end = value(row, previous), value(row, current)
+                if start is None or end is None:
+                    return []
+                if member in endpoints:
+                    if not can_merge:
+                        return []
+                    start += endpoints[member][0]
+                    end += endpoints[member][1]
+                endpoints[member] = (start, end)
+            changes = {member: end - start for member, (start, end) in endpoints.items()}
+            if not all(math.isfinite(amount) for amount in changes.values()):
+                return []
+            ranked = ordered(list(endpoints), changes.get)
+            kept = ranked[:20]
+            return [
+                spec(
+                    "dumbbell",
+                    "comparison",
+                    dimension,
+                    [label(member) for member in kept],
+                    [
+                        series(previous, [endpoints[m][0] for m in kept], name=gettext(previous.rsplit("·", 1)[1])),
+                        series(current, [endpoints[m][1] for m in kept], name=gettext("本期")),
+                    ],
+                    orientation="horizontal",
+                    omitted_categories=omitted(len(ranked) - len(kept)),
+                )
+            ]
+
+        extra.extend(dumbbell_candidate())
         if not same_unit:
             return [*change_options, *extra]
         comparison_columns = [column for current, previous, _, _ in groups for column in (current, previous)]
@@ -774,11 +1029,12 @@ def _recommend(
                         merged = {"count": len(ranked) - 7}
                     else:
                         dropped = len(ranked) - 7
+                names = _member_names(members, lambda member: str(label(member)))
                 lines = [
                     series(
                         column,
                         [values.get((period, member)) for period in periods],
-                        name=str(label(member)),
+                        name=names[member],
                         mark="line",
                     )
                     for member in selected
@@ -794,7 +1050,8 @@ def _recommend(
                         )
                     )
                 chart = spec("line", "time_by_dimension", time, periods, lines, others=merged, dropped=dropped)
-                result = [chart, alternate(chart, "stacked_bar" if additive(column, units) else "grouped_bar", "bar")]
+                bars = alternate(chart, "stacked_bar" if additive(column, units) else "grouped_bar", "bar")
+                result = [chart, _stack(bars) if bars["kind"] == "stacked_bar" else bars]
                 extra = area_candidate(result)
                 heatmap_periods = [
                     period
@@ -836,6 +1093,23 @@ def _recommend(
                             "max": max(present),
                         }
                         extra.append(heatmap)
+                if (
+                    len(by_role["time"]) == len(dimensions) == 1
+                    and len(members) >= 2
+                    and nonnegative_additive(column)
+                    and all(v is not None for v in values.values())
+                    and (
+                        not merged
+                        or all(
+                            v is not None or not any((p, m) in values for m in ranked[7:])
+                            for p, v in zip(periods, lines[-1]["values"], strict=True)
+                        )
+                    )
+                ):
+                    stack = result[1]
+                    if all(total is not None for total in stack["totals"]):
+                        extra.append(alternate(stack, "stacked_area", "line"))
+                    extra.append(alternate(stack, "percent_stacked_bar", "bar"))
                 return [*result, *extra]
             # 时间分组结果通常每期一行；同一格的可加值合计，不可加值保留首行。
             values = []
@@ -844,7 +1118,42 @@ def _recommend(
                 for row in rows:
                     cells[cell(row, time)].append(value(row, column))
                 values.append([_sum(cells[p]) if additive(column, units) else cells[p][0] for p in periods])
-            return multi(time, periods, values, temporal=True)
+            result = multi(time, periods, values, temporal=True)
+            if len(by_role["time"]) != 1:
+                return result
+            categories = result[0]["categories"]
+            if len(measures) <= 4 and all(p is not None and str(p).strip() for p in categories):
+                kpis = []
+                for column, items in zip(measures, values, strict=True):
+                    previous, current = items[-2:]
+                    change = rate = None
+                    if current is not None and previous is not None:
+                        before = number(previous)
+                        delta = number(current) - before
+                        change = _number(delta)
+                        # 与查询对比期的十进制变化率一致，保留四位小数，零基数没有变化率。
+                        rate = _number(f"{delta / before:.4f}") if before else None
+                    kpis.append(
+                        {
+                            "column": column,
+                            "label": roles[column].get("label") or column,
+                            "unit": dict(units.get(column) or {"kind": "unknown"}),
+                            "polarity": polarity.get(column),
+                            "value": current,
+                            "previous": previous,
+                            "change": change,
+                            "rate": rate,
+                            "previous_label": category_label(categories[-2]),
+                            "trend": {"categories": categories, "values": items},
+                        }
+                    )
+                result.append(spec("kpi", "time_series", time, [], [], kpis=kpis))
+            if len(measures) == 1 and len(periods) >= 28 and result[0]["x"]["grain"] == "day":
+                calendar = _daily_calendar(periods, values[0])
+                if calendar:
+                    chart = spec("calendar", "time_series", time, categories, [series(measures[0], values[0])])
+                    result.append({**chart, "calendar": calendar})
+            return result
         if not dimension:
             return []
 
@@ -883,6 +1192,14 @@ def _recommend(
                     index = measures.index(s["column"])
                     s["values"] = [*s["values"], _sum(values[category][index] for category in tail)]
             chart["omitted_categories"] = omitted(len(tail), chart["others"])
+        radar_shape = len(rows) == 1 or (not time and len(dimensions) == 1)
+        if (
+            radar_shape
+            and not groups
+            and not tail
+            and all(len(items) == 1 or all(_summable(c, units) for c in measures) for items in grouped.values())
+        ):
+            result.extend(radar_candidate(categories, materialized))
         return [*result, *scatter_candidate()]
     column = measures[0]
     merged = None
@@ -903,7 +1220,12 @@ def _recommend(
     )
     result = [chart]
     if additive(column, units) and len(categories) <= 8 and all(v is not None and v >= 0 for v in materialized[0]):
-        result.append(alternate(chart, "donut", "bar"))
+        donut = alternate(chart, "donut", "bar")
+        donut["shares"] = [_shares(materialized[0])]
+        total = _sum(materialized[0])
+        if total is not None:
+            donut["total"] = total
+        result.append(donut)
     if (
         additive(column, units)
         and len(grouped) >= 4
@@ -937,4 +1259,94 @@ def _recommend(
             cumulative.append(min(1.0, running / total) if total else 0.0)
         pareto["cumulative"] = cumulative
         result.append(pareto)
+    result.extend(gauge_candidate())
+    if time or len(dimensions) > 2 or not nonnegative_additive(column):
+        return result
+    # 同一层的两个原始成员可能显示成相同文本。先逐层消歧，再物化树、流和组成系列。
+    paths = [key if isinstance(key, tuple) else (key,) for key in values]
+    names = [_member_names(parts) for parts in zip(*paths, strict=True)]
+    entries = {
+        tuple(layer[key] for layer, key in zip(names, path, strict=True)): items[0]
+        for path, items in zip(paths, values.values(), strict=True)
+    }
+    if any(amount is None for amount in entries.values()):
+        return result
+    other = gettext("其他")
+    if len(dimensions) == 1 and len(entries) <= 8:
+        ranked = sorted(entries.items(), key=lambda item: -item[1])
+        amounts = [amount for _, amount in ranked]
+        funnel = spec("funnel", "composition", dimension, [key[0] for key, _ in ranked], [series(column, amounts)])
+        funnel["conversion"] = [None, *(v / p if p else None for p, v in zip(amounts[:-1], amounts[1:], strict=True))]
+        funnel["of_first"] = [v / amounts[0] if amounts[0] else None for v in amounts]
+        result.append(funnel)
+    tree = _tree(entries, other)
+    if tree:
+        treemap = spec(
+            "treemap", "composition", dimension, [n["name"] for n in tree], [series(column, [n["value"] for n in tree])]
+        )
+        result.append({**treemap, "tree": tree})
+    if len(dimensions) == 2:
+        flow = _flow(entries, other)
+        if flow:
+            result.append({**spec("sankey", "composition", dimension, [], [series(column, [])]), "flow": flow})
+        stack = _category_stack(entries, other)
+        if stack:
+            categories, members, merged = stack
+            chart = spec(
+                "percent_stacked_bar",
+                "composition",
+                dimension,
+                categories,
+                [series(column, items, name=name, other=is_other) for name, items, is_other in members],
+                others={"count": merged} if merged else None,
+            )
+            result.append(_stack(chart))
     return result
+
+
+def _daily_calendar(periods, values):
+    # 查询编译器统一输出 YYYY-MM-DD；缺日期的格子留白，不能把缺数当作零。
+    days = [str(period) for period in periods]
+    try:
+        if any(date.fromisoformat(day).isoformat() != day for day in days):
+            return None
+    except ValueError:
+        return None
+    if len(set(days)) != len(days):
+        return None
+    cells = [[day, value] for day, value in zip(days, values, strict=True) if value is not None]
+    if not cells:
+        return None
+    present = [value for _, value in cells]
+    return {"range": [days[0], days[-1]], "cells": cells, "min": min(present), "max": max(present)}
+
+
+def _category_stack(entries: dict[tuple[str, str], float], other: str):
+    if not math.isfinite(sum(entries.values())):
+        return None
+    category_totals = defaultdict(float)
+    member_totals = defaultdict(float)
+    for (category, member), amount in entries.items():
+        category_totals[category] += amount
+        member_totals[member] += amount
+    if len(member_totals) < 2:
+        return None
+
+    def capped(totals, limit):
+        ranked = sorted(totals, key=lambda name: (-totals[name], name))
+        if len(ranked) <= limit:
+            return ranked, {}
+        other_name = _unused_name(other, set(ranked))
+        return [*ranked[: limit - 1], other_name], dict.fromkeys(ranked[limit - 1 :], other_name)
+
+    categories, category_tail = capped(category_totals, 20)
+    members, member_tail = capped(member_totals, MAX_PANELS)
+    cells = defaultdict(float)
+    for (category, member), amount in entries.items():
+        cells[category_tail.get(category, category), member_tail.get(member, member)] += amount
+    other_member = members[-1] if member_tail else None
+    series = [
+        (member, [cells.get((category, member)) for category in categories], member == other_member)
+        for member in members
+    ]
+    return categories, series, len(member_tail)

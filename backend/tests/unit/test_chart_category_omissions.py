@@ -81,6 +81,10 @@ def test_additive_others_and_category_omissions_do_not_double_count(multiple, co
             assert chart["omitted_categories"] is None and chart["others"] is None
             assert len(chart["points"]) == len(data["rows"])
             continue
+        if chart["kind"] == "treemap":
+            assert chart["omitted_categories"] is None and chart["others"] is None
+            assert len(chart["tree"]) == len(data["rows"])
+            continue
         if chart["others"]:
             assert chart["omitted_categories"] is None
             assert chart["others"]["count"] == 25 - (len(chart["categories"]) - 1)

@@ -53,6 +53,8 @@ const McpPage = lazyPage(() => import("./pages/settings/McpPage"), "McpPage");
 const WebhooksPage = lazyPage(() => import("./pages/settings/WebhooksPage"), "WebhooksPage");
 const AuthSettingsPage = lazyPage(() => import("./pages/settings/AuthSettingsPage"), "AuthSettingsPage");
 const AuditCompliancePage = lazyPage(() => import("./pages/settings/AuditCompliancePage"), "AuditCompliancePage");
+// 开发期图表画廊：生产构建里 import.meta.env.DEV 为 false，这个分支连同动态导入一起被裁掉
+const ChartGallery = import.meta.env.DEV ? lazyPage(() => import("./pages/dev/ChartGallery"), "ChartGallery") : null;
 
 function standalone(element: ReactNode) {
   return <Suspense fallback={null}>{element}</Suspense>;
@@ -72,6 +74,7 @@ const router = createBrowserRouter([
   { path: "/account/password", element: standalone(<RequireLogin><ChangePassword /></RequireLogin>) },
   // MCP 授权确认：未登录时先去登录页，登录后带着票据回到这里
   { path: "/oauth/consent", element: standalone(<RequireLogin><OAuthConsent /></RequireLogin>) },
+  ...(ChartGallery ? [{ path: "/dev/charts", element: standalone(<ChartGallery />) }] : []),
   {
     path: "/",
     element: <Shell />,
