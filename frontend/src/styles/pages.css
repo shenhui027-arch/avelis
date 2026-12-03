@@ -721,6 +721,12 @@
 .av-answer-table .av-answer-table__number { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .av-answer-table .av-answer-change--ok { color: var(--ok); }
 .av-answer-table .av-answer-change--danger { color: var(--danger); }
+/* 条件格式：量列的单元格内条形（从左起、垫在数字下面），变化列的方向箭头，合计行贴底 */
+.av-answer-table td.has-bar { position: relative; isolation: isolate; }
+.av-answer-table__bar { position: absolute; z-index: -1; top: 50%; left: var(--space-2); width: calc((100% - var(--space-2) * 2) * var(--bar, 0)); height: 64%; transform: translateY(-50%); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--viz-1) 16%, transparent); pointer-events: none; }
+.av-answer-table__sign { display: inline-block; margin-right: var(--space-1); font-size: 0.75em; vertical-align: 0.08em; }
+.av-answer-table tfoot td { position: sticky; bottom: 0; z-index: 1; border-top: 1px solid var(--line-strong); background: var(--bg-surface); color: var(--text-primary); font-weight: 600; }
+@media (prefers-contrast: more) { .av-answer-table__bar { background: color-mix(in srgb, var(--viz-1) 32%, transparent); } }
 .av-answer-warning { color: var(--warn); font: var(--type-caption); }
 .av-evidence-section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .av-query-plan { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
@@ -1322,9 +1328,23 @@ button.av-runlog__toggle:hover .av-runlog__title { color: var(--accent-text); }
 .av-kpi__label { color: var(--text-tertiary); font: var(--type-caption); }
 .av-kpi__value { color: var(--text-primary); font: 500 26px/34px var(--font-sans); }
 .av-kpi__delta { display: flex; flex-wrap: wrap; gap: 4px var(--space-3); font: var(--type-caption); color: var(--text-secondary); }
-.av-kpi__delta .is-ok { color: var(--ok); }
-.av-kpi__delta .is-danger { color: var(--danger); }
+.av-kpi__delta { align-items: center; }
+.av-kpi__chg { display: inline-flex; align-items: center; padding: 0 var(--space-2); border-radius: 999px; background: var(--bg-active); color: var(--text-secondary); font-weight: 500; font-variant-numeric: tabular-nums; }
+.av-kpi__chg.is-ok { color: var(--ok); background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.av-kpi__chg.is-danger { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .av-kpi__prev { color: var(--text-tertiary); }
+/* 指标卡走势：贴卡片底部，线色跟变化方向，未知时用第一系列色 */
+.av-kpi.has-trend { padding-bottom: var(--space-2); }
+.av-kpi__spark { display: block; width: 100%; height: 36px; margin-top: var(--space-1); overflow: visible; color: var(--viz-1); }
+.av-kpi__spark.is-ok { color: var(--ok); }
+.av-kpi__spark.is-danger { color: var(--danger); }
+.av-kpi__spark-line { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linejoin: round; stroke-linecap: round; }
+.av-kpi__spark-area { fill: currentColor; opacity: .1; }
+.av-kpi__spark-dot { stroke: currentColor; stroke-width: 6; stroke-linecap: round; }
+/* 候选图多于三种时，其余放在分段按钮旁的下拉里 */
+.av-chartpanel__kinds { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; min-width: 0; }
+.av-select-wrap.av-chartpanel__more { flex: none; width: auto; }
+.av-chartpanel__more .av-select { width: auto; height: 32px; min-width: 7.5em; }
 /* 报告插图：一张图一个块，图题在上、数据来源编号在下 */
 .av-figures { display: flex; flex-direction: column; gap: var(--space-5); }
 .av-figure { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; min-width: 0; }

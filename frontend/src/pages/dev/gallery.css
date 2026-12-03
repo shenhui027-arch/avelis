@@ -1,0 +1,13 @@
+/* 开发期图表画廊（只在 dev 构建里加载）：宽图与窄卡片并排，窄卡片尺寸落在紧凑档（宽 < 360 或高 < 200） */
+.av-gallery { min-height: 100dvh; padding: var(--space-5); background: var(--bg-base); color: var(--text-primary); }
+.av-gallery__hd { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-5); }
+.av-gallery__hd h1 { margin: 0; font: var(--type-title, 600 20px/28px var(--font-sans)); }
+.av-gallery__hd .av-input { width: 240px; margin-left: auto; }
+.av-gallery__grid { display: flex; flex-direction: column; gap: var(--space-5); }
+.av-gallery__item { padding: var(--space-4); border: 1px solid var(--line-subtle); border-radius: var(--radius-md); background: var(--bg-surface); }
+.av-gallery__item h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); font: var(--type-body-strong); }
+.av-gallery__item code { color: var(--text-tertiary); font: var(--type-mono); }
+.av-gallery__sizes { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--space-4); align-items: start; }
+.av-gallery__card { height: 240px; padding: var(--space-3); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); overflow: hidden; }
+.av-gallery__card > .av-chartpanel, .av-gallery__card > .av-kpis { height: 100%; }
+.av-gallery__card > .av-chartpanel > .av-echart { flex: 1 1 0; min-height: 96px; height: auto !important; }

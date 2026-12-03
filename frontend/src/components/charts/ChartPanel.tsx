@@ -2,6 +2,7 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from "react";
 
 import { useNumberStyle } from "../../api/hooks";
+import { Select } from "../controls";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { Icon } from "../Icon";
 import { t } from "../../i18n";
@@ -15,7 +16,12 @@ export const KIND_LABEL: Record<ChartKind, string> = {
   kpi: t("指标卡"), line: t("折线"), bar: t("条形"), grouped_bar: t("分组柱"), stacked_bar: t("堆叠柱"),
   diverging_bar: t("变化"), donut: t("环形"), multiples: t("分图"),
   area: t("面积"), combo: t("柱线"), pareto: t("帕累托"), waterfall: t("瀑布"), heatmap: t("热力"), scatter: t("散点"),
+  percent_stacked_bar: t("百分比堆叠"), stacked_area: t("堆叠面积"), funnel: t("漏斗"), treemap: t("矩形树图"), sankey: t("桑基"),
+  dumbbell: t("哑铃"), radar: t("雷达"), gauge: t("仪表盘"), calendar: t("日历"),
 };
+
+/** 分段按钮里直接列出的候选数；其余放进“更多图表”下拉，窄卡片里也不换成多行。 */
+const INLINE_KINDS = 3;
 
 /** 图与表切换：view 为 "table" 时只显示 children（表格）。 */
 export function ChartPanel({ charts, title, children }: { charts: ChartSpec[]; title: string; children?: ReactNode }) {
@@ -28,7 +34,10 @@ export function ChartPanel({ charts, title, children }: { charts: ChartSpec[]; t
   // 报告插图没有原始结果表：规格里只有画出来的类目，省略了的要去数据集里看
   const table = children ?? <>{spec.omitted_categories ? <p className="av-caption av-chartpanel__note">
     {t("表格只列出图中的类目，完整数据见下方数据集")}</p> : null}<SpecTable spec={spec} /></>;
-  if (spec.kind === "kpi") return <KpiCards kpis={spec.kpis} />;
+  // 只有指标卡一个候选时不出切换条；有仪表盘等其他候选时照常可切换
+  if (spec.kind === "kpi" && charts.length === 1) return <KpiCards kpis={spec.kpis} />;
+  const pick = (i: number) => { setIndex(i); setView("chart"); };
+  const more = charts.slice(INLINE_KINDS);
   const download = async () => {
     const url = await canvas.current?.png(textMarks(spec, style) || undefined);
     if (!url) return;
@@ -38,16 +47,23 @@ export function ChartPanel({ charts, title, children }: { charts: ChartSpec[]; t
   return (
     <section className="av-chartpanel" aria-label={t("图表")}>
       <div className="av-chartpanel__bar" onClick={(e) => e.stopPropagation()}>
-        <div className="av-seg" role="group" aria-label={t("视图")}>
-          {charts.map((c, i) => <button key={c.kind} type="button" aria-pressed={view === "chart" && i === index}
-            onClick={() => { setIndex(i); setView("chart"); }}>{KIND_LABEL[c.kind]}</button>)}
-          <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}><Icon name="table" small />{t("表格")}</button>
+        <div className="av-chartpanel__kinds">
+          <div className="av-seg" role="group" aria-label={t("视图")}>
+            {charts.slice(0, INLINE_KINDS).map((c, i) => <button key={c.kind} type="button" aria-pressed={view === "chart" && i === index}
+              onClick={() => pick(i)}>{KIND_LABEL[c.kind]}</button>)}
+            <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}><Icon name="table" small />{t("表格")}</button>
+          </div>
+          {more.length ? <Select className="av-chartpanel__more" label={t("更多图表")}
+            value={view === "chart" && index >= INLINE_KINDS ? String(index) : ""} onChange={(v) => { if (v) pick(Number(v)); }}>
+            <option value="" disabled>{t("更多图表")}</option>
+            {more.map((c, j) => <option key={c.kind} value={String(INLINE_KINDS + j)}>{KIND_LABEL[c.kind]}</option>)}
+          </Select> : null}
         </div>
-        {view === "chart" ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => void download()} title={t("下载图片")}>
+        {view === "chart" && spec.kind !== "kpi" ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => void download()} title={t("下载图片")}>
           <Icon name="download" small />PNG</button> : null}
       </div>
-      {view === "chart" && spec.title ? <h3 className="av-chartpanel__title">{spec.title}</h3> : null}
-      {view === "table" ? table : <>
+      {view === "chart" && spec.title && spec.kind !== "kpi" ? <h3 className="av-chartpanel__title">{spec.title}</h3> : null}
+      {view === "table" ? table : spec.kind === "kpi" ? <KpiCards kpis={spec.kpis} /> : <>
         <ErrorBoundary compact label={t("图表渲染失败")}>
           <Suspense fallback={<div className="av-chartpanel__loading" />}>
             <EChart ref={canvas} spec={spec} style={style} label={title} />
@@ -72,6 +88,34 @@ export function SpecTable({ spec }: { spec: ChartSpec }) {
         <thead><tr><th>{h.y.label}</th>{spec.categories.map((c, i) => <th key={i} className="av-spec-table__num">{c == null ? "—" : String(c)}</th>)}</tr></thead>
         <tbody>{h.y_categories.map((m, j) => <tr key={j}><td>{m == null ? "—" : String(m)}</td>
           {spec.categories.map((_, i) => <td key={i} className="av-spec-table__num">{formatValue(value.get(`${i}:${j}`) ?? null, unit, style)}</td>)}</tr>)}</tbody>
+      </table></div>
+    );
+  }
+  // 桑基图的值在流向里，矩形树图的第二层在 tree 里，仪表盘只有一个值：按各自结构铺成表格
+  const unit = spec.series[0]?.unit;
+  const name = spec.series[0]?.name ?? "";
+  const rows: [string, string, number | null][] | null = spec.kind === "sankey" && spec.flow
+    ? spec.flow.links.map((l) => [l.source, l.target, l.value])
+    : spec.kind === "treemap" && spec.tree?.some((n) => n.children?.length)
+      ? spec.tree.flatMap((n) => n.children?.length ? n.children.map((c): [string, string, number] => [n.name, c.name, c.value]) : [[n.name, "", n.value]])
+      : null;
+  if (rows) {
+    return (
+      <div className="av-table-wrap"><table className="av-table av-spec-table">
+        <thead><tr><th>{spec.kind === "sankey" ? t("来源") : spec.x?.label ?? ""}</th><th>{spec.kind === "sankey" ? t("去向") : t("细分")}</th>
+          <th className="av-spec-table__num">{name}</th></tr></thead>
+        <tbody>{rows.map(([a, b, v], i) => <tr key={i}><td>{a}</td><td>{b || "—"}</td>
+          <td className="av-spec-table__num">{formatValue(v, unit, style)}</td></tr>)}</tbody>
+      </table></div>
+    );
+  }
+  if (spec.kind === "gauge" && spec.gauge) {
+    const g = spec.gauge;
+    return (
+      <div className="av-table-wrap"><table className="av-table av-spec-table">
+        <thead><tr><th>{g.label}</th><th className="av-spec-table__num">{t("下限")}</th><th className="av-spec-table__num">{t("上限")}</th></tr></thead>
+        <tbody><tr><td>{formatValue(g.value, g.unit, style)}</td><td className="av-spec-table__num">{formatValue(g.min, g.unit, style)}</td>
+          <td className="av-spec-table__num">{formatValue(g.max, g.unit, style)}</td></tr></tbody>
       </table></div>
     );
   }
@@ -124,11 +168,13 @@ function omitted(spec: ChartSpec, fullTable: boolean): string {
 }
 
 /** 差额的量纲：比率之差显示为“个百分点”，其余沿用原单位。 */
+/** 差额沿用本期值的单位；无单位的比率、占比、变化率之差用百分点（与后端 measures.like 一致）。 */
 function deltaUnit(unit: ChartKpi["unit"]): ChartKpi["unit"] {
-  return unit.kind === "ratio" && !unit.unit ? { kind: "delta", of_ratio: true } : { ...unit, kind: "delta" };
+  const ofRatio = ["ratio", "share", "rate_change"].includes(String(unit.kind)) && !unit.unit;
+  return ofRatio ? { kind: "delta", of_ratio: true } : { ...unit, kind: "delta" };
 }
 
-/** 指标卡：本期值为主，有对比期时给出对比值、差额与变化率；颜色只看期望方向，未知时不着色。 */
+/** 指标卡：本期值为主，有对比期时给出对比值、差额与变化率；颜色只看期望方向，未知时不着色。有走势时在底部画迷你折线。 */
 export function KpiCards({ kpis }: { kpis: ChartKpi[] }) {
   const style = useNumberStyle();
   return (
@@ -136,20 +182,56 @@ export function KpiCards({ kpis }: { kpis: ChartKpi[] }) {
       {kpis.map((k) => {
         const tone = changeColorTone(k.change, k.polarity);
         return (
-          <div key={k.column} className="av-kpi">
+          <div key={k.column} className={`av-kpi${k.trend ? " has-trend" : ""}`}>
             <span className="av-kpi__label">{k.label}</span>
             <span className="av-kpi__value">{formatValue(k.value, k.unit, style)}</span>
             {k.previous != null || k.change != null ? (
               <span className="av-kpi__delta">
-                {k.change != null ? <span className={tone ? `is-${tone}` : ""}>
-                  {k.change > 0 ? "↑" : k.change < 0 ? "↓" : ""} {formatValue(k.change, deltaUnit(k.unit), style)}
+                {k.change != null ? <span className={`av-kpi__chg${tone ? ` is-${tone}` : ""}`}>
+                  {k.change > 0 ? "▲ " : k.change < 0 ? "▼ " : ""}{formatValue(k.change, deltaUnit(k.unit), style)}
                   {k.rate != null ? ` · ${formatValue(k.rate, { kind: "rate_change" }, style)}` : ""}</span> : null}
                 {k.previous != null ? <span className="av-kpi__prev">{k.previous_label ?? t("对比期")} {formatValue(k.previous, k.unit, style)}</span> : null}
               </span>
             ) : null}
+            {k.trend ? <Sparkline values={k.trend.values} tone={tone} label={t("{{label}} 走势：{{from}} 至 {{to}}", {
+              label: k.label, from: periodText(k.trend.categories[0]), to: periodText(k.trend.categories[k.trend.categories.length - 1]) })} /> : null}
           </div>
         );
       })}
     </div>
+  );
+}
+
+function periodText(value: string | number | null | undefined): string {
+  return value == null ? "—" : String(value);
+}
+
+/**
+ * 指标卡底部的迷你走势：按期次等距排开，缺测处断开，末点加圆点；只有一个连续段时在线下铺浅色面积。
+ * 纯 SVG、随卡片宽度拉伸（线宽不随拉伸变粗），不加载 ECharts。
+ */
+export function Sparkline({ values, tone, label }: { values: (number | null)[]; tone: string; label: string }) {
+  const W = 200, H = 40, PAD = 4;
+  const finite = (v: number | null): v is number => v != null && Number.isFinite(v);
+  const present = values.filter(finite);
+  if (present.length < 2) return null;
+  const min = Math.min(...present), max = Math.max(...present), span = max - min || 1;
+  const x = (i: number) => PAD + (i * (W - PAD * 2)) / Math.max(1, values.length - 1);
+  const y = (v: number) => H - PAD - ((v - min) / span) * (H - PAD * 2);
+  let line = "", pen = false, segments = 0, last = -1;
+  values.forEach((v, i) => {
+    if (!finite(v)) { pen = false; return; }
+    if (!pen) segments += 1;
+    line += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+    pen = true; last = i;
+  });
+  const first = values.findIndex(finite);
+  const area = segments === 1 ? `${line}L${x(last).toFixed(1)},${H}L${x(first).toFixed(1)},${H}Z` : "";
+  return (
+    <svg className={`av-kpi__spark${tone ? ` is-${tone}` : ""}`} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={label}>
+      {area ? <path className="av-kpi__spark-area" d={area} /> : null}
+      <path className="av-kpi__spark-line" d={line} vectorEffect="non-scaling-stroke" />
+      <path className="av-kpi__spark-dot" d={`M${x(last).toFixed(1)},${y(values[last] as number).toFixed(1)}h0`} vectorEffect="non-scaling-stroke" />
+    </svg>
   );
 }

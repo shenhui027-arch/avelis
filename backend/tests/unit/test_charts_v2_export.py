@@ -1,6 +1,7 @@
 """新图种沿用已物化规格，SVG、PDF 和 Markdown 导出均保留原始数据。"""
 
 from copy import deepcopy
+from math import isfinite
 
 import pytest
 from reportlab.graphics import renderSVG
@@ -9,6 +10,9 @@ from reportlab.lib.colors import HexColor
 
 from avelis.analysis import export
 from avelis.analysis.figures import _shows, report_figures
+from avelis.i18n import locale_context
+from tests.unit.test_charts_v2_kinds import select
+from tests.unit.test_charts_v3 import v3_data
 
 
 def series(column="a", values=None, *, mark="bar", axis=0, unit=None):
@@ -213,3 +217,194 @@ def test_figures_routes_explicit_new_kind_through_chart_contract(kind, monkeypat
     source["report"]["figures"] = [{"dataset": "D1", "kind": kind}]
     monkeypatch.setattr(figures, "dataset_charts", lambda dataset, preference: [spec])
     assert report_figures(source)[0]["chart"] == spec
+
+
+@pytest.mark.parametrize(
+    "kind",
+    [
+        "percent_stacked_bar",
+        "stacked_area",
+        "funnel",
+        "treemap",
+        "sankey",
+        "dumbbell",
+        "radar",
+        "gauge",
+        "calendar",
+        "kpi",
+    ],
+)
+def test_v3_saved_figure_renders_in_pdf_and_html(kind):
+    data = v3_data(kind)
+    source = view()
+    dataset = source["datasets"][0]
+    dataset.update(
+        columns=data["columns"],
+        rows=data["rows"],
+        row_count=len(data["rows"]),
+        column_roles=data["roles"],
+        meta={key: data[key] for key in ("units", "intent", "polarity") if key in data},
+    )
+    source["report"]["figures"] = [{"dataset": "D1", "kind": kind, "title": "结果观察"}]
+
+    [figure] = report_figures(source)
+    assert figure["chart"]["kind"] == kind
+    before = deepcopy(figure["chart"])
+    assert "<svg" in renderSVG.drawToString(export._spec_chart(figure["chart"], "Helvetica"))
+    assert figure["chart"] == before
+    assert "<svg" in export.to_html(source, audience="brief")
+    assert export.to_pdf(source, audience="full").startswith(b"%PDF")
+
+
+def drawing_shapes(drawing):
+    for shape in drawing.contents:
+        if hasattr(shape, "contents"):
+            yield from drawing_shapes(shape)
+        else:
+            yield shape
+
+
+def rendered_shapes(kind):
+    spec = select(v3_data(kind), kind)
+    return spec, list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
+
+
+def test_percent_stacked_columns_use_shares_for_a_fixed_hundred_percent_axis():
+    spec = chart("percent_stacked_bar")
+    spec.update(
+        categories=["甲", "乙"],
+        series=[series("A", [10, 150]), series("B", [30, 50])],
+        shares=[[0.25, 0.75], [0.75, 0.25]],
+    )
+    shapes = list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
+    bars = [shape for shape in shapes if isinstance(shape, Rect)]
+    assert len(bars) == 4
+    columns = {}
+    for bar in bars:
+        columns.setdefault(bar.x, []).append(bar)
+    first, second = (sorted(columns[x], key=lambda bar: bar.y) for x in sorted(columns))
+    assert first[0].y == pytest.approx(second[0].y)
+    assert first[0].height == pytest.approx(first[1].height / 3)
+    assert second[0].height == pytest.approx(second[1].height * 3)
+    assert first[1].y + first[1].height == pytest.approx(second[1].y + second[1].height)
+    assert any("100%" in shape.text for shape in shapes if isinstance(shape, String))
+
+
+def test_stacked_area_draws_an_elevated_band():
+    spec = chart("stacked_area")
+    spec.update(categories=["第 1 周", "第 2 周"], series=[series("A", [10, 20]), series("B", [3, 5])])
+    shapes = drawing_shapes(export._spec_chart_data(spec, "Helvetica"))
+    bands = [shape for shape in shapes if isinstance(shape, Polygon)]
+    assert len(bands) == 2
+    assert min(bands[1].points[1::2]) > min(bands[0].points[1::2])
+
+
+@pytest.mark.parametrize(
+    "locale,relative_label",
+    [("zh-CN", "相对上一项"), ("zh-TW", "相對上一項"), ("en", "Relative to previous item")],
+)
+def test_funnel_labels_show_amount_and_ratio_to_previous_item(locale, relative_label):
+    with locale_context(locale):
+        spec, shapes = rendered_shapes("funnel")
+        labels = [shape.text for shape in shapes if isinstance(shape, String)]
+        assert len([shape for shape in shapes if isinstance(shape, Rect)]) == len(spec["categories"])
+        measure = spec["series"][0]
+        for category, value, rate in zip(spec["categories"], measure["values"], spec["conversion"], strict=True):
+            assert category in labels
+            amount = export._formatted(value, measure["unit"])
+            if rate is None:
+                assert amount in labels
+            else:
+                fraction = export._formatted(rate, {"kind": "share"})
+                assert f"{amount}  ·  {relative_label} {fraction}" in labels
+
+
+def test_funnel_draws_finite_bars_and_formats_very_large_values():
+    spec = chart("funnel")
+    spec.update(
+        categories=["甲", "乙"],
+        series=[series("A", [1e308, 5e307])],
+        conversion=[None, 0.5],
+        of_first=[1.0, 0.5],
+    )
+    shapes = list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
+    bars = [shape for shape in shapes if isinstance(shape, Rect)]
+    assert len(bars) == 2 and all(isfinite(bar.width) and bar.width > 0 for bar in bars)
+    assert bars[0].width == pytest.approx(2 * bars[1].width)
+    labels = [shape.text for shape in shapes if isinstance(shape, String)]
+    assert any(label.startswith("1") for label in labels) and any(label.startswith("5") for label in labels)
+
+
+@pytest.mark.parametrize("kind", ["treemap", "sankey", "dumbbell", "radar"])
+def test_grouped_and_ranked_fallbacks_cover_every_displayed_value(kind):
+    spec, shapes = rendered_shapes(kind)
+    labels = " ".join(shape.text for shape in shapes if isinstance(shape, String))
+    if kind == "treemap":
+        count = len(spec["tree"])
+        assert all(node["name"] in labels for node in spec["tree"])
+    elif kind == "sankey":
+        count = len(spec["flow"]["links"])
+        for link in spec["flow"]["links"]:
+            assert f"{link['source']} → {link['target']}" in labels
+    elif kind == "radar":
+        count = sum(len(member["values"]) for member in spec["radar"]["series"])
+        assert all(indicator["name"] in labels for indicator in spec["radar"]["indicators"])
+    else:
+        count = sum(len(s["values"]) for s in spec["series"])
+        assert all(s["name"] in labels for s in spec["series"])
+    assert len([shape for shape in shapes if isinstance(shape, Rect)]) == count
+
+
+def test_calendar_draws_date_labels_and_an_observation_per_nonempty_day():
+    spec, shapes = rendered_shapes("calendar")
+    labels = [shape.text for shape in shapes if isinstance(shape, String)]
+    assert any(spec["calendar"]["range"][0] in text for text in labels)
+    cells = spec["calendar"]["cells"]
+    assert len([shape for shape in shapes if isinstance(shape, Circle)]) == sum(value is not None for _, value in cells)
+
+
+def test_calendar_keeps_day_spacing_and_does_not_bridge_unobserved_dates():
+    spec = select(v3_data("calendar"), "calendar")
+    calendar = spec["calendar"]
+    start, second, _, fourth = calendar["cells"][:4]
+    calendar["cells"] = [start, second, fourth]
+    shapes = list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
+    dots = [shape for shape in shapes if isinstance(shape, Circle)]
+    assert len(dots) == 3
+    assert dots[2].cx - dots[1].cx == pytest.approx(2 * (dots[1].cx - dots[0].cx))
+    connectors = [shape for shape in shapes if isinstance(shape, Line) and shape.y1 != shape.y2]
+    assert len(connectors) == 1 and connectors[0].x2 == pytest.approx(dots[1].cx)
+
+
+@pytest.mark.parametrize("low,high", [(-1e308, 1e308), (0.0, 5e-324)])
+def test_calendar_extreme_finite_values_get_finite_distinct_positions(low, high):
+    spec = select(v3_data("calendar"), "calendar")
+    calendar = spec["calendar"]
+    values = [low if i % 2 == 0 else high for i in range(len(calendar["cells"]))]
+    cells = [[day, value] for day, value in zip(spec["categories"], values, strict=True)]
+    calendar.update(min=low, max=high, cells=cells)
+    spec["series"][0]["values"] = values
+    shapes = list(drawing_shapes(export._spec_chart_data(spec, "Helvetica")))
+    dots = [shape for shape in shapes if isinstance(shape, Circle)]
+    assert len(dots) == len(values)
+    assert all(isfinite(dot.cx) and isfinite(dot.cy) for dot in dots)
+    assert dots[0].cy < dots[1].cy
+
+
+def test_gauge_uses_its_original_unit_and_value():
+    spec, shapes = rendered_shapes("gauge")
+    gauge = spec["gauge"]
+    labels = " ".join(shape.text for shape in shapes if isinstance(shape, String))
+    assert gauge["label"] in labels and export._formatted(gauge["value"], gauge["unit"]) in labels
+
+
+def test_trend_kpi_prints_period_values_and_change_without_a_sparkline():
+    spec, shapes = rendered_shapes("kpi")
+    card = spec["kpis"][0]
+    labels = " ".join(shape.text for shape in shapes if isinstance(shape, String))
+    assert card["previous_label"] in labels
+    assert export._formatted(card["value"], card["unit"]) in labels
+    assert export._formatted(card["previous"], card["unit"]) in labels
+    assert export._formatted(card["change"], {**card["unit"], "kind": "delta"}) in labels
+    assert export._formatted(card["rate"], {"kind": "rate_change"}) in labels
+    assert not any(isinstance(shape, (Circle, Polygon, Line)) for shape in shapes)

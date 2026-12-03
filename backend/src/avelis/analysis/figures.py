@@ -173,7 +173,9 @@ def report_figures(view: dict, datasets: list[str] | None = None) -> list[dict]:
             # 旧报告曾保存只含首个指标的图种；沿用新分图并保留标题，避免升级后整张插图消失。
             requested_kind = "multiples"
             options = dataset_charts(dataset, {**preference, "kind": requested_kind})
-        if not options or (explicit and (requested_kind == "kpi" or options[0]["kind"] != requested_kind)):
+        if not options or (explicit and options[0]["kind"] != requested_kind):
+            continue
+        if requested_kind == "kpi" and not any(kpi.get("trend") for kpi in options[0]["kpis"]):
             continue
         result[ref] = {"ref": ref, "title": request.get("title"), "chart": options[0]}
         if len(result) == 4:

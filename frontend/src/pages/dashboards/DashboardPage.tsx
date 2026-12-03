@@ -8,8 +8,9 @@ import { useLocation, useNavigate, useParams } from "react-router";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
-import type { ChartSpec } from "../../components/charts/chartOption";
+import { ChartPanel, KIND_LABEL, KpiCards } from "../../components/charts/ChartPanel";
+import type { ChartKind, ChartSpec } from "../../components/charts/chartOption";
+import { Select } from "../../components/controls";
 import { ConfirmDialog, Crumbs, Dot, Empty, Hint, Icon, Pill, Seg, Skeleton, Tile } from "../../components/ui";
 import { formatRelative, formatTime } from "../../format";
 import { t } from "../../i18n";
@@ -257,7 +258,7 @@ function CardBody({ card, data }: { card: DashboardCard; data: CardData }) {
     columns: data.columns, rows: data.rows, row_count: data.row_count, truncated: data.truncated, units: data.units,
     polarity: data.polarity, column_roles: data.column_roles, charts: data.charts,
   } as unknown as AskResult;
-  const charts = (data.charts ?? []) as unknown as ChartSpec[];
+  const charts = preferFirst((data.charts ?? []) as unknown as ChartSpec[], preferredKind(card));
   const dimensions = ((card.intent ?? {}) as { group_by?: string[] }).group_by ?? [];
   if (!data.rows?.length) return <p className="av-caption av-dash-card__empty">{t("这段时间没有数据")}</p>;
   const table = <ResultTable result={result} dimensions={dimensions} />;
@@ -268,6 +269,28 @@ function CardBody({ card, data }: { card: DashboardCard; data: CardData }) {
     return kpi ? <KpiCards kpis={kpi.kpis} /> : table;
   }
   return charts.length ? <ChartPanel charts={charts} title={card.title}>{table}</ChartPanel> : table;
+}
+
+/** 卡片保存的图表偏好里的图种；没有或不是字符串时为 null。 */
+function preferredKind(card: DashboardCard): ChartKind | null {
+  const kind = (card.preference as { kind?: unknown } | null | undefined)?.kind;
+  return typeof kind === "string" ? kind as ChartKind : null;
+}
+
+/** 把偏好的图种排到候选最前；候选里没有这个图种时原样返回（与后端忽略不适用的偏好一致）。 */
+function preferFirst(charts: ChartSpec[], kind: ChartKind | null): ChartSpec[] {
+  const at = kind ? charts.findIndex((c) => c.kind === kind) : -1;
+  return at <= 0 ? charts : [charts[at], ...charts.slice(0, at), ...charts.slice(at + 1)];
+}
+
+/**
+ * 在看板上改图种：只保留原偏好里的度量与标题，标注、排序、前 N 等修饰按新图种不一定适用，一并去掉；
+ * 选“按数据自动选择”时清空偏好。
+ */
+function withKind(preference: DashboardCard["preference"], kind: string): DashboardCard["preference"] {
+  if (!kind) return null;
+  const prev = (preference ?? {}) as { measures?: unknown; title?: unknown };
+  return { kind, ...(prev.measures != null ? { measures: prev.measures } : {}), ...(prev.title != null ? { title: prev.title } : {}) };
 }
 
 // --- 编辑 -------------------------------------------------------------------------------------------
@@ -301,7 +324,7 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
         if (c.access === "forbidden") return { id: c.id, ...layout };
         return {
           id: c.id, kind: c.kind, title: c.title, note: c.note || null, ...layout,
-          ...(c.kind === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed" }),
+          ...(c.kind === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed", preference: c.preference ?? null }),
         };
       }),
     },
@@ -363,15 +386,15 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
           </Canvas> : <Empty icon="chart" text={t("没有卡片：可以添加文字卡片，或从问数回答、分析数据集固定进来")} />}
           <p className="av-caption av-dash__hint"><Hint text={t("最多 30 张卡片")} />{t("{{count}} / 30 张卡片", { count: draft.cards.length })}</p>
         </div>
-        <CardSettings card={current} onChange={(patch) => current && update(current.id, patch)}
+        <CardSettings d={d} card={current} onChange={(patch) => current && update(current.id, patch)}
           onRemove={() => current && remove(current.id)} />
       </div>
     </>
   );
 }
 
-function CardSettings({ card, onChange, onRemove }: {
-  card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void;
+function CardSettings({ d, card, onChange, onRemove }: {
+  d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void;
 }) {
   if (!card) return (
     <aside className="av-dash-panel" aria-label={t("卡片设置")}>
@@ -397,6 +420,7 @@ function CardSettings({ card, onChange, onRemove }: {
             placeholder={t("写给读者的说明，例如这张看板怎么看")} onChange={(e) => onChange({ text: e.target.value })} /></label> : <>
           <div className="av-field"><span className="av-label">{t("呈现为")}</span>
             <Seg<DataKind> label={t("呈现为")} value={card.kind as DataKind} options={KIND_OPTIONS} onChange={(kind) => onChange({ kind })} /></div>
+          {card.kind === "chart" ? <ChartKindField d={d} card={card} onChange={onChange} /> : null}
           <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
             <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={card.window?.mode ?? "fixed"}
               options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]}
@@ -413,5 +437,23 @@ function CardSettings({ card, onChange, onRemove }: {
       <button type="button" className="av-btn av-btn--ghost av-btn--sm av-dash-panel__remove" onClick={onRemove}>
         <Icon name="trash" small />{t("移除卡片")}</button>
     </aside>
+  );
+}
+
+/** 图表卡片的图种：候选来自这张卡片最近一次取数（与画布上同一份缓存），保存后作为卡片的图表偏好。 */
+function ChartKindField({ d, card, onChange }: {
+  d: Dashboard; card: DashboardCard; onChange: (patch: Partial<DashboardCard>) => void;
+}) {
+  const data = useCardData(d.id, card.id, d.current_version, true);
+  const kinds: ChartKind[] = ((data.data?.charts ?? []) as unknown as ChartSpec[]).map((c) => c.kind).filter((k) => k !== "kpi");
+  const current = preferredKind(card) ?? "";
+  if (!kinds.length && !current) return null;
+  return (
+    <div className="av-field"><span className="av-label">{t("图种")} <Hint text={t("候选按这张卡片的数据给出；所选图种不适用于之后的数据时按数据自动选择")} /></span>
+      <Select label={t("图种")} value={current} onChange={(kind) => onChange({ preference: withKind(card.preference, kind) })}>
+        <option value="">{t("按数据自动选择")}</option>
+        {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+        {current && !kinds.includes(current as ChartKind) ? <option value={current}>{KIND_LABEL[current as ChartKind] ?? current}</option> : null}
+      </Select></div>
   );
 }

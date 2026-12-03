@@ -1,6 +1,6 @@
 // 问数：对话模式 —— 会话线程 | 依据栏（口径、来源、SQL、步骤）。追问以候选按钮回答，同一会话保留上下文。
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api, ApiError, unwrap } from "../../api/client";
@@ -11,6 +11,7 @@ import { Banner, useMessage } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatClock, formatShortTime, formatTime } from "../../format";
 import { cellText, changeTone, columnLabel, columnRole, dateRange, PERIOD_LABEL, planQueries, sqlSections, type AskIntent, type AskResult, type DerivedMetric, type PlanQuery } from "./presentation";
+import { barRatio, barScales, columnTotals } from "./tableFormat";
 import { t } from "../../i18n";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
@@ -450,6 +451,16 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
   const columns = result.columns ?? [];
   const [sort, setSort] = useState<{ index: number; desc: boolean } | null>(null);
   const rows = sortedRows(result.rows ?? [], sort);
+  // 条件格式：非负的量画单元格内条形（按本列最大值），可加列给合计行；与排序无关，按全部返回行计算
+  const format = useMemo(() => {
+    const input = {
+      columns, rows: result.rows ?? [], dimensions: dimensions.length, truncated: result.truncated,
+      roles: Object.fromEntries(columns.map((c) => [c, columnRole(result, c)])),
+      additive: Object.fromEntries(columns.map((c) => [c, result.units?.[c]?.additive === true])),
+      timeAggregations: result.time_aggregations,
+    };
+    return { bars: barScales(input), totals: columnTotals(input) };
+  }, [result, columns, dimensions.length]);
   return (
     <div className={`av-panel av-answer-result${rows.length > 20 ? " av-answer-result--scroll" : ""}`}
       role="region" aria-label={t("问数结果")} tabIndex={0}>
@@ -470,11 +481,23 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
           const dimension = columnIndex < dimensions.length;
           const value = row[columnIndex];
           const role = columnRole(result, column);
-          const tone = !dimension && (role === "change" || role === "rate") ? changeTone(value, result.polarity?.[column]) : "";
-          return <td key={columnIndex} className={`${dimension ? "av-answer-table__dimension" : "av-answer-table__number"}${tone ? ` av-answer-change--${tone}` : ""}`}>
+          const changing = !dimension && (role === "change" || role === "rate");
+          const tone = changing ? changeTone(value, result.polarity?.[column]) : "";
+          const ratio = barRatio(value, format.bars[columnIndex]);
+          // 变化列在数字前加方向箭头（方向是事实，总是显示）；颜色只按期望方向，未知时不着色
+          const sign = changing ? (Number(value) > 0 ? "▲" : Number(value) < 0 ? "▼" : "") : "";
+          return <td key={columnIndex} className={`${dimension ? "av-answer-table__dimension" : "av-answer-table__number"}${tone ? ` av-answer-change--${tone}` : ""}${ratio != null ? " has-bar" : ""}`}>
+            {ratio != null ? <span className="av-answer-table__bar" style={{ "--bar": ratio } as CSSProperties} aria-hidden="true" /> : null}
+            {sign ? <span className="av-answer-table__sign" aria-hidden="true">{sign}</span> : null}
             {cellText(result, column, value, dimension, style)}
           </td>;
         })}</tr>)}</tbody>
+        {format.totals ? <tfoot><tr>{columns.map((column, index) => {
+          const total = format.totals!.values[index];
+          const label = index === format.totals!.label;
+          return <td key={index} className={label || index < dimensions.length ? "av-answer-table__dimension" : "av-answer-table__number"}>
+            {label ? t("合计") : total != null ? cellText(result, column, total, false, style) : ""}</td>;
+        })}</tr></tfoot> : null}
       </table>
     </div>
   );

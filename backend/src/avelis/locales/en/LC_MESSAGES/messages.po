@@ -2376,6 +2376,24 @@ msgstr "{measure} moves from {previous} in {previous_label} to {current} in {cur
 msgid "{kind} 不支持 marks；请省略 marks。"
 msgstr "{kind} does not support marks; omit marks."
 
+msgid "{kind} 不支持 sort；请省略 sort。"
+msgstr "{kind} does not support sorting. Omit sort."
+
+msgid "{kind} 不支持 top_n；请省略 top_n。"
+msgstr "{kind} does not support top_n. Omit top_n."
+
+msgid "{kind} 只支持 value_desc 排序；请省略 sort 或使用 value_desc。"
+msgstr "{kind} only supports descending value order. Omit sort or use value_desc."
+
+msgid "{kind} 不支持 highlight；请省略 highlight。"
+msgstr "{kind} does not support highlighting. Omit highlight."
+
+msgid "相对上一项"
+msgstr "Relative to previous item"
+
+msgid "当前值"
+msgstr "Current value"
+
 msgid "pareto 只支持 value_desc 排序；请省略 sort 或使用 value_desc。"
 msgstr "pareto only supports value_desc ordering; omit sort or use value_desc."
 

@@ -4870,6 +4870,74 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** ChartCalendar */
+        ChartCalendar: {
+            /** Range */
+            range: [
+                string,
+                string
+            ];
+            /** Cells */
+            cells: [
+                string,
+                number | null
+            ][];
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartFlow */
+        ChartFlow: {
+            /** Nodes */
+            nodes: components["schemas"]["ChartFlowNode"][];
+            /** Links */
+            links: components["schemas"]["ChartFlowLink"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartFlowLink */
+        ChartFlowLink: {
+            /** Source */
+            source: string;
+            /** Target */
+            target: string;
+            /** Value */
+            value: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartFlowNode */
+        ChartFlowNode: {
+            /** Name */
+            name: string;
+            /**
+             * Depth
+             * @enum {integer}
+             */
+            depth: 0 | 1;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartGauge */
+        ChartGauge: {
+            /** Value */
+            value: number;
+            /** Min */
+            min: number;
+            /** Max */
+            max: number;
+            /** Label */
+            label: string;
+            /** Unit */
+            unit: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
         /** ChartHeatmap */
         ChartHeatmap: {
             y: components["schemas"]["ChartHeatmapY"];
@@ -4919,6 +4987,7 @@ export interface components {
             rate: number | null;
             /** Previous Label */
             previous_label: string | null;
+            trend?: components["schemas"]["ChartTrend"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -4971,6 +5040,11 @@ export interface components {
         ChartOthers: {
             /** Count */
             count: number;
+            /**
+             * Category Count
+             * @description 二维堆叠图中归入“其他”类目的原始类目数，已包含在 count 中，其余为拆分成员数。
+             */
+            category_count?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -4984,6 +5058,37 @@ export interface components {
             y: number | null;
             /** Size */
             size: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartRadar */
+        ChartRadar: {
+            /** Indicators */
+            indicators: components["schemas"]["ChartRadarIndicator"][];
+            /** Series */
+            series: components["schemas"]["ChartRadarSeries"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartRadarIndicator */
+        ChartRadarIndicator: {
+            /** Name */
+            name: string;
+            /** Max */
+            max: number;
+            /** Unit */
+            unit: {
+                [key: string]: unknown;
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartRadarSeries */
+        ChartRadarSeries: {
+            /** Name */
+            name: string;
+            /** Values */
+            values: number[];
         } & {
             [key: string]: unknown;
         };
@@ -5024,7 +5129,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "kpi" | "line" | "bar" | "grouped_bar" | "stacked_bar" | "diverging_bar" | "donut" | "multiples" | "area" | "combo" | "pareto" | "waterfall" | "heatmap" | "scatter";
+            kind: "kpi" | "line" | "bar" | "grouped_bar" | "stacked_bar" | "diverging_bar" | "donut" | "multiples" | "area" | "combo" | "pareto" | "waterfall" | "heatmap" | "scatter" | "percent_stacked_bar" | "stacked_area" | "funnel" | "treemap" | "sankey" | "dumbbell" | "radar" | "gauge" | "calendar";
             /** Title */
             title?: string | null;
             /**
@@ -5065,6 +5170,54 @@ export interface components {
             heatmap?: components["schemas"]["ChartHeatmap"] | null;
             /** Points */
             points?: components["schemas"]["ChartPoint"][] | null;
+            /** Total */
+            total?: number | null;
+            /** Totals */
+            totals?: (number | null)[] | null;
+            /**
+             * Shares
+             * @description 与 series 和 categories 对齐的占比。环形图以整图合计为分母，堆叠图以所属类目合计为分母。
+             */
+            shares?: (number | null)[][] | null;
+            /** Conversion */
+            conversion?: (number | null)[] | null;
+            /** Of First */
+            of_first?: (number | null)[] | null;
+            /** Tree */
+            tree?: components["schemas"]["ChartTreeNode"][] | null;
+            flow?: components["schemas"]["ChartFlow"] | null;
+            radar?: components["schemas"]["ChartRadar"] | null;
+            gauge?: components["schemas"]["ChartGauge"] | null;
+            calendar?: components["schemas"]["ChartCalendar"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartTreeLeaf */
+        ChartTreeLeaf: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartTreeNode */
+        ChartTreeNode: {
+            /** Name */
+            name: string;
+            /** Value */
+            value: number;
+            /** Children */
+            children?: components["schemas"]["ChartTreeLeaf"][] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChartTrend */
+        ChartTrend: {
+            /** Categories */
+            categories: unknown[];
+            /** Values */
+            values: (number | null)[];
         } & {
             [key: string]: unknown;
         };
