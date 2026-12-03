@@ -23,17 +23,23 @@ from avelis.models import Dashboard, Job, MetricVersion, User
 KIND = "dashboard_refresh"
 
 
-def _pending(session: Session, dashboard_id: str) -> str | None:
+def _pending(session: Session, dashboard: Dashboard) -> str | None:
     return session.scalar(
         select(Job.id)
         .where(
             Job.kind == KIND,
             Job.status.in_(("queued", "running")),
-            Job.payload["dashboard_id"].as_string() == dashboard_id,
+            Job.payload["dashboard_id"].as_string() == dashboard.id,
+            Job.payload["version"].as_integer() == dashboard.current_version,
         )
         .order_by(Job.created_at, Job.id)
         .limit(1)
     )
+
+
+def _enqueue(session: Session, dashboard: Dashboard, trigger: str, created_by: str) -> str:
+    payload = {"dashboard_id": dashboard.id, "version": dashboard.current_version, "trigger": trigger}
+    return jobs._enqueue(session, KIND, payload, created_by)
 
 
 def schedule_due() -> list[str]:
@@ -49,12 +55,8 @@ def schedule_due() -> list[str]:
         )
         for dashboard in rows:
             dashboard.next_refresh_at = analysis.next_run(dashboard.refresh_cron, now)
-            if not _pending(session, dashboard.id):
-                queued.append(
-                    jobs._enqueue(
-                        session, KIND, {"dashboard_id": dashboard.id, "trigger": "schedule"}, dashboard.owner_id
-                    )
-                )
+            if not _pending(session, dashboard):
+                queued.append(_enqueue(session, dashboard, "schedule", dashboard.owner_id))
     for job_id in queued:
         jobs._wake(job_id)
     return queued
@@ -62,10 +64,8 @@ def schedule_due() -> list[str]:
 
 def request_refresh(session: Session, user: User, dashboard_id: str) -> str:
     """编辑者可手动刷新，调用方提交后唤醒 worker。"""
-    service._locked(session, user, dashboard_id, "editor")
-    return _pending(session, dashboard_id) or jobs._enqueue(
-        session, KIND, {"dashboard_id": dashboard_id, "trigger": "manual"}, user.id
-    )
+    dashboard = service._locked(session, user, dashboard_id, "editor")
+    return _pending(session, dashboard) or _enqueue(session, dashboard, "manual", user.id)
 
 
 def _invalidate_versions(session: Session, version: MetricVersion, invalidated: set[str]) -> None:
@@ -89,26 +89,8 @@ def _lock_active(session: Session, dashboard_id: str) -> Dashboard | None:
     return dashboard if dashboard is not None and dashboard.status == "active" else None
 
 
-def run_refresh(session: Session, dashboard_id: str, *, trigger: str, job_id: str | None) -> dict[str, Any]:
-    """以创建人身份刷新数据卡片，记录结果、事件与失败通知。
-
-    逐卡查询期间不持有看板行锁，避免编辑、固定或恢复被整次刷新阻塞；只在写回结果时短暂加锁。
-    """
-    skipped = {"status": "skipped", "cards_total": 0, "cards_failed": 0}
-    dashboard = session.get(Dashboard, dashboard_id, populate_existing=True)
-    if dashboard is None or dashboard.status != "active":
-        return skipped
-    owner = session.get(User, dashboard.owner_id, populate_existing=True)
-    if owner is None or not owner.is_active:
-        dashboard = _lock_active(session, dashboard_id)
-        if dashboard is None:
-            return skipped
-        dashboard.next_refresh_at = None
-        dashboard.paused_reason = gettext("发起人账号不存在或已停用")
-        session.flush()
-        return {"status": "paused", "cards_total": 0, "cards_failed": 0}
-
-    cards = [card for card in service._current(session, dashboard).cards if card["kind"] != "text"]
+def _refresh_cards(session: Session, owner: User, dashboard_id: str, version: int) -> dict[str, dict]:
+    cards = [card for card in service._version(session, dashboard_id, version).cards if card["kind"] != "text"]
     versions = service._visible_versions(session, owner, cards)
     states: dict[str, dict] = {}
     invalidated: set[str] = set()
@@ -130,13 +112,45 @@ def run_refresh(session: Session, dashboard_id: str, *, trigger: str, job_id: st
             "row_count": result.get("row_count", 0),
             "refreshed_at": service._iso(utcnow()),
         }
-    total = len(cards)
-    failed = sum(state["status"] != "ok" for state in states.values())
-    status = "succeeded" if not failed else "failed" if failed == total else "partial"
+    return states
+
+
+def run_refresh(session: Session, dashboard_id: str, *, trigger: str, job_id: str | None) -> dict[str, Any]:
+    """以创建人身份刷新数据卡片，记录结果、事件与失败通知。
+
+    逐卡查询期间不持有看板行锁，避免编辑、固定或恢复被整次刷新阻塞；只在写回结果时短暂加锁。
+    """
+    skipped = {"status": "skipped", "cards_total": 0, "cards_failed": 0}
+    dashboard = session.get(Dashboard, dashboard_id, populate_existing=True)
+    if dashboard is None or dashboard.status != "active":
+        return skipped
+    version = dashboard.current_version
+    owner = session.scalar(
+        select(User)
+        .where(User.id == dashboard.owner_id, User.is_active.is_(True))
+        .execution_options(populate_existing=True)
+    )
+    states = _refresh_cards(session, owner, dashboard_id, version) if owner is not None else {}
+
     dashboard = _lock_active(session, dashboard_id)
     if dashboard is None:
         # 刷新期间看板被删除或归档，不再写回结果
         return skipped
+    if owner is None:
+        dashboard.next_refresh_at = None
+        dashboard.paused_reason = gettext("发起人账号不存在或已停用")
+        session.flush()
+        return {"status": "paused", "cards_total": 0, "cards_failed": 0}
+    total = len(states)
+    failed = sum(state["status"] != "ok" for state in states.values())
+    if dashboard.current_version != version:
+        # 取数期间看板已保存新版本：本次结果不代表新版本，不写回；为新版本补排一次刷新。
+        result = {"status": "skipped", "reason": "version_changed", "cards_total": total, "cards_failed": failed}
+        if not _pending(session, dashboard):
+            result["next_job_id"] = _enqueue(session, dashboard, trigger, dashboard.owner_id)
+        return result
+
+    status = "succeeded" if not failed else "failed" if failed == total else "partial"
     dashboard.refresh_state, dashboard.refresh_status = states, status
     dashboard.last_refreshed_at = utcnow()
     dashboard.paused_reason = None

@@ -373,6 +373,7 @@ def _run_dashboard_job(job_id: str, attempt: int, payload: dict[str, Any]) -> No
             status = result["status"]
             job.status = {"failed": "failed", "paused": "skipped", "skipped": "skipped"}.get(status, "succeeded")
             job.error = "DASHBOARD_REFRESH_FAILED" if status == "failed" else None
+            next_job_id = result.pop("next_job_id", None)
             job.result, job.finished_at = result, utcnow()
             job.lease_until = None
             outcome = job.status
@@ -385,6 +386,9 @@ def _run_dashboard_job(job_id: str, attempt: int, payload: dict[str, Any]) -> No
                 .where(*claim)
                 .values(status=outcome, error=type(exc).__name__, finished_at=utcnow(), lease_until=None)
             )
+    else:
+        if next_job_id is not None:
+            _wake(next_job_id)
     METRICS.observe_job("dashboard_refresh", outcome, time.perf_counter() - started)
 
 

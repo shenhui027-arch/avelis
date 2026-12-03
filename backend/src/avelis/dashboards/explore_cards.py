@@ -64,7 +64,10 @@ def explore_card_data(
     sql = query["standard_sql"]
     settings = get_settings()
     ttl = settings.answer_cache_seconds
-    key = f"dashboard-explore:{dashboard.id}:{dashboard.current_version}:{card_id}:{user.id}"
+    # 整次请求使用同一代次，刷新前开始的查询即使迟到写回，也只会写入旧键。
+    refreshed_at = dashboard.last_refreshed_at
+    generation = refreshed_at.strftime("%Y%m%d%H%M%S%f") if refreshed_at is not None else "0"
+    key = f"dashboard-explore:{dashboard.id}:{dashboard.current_version}:{generation}:{card_id}:{user.id}"
     cached = ask._cache_get(key) if ttl > 0 and not force else None
     if cached:
         try:
