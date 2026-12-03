@@ -1,18 +1,20 @@
 """租约、并发认领与同步采集。只使用 meta_db 的 PostgreSQL 连接。"""
 
+import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from datetime import timedelta
 from threading import Barrier, Event
 from unittest.mock import Mock
 
 import pytest
 from fastapi import HTTPException
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 
-from avelis import jobs
+from avelis import db, jobs
 from avelis.analysis import service as analysis
 from avelis.api import datasources
-from avelis.db import new_id, session_scope, utcnow
+from avelis.db import get_engine, new_id, session_scope, utcnow
 from avelis.models import CollectionRun, Datasource, Job, User, hold_job
 
 pytestmark = pytest.mark.db
@@ -197,6 +199,126 @@ def test_attempt_lock_held_by_long_business_transaction_allows_renewal_and_hando
             assert (job.status, job.worker_id, job.lease_until) == ("queued", None, None)
     finally:
         keeper.stopped.set()
+
+
+@contextmanager
+def _lock_held_elsewhere(datasource_id):
+    """另一个会话持有数据源采集锁，相当于旧尝试所在的进程仍连着数据库。"""
+    with get_engine().connect() as holder:
+        holder = holder.execution_options(isolation_level="AUTOCOMMIT")
+        holder.execute(text("SELECT pg_advisory_lock(hashtextextended(:key, 0))"), {"key": f"collect:{datasource_id}"})
+        try:
+            yield
+        finally:
+            holder.execute(text("SELECT pg_advisory_unlock_all()"))
+
+
+def _never_collect(*args, **kwargs):
+    pytest.fail("没拿到数据源锁时不能采集")
+
+
+def test_takeover_waits_for_previous_attempt_to_release_collect_lock(queue, monkeypatch):
+    """#215：旧尝试仍持有数据源锁时，接管尝试等它退出再采集；旧尝试已失去执行权，结果只有一份。"""
+    monkeypatch.setattr(db, "LOCK_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(jobs, "_takeover_lock_wait", lambda: 10.0)
+    job_id = queue("collect", {"datasource_id": new_id()})
+    entered, release, calls = Event(), Event(), []
+
+    def collect(datasource_id, *, attempt, **kwargs):
+        calls.append(attempt)
+        if attempt == 1:
+            entered.set()
+            assert release.wait(10)
+        return f"run-{attempt}"
+
+    monkeypatch.setattr(jobs, "run_collection", collect)
+    first = jobs._claim(job_id)
+    with ThreadPoolExecutor(2) as pool:
+        old = pool.submit(jobs._execute, *first)
+        assert entered.wait(5)
+        # 旧尝试所在进程停机交还了租约（或失联到期）：回收器重排，另一次尝试接管
+        with session_scope() as session:
+            session.get(Job, job_id).lease_until = utcnow() - timedelta(seconds=1)
+        assert job_id in jobs.abandoned_jobs()
+        second = jobs._claim(job_id)
+        assert second[4] == 2
+        new = pool.submit(jobs._execute, *second)
+        time.sleep(0.5)
+        with session_scope() as session:
+            job = session.get(Job, job_id)
+            assert (job.status, job.attempts) == ("running", 2)  # 在等锁，没有被判失败
+        release.set()
+        old.result(timeout=10)
+        new.result(timeout=15)
+    assert calls == [1, 2]
+    with session_scope() as session:
+        job = session.get(Job, job_id)
+        assert (job.status, job.attempts, job.error, job.result) == ("succeeded", 2, None, {"run_id": "run-2"})
+
+
+def test_takeover_requeues_then_fails_when_collect_lock_stays_busy(queue, monkeypatch):
+    """等满一个租约周期仍拿不到锁：重新排队一次，第三次尝试仍拿不到才判失败，不无限重排。"""
+    monkeypatch.setattr(db, "LOCK_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(jobs, "_takeover_lock_wait", lambda: 0.5)
+    monkeypatch.setattr(jobs, "run_collection", _never_collect)
+    wakes = []
+    monkeypatch.setattr(jobs, "_wake", wakes.append)
+    source = new_id()
+    job_id = queue("collect", {"datasource_id": source}, attempts=1)  # 已被回收重排过一次
+    with _lock_held_elsewhere(source):
+        started = time.monotonic()
+        jobs._execute(*jobs._claim(job_id))
+        assert time.monotonic() - started >= 0.5
+        with session_scope() as session:
+            job = session.get(Job, job_id)
+            assert (job.status, job.attempts, job.worker_id, job.lease_until) == ("queued", 2, None, None)
+            assert job.error is None and job.started_at is None
+        assert wakes == [job_id]
+        jobs._execute(*jobs._claim(job_id))
+    assert wakes == [job_id]
+    with session_scope() as session:
+        job = session.get(Job, job_id)
+        assert (job.status, job.attempts, job.lease_until) == ("failed", 3, None)
+        assert job.result["error_kind"] == "lock_busy" and job.error.startswith("LockBusy")
+
+
+def test_first_attempt_fails_fast_when_another_collection_holds_lock(queue, monkeypatch):
+    """首次尝试遇到锁忙表示另一个采集作业正在跑：照旧立即失败，不等待。"""
+    monkeypatch.setattr(jobs, "_takeover_lock_wait", lambda: 30.0)
+    monkeypatch.setattr(jobs, "run_collection", _never_collect)
+    source = new_id()
+    job_id = queue("collect", {"datasource_id": source})
+    with _lock_held_elsewhere(source):
+        started = time.monotonic()
+        jobs._execute(*jobs._claim(job_id))
+        assert time.monotonic() - started < 5
+    with session_scope() as session:
+        job = session.get(Job, job_id)
+        assert (job.status, job.attempts) == ("failed", 1) and job.result["error_kind"] == "lock_busy"
+
+
+def test_takeover_proceeds_when_previous_connection_is_gone(queue, monkeypatch):
+    """旧尝试的进程已退出、连接已断：锁随连接释放，接管尝试不用等满等待时长。"""
+    monkeypatch.setattr(db, "LOCK_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(jobs, "_takeover_lock_wait", lambda: 30.0)
+    calls = []
+    monkeypatch.setattr(jobs, "run_collection", lambda source, *, attempt, **kwargs: calls.append(attempt) or "run")
+    source = new_id()
+    job_id = queue("collect", {"datasource_id": source}, attempts=1)
+    holder = get_engine().connect().execution_options(isolation_level="AUTOCOMMIT")
+    holder.execute(text("SELECT pg_advisory_lock(hashtextextended(:key, 0))"), {"key": f"collect:{source}"})
+    pid = holder.scalar(text("SELECT pg_backend_pid()"))
+    with get_engine().connect() as admin:
+        assert admin.scalar(text("SELECT pg_terminate_backend(:pid)"), {"pid": pid})
+    holder.invalidate()
+    holder.close()
+    started = time.monotonic()
+    jobs._execute(*jobs._claim(job_id))
+    assert time.monotonic() - started < 10
+    assert calls == [2]
+    with session_scope() as session:
+        job = session.get(Job, job_id)
+        assert (job.status, job.attempts, job.result) == ("succeeded", 2, {"run_id": "run"})
 
 
 def test_collect_wait_persists_job_view_and_conflicting_attempt(factory, monkeypatch):

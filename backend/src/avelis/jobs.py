@@ -2,6 +2,8 @@
 
 Redis 丢失时 worker 会定期扫描 job 表中排队过久的任务，任务不会丢；同一数据源的采集用 PostgreSQL 锁互斥。
 每次认领写入进程标识与租约。扫描器回收过期尝试，采集与看板刷新最多执行三次。
+接管的采集尝试（attempt > 1）若上一次尝试仍持有数据源锁（进程正在退出或失联但连接还在），先等一个租约周期，
+仍拿不到就重新排队，尝试次数用尽才判失败；首次尝试遇到锁忙表示另一个采集作业在跑，立即失败。
 定时采集：worker 按每个数据源的 collect_interval_minutes 轮询入队。
 定时分析（M8）：到期的分析任务入队 analysis；单次分析为 analysis_run（与运行在同一事务中创建）。
 wait=true 与“立即运行”同样创建 Job，在请求进程内领取并执行，中断时恢复器一样能回收。
@@ -69,6 +71,7 @@ def enqueue(kind: str, payload: dict[str, Any], actor_id: str | None) -> str:
 ANALYSIS_KINDS = ("analysis", "analysis_run")
 LONG_KINDS = ("collect", *ANALYSIS_KINDS, "import")
 TERMINAL = ("succeeded", "failed", "skipped")
+RETRY_ATTEMPTS = 3  # 采集与看板刷新最多执行的次数，回收和接管重排共用
 Claim = tuple[str, str, dict[str, Any], str | None, int]
 
 
@@ -272,6 +275,9 @@ def _execute(job_id: str, kind: str, payload: dict, actor: str | None, attempt: 
             else:
                 raise ValueError(f"未知任务类型 {kind}")
         except Exception as exc:  # noqa: BLE001 - 任务失败如实记录
+            if kind == "collect" and isinstance(exc, cache.LockBusy) and 1 < attempt < RETRY_ATTEMPTS:
+                _requeue_takeover(job_id, attempt)
+                return
             log.exception("任务 %s 失败", job_id)
             error = f"{type(exc).__name__}: {exc}"
             if kind == "collect" and isinstance(exc, (cache.LockBusy, CollectionFailed)):
@@ -388,6 +394,24 @@ def _run_dashboard_job(job_id: str, attempt: int, payload: dict[str, Any]) -> No
     METRICS.observe_job("dashboard_refresh", outcome, time.perf_counter() - started)
 
 
+def _requeue_takeover(job_id: str, attempt: int) -> None:
+    """接管尝试等满一个租约周期仍拿不到数据源锁：放回队列，由下一次尝试再等。仍持有本次尝试才生效。"""
+    with session_scope() as session:
+        requeued = session.execute(
+            update(Job)
+            .where(*_owner(job_id, attempt))
+            .values(status="queued", worker_id=None, started_at=None, lease_until=None, error=None, finished_at=None)
+        ).rowcount
+    if requeued:
+        log.warning("任务 %s 第 %s 次尝试仍等不到数据源采集锁，已重新排队", job_id, attempt)
+        _wake(job_id)
+
+
+def _takeover_lock_wait() -> float:
+    """接管尝试等上一次尝试释放数据源锁的时长：一个租约周期，覆盖正常停机的宽限期。"""
+    return get_settings().worker_lease_seconds
+
+
 def collect_now(
     datasource_id: str,
     *,
@@ -396,7 +420,9 @@ def collect_now(
     job_id: str | None = None,
     attempt: int | None = None,
 ) -> str:
-    with advisory_lock(f"collect:{datasource_id}"):
+    # 接管时上一次尝试可能还在退出、仍持有锁：等它释放，不立即判失败。它在新尝试认领后已无法提交。
+    wait = _takeover_lock_wait() if attempt and attempt > 1 else 0
+    with advisory_lock(f"collect:{datasource_id}", wait_seconds=wait):
         return run_collection(
             datasource_id,
             trigger=trigger,
@@ -466,7 +492,7 @@ def abandoned_jobs(older_than_seconds: int | None = None) -> list[str]:
                 else f"旧作业运行超过 {older_than_seconds} 秒，执行它的进程已退出"
             )
             job.lease_until = None
-            if job.kind in ("collect", "dashboard_refresh") and job.attempts < 3:
+            if job.kind in ("collect", "dashboard_refresh") and job.attempts < RETRY_ATTEMPTS:
                 if job.kind == "collect":
                     _finish_abandoned_collection(session, job, f"{reason}，作业已重新排队", retry=True)
                     job.result = {key: value for key, value in (job.result or {}).items() if key != "run_id"}
