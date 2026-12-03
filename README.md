@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8C%81%E7%9A%84%E6%95%B0%E6%8D%AE%E5%BA%93)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
-[![version](https://img.shields.io/badge/version-v1.6.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0)
+[![version](https://img.shields.io/badge/version-v1.7.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0)
 
 [功能亮点](#功能亮点) · [最近更新](#最近更新) · [截图](#截图) · [支持的数据库](#支持的数据库) · [快速开始](#快速开始) · [文档](#文档) · [路线图](#路线图) · [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md) · [更新日志](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 | 版本 | 新增 |
 |---|---|
+| **v1.7.0** | 图表、表格与看板升级：新增百分比堆叠、堆叠面积、漏斗、矩形树图、桑基图、哑铃图、雷达图、仪表盘、日历热力图与带走势的关键数字，图表随卡片尺寸自适应，结果表格加条件格式与合计行；看板画布四边缩放、栏位参考线与版面组件；AI 按目标生成看板并直接保存、按计划刷新；探索查询可固定为卡片，每位读者以本人权限重放；刷新设最小间隔，打开着的看板自动更新 |
 | **v1.6.0** | 共享看板：问数回答或分析中受治理的数据集可固定为看板卡片（图表、关键数字、表格、文字），在 12 栏画布上拖动、调整大小自由排版，版本历史与恢复、复制；分享给用户或业务域，每位读者按自己的权限取数，看不到口径的卡片只显示占位；按计划或手动刷新，刷新完成事件可投递到通知订阅；MCP 新增看板工具 |
 | **v1.5.0** | 经验重复与冲突裁决：经验库找出重复或说法不同的经验，由人合并、各自保留并写明适用条件、保留一条或不处理，业务域经验的裁决经另一位维护人批准后生效；经验新增适用条件，分析召回时一并提供给模型；定时报告投递：定时任务可选择管理员开放的通知订阅，运行完成、失败或暂停时投递只含状态与链接的报告就绪事件，站内通知不再包含报告摘要 |
 | **v1.4.0** | MCP 双模式：外部 AI 工具可检索资产、标准查询与业务经验，并在治理校验下执行只读探索查询（上下文模式），或把整次分析交给 Avelis、查询进度、回答确认并取回报告（委派模式）；管理员可分别开关两种模式；修复探索查询在 PostgreSQL 以外的数据源上带 `IS NOT NULL` 被拒 |
