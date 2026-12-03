@@ -85,6 +85,19 @@ def test_section_note_never_adds_height():
     assert heading["text"] == "## A\n\n" + "说明" * 200
 
 
+@pytest.mark.parametrize(("rows", "height"), [(None, 7), (0, 4), (1, 4), (3, 7), (8, 11), (50, 12)])
+def test_tables_take_the_height_their_rows_need(rows, height):
+    assert _size({"kind": "table"}, "full", rows) == (12, height)
+    assert _size({"kind": "chart"}, "medium", rows) == (6, 7)
+
+
+def test_row_count_only_drives_layout_and_is_not_stored():
+    table = {"kind": "table", "size": "full", "row_count": 1}
+    _, card = layout_sections([{"title": "A", "cards": [table]}])
+    assert (card["width"], card["height"]) == (12, 4)
+    assert "row_count" not in card and "size" not in card
+
+
 def test_limit_preserves_earliest_data_and_never_leaves_a_heading_without_data():
     data = [{"kind": "kpi", "dataset": f"D{i}"} for i in range(1, 32)]
     sections = [

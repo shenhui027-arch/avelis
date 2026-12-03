@@ -54,7 +54,7 @@ def create_from_run(
             except (Invalid, NotFound, Forbidden) as exc:
                 skipped.append({"dataset": ref, "title": title, "reason": translate(exc.message)})
                 continue
-            built.append({**card, "size": item.get("size", "medium")})
+            built.append({**card, "size": item.get("size", "medium"), "row_count": len(dataset.rows or [])})
         sections.append({**section, "cards": built})
 
     cards = layout_sections(sections)
