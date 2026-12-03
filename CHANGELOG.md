@@ -18,6 +18,10 @@
 - MCP `ask_metric` 成功的回答会保存（来源记为 MCP，不进入问数历史），结果新增 `answer_id`，可交给 `add_dashboard_card` 固定到看板。
 - 元数据库迁移 `0034_shared_dashboards`：新增看板、看板版本与看板分享三张表，问数回答新增来源字段（问数、看板或 MCP）。
 
+### 安全
+
+- 前端路由库 React Router 从 7.18.4 升级到 7.18.5，修复两项高危安全公告：[GHSA-2rq8-3rm6-2w8f](https://github.com/advisories/GHSA-2rq8-3rm6-2w8f)（未认证的拒绝服务）与 [GHSA-qhgm-jj2j-75wj](https://github.com/advisories/GHSA-qhgm-jj2j-75wj)（内置 turbo-stream 反序列化的原型污染）。
+
 ## [1.5.0] - 2026-12-03
 
 本版本让经验库能发现并处理重复与冲突的经验，并把定时分析的结果状态投递到外部系统。经验库新增“重复与冲突”，按确定性规则找出说的是同一件事、或针对同一对象说法不同的经验，由人合并、各自保留并写明适用条件、保留一条或标为不处理；业务域经验的裁决需要另一位维护人批准后才生效。定时任务可以选择管理员开放的通知订阅，运行完成、失败或暂停时投递只含状态与链接的报告就绪事件。元数据库新增迁移 `0033_exp_arbitration_delivery`。
