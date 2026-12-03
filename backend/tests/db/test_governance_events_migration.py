@@ -65,11 +65,18 @@ def migrate(engine, revision, *, downgrade=False):
 
 
 def assert_history(engine, expected_hash):
-    with Session(engine) as session:
-        old = session.get(AuditEvent, "old-audit")
-        assert old.row_hash == expected_hash
-        report = integrity.verify(session)
-        assert report["ok"], report["issues"]
+    with engine.connect() as connection:
+        # 0019/0020 仍用 0007 的单链表结构与摘要。
+        from avelis.history import legacy_v1
+
+        digest = legacy_v1.digest_sql(legacy_v1.BY_NAME["audit_event"])
+        row = connection.execute(
+            text(f"SELECT prev_hash, chain_seq, row_hash, {digest} FROM audit_event x WHERE id = 'old-audit'")
+        ).one()
+        recomputed = legacy_v1.chain_hash(row.prev_hash, row.chain_seq, "audit_event", row[3])
+        assert row.row_hash == expected_hash == recomputed
+        head = connection.execute(text("SELECT last_seq, last_hash FROM history_chain_head WHERE id = 1")).one()
+        assert head == (row.chain_seq, expected_hash)
 
 
 def audit_columns(connection):
@@ -82,19 +89,17 @@ def audit_columns(connection):
 def test_events_migration_preserves_old_hash_and_independent_failure_is_sealed(isolated_event_schema, monkeypatch):
     engine = isolated_event_schema
     migrate(engine, "0019_metric_ai_context")
-    with Session(engine) as session:
-        session.add(
-            AuditEvent(
-                id="old-audit",
-                actor_name="system",
-                action="historical.baseline",
-                object_type="system",
-                detail={"safe": "old unchanged detail"},
-            )
+    with engine.begin() as conn:
+        conn.execute(
+            text("""
+            INSERT INTO audit_event (id, at, actor_name, action, object_type, detail)
+            VALUES ('old-audit', now(), 'system', 'historical.baseline', 'system', '{"safe": "old unchanged detail"}')
+        """)
         )
-        session.commit()
-        old_hash = session.get(AuditEvent, "old-audit").row_hash
-        old_seq = session.get(AuditEvent, "old-audit").chain_seq
+    with engine.connect() as conn:
+        old_hash, old_seq = conn.execute(
+            text("SELECT row_hash, chain_seq FROM audit_event WHERE id = 'old-audit'")
+        ).one()
         assert old_hash is not None and old_seq == 1
     assert_history(engine, old_hash)
     with engine.connect() as connection:
@@ -115,7 +120,11 @@ def test_events_migration_preserves_old_hash_and_independent_failure_is_sealed(i
     # Runtime models follow the current schema, including the dead_at column.
     # Keep the 0020 round-trip checks above separate from current failure writes.
     migrate(engine, "head")
-    assert_history(engine, old_hash)
+    with Session(engine) as session:
+        session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        assert session.get(AuditEvent, "old-audit").chain_shard == 0
+        assert session.get(AuditEvent, "old-audit").row_hash == old_hash
+        assert integrity.verify(session)["ok"]
 
     @contextmanager
     def independent_scope():
@@ -153,10 +162,12 @@ def test_events_migration_preserves_old_hash_and_independent_failure_is_sealed(i
         assert len(rows) == 1
         failure = rows[0]
         assert failure.detail["_governance"]["outcome"] == "failure"
-        assert failure.chain_seq == old_seq + 1
-        assert failure.prev_hash == old_hash
+        assert failure.chain_seq == (old_seq + 1 if failure.chain_shard == 0 else 1)
+        assert failure.prev_hash == (old_hash if failure.chain_shard == 0 else integrity.GENESIS)
         assert failure.row_hash is not None
         delivery = session.scalars(select(EventOutbox)).one()
         assert delivery.event_id == failure.id
         assert delivery.payload["outcome"] == "failure"
-    assert_history(engine, old_hash)
+    with Session(engine) as session:
+        session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        assert integrity.verify(session)["ok"]

@@ -3309,3 +3309,51 @@ msgstr "{reason}. Only submit_dashboard can be called to submit the dashboard."
 
 msgid "{reason}：查询类工具已停用，请基于已有数据集继续，计算工具与 {tool} 仍可用"
 msgstr "{reason}. Query tools are disabled. Continue with the existing datasets. Calculation tools and {tool} are still available."
+
+msgid "分片 {shard} 的序号 {seq} 与 {table}/{row_id} 重复"
+msgstr "Sequence {seq} in shard {shard} is also used by {table}/{row_id}"
+
+msgid "分片 {shard} 的 prev_hash 与序号 {seq} 的行哈希不相接"
+msgstr "In shard {shard}, prev_hash does not match the row hash at sequence {seq}"
+
+msgid "分片 {shard} 的序号 {start}–{end} 缺失，且没有清理锚点登记"
+msgstr "Sequences {start}–{end} are missing from shard {shard} without a purge anchor"
+
+msgid "分片 {shard} 的序号 {start}–{end} 的清理锚点与两端哈希不符"
+msgstr "The purge anchor for sequences {start}–{end} in shard {shard} does not match the boundary hashes"
+
+msgid "分片 {shard} 的同一状态列有多条标记"
+msgstr "A status column in shard {shard} has multiple marks"
+
+msgid "分片 {shard} 的状态列与最后一条标记不一致"
+msgstr "A status column in shard {shard} differs from its last mark"
+
+msgid "分片 {shard} 的行内容与封链时不一致"
+msgstr "Row content in shard {shard} differs from the sealed content"
+
+msgid "分片 {shard} 的链头不存在"
+msgstr "The head of shard {shard} is missing"
+
+msgid "分片 {shard} 的链头（{seq}）与最后一行（{last}）不一致"
+msgstr "The head of shard {shard} ({seq}) does not match its last row ({last})"
+
+msgid "已提交但未封链，尚未分配分片"
+msgstr "Committed row is unsealed and has no assigned shard"
+
+msgid "{table} 选中 {expected} 行，实际删除 {removed} 行，本批已回滚，请核验历史"
+msgstr "Selected {expected} rows in {table} and deleted {removed}. The batch was rolled back. Verify the history."
+
+msgid "清理 {table} 连续 {attempts} 批失败（SQLSTATE {state}）"
+msgstr "Purging {table} failed on {attempts} consecutive attempts (SQLSTATE {state})"
+
+msgid "迁移 0036 时找不到旧链头"
+msgstr "Migration 0036 could not find the legacy chain head"
+
+msgid "无法降级 0036，{table} 有分片 0 以外的历史行"
+msgstr "Cannot downgrade 0036 because {table} has history outside shard 0"
+
+msgid "无法降级 0036，分片链头不完整"
+msgstr "Cannot downgrade 0036 because the set of shard heads is incomplete"
+
+msgid "无法降级 0036，分片 0 以外的链头已离开起点"
+msgstr "Cannot downgrade 0036 because a head outside shard 0 has advanced"

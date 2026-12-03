@@ -427,7 +427,10 @@ def purge_history_if_due() -> None:
     try:
         if retention.purge_due():
             result = retention.purge()
-            log.info("保留期清理：%s", {k: result.get(k) for k in ("status", "cutoff", "counts")})
+            if result["status"] == "partial":
+                log.warning("保留期清理部分完成：%s", {k: result[k] for k in ("cutoff", "counts", "batches", "reason")})
+            else:
+                log.info("保留期清理：%s", {k: result.get(k) for k in ("status", "cutoff", "counts", "batches")})
     except retention.PurgeRefused as exc:
         log.error("历史哈希链核验未通过，未清理：%s", exc.report["first_break"])
     except Exception:  # noqa: BLE001 - 清理失败不影响采集
