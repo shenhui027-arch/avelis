@@ -961,7 +961,7 @@ def test_worker_reconciles_completed_business_instead_of_emitting_false_failure(
 def test_abandoned_collection_cannot_commit_late_snapshot_or_duplicate_failure(state, monkeypatch, snapshot_fails):
     clock = [utcnow()]
     monkeypatch.setattr(jobs, "utcnow", lambda: clock[0])
-    monkeypatch.setattr(jobs, "advisory_lock", lambda _key: nullcontext())
+    monkeypatch.setattr(jobs, "advisory_lock", lambda _key, wait_seconds=0: nullcontext())
     job_id = jobs._enqueue(state.session, "collect", {"datasource_id": "ds", "trigger": "manual"}, "actor")
     state.session.commit()
 
