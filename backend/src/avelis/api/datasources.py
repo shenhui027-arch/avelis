@@ -15,9 +15,7 @@ from sqlalchemy.orm import Session
 from avelis import audit, jobs
 from avelis.api import schemas as S
 from avelis.api.deps import current_user, get_session
-from avelis.cache import LockBusy
 from avelis.collect.error_text import classify, explain
-from avelis.collect.service import CollectionFailed
 from avelis.config import get_settings
 from avelis.connectors.tls import parse_tls_options
 from avelis.engines import CredentialMissing, collect_connector, engine_of, engines, get_engine
@@ -426,19 +424,25 @@ def collect(
     access.require_role(session, user, "steward")
     if session.get(Datasource, datasource_id) is None:
         _404("数据源不存在")
+    job_id = jobs._enqueue(session, "collect", {"datasource_id": datasource_id, "trigger": "manual"}, user.id)
     session.commit()
     if not wait:
-        job_id = jobs.enqueue("collect", {"datasource_id": datasource_id, "trigger": "manual"}, user.id)
+        jobs._wake(job_id)
         return {"job_id": job_id, "status": "queued"}
-    try:
-        run_id = jobs.collect_now(datasource_id, trigger="manual", actor_id=user.id)
-    except LockBusy as exc:
-        raise HTTPException(409, "该数据源正在采集中") from exc
-    except CollectionFailed as exc:
-        # 认得出的错误给本地化说明，原文已记入采集批次供排查
-        raise HTTPException(502, Msg("采集失败：{error}", error=explain(str(exc)) or exc)) from exc
+    jobs.run_and_wait(job_id, get_settings().worker_running_timeout_seconds)
     session.expire_all()
-    return run_view(session.get(CollectionRun, run_id))
+    job = session.get(Job, job_id)
+    result = job.result or {}
+    if job.status not in jobs.TERMINAL:
+        return {"job_id": job_id, "status": job.status}
+    if job.status == "succeeded":
+        return run_view(session.get(CollectionRun, result["run_id"]))
+    if result.get("error_kind") == "lock_busy":
+        raise HTTPException(409, Msg("该数据源正在采集中"))
+    if result.get("error_kind") == "collection_failed":
+        message = result["message"]
+        raise HTTPException(502, Msg("采集失败：{error}", error=explain(message) or message))
+    raise HTTPException(500, Msg("采集失败：{error}", error=Msg("未知原因")))
 
 
 @router.post("/datasources/{datasource_id}/scope", response_model=S.ScopeAddOut)

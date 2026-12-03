@@ -143,8 +143,11 @@ ddl_audit_slack_seconds = 5       # DDL 审计归因的时钟容差，秒。AVEL
 
 [worker]
 schedule_seconds = 60             # 定时扫描间隔，秒。AVELIS_WORKER_SCHEDULE_SECONDS
-stale_seconds = 30                # 排队超过多久未执行的任务由扫描补执行，秒。AVELIS_WORKER_STALE_SECONDS
-running_timeout_seconds = 3600    # 运行超时记为失败，秒。AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS
+stale_seconds = 30                # 排队超过此时长再次唤醒 worker，秒。AVELIS_WORKER_STALE_SECONDS
+running_timeout_seconds = 3600    # 无租约的旧作业超时，秒。AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS
+slots = 2                         # 每个进程的并发槽数，1–16。AVELIS_WORKER_SLOTS
+lease_seconds = 90                # 作业租期，30–600 秒，每三分之一租期续租。AVELIS_WORKER_LEASE_SECONDS
+shutdown_grace_seconds = 30       # 退出时等待在跑作业的时长，0–600 秒。AVELIS_WORKER_SHUTDOWN_GRACE_SECONDS
 
 [history]
 retention_days = 1095             # 变更留底保留天数，0 = 不清理。AVELIS_HISTORY_RETENTION_DAYS

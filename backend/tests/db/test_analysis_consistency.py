@@ -93,7 +93,7 @@ def _claim(job_id: str) -> int:
 
 def _backdate(job_id: str) -> None:
     with session_scope() as s:
-        s.get(Job, job_id).started_at = utcnow() - timedelta(hours=2)
+        s.get(Job, job_id).lease_until = utcnow() - timedelta(seconds=1)
 
 
 def _get(cls, id_):
@@ -195,7 +195,7 @@ def test_sync_run_interrupted_is_recovered_through_its_job(factory, no_model, mo
     _backdate(job_id)
     assert job_id in jobs.abandoned_jobs(older_than_seconds=60)
     run, job = _get(AnalysisRun, run_id), _get(Job, job_id)
-    assert run.status == "failed" and "worker 可能已退出" in run.error and job.status == "failed"
+    assert run.status == "failed" and "执行它的进程已退出" in run.error and job.status == "failed"
     assert _steps(run_id) == [("search_metrics", "ok")]  # 中断前已完成的步骤保留
 
 
@@ -220,7 +220,7 @@ def test_late_worker_cannot_write_after_recovery(factory, no_model, monkeypatch)
     jobs.run_job(job_id)
     assert seen["status"] == "running" and seen["steps"] == 1 and "不再执行" in seen["after"]["error"]
     run, job = _get(AnalysisRun, run_id), _get(Job, job_id)
-    assert run.status == "failed" and "worker 可能已退出" in run.error and run.report.get("title") is None
+    assert run.status == "failed" and "执行它的进程已退出" in run.error and run.report.get("title") is None
     assert job.status == "failed" and _steps(run_id) == [("search_metrics", "ok")]
 
 

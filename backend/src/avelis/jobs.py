@@ -1,8 +1,7 @@
 """后台任务：事实来源是 job 表，Redis 列表只负责唤醒 worker。
 
 Redis 丢失时 worker 会定期扫描 job 表中排队过久的任务，任务不会丢；同一数据源的采集用 PostgreSQL 锁互斥。
-worker 在执行中退出时，任务会停在 running：超过 AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS 仍未结束的任务如实记为失败
-（不自动重跑），否则该数据源的定时采集会因“已有任务在跑”而一直被跳过。
+每次认领写入进程标识与租约。扫描器回收过期尝试，采集与看板刷新最多执行三次。
 定时采集：worker 按每个数据源的 collect_interval_minutes 轮询入队。
 定时分析（M8）：到期的分析任务入队 analysis；单次分析为 analysis_run（与运行在同一事务中创建）。
 wait=true 与“立即运行”同样创建 Job，在请求进程内领取并执行，中断时恢复器一样能回收。
@@ -15,17 +14,22 @@ Job 被判定放弃时，关联的分析运行一并处理（analysis.service.re
 from __future__ import annotations
 
 import logging
+import os
 import signal
+import socket
 import sys
 import threading
 import time
 import uuid
+from collections.abc import Sequence
 from datetime import timedelta, timezone
+from importlib import metadata
 from typing import Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import func, or_, select, text, tuple_, update
 from sqlalchemy.orm import Session
 
+import avelis
 from avelis import cache, events
 from avelis.collect.service import CollectionFailed, run_collection
 from avelis.config import get_settings
@@ -63,7 +67,111 @@ def enqueue(kind: str, payload: dict[str, Any], actor_id: str | None) -> str:
 
 
 ANALYSIS_KINDS = ("analysis", "analysis_run")
+LONG_KINDS = ("collect", *ANALYSIS_KINDS, "import")
 TERMINAL = ("succeeded", "failed", "skipped")
+Claim = tuple[str, str, dict[str, Any], str | None, int]
+
+
+def lease_clock(session: Session):
+    # 所有副本用同一 PostgreSQL 时钟。SQLite 单测沿用应用的 UTC 时钟。
+    if session.get_bind().dialect.name == "postgresql":
+        return func.timezone("UTC", func.statement_timestamp())
+    return utcnow()
+
+
+def _owner(job_id: str, attempt: int):
+    return Job.id == job_id, Job.status == "running", Job.attempts == attempt, Job.worker_id == cache.worker_id()
+
+
+class LeaseKeeper:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.stopped = threading.Event()
+        self.writes = threading.Lock()
+        self.running: dict[str, tuple[int, str, str]] = {}
+        self.thread: threading.Thread | None = None
+
+    def register(self, job_id: str, attempt: int, kind: str) -> None:
+        with self.lock:
+            current = self.running.get(job_id)
+            if current is None or current[0] <= attempt:
+                self.running[job_id] = (attempt, kind, utcnow().replace(tzinfo=timezone.utc).isoformat())
+            if self.thread is None:
+                interval = get_settings().worker_lease_seconds / 3
+                self.thread = threading.Thread(target=self._loop, args=(interval,), name="avelis-leases", daemon=True)
+                self.thread.start()
+
+    def unregister(self, job_id: str, attempt: int) -> None:
+        with self.lock:
+            if job_id in self.running and self.running[job_id][0] == attempt:
+                del self.running[job_id]
+
+    def snapshot(self) -> list[dict]:
+        with self.lock:
+            return [
+                {"job_id": job_id, "kind": kind, "started_at": started}
+                for job_id, (_, kind, started) in self.running.items()
+            ]
+
+    def _loop(self, interval: float) -> None:
+        while not self.stopped.wait(interval):
+            _guarded("续租作业", self.renew)
+
+    def renew(self) -> None:
+        with self.writes:
+            with self.lock:
+                attempts = [(key, value[0]) for key, value in self.running.items()]
+            if not attempts or self.stopped.is_set():
+                return
+            with session_scope() as session:
+                # 一个业务事务可能正在锁 Job 收尾，不能让它阻塞其他槽的续租。
+                owned = (
+                    select(Job.id)
+                    .where(
+                        tuple_(Job.id, Job.attempts).in_(attempts),
+                        Job.worker_id == cache.worker_id(),
+                        Job.status == "running",
+                    )
+                    .order_by(Job.id)
+                    .with_for_update(skip_locked=True)
+                    .correlate(None)
+                )
+                session.execute(
+                    update(Job)
+                    .where(Job.id.in_(owned))
+                    .values(lease_until=lease_clock(session) + timedelta(seconds=get_settings().worker_lease_seconds))
+                    .execution_options(synchronize_session=False)
+                )
+
+    def shutdown(self) -> None:
+        self.stopped.set()
+        owner = (Job.status == "running", Job.worker_id == cache.worker_id())
+        with self.writes:
+            with session_scope() as session:
+                # 先提交可取得的行，某个槽仍在业务事务中持锁时，其他槽也能立即交接。
+                unlocked = (
+                    select(Job.id).where(*owner).order_by(Job.id).with_for_update(skip_locked=True).correlate(None)
+                )
+                release = (
+                    update(Job)
+                    .where(Job.id.in_(unlocked))
+                    .values(lease_until=lease_clock(session))
+                    .returning(Job.id)
+                    .execution_options(synchronize_session=False)
+                )
+                released = set(session.scalars(release))
+            with self.lock:
+                remaining = self.running.keys() - released
+            if remaining:
+                with session_scope() as session:
+                    if session.get_bind().dialect.name == "postgresql":
+                        session.execute(text("SET LOCAL statement_timeout = '1s'"))
+                    session.execute(
+                        update(Job).where(*owner, Job.id.in_(remaining)).values(lease_until=lease_clock(session))
+                    )
+
+
+_leases = LeaseKeeper()
 
 
 def run_and_wait(job_id: str, timeout_seconds: float) -> str | None:
@@ -78,18 +186,45 @@ def run_and_wait(job_id: str, timeout_seconds: float) -> str | None:
         time.sleep(1)
 
 
-def run_job(job_id: str) -> None:
+def _claim(identifier) -> Claim | None:
     with session_scope() as session:
-        claimed = session.execute(
+        now = lease_clock(session)
+        row = session.execute(
             update(Job)
-            .where(Job.id == job_id, Job.status == "queued")
-            .values(status="running", started_at=utcnow(), attempts=Job.attempts + 1)
-        ).rowcount
-        if not claimed:
-            return
-        job = session.get(Job, job_id)
-        kind, payload, actor, attempt = job.kind, dict(job.payload), job.created_by, job.attempts
+            .where(Job.id == identifier, Job.status == "queued")
+            .values(
+                status="running",
+                started_at=now,
+                attempts=Job.attempts + 1,
+                worker_id=cache.worker_id(),
+                lease_until=now + timedelta(seconds=get_settings().worker_lease_seconds),
+            )
+            .returning(Job.id, Job.kind, Job.payload, Job.created_by, Job.attempts)
+            .execution_options(synchronize_session=False)
+        ).first()
+    if row is None:
+        return None
+    _leases.register(row.id, row.attempts, row.kind)
+    return row.id, row.kind, row.payload, row.created_by, row.attempts
 
+
+def claim_next(kinds: Sequence[str] | None = None, *, short_only: bool = False) -> Claim | None:
+    queued = select(Job.id).where(Job.status == "queued")
+    if kinds is not None:
+        queued = queued.where(Job.kind.in_(kinds))
+    if short_only:
+        queued = queued.where(Job.kind.not_in(LONG_KINDS))
+    candidate = queued.order_by(Job.created_at, Job.id).limit(1).with_for_update(skip_locked=True)
+    return _claim(candidate.correlate(None).scalar_subquery())
+
+
+def run_job(job_id: str) -> None:
+    claim = _claim(job_id)
+    if claim:
+        _execute(*claim)
+
+
+def _execute(job_id: str, kind: str, payload: dict, actor: str | None, attempt: int) -> None:
     trace_meta = payload.get("_trace") if isinstance(payload.get("_trace"), dict) else {}
     trace_id = trace_meta.get("trace_id") or uuid.uuid4().hex
     req_id = trace_meta.get("request_id")
@@ -133,14 +268,27 @@ def run_job(job_id: str) -> None:
         except Exception as exc:  # noqa: BLE001 - 任务失败如实记录
             log.exception("任务 %s 失败", job_id)
             error = f"{type(exc).__name__}: {exc}"
+            if kind == "collect" and isinstance(exc, (cache.LockBusy, CollectionFailed)):
+                result = {
+                    "error_kind": "lock_busy" if isinstance(exc, cache.LockBusy) else "collection_failed",
+                    "message": str(exc),
+                }
         with session_scope() as session:
             job = session.get(Job, job_id)
             result = {**(job.result or {}), **result} if job is not None else result  # 保留执行中写入的关联
-            session.execute(
+            finished = session.execute(
                 update(Job)
-                .where(Job.id == job_id, Job.status == "running", Job.attempts == attempt)
-                .values(status="failed" if error else "succeeded", error=error, result=result, finished_at=utcnow())
+                .where(*_owner(job_id, attempt))
+                .values(
+                    status="failed" if error else "succeeded",
+                    error=error,
+                    result=result,
+                    finished_at=utcnow(),
+                    lease_until=None,
+                )
             )
+            if not finished.rowcount:
+                return
         elapsed = time.perf_counter() - started
         outcome = "failed" if error else "succeeded"
         METRICS.observe_job(kind, outcome, elapsed)
@@ -153,6 +301,7 @@ def run_job(job_id: str) -> None:
             extra={"event": "job.finished", "kind": kind, "status": outcome, "duration_ms": round(elapsed * 1000, 2)},
         )
     finally:
+        _leases.unregister(job_id, attempt)
         reset_request_context(tokens)
 
 
@@ -196,18 +345,17 @@ def _run_analysis_job(job_id: str, attempt: int, kind: str, payload: dict[str, A
         )
         error = f"{type(exc).__name__}: {str(exc)[:500]}"
         with session_scope() as session:
-            job = session.scalar(
-                select(Job).where(Job.id == job_id, Job.status == "running", Job.attempts == attempt).with_for_update()
-            )
+            job = session.scalar(select(Job).where(*_owner(job_id, attempt)).with_for_update())
             if job is not None:
                 job.status, job.error, job.finished_at = "failed", error, utcnow()
+                job.lease_until = None
                 analysis_service.reconcile_abandoned(session, job, error)
 
 
 def _run_dashboard_job(job_id: str, attempt: int, payload: dict[str, Any]) -> None:
     from avelis.dashboards import refresh
 
-    claim = (Job.id == job_id, Job.status == "running", Job.attempts == attempt)
+    claim = _owner(job_id, attempt)
     started = time.perf_counter()
     try:
         with session_scope() as session:
@@ -220,13 +368,16 @@ def _run_dashboard_job(job_id: str, attempt: int, payload: dict[str, Any]) -> No
             job.status = {"failed": "failed", "paused": "skipped", "skipped": "skipped"}.get(status, "succeeded")
             job.error = "DASHBOARD_REFRESH_FAILED" if status == "failed" else None
             job.result, job.finished_at = result, utcnow()
+            job.lease_until = None
             outcome = job.status
     except Exception as exc:  # noqa: BLE001 - 与通用 job 同样持久化本次尝试的失败
         log.exception("任务 %s 失败", job_id)
         outcome = "failed"
         with session_scope() as session:
             session.execute(
-                update(Job).where(*claim).values(status=outcome, error=type(exc).__name__, finished_at=utcnow())
+                update(Job)
+                .where(*claim)
+                .values(status=outcome, error=type(exc).__name__, finished_at=utcnow(), lease_until=None)
             )
     METRICS.observe_job("dashboard_refresh", outcome, time.perf_counter() - started)
 
@@ -289,41 +440,40 @@ def stale_jobs(older_than_seconds: int | None = None) -> list[str]:
 
 
 def abandoned_jobs(older_than_seconds: int | None = None) -> list[str]:
-    """把运行超时的任务记为失败，返回本次更新的任务 ID。"""
+    """锁住过期尝试并重新排队或收尾，返回本轮回收的任务 ID。"""
     older_than_seconds = (
         get_settings().worker_running_timeout_seconds if older_than_seconds is None else older_than_seconds
     )
-    cutoff = utcnow() - timedelta(seconds=older_than_seconds)
-    reason = f"运行超过 {older_than_seconds} 秒未结束，执行它的 worker 可能已退出；未自动重跑"
+    ids, retry = [], []
     with session_scope() as session:
-        # 先按固定顺序锁定超时任务；跳过其他收尾事务持有的 Job，下一轮再回收。
-        locked_ids = list(
-            session.scalars(
-                select(Job.id)
-                .where(Job.status == "running", Job.started_at < cutoff)
-                .order_by(Job.id)
-                .with_for_update(skip_locked=True)
-            )
+        now = lease_clock(session)
+        expired = or_(
+            Job.lease_until < now,
+            Job.lease_until.is_(None) & (Job.started_at < now - timedelta(seconds=older_than_seconds)),
         )
-        rows = (
-            list(
-                session.execute(
-                    update(Job)
-                    .where(Job.id.in_(locked_ids), Job.status == "running", Job.started_at < cutoff)
-                    .values(status="failed", finished_at=utcnow(), error=reason)
-                    .returning(Job.id, Job.kind, Job.payload, Job.result)
-                )
+        locked = select(Job).where(Job.status == "running", expired).order_by(Job.id).with_for_update(skip_locked=True)
+        for job in session.scalars(locked):
+            ids.append(job.id)
+            reason = (
+                f"执行它的进程已退出（租约 {get_settings().worker_lease_seconds} 秒未续）"
+                if job.lease_until is not None
+                else f"旧作业运行超过 {older_than_seconds} 秒，执行它的进程已退出"
             )
-            if locked_ids
-            else []
-        )
-        for job_id, kind, _, _ in rows:  # 关联的分析运行一并处理：未结束的终结，已结束的按运行终态修正 Job
-            if kind in ANALYSIS_KINDS:
+            job.lease_until = None
+            if job.kind in ("collect", "dashboard_refresh") and job.attempts < 3:
+                if job.kind == "collect":
+                    _finish_abandoned_collection(session, job, f"{reason}，作业已重新排队", retry=True)
+                    job.result = {key: value for key, value in (job.result or {}).items() if key != "run_id"}
+                job.status, job.worker_id, job.started_at = "queued", None, None
+                job.error, job.finished_at = None, None
+                retry.append(job.id)
+                continue
+            job.status, job.finished_at, job.error = "failed", utcnow(), reason
+            if job.kind in ANALYSIS_KINDS:
                 from avelis.analysis import service as analysis_service
 
-                analysis_service.reconcile_abandoned(session, session.get(Job, job_id, populate_existing=True), reason)
-            elif kind in ("collect", "import"):
-                job = session.get(Job, job_id)
+                analysis_service.reconcile_abandoned(session, job, reason)
+            elif job.kind in ("collect", "import"):
                 job.result = {**(job.result or {}), "abandoned_governance": "pending"}
         # 待收尾标记与超时终态一起提交；独立收尾失败后，下轮仍能找到它。
         pending = list(
@@ -337,7 +487,8 @@ def abandoned_jobs(older_than_seconds: int | None = None) -> list[str]:
                 .order_by(Job.id)
             )
         )
-    ids = [row[0] for row in rows]
+    for job_id in retry:
+        _wake(job_id)
     for job_id, kind, payload, result, failure_reason in pending:
         _guarded(
             f"记录超时治理任务 {job_id}",
@@ -348,6 +499,37 @@ def abandoned_jobs(older_than_seconds: int | None = None) -> list[str]:
     for job_id in ids:
         log.warning("任务 %s 运行超时，已回收并核对业务终态", job_id)
     return ids
+
+
+def _abandoned_event(session: Session, job: Job, event_type: str, object_type: str, object_id: str | None) -> None:
+    if not events.failure_already_recorded(session, event_type, object_id, job.id, job.attempts):
+        events.record_failure(
+            session,
+            job.created_by,
+            event_type,
+            object_type,
+            object_id,
+            error_code="WORKER_ABANDONED",
+            error_reason="后台任务运行超时",
+            job_id=job.id,
+            attempt=job.attempts,
+        )
+
+
+def _finish_abandoned_collection(session: Session, job: Job, reason: str, *, retry: bool) -> None:
+    datasource_id = job.payload.get("datasource_id")
+    run_id = (job.result or {}).get("run_id")
+    run = session.scalar(select(CollectionRun).where(CollectionRun.id == run_id).with_for_update()) if run_id else None
+    if run is not None and run.datasource_id == datasource_id:
+        if run.status == "succeeded" and not retry:
+            job.status, job.error, job.finished_at = "succeeded", None, run.finished_at
+            return
+        if run.status not in (("running",) if retry else ("queued", "running")):
+            return
+        run.status, run.finished_at, run.error = "failed", utcnow(), reason
+    elif retry:
+        return
+    _abandoned_event(session, job, "collect.failed", "datasource", datasource_id)
 
 
 def _record_abandoned_governance(job_id: str, kind: str, payload: dict, result: dict | None, reason: str) -> None:
@@ -369,26 +551,10 @@ def _record_abandoned_governance(job_id: str, kind: str, payload: dict, result: 
         # 与采集/导入统一先锁 Job，再写 CollectionRun/ImportBatch，避免反向加锁死锁。
         # 标记、业务终态、审计和发件箱必须一起提交或一起回滚。
         # pending 快照可能来自较早一次扫描，关联对象必须以加锁后的 Job 为准。
-        kind, payload, result = job.kind, job.payload, job.result
+        kind, payload = job.kind, job.payload
         job.result = {**(job.result or {}), "abandoned_governance": "done"}
         if kind == "collect":
-            datasource_id = payload.get("datasource_id")
-            run_id = (result or job.result or {}).get("run_id")
-            # 旧任务没有精确关联时只记任务失败，不能按同源/同操作者猜测并终结新任务的运行。
-            run = (
-                session.scalar(select(CollectionRun).where(CollectionRun.id == run_id).with_for_update())
-                if run_id
-                else None
-            )
-            if run is not None and run.datasource_id == datasource_id:
-                if run.status == "succeeded":
-                    job.status, job.error, job.finished_at = "succeeded", None, run.finished_at
-                    job.result = {**(job.result or {}), "run_id": run.id}
-                    return
-                if run.status not in ("queued", "running"):
-                    return
-                run.status, run.finished_at, run.error = "failed", utcnow(), reason
-            event_type, object_type, object_id = "collect.failed", "datasource", datasource_id
+            _finish_abandoned_collection(session, job, reason, retry=False)
         else:
             object_id = payload.get("batch_id")
             imported = (
@@ -405,20 +571,7 @@ def _record_abandoned_governance(job_id: str, kind: str, payload: dict, result: 
                 imported.progress = {**(imported.progress or {}), "phase": "failed", "current_file": None}
             elif imported is not None:
                 return
-            event_type, object_type = "lineage_import.failed", "import_batch"
-        if events.failure_already_recorded(session, event_type, object_id, job_id, job.attempts):
-            return
-        events.record_failure(
-            session,
-            job.created_by,
-            event_type,
-            object_type,
-            object_id,
-            error_code="WORKER_ABANDONED",
-            error_reason="后台任务运行超时",
-            job_id=job_id,
-            attempt=job.attempts,
-        )
+            _abandoned_event(session, job, "lineage_import.failed", "import_batch", object_id)
 
 
 def purge_history_if_due() -> None:
@@ -446,21 +599,18 @@ def _guarded(name: str, fn, default=None):
 
 
 def scan_once() -> None:
-    """一轮定时扫描：回收超时任务、入队到期任务、执行排队过久的任务、清理超期历史。每一项单独容错。"""
+    """回收过期作业、入队、补发唤醒和清理。每一项单独容错。"""
     from avelis.analysis import service as analysis_service
     from avelis.dashboards import refresh as dashboard_refresh
     from avelis.events.cleanup import purge as purge_events
     from avelis.oauth.cleanup import purge as purge_oauth
 
     _guarded("回收超时任务", abandoned_jobs)
-    due = [
-        *_guarded("定时采集入队", schedule_due, []),
-        *_guarded("定时分析入队", analysis_service.schedule_due, []),
-        *_guarded("定时看板刷新入队", dashboard_refresh.schedule_due, []),
-        *_guarded("扫描排队任务", stale_jobs, []),
-    ]
-    for job_id in due:
-        _guarded(f"执行任务 {job_id}", lambda job_id=job_id: run_job(job_id))
+    _guarded("定时采集入队", schedule_due)
+    _guarded("定时分析入队", analysis_service.schedule_due)
+    _guarded("定时看板刷新入队", dashboard_refresh.schedule_due)
+    for job_id in _guarded("扫描排队任务", stale_jobs, []):
+        _wake(job_id)
     _guarded("清理超期历史", purge_history_if_due)
     _guarded("清理 OAuth 过期记录", purge_oauth)
     _guarded("清理治理事件发件箱", purge_events)
@@ -479,6 +629,70 @@ def _deliver_events_loop(stop: threading.Event) -> None:
             break
 
 
+def _schedule_loop(stop: threading.Event) -> None:
+    while not stop.is_set():
+        started = time.monotonic()
+        _guarded("扫描后台作业", scan_once)
+        stop.wait(max(0, started + max(1, get_settings().worker_schedule_seconds) - time.monotonic()))
+
+
+def _expire_claim(job_id: str, attempt: int) -> None:
+    try:
+        with session_scope() as session:
+            session.execute(update(Job).where(*_owner(job_id, attempt)).values(lease_until=lease_clock(session)))
+    finally:
+        _leases.unregister(job_id, attempt)
+
+
+def _slot_loop(stop: threading.Event, long_slots: threading.BoundedSemaphore) -> None:
+    while not stop.is_set():
+        # 先预留名额再认领，避免两个槽同时认为自己可以领取最后一个长作业。
+        reserved = long_slots.acquire(blocking=False)
+        try:
+            if stop.is_set():
+                return
+            claim = _guarded("认领作业", lambda: claim_next(None, short_only=not reserved))
+            if claim:
+                if stop.is_set():
+                    _guarded("释放刚认领的作业", lambda: _expire_claim(claim[0], claim[4]))
+                    return
+                if reserved and claim[1] not in LONG_KINDS:
+                    long_slots.release()
+                    reserved = False
+                _guarded(f"执行任务 {claim[0]}", lambda: _execute(*claim))
+                continue
+        finally:
+            if reserved:
+                long_slots.release()
+        if not stop.is_set():
+            try:
+                cache.client().brpop([cache.JOB_QUEUE], timeout=5)
+            except Exception:
+                stop.wait(5)
+
+
+def _worker_version() -> str:
+    if version := getattr(avelis, "__version__", None):
+        return version
+    try:
+        return metadata.version("avelis")
+    except metadata.PackageNotFoundError:
+        return "unknown"
+
+
+def _heartbeat_loop(worker: str, info: dict, stop: threading.Event, ready: threading.Event) -> None:
+    while not stop.is_set():
+        _guarded(
+            "写入 worker 心跳",
+            lambda: cache.record_worker_heartbeat(
+                worker, utcnow().replace(tzinfo=timezone.utc), {**info, "running": _leases.snapshot()}
+            ),
+        )
+        ready.set()
+        if stop.wait(20):
+            return
+
+
 def main() -> None:
     from avelis.config import ConfigError, report_config_error
 
@@ -493,15 +707,12 @@ def main() -> None:
         service="avelis-worker",
         env=getattr(settings, "environment", "production"),
     )
-    stop = False
+    stop = threading.Event()
     heartbeat_stop = threading.Event()
     heartbeat_ready = threading.Event()
-    delivery_stop = threading.Event()
 
     def _stop(*_):
-        nonlocal stop
-        stop = True
-        delivery_stop.set()
+        stop.set()
 
     signal.signal(signal.SIGINT, _stop)
     if hasattr(signal, "SIGTERM"):
@@ -509,51 +720,51 @@ def main() -> None:
 
     # 心跳归属本 worker（#159）：多实例时一个 worker 正常退出不会删掉其他 worker 的心跳
     worker = cache.worker_id()
-
-    def _heartbeat():
-        while True:
-            _guarded(
-                "写入 worker 心跳",
-                lambda: cache.record_worker_heartbeat(worker, utcnow().replace(tzinfo=timezone.utc)),
-            )
-            heartbeat_ready.set()
-            if heartbeat_stop.wait(20):
-                break
-
-    heartbeat_thread = threading.Thread(target=_heartbeat, daemon=True)
-    delivery_thread = threading.Thread(
-        target=_deliver_events_loop, args=(delivery_stop,), name="avelis-webhooks", daemon=True
+    slots = settings.worker_slots
+    long_capacity = max(1, slots - 1)
+    permits = threading.BoundedSemaphore(long_capacity)
+    info = {
+        "host": socket.gethostname(),
+        "pid": os.getpid(),
+        "slots": slots,
+        "long_slots": long_capacity,
+        "version": _worker_version(),
+    }
+    heartbeat_thread = threading.Thread(
+        target=_heartbeat_loop,
+        args=(worker, info, heartbeat_stop, heartbeat_ready),
+        name="avelis-heartbeat",
+        daemon=True,
     )
+    delivery_thread = threading.Thread(target=_deliver_events_loop, args=(stop,), name="avelis-webhooks", daemon=True)
+    scheduler = threading.Thread(target=_schedule_loop, args=(stop,), name="avelis-scheduler", daemon=True)
+    threads = [
+        threading.Thread(target=_slot_loop, args=(stop, permits), name=f"avelis-slot-{i}", daemon=True)
+        for i in range(slots)
+    ]
     heartbeat_thread.start()
-    delivery_thread.start()
-    last_schedule = 0.0
     log.info("worker 已启动")
     try:
         heartbeat_ready.wait()  # 首次心跳写入尝试完成后，才开始可能耗时的扫描。
-        while not stop:
-            if time.monotonic() - last_schedule > get_settings().worker_schedule_seconds:
-                last_schedule = time.monotonic()
-                scan_once()
-            try:
-                item = cache.client().brpop([cache.JOB_QUEUE], timeout=min(5, get_settings().worker_schedule_seconds))
-            except Exception:
-                item = None
-                time.sleep(5)
-            if item:
-                try:
-                    run_job(item[1])
-                except CollectionFailed:
-                    pass
-                except Exception:  # noqa: BLE001 - 单个任务的意外错误不能让 worker 退出
-                    log.exception("任务 %s 执行异常", item[1])
+        for thread in (delivery_thread, scheduler, *threads):
+            thread.start()
+        while not stop.wait(1):
+            pass
     finally:
-        delivery_stop.set()
-        # DNS、HTTP 和数据库认领各受期限约束；退出最多等待一个单次请求期限。
-        delivery_thread.join(timeout=5.0)
+        stop.set()
+        deadline = time.monotonic() + settings.worker_shutdown_grace_seconds
+        for thread in threads:
+            thread.join(timeout=max(0, deadline - time.monotonic()))
+        _guarded("释放 worker 租约", _leases.shutdown)
+        delivery_thread.join(timeout=min(5.0, max(0, deadline - time.monotonic())))
+        scheduler.join(timeout=max(0, deadline - time.monotonic()))
         heartbeat_stop.set()
-        heartbeat_thread.join(timeout=1)
+        heartbeat_thread.join()
         _guarded("删除 worker 心跳", lambda: cache.remove_worker_heartbeat(worker))
     log.info("worker 已停止")
+    if _leases.snapshot():
+        # 第三方执行器可能还持有非守护线程，不能让解释器等待它们重新拖住退出。
+        os._exit(0)
 
 
 if __name__ == "__main__":

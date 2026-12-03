@@ -68,7 +68,8 @@ def _failure_world(factory, kind):
 def _failed_object(session, world, kind):
     if kind == "import":
         return session.get(ImportBatch, world.object_id)
-    return session.get(CollectionRun, session.get(Job, world.job_id).result["run_id"])
+    run_id = session.get(Job, world.job_id).result.get("run_id") or world.recovered_run_id
+    return session.get(CollectionRun, run_id)
 
 
 def _assert_attempt_events(session, world, attempts):
@@ -91,6 +92,7 @@ def test_rolled_back_failure_guard_and_later_recovery_emit_once_per_attempt(
     factory, monkeypatch, kind, followup, transition_fails
 ):
     world = _failure_world(factory, kind)
+    monkeypatch.setattr(jobs, "_wake", lambda _: None)
     original_record, original_guard = events.record_failure, events.failure_guard
     original_transition = events._fail_guarded_object
     rolled_back_attempts, guarded_attempts = [], []
@@ -135,8 +137,10 @@ def test_rolled_back_failure_guard_and_later_recovery_emit_once_per_attempt(
                 assert _failed_object(session, world, kind).status == ("running" if transition_fails else "failed")
                 _assert_attempt_events(session, world, list(range(1, attempt + 1)))
                 guarded_attempts.append(attempt)
+                if kind == "collect":
+                    world.recovered_run_id = execution.result["run_id"]
                 if followup == "reclaim":
-                    execution.started_at = utcnow() - timedelta(minutes=5)
+                    execution.lease_until = utcnow() - timedelta(seconds=1)
             if followup == "reclaim":
                 assert world.job_id in jobs.abandoned_jobs(older_than_seconds=60)
                 with session_scope() as session:
@@ -165,7 +169,7 @@ def test_rolled_back_failure_guard_and_later_recovery_emit_once_per_attempt(
         jobs.run_job(world.job_id)
         with session_scope() as session:
             execution = session.get(Job, world.job_id)
-            assert execution.status == "failed" and execution.attempts == attempt
+            assert execution.status == ("queued" if kind == "collect" else "failed") and execution.attempts == attempt
             if kind == "import":
                 imported = session.get(ImportBatch, world.object_id)
                 importer.reconcile_batch(session, imported)

@@ -646,7 +646,8 @@ def test_09_worker_process(admin: Api):
     try:
         woken = admin.post(f"/api/datasources/{ctx['sr']}/collect")  # 经 Redis 唤醒
         assert woken["status"] == "queued"
-        targets = {woken["job_id"]: "succeeded", db_only_id: "succeeded", abandoned_id: "failed"}
+        # 旧作业没有租约，按运行超时判定已失联；采集可重入，重新排队后由 worker 跑完（ADR 0030）
+        targets = {woken["job_id"]: "succeeded", db_only_id: "succeeded", abandoned_id: "succeeded"}
         deadline = time.monotonic() + 120
         jobs = {}
         while time.monotonic() < deadline:
@@ -658,7 +659,8 @@ def test_09_worker_process(admin: Api):
     finally:
         worker.terminate()
         output = worker.communicate(timeout=30)[0].decode("utf-8", "replace")
-    assert "未自动重跑" in jobs[abandoned_id]["error"]
+    with session_scope() as s:
+        assert s.get(Job, abandoned_id).attempts == 2  # 回收后重新认领一次
     runs = {r["id"] for r in admin.get(f"/api/datasources/{ctx['mysql']}/runs")}
     assert jobs[db_only_id]["result"]["run_id"] in runs
     assert "worker 已启动" in output and abandoned_id in output

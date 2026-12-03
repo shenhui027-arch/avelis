@@ -315,6 +315,7 @@ def _own_job(session: Session, job_id: str, attempt: int):
 def _close_job(job, outcome: dict[str, Any]) -> dict[str, Any]:
     """在调用方的事务中写入 Job 终态（与运行、任务、通知同一事务提交）。"""
     job.status = JOB_STATUS[outcome["status"]]
+    job.lease_until = None
     job.error = outcome.get("reason") if job.status == "failed" else None
     job.result = {
         **(job.result or {}),

@@ -424,7 +424,7 @@ def stream_run(
         }
         view = initial_view
         last_sent = time.monotonic()
-        known_gen = live.generation(run_id)
+        known_gen = live.acquire_waiter(run_id)
         try:
             while True:
                 emitted = False
@@ -454,6 +454,8 @@ def stream_run(
         except Exception as exc:  # noqa: BLE001
             if not state["done"]:
                 yield format_sse("error", {"code": "stream_error", "message": type(exc).__name__})
+        finally:
+            live.release_waiter(run_id)
 
     return sse_response(event_stream())
 

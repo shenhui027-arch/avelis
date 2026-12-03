@@ -47,12 +47,21 @@ def client() -> redis.Redis:
     return _client(get_settings().redis_url)
 
 
+_process_nonce = uuid.uuid4().hex[:8]
+
+
+@lru_cache(maxsize=1)
+def _worker_id(pid: int) -> str:
+    suffix = f":{pid}:{_process_nonce}"
+    return socket.gethostname()[: 128 - len(suffix)] + suffix
+
+
 def worker_id() -> str:
     """本进程 worker 的唯一 ID：主机名、进程号与随机后缀，同一台机器重启后也不会与旧记录重名。"""
-    return f"{socket.gethostname()}:{os.getpid()}:{uuid.uuid4().hex[:8]}"
+    return _worker_id(os.getpid())
 
 
-def record_worker_heartbeat(worker: str, now: datetime) -> None:
+def record_worker_heartbeat(worker: str, now: datetime, info: dict | None = None) -> None:
     """上报一次心跳。now 为带时区的 UTC 时间。只用以下命令（单测的内存 Redis 只实现这些）：
     1. ZADD WORKER_HEARTBEATS {worker: now.timestamp()}
     2. ZREMRANGEBYSCORE WORKER_HEARTBEATS -inf (now.timestamp() - WORKER_HEARTBEAT_TTL)
@@ -64,11 +73,27 @@ def record_worker_heartbeat(worker: str, now: datetime) -> None:
     connection.zadd(WORKER_HEARTBEATS, {worker: timestamp})
     connection.zremrangebyscore(WORKER_HEARTBEATS, "-inf", timestamp - WORKER_HEARTBEAT_TTL)
     connection.set(WORKER_HEARTBEAT, now.isoformat(), ex=WORKER_HEARTBEAT_TTL)
+    if info is not None:
+        connection.set(f"avelis:worker:info:{worker}", json.dumps(info), ex=WORKER_HEARTBEAT_TTL)
 
 
 def remove_worker_heartbeat(worker: str) -> None:
     """worker 正常退出：只删除自己的记录（ZREM WORKER_HEARTBEATS worker），不碰旧共享键，也不影响其他 worker。"""
-    client().zrem(WORKER_HEARTBEATS, worker)
+    connection = client()
+    connection.zrem(WORKER_HEARTBEATS, worker)
+    connection.delete(f"avelis:worker:info:{worker}")
+
+
+def active_workers(now: datetime) -> list[dict]:
+    connection = client()
+    cutoff = now.timestamp() - WORKER_HEARTBEAT_TTL
+    scores = connection.zrevrangebyscore(WORKER_HEARTBEATS, "+inf", f"({cutoff}", withscores=True)
+    workers = []
+    for worker, score in scores:
+        raw = connection.get(f"avelis:worker:info:{worker}")
+        info = json.loads(raw) if raw else {}
+        workers.append({**info, "id": worker, "last_seen": datetime.fromtimestamp(score, timezone.utc)})
+    return workers
 
 
 def worker_heartbeat_status(now: datetime) -> tuple[bool, str | None]:

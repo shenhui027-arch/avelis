@@ -205,8 +205,11 @@ Automatic migration and administrator initialization are enabled by default, eve
 | `[collect] interval_minutes` | `AVELIS_COLLECT_INTERVAL_MINUTES` | `15` | Default collection interval for new data sources, minutes (each data source can change it) |
 | `[collect] ddl_audit_slack_seconds` | `AVELIS_DDL_AUDIT_SLACK_SECONDS` | `5` | Clock tolerance at both ends of the DDL attribution window, seconds |
 | `[worker] schedule_seconds` | `AVELIS_WORKER_SCHEDULE_SECONDS` | `60` | Interval for business job scans and the independent Webhook delivery loop, seconds |
-| `[worker] stale_seconds` | `AVELIS_WORKER_STALE_SECONDS` | `30` | Queued jobs not started after this long are picked up by the scan, seconds |
-| `[worker] running_timeout_seconds` | `AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS` | `3600` | Jobs running longer are marked failed (not retried), seconds |
+| `[worker] stale_seconds` | `AVELIS_WORKER_STALE_SECONDS` | `30` | Wake workers again for jobs queued longer than this many seconds |
+| `[worker] running_timeout_seconds` | `AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS` | `3600` | Recovery timeout for legacy jobs without leases and synchronous wait limit for collection and import, seconds |
+| `[worker] slots` | `AVELIS_WORKER_SLOTS` | `2` | Concurrent jobs per worker, 1–16. With multiple slots, one remains available for short jobs |
+| `[worker] lease_seconds` | `AVELIS_WORKER_LEASE_SECONDS` | `90` | Job lease, 30–600 seconds. Renewed every third of the lease, recovered on the next scan after expiry |
+| `[worker] shutdown_grace_seconds` | `AVELIS_WORKER_SHUTDOWN_GRACE_SECONDS` | `30` | Time to finish running jobs on shutdown, 0–600 seconds. Remaining leases expire at the deadline |
 | `[history] retention_days` | `AVELIS_HISTORY_RETENTION_DAYS` | `1095` | Change history retention, days; `0` keeps everything |
 | `[history] purge_interval_hours` | `AVELIS_HISTORY_PURGE_INTERVAL_HOURS` | `24` | Interval for purging expired history, hours |
 | `[history] export_max_rows` | `AVELIS_HISTORY_EXPORT_MAX_ROWS` | `50000` | Maximum rows per change-record export |

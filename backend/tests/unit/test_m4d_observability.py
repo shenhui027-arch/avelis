@@ -121,6 +121,7 @@ def test_w3c_traceparent_and_trace_id_headers_and_audit_filter(monkeypatch):
 
 
 def test_job_enqueue_and_run_job_propagate_trace_context(monkeypatch):
+    monkeypatch.setattr(jobs, "get_settings", _settings)
     engine, session = _sqlite_session()
     observed: list[dict[str, str]] = []
 

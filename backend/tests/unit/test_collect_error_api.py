@@ -11,7 +11,6 @@ from sqlalchemy.orm import Session
 
 from avelis.api import datasources
 from avelis.api.deps import current_user, get_session
-from avelis.collect.service import CollectionFailed
 from avelis.i18n import LocaleMiddleware, translate
 from avelis.models import CollectionRun, Datasource, User
 
@@ -105,24 +104,18 @@ def test_successful_connection_has_null_error_fields(client, monkeypatch):
     assert body["error_message"] is None
 
 
-def test_wait_collect_failure_detail_uses_explanation(monkeypatch):
+@pytest.mark.parametrize("message, expected", [(DRIVER_ERROR, UNREACHABLE_ZH_CN), ("boom", "boom")])
+def test_wait_collect_failure_detail_uses_explanation(monkeypatch, message, expected):
     session = Mock(spec=Session)
-    session.get.return_value = Datasource(id="ds-1")
+    job = SimpleNamespace(status="failed", result={"error_kind": "collection_failed", "message": message})
+    session.get.side_effect = [Datasource(id="ds-1"), job]
     monkeypatch.setattr(datasources.access, "require_role", lambda *args: None)
-
-    def fail(*_args, **_kwargs):
-        raise CollectionFailed(DRIVER_ERROR)
-
-    monkeypatch.setattr(datasources.jobs, "collect_now", fail)
+    monkeypatch.setattr(datasources.jobs, "_enqueue", lambda *_: "job-id")
+    monkeypatch.setattr(datasources, "get_settings", lambda: SimpleNamespace(worker_running_timeout_seconds=60))
+    wait = Mock()
+    monkeypatch.setattr(datasources.jobs, "run_and_wait", wait)
     with pytest.raises(HTTPException) as caught:
         datasources.collect("ds-1", wait=True, user=User(id="steward-1"), session=session)
+    wait.assert_called_once_with("job-id", 60)
     assert caught.value.status_code == 502
-    assert translate(caught.value.detail) == f"采集失败：{UNREACHABLE_ZH_CN}"
-
-    # 认不出的错误照旧带原文
-    monkeypatch.setattr(
-        datasources.jobs, "collect_now", lambda *_a, **_k: (_ for _ in ()).throw(CollectionFailed("boom"))
-    )
-    with pytest.raises(HTTPException) as caught:
-        datasources.collect("ds-1", wait=True, user=User(id="steward-1"), session=session)
-    assert translate(caught.value.detail) == "采集失败：boom"
+    assert translate(caught.value.detail) == f"采集失败：{expected}"

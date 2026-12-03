@@ -1444,3 +1444,17 @@ button.av-runlog__toggle:hover .av-runlog__title { color: var(--accent-text); }
   .av-narrative__follow { transition: none; }
   .av-compose__example:active { transform: none; }
 }
+
+/* 系统状态：上方一行关键数字，下面是 worker 实例与作业队列两张表 */
+.av-system { display: flex; flex-direction: column; gap: var(--space-5); width: 100%; max-width: 1120px; margin-inline: auto; padding: var(--space-6); }
+.av-system .av-pane { border: 1px solid var(--line-subtle); border-radius: var(--radius-md); background: var(--bg-raised); overflow: hidden; }
+.av-system__value--warn { color: var(--warn); }
+.av-system__value--danger { color: var(--danger); }
+.av-system__worker { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.av-system__slots { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.av-system__slots i { width: 10px; height: 10px; border-radius: 3px; background: var(--bg-active); border: 1px solid var(--line-subtle); }
+.av-system__slots i.is-busy { background: var(--accent); border-color: var(--accent); }
+.av-system__slots span { margin-left: var(--space-1); color: var(--text-secondary); font: var(--type-caption); }
+.av-system__jobs { display: flex; flex-direction: column; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.av-system__jobs li { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+@media (max-width: 720px) { .av-system { padding: var(--space-4); } }

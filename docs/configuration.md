@@ -208,8 +208,11 @@ MCP 工具使用令牌所代表用户的现有业务域权限，并受授权范�
 | `[collect] interval_minutes` | `AVELIS_COLLECT_INTERVAL_MINUTES` | `15` | 新建数据源的默认采集间隔，分钟（每个数据源可单独修改） |
 | `[collect] ddl_audit_slack_seconds` | `AVELIS_DDL_AUDIT_SLACK_SECONDS` | `5` | DDL 审计归因窗口两端的时钟容差，秒 |
 | `[worker] schedule_seconds` | `AVELIS_WORKER_SCHEDULE_SECONDS` | `60` | 业务任务扫描与独立 Webhook 投递循环的间隔，秒 |
-| `[worker] stale_seconds` | `AVELIS_WORKER_STALE_SECONDS` | `30` | 排队多久未执行的任务由扫描补执行，秒 |
-| `[worker] running_timeout_seconds` | `AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS` | `3600` | 运行超时记为失败（不自动重跑），秒 |
+| `[worker] stale_seconds` | `AVELIS_WORKER_STALE_SECONDS` | `30` | 排队超过此时长后再次唤醒 worker，秒 |
+| `[worker] running_timeout_seconds` | `AVELIS_WORKER_RUNNING_TIMEOUT_SECONDS` | `3600` | 迁移前无租约的运行中作业按此时长回收，也是同步采集与导入等待其他进程的时限，秒 |
+| `[worker] slots` | `AVELIS_WORKER_SLOTS` | `2` | 每个 worker 的并发槽数，1–16。多槽时至少留一个槽给短作业 |
+| `[worker] lease_seconds` | `AVELIS_WORKER_LEASE_SECONDS` | `90` | 作业租期，30–600 秒。每三分之一租期续租一次，过期后由下一轮扫描回收 |
+| `[worker] shutdown_grace_seconds` | `AVELIS_WORKER_SHUTDOWN_GRACE_SECONDS` | `30` | 停止认领后等待在跑作业的时长，0–600 秒。到时让剩余租约立即到期 |
 | `[history] retention_days` | `AVELIS_HISTORY_RETENTION_DAYS` | `1095` | 变更留底保留天数，`0` 为不清理 |
 | `[history] purge_interval_hours` | `AVELIS_HISTORY_PURGE_INTERVAL_HOURS` | `24` | 超期历史清理间隔，小时 |
 | `[history] export_max_rows` | `AVELIS_HISTORY_EXPORT_MAX_ROWS` | `50000` | 变更记录一次导出的行数上限 |

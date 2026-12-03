@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -16,10 +17,12 @@ def test_worker_dispatches_import_with_claimed_attempt_and_records_terminal_stat
         kind="import", payload={"batch_id": "batch-1"}, created_by="actor-1", attempts=3, result={"existing": "kept"}
     )
 
+    task.id = "worker-job-1"
+
     class Session:
         def execute(self, statement):
             executed.append(statement)
-            return SimpleNamespace(rowcount=1)
+            return SimpleNamespace(first=lambda: task, rowcount=1)
 
         def get(self, model, identifier):
             assert identifier == "worker-job-1"
@@ -35,6 +38,9 @@ def test_worker_dispatches_import_with_claimed_attempt_and_records_terminal_stat
             raise RuntimeError("模拟导入失败")
         return {"batch_id": batch_id, "status": "done"}
 
+    monkeypatch.setattr(jobs, "lease_clock", lambda _: jobs.utcnow())
+    monkeypatch.setattr(jobs, "get_settings", lambda: SimpleNamespace(worker_lease_seconds=90))
+    monkeypatch.setattr(jobs, "_leases", Mock())
     monkeypatch.setattr(jobs, "session_scope", scope)
     monkeypatch.setattr(batch, "run_import", run_import)
     jobs.run_job("worker-job-1")

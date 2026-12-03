@@ -625,12 +625,17 @@ class Job(Base):
     """后台任务。事实来源是这张表；Redis 只用于唤醒 worker。"""
 
     __tablename__ = "job"
-    __table_args__ = (Index("ix_job_status", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_job_status", "status", "created_at"),
+        Index("ix_job_running_lease", "lease_until", postgresql_where=sa_text("status = 'running'")),
+    )
     id: Mapped[str] = pk()
     kind: Mapped[str] = mapped_column(String(32), nullable=False)
     payload: Mapped[dict] = mapped_column(JsonType, default=dict, nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False)  # queued | running | succeeded | failed
     attempts: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    worker_id: Mapped[str | None] = mapped_column(String(128))
+    lease_until: Mapped[datetime | None] = mapped_column(UTCDateTime)
     result: Mapped[dict] = mapped_column(JsonType, default=dict, nullable=False)
     error: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[str | None] = mapped_column(IdType)

@@ -36,7 +36,7 @@ class FakeRedis:
     def get(self, key):
         return self._alive(key)
 
-    def delete(self, *keys):  # 新实现不应再调用；保留以便断言旧共享键没有被删
+    def delete(self, *keys):  # 退出时删除该 worker 的 info 键
         removed = sum(1 for key in keys if self.strings.pop(key, None) is not None)
         return removed
 
@@ -95,9 +95,12 @@ def advance(redis, seconds):
     return redis.now["t"]
 
 
-def test_worker_ids_are_unique_per_process_start():
-    first, second = cache.worker_id(), cache.worker_id()
-    assert first and second and first != second
+def test_worker_id_is_stable_in_process_and_changes_after_fork(monkeypatch):
+    first = cache.worker_id()
+    assert first == cache.worker_id()
+    pid = cache.os.getpid()
+    monkeypatch.setattr(cache.os, "getpid", lambda: pid + 1)
+    assert cache.worker_id() != first
 
 
 def test_stopping_one_worker_keeps_pool_alive_and_last_seen_from_survivor(redis):
@@ -157,3 +160,18 @@ def test_unparseable_legacy_value_still_counts_as_alive(redis):
 
 def test_no_heartbeats_reports_offline(redis):
     assert cache.worker_heartbeat_status(T0) == (False, None)
+
+
+def test_worker_info_has_heartbeat_ttl_and_is_removed_independently(redis):
+    info = {"host": "h", "pid": 2, "slots": 2, "long_slots": 1, "version": "v", "running": []}
+    cache.record_worker_heartbeat("new", T0, info)
+    cache.record_worker_heartbeat("legacy", T0)
+    workers = {w["id"]: w for w in cache.active_workers(T0)}
+    assert workers["new"] == {"id": "new", "last_seen": T0, **info}
+    assert workers["legacy"] == {"id": "legacy", "last_seen": T0}
+    key = "avelis:worker:info:new"
+    assert redis.strings[key][1] == T0.timestamp() + cache.WORKER_HEARTBEAT_TTL
+    cache.remove_worker_heartbeat("new")
+    assert redis.get(key) is None
+    assert cache.active_workers(T0) == [workers["legacy"]]
+    assert cache.active_workers(advance(redis, cache.WORKER_HEARTBEAT_TTL)) == []
