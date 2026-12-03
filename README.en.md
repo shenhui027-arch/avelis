@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.5.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.5.0)
+[![version](https://img.shields.io/badge/version-v1.6.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0)
 
 [Highlights](#highlights) · [What's new](#whats-new) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 | Version | Added |
 |---|---|
+| **v1.6.0** | Shared dashboards: pin answers or governed analysis datasets as dashboard cards (chart, key figures, table, text) on a 12-column canvas where cards are dragged and resized freely, with version history, restore and copy; share with users or business domains while every reader queries under their own permissions and sees only a placeholder for definitions they cannot access; scheduled or manual refresh with a refresh-finished event for notification subscriptions; new MCP dashboard tools |
 | **v1.5.0** | Experience duplicate and conflict arbitration: the experience library finds experiences that repeat each other or disagree, and a person merges them, keeps both with conditions, keeps one or dismisses the pair; arbitration on business-domain experiences takes effect after another maintainer approves; experiences gain an optional condition that analysis passes to the model. Scheduled report delivery: scheduled tasks can choose notification subscriptions opened by administrators and deliver a report-ready event with only status and a link when a run finishes, fails or pauses; in-app notifications no longer include the report summary |
 | **v1.4.0** | MCP dual mode: AI tools can search assets, verified queries and business experiences and run governed read-only exploration queries (context mode), or hand a whole analysis to Avelis, poll its progress, answer confirmations and retrieve the report (delegation mode); administrators can switch each mode on or off; fix: exploration queries with `IS NOT NULL` were rejected on data sources other than PostgreSQL |
 | **v1.3.0** | Checkable analysis basis: when confirming the analysis basis you can see, for each item, the referenced tables or metric definitions, their data source and how they were found; the analysis process records what was assembled into the context, and query steps show the number of returned rows and whether results were truncated; verified queries can be bulk-imported from CSV as drafts and published after review; fix: after a clarification was answered, the analysis basis no longer skipped confirmation |

@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.zh-TW.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8F%B4%E7%9A%84%E8%B3%87%E6%96%99%E5%BA%AB)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.zh-TW.md)
-[![version](https://img.shields.io/badge/version-v1.5.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.5.0)
+[![version](https://img.shields.io/badge/version-v1.6.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0)
 
 [功能亮點](#功能亮點) · [最近更新](#最近更新) · [截圖](#截圖) · [支援的資料庫](#支援的資料庫) · [快速開始](#快速開始) · [文件](#文件) · [路線圖](#路線圖) · [參與貢獻](CONTRIBUTING.md) · [安全](SECURITY.md) · [更新日誌](CHANGELOG.md)
 
@@ -53,6 +53,7 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 | 版本 | 新增 |
 |---|---|
+| **v1.6.0** | 共享看板：問數回答或分析中受治理的資料集可固定為看板卡片（圖表、關鍵數字、表格、文字），在 12 欄畫布上拖曳、調整大小自由排版，版本紀錄與還原、複製；分享給使用者或業務域，每位讀者依自己的權限取數，看不到口徑的卡片只顯示佔位；依排程或手動重新整理，重新整理完成事件可投遞到通知訂閱；MCP 新增看板工具 |
 | **v1.5.0** | 經驗重複與衝突裁決：經驗庫找出重複或說法不同的經驗，由人合併、各自保留並寫明適用條件、保留一條或不處理，業務域經驗的裁決經另一位維護人核准後生效；經驗新增適用條件，分析召回時一併提供給模型；定時報告投遞：定時任務可選擇管理員開放的通知訂閱，執行完成、失敗或暫停時投遞只含狀態與連結的報告就緒事件，站內通知不再包含報告摘要 |
 | **v1.4.0** | MCP 雙模式：外部 AI 工具可檢索資產、標準查詢與業務經驗，並在治理校驗下執行唯讀探索查詢（上下文模式），或把整次分析交給 Avelis、查詢進度、回答確認並取回報告（委派模式）；管理員可分別開關兩種模式；修正探索查詢在 PostgreSQL 以外的資料來源上帶 `IS NOT NULL` 被拒 |
 | **v1.3.0** | 分析依據可查：確認分析依據時可檢視每項引用的表或口徑、所在資料來源與找到它的方式；分析過程記錄組裝進上下文的內容，查詢步驟直接顯示返回列數與是否截斷；標準查詢支援 CSV 批次匯入為草稿、複核後上架；修復回答澄清後分析依據未等待確認 |

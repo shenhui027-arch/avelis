@@ -18,7 +18,7 @@ The five phases follow the strict sequence `M1 → M2 → M3 → M4 → M5`. **`
 4. **M4 (Data security compliance, observability and CI, Completed)**: Added transport security and read-only session controls across all eight connectors, dual-key rotation, PII masking, row-level security, audit verification UI, structured observability and database-backed CI.
 5. **M5 (10k-table scale and multi-replica HA, Next / Planned)**: Entry gate `M1`–`M4` satisfied; replaces the global hash-chain row lock, adds incremental 10k-table collection and search indexes, scales workers and cross-replica SSE, adds object storage and delivers cloud-native zero-downtime deployment.
 
-**Order after the 2026-12-02 adjustment**: `M1`–`M4` (Completed) → `v1.3` Evidence discovery and cold start → `v1.4` MCP dual mode → `v1.5` Experience governance and report delivery → `v1.6` Shared dashboards → `M5` (last). Each phase ships as its own release and follows "merge → verify in a real environment → release → remove the verification environment". DingTalk, Feishu and WeCom private SDKs are still out of scope; report delivery uses generic webhooks only.
+**Order after the 2026-12-02 adjustment**: `M1`–`M4` (Completed) → `v1.3` Evidence discovery and cold start → `v1.4` MCP dual mode → `v1.5` Experience governance and report delivery → `v1.6` Shared dashboards → `v1.7` Chart and table upgrade (inserted on 2026-12-03) → `M5` (last). Each phase ships as its own release and follows "merge → verify in a real environment → release → remove the verification environment". DingTalk, Feishu and WeCom private SDKs are still out of scope; report delivery uses generic webhooks only.
 
 ### Hard boundaries and compliance constraints
 
@@ -39,8 +39,9 @@ The five phases follow the strict sequence `M1 → M2 → M3 → M4 → M5`. **`
 | v1.3 | Evidence discovery and cold start | Completed (v1.3.0) | M4 | Connect "find evidence → user confirms → check the report", bulk-import historical SQL into the verified query library, and run one E2 evaluation on a complex pilot warehouse |
 | v1.4 | MCP dual mode | Completed (v1.4.0) | v1.3 | Add context-mode search and governed read-only queries to the existing tools, plus whole-analysis delegation (submit, check status, answer confirmations, cancel) |
 | v1.5 | Experience governance and report delivery | Completed (v1.5.0) | v1.4 | Detect duplicate and conflicting experiences for human arbitration; deliver report-ready events from scheduled analyses through generic webhooks and in-app notifications |
-| v1.6 | Shared dashboards | Planned (next) | v1.5 | Pin analysis results as dashboard cards with layout, sharing to users or business domains, copying, version restore and scheduled refresh; readers see data under their own permissions |
-| M5 | 10k-table scale and multi-replica HA | Final phase (Planned) | v1.3–v1.6 | Remove the global row lock for batch or sharded hash chains with streaming cursor purge, add incremental 10k-table collection with `pg_trgm` / GIN indexes, multi-slot workers, cross-replica SSE Pub/Sub, object storage and Helm zero-downtime ops |
+| v1.6 | Shared dashboards | Completed (v1.6.0) | v1.5 | Pin analysis results as dashboard cards with layout, sharing to users or business domains, copying, version restore and scheduled refresh; readers see data under their own permissions |
+| v1.7 | Chart and table upgrade | Planned (next) | v1.6 | Add percent-stacked bars, stacked areas, funnels, treemaps, Sankey, dumbbell, radar, gauge, calendar heatmaps and key figures with trends; charts adapt to card size; result tables gain in-cell bars, up/down markers and a totals row |
+| M5 | 10k-table scale and multi-replica HA | Final phase (Planned) | v1.3–v1.7 | Remove the global row lock for batch or sharded hash chains with streaming cursor purge, add incremental 10k-table collection with `pg_trgm` / GIN indexes, multi-slot workers, cross-replica SSE Pub/Sub, object storage and Helm zero-downtime ops |
 
 ## M1: Auth security baseline and commercial login redesign (Completed)
 
@@ -150,11 +151,17 @@ The pilot uses the TPC-DS multi-channel retail model: sales and returns fact tab
 - **Experience deduplication and conflict arbitration**: detect duplicate or conflicting experiences by asset, metric and scope, show the original wording, source and conditions side by side, and let a person merge, keep different scopes or reject. Merging creates a traceable new version; conflicts are never overwritten automatically before arbitration; sharing to a business domain still requires review by someone else.
 - **Weekly report delivery**: scheduled analyses emit a report-ready event when they succeed, fail or pause, delivered through generic webhooks (signed, retried, redeliverable) and in-app notifications. Messages carry only the status and a link; they contain no result rows, SQL or attachments, and opening the link checks the visitor's own permissions.
 
-### v1.6: Shared dashboards (Planned)
+### v1.6: Shared dashboards (Completed, v1.6.0)
 
 - **Dashboard objects**: pin charts, key figures and tables from analysis results as cards with layout, titles and notes. Cards keep their metric version, query intent and dataset source so the evidence can be opened directly.
 - **Sharing and collaboration**: share with specific users or business domains; readers see data under their own permissions, and cards they cannot access show no data. Dashboards can be copied as a personal copy and have version history with restore.
 - **Scheduled refresh**: re-query card data on a schedule against the current structure and metrics, with visible results and refresh status; a finished refresh can reuse the v1.5 report delivery. MCP context mode gains tools to create and update dashboards.
+
+### v1.7: Chart and table upgrade (Planned, inserted on 2026-12-03)
+
+- **Chart kinds**: extend the existing chart-preference contract with percent-stacked bars, stacked areas, funnels, treemaps, Sankey, dumbbell, radar, gauge and calendar heatmaps, plus key figures with trends. The backend decides candidates from the result shape and unit metadata, and pages and report exports share one spec.
+- **Styling**: charts switch to a compact layout by container size, with line end labels, ranking tracks, donut center totals and a consistent tooltip; dashboard cards can choose a chart kind.
+- **Tables**: in-cell bars for magnitudes, up/down markers for changes and a totals row for additive columns.
 
 ## M5: 10k-table scale and multi-replica HA (Planned, final phase)
 
