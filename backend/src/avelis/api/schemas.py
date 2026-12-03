@@ -1350,6 +1350,12 @@ class ChartKpi(Out):
 
 class ChartOthers(Out):
     count: int
+    category_count: int | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=lambda value: value is None,
+        description="二维堆叠图中归入“其他”类目的原始类目数，已包含在 count 中，其余为拆分成员数。",
+    )
 
 
 class ChartOmittedCategories(Out):

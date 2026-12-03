@@ -1254,9 +1254,9 @@ def explain_answer(
                 result.get("polarity") or {},
                 intent,
             )
-            kinds = [s["kind"] for s in options if s["kind"] != "kpi"]
+            kinds = [s["kind"] for s in options if charts.model_selectable_chart(s)]
             payload["chart_options"] = kinds
-            tools_enabled = len(result.get("rows") or []) > 1 and bool(kinds) and _explain_supports_tools(session)
+            tools_enabled = bool(kinds) and _explain_supports_tools(session)
             tools = None
             if tools_enabled:
                 tool = StructuredTool.from_function(
@@ -1297,10 +1297,10 @@ def explain_answer(
                     if index > 0 or call["name"] != "chart":
                         tool_results.append(ToolMessage(content=output, tool_call_id=call["id"]))
                         continue
+                    selected = None
                     try:
                         parsed = ChartArgs.model_validate(call["args"])
-                        choice = parsed.model_dump()
-                        parsed.materialize(
+                        selected = parsed.materialize(
                             result.get("columns") or [],
                             result.get("rows") or [],
                             result.get("column_roles") or {},
@@ -1315,6 +1315,7 @@ def explain_answer(
                                 reason=str(exc),
                                 available="、".join(kinds),
                             )
+                    if selected is None or not charts.model_selectable_chart(selected):
                         args = call["args"]
                         steps.append(
                             {
@@ -1324,6 +1325,7 @@ def explain_answer(
                             }
                         )
                     else:
+                        choice = parsed.model_dump()
                         answer.evidence["chart"] = choice
                         output = f"已按 {choice['kind']} 生成图：{choice['title']}"
                     tool_results.append(ToolMessage(content=output, tool_call_id=call["id"]))

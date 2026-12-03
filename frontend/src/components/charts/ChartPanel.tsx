@@ -34,7 +34,7 @@ export function ChartPanel({ charts, title, children }: { charts: ChartSpec[]; t
   // 报告插图没有原始结果表：规格里只有画出来的类目，省略了的要去数据集里看
   const table = children ?? <>{spec.omitted_categories ? <p className="av-caption av-chartpanel__note">
     {t("表格只列出图中的类目，完整数据见下方数据集")}</p> : null}<SpecTable spec={spec} /></>;
-  // 只有指标卡一个候选时不出切换条；有仪表盘、雷达等其他候选时照常可切换
+  // 只有指标卡一个候选时不出切换条；有仪表盘等其他候选时照常可切换
   if (spec.kind === "kpi" && charts.length === 1) return <KpiCards kpis={spec.kpis} />;
   const pick = (i: number) => { setIndex(i); setView("chart"); };
   const more = charts.slice(INLINE_KINDS);

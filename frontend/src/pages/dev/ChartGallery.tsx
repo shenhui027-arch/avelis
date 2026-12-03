@@ -30,11 +30,11 @@ export function ChartGallery() {
     setDark(next);
   };
   const shown = CHART_FIXTURES.filter((f) => !filter || f.name.includes(filter) || f.spec.kind.includes(filter));
-  // 切换演示：同一面板里放多份候选（各取每个图种的第一份示例），检查“更多图表”下拉、指标卡与仪表盘/雷达之间的切换
+  // 切换演示：同一面板里放多份候选（各取每个图种的第一份示例），检查“更多图表”下拉、指标卡与仪表盘之间的切换
   const firstOf = (kinds: string[]) => kinds.map((k) => CHART_FIXTURES.find((f) => f.spec.kind === k)?.spec).filter((s) => s != null);
   const switching = [
     { name: "时间序列候选", charts: firstOf(["line", "area", "stacked_area", "percent_stacked_bar", "stacked_bar", "heatmap"]) },
-    { name: "单行结果候选", charts: firstOf(["kpi", "gauge", "radar"]) },
+    { name: "单行结果候选", charts: firstOf(["kpi", "gauge"]) },
   ];
   return (
     <main className="av-gallery">

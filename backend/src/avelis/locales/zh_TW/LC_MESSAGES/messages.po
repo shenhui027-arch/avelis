@@ -2393,8 +2393,8 @@ msgstr "{kind} 僅支援依數值遞減排序，請省略 sort 或使用 value_d
 msgid "{kind} 不支持 highlight；请省略 highlight。"
 msgstr "{kind} 不支援醒目標示，請省略 highlight。"
 
-msgid "上一步转化率"
-msgstr "上一步轉換率"
+msgid "相对上一项"
+msgstr "相對上一項"
 
 msgid "当前值"
 msgstr "目前值"

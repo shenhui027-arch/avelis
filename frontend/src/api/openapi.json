@@ -16761,6 +16761,173 @@
     ],
     "title": "ChangeSetOut"
    },
+   "ChartCalendar": {
+    "properties": {
+     "range": {
+      "prefixItems": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "string"
+       }
+      ],
+      "type": "array",
+      "maxItems": 2,
+      "minItems": 2,
+      "title": "Range"
+     },
+     "cells": {
+      "items": {
+       "prefixItems": [
+        {
+         "type": "string"
+        },
+        {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        }
+       ],
+       "type": "array",
+       "maxItems": 2,
+       "minItems": 2
+      },
+      "type": "array",
+      "title": "Cells"
+     },
+     "min": {
+      "type": "number",
+      "title": "Min"
+     },
+     "max": {
+      "type": "number",
+      "title": "Max"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "range",
+     "cells",
+     "min",
+     "max"
+    ],
+    "title": "ChartCalendar"
+   },
+   "ChartFlow": {
+    "properties": {
+     "nodes": {
+      "items": {
+       "$ref": "#/components/schemas/ChartFlowNode"
+      },
+      "type": "array",
+      "title": "Nodes"
+     },
+     "links": {
+      "items": {
+       "$ref": "#/components/schemas/ChartFlowLink"
+      },
+      "type": "array",
+      "title": "Links"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "nodes",
+     "links"
+    ],
+    "title": "ChartFlow"
+   },
+   "ChartFlowLink": {
+    "properties": {
+     "source": {
+      "type": "string",
+      "title": "Source"
+     },
+     "target": {
+      "type": "string",
+      "title": "Target"
+     },
+     "value": {
+      "type": "number",
+      "minimum": 0.0,
+      "title": "Value"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "source",
+     "target",
+     "value"
+    ],
+    "title": "ChartFlowLink"
+   },
+   "ChartFlowNode": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "depth": {
+      "type": "integer",
+      "enum": [
+       0,
+       1
+      ],
+      "title": "Depth"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "name",
+     "depth"
+    ],
+    "title": "ChartFlowNode"
+   },
+   "ChartGauge": {
+    "properties": {
+     "value": {
+      "type": "number",
+      "title": "Value"
+     },
+     "min": {
+      "type": "number",
+      "title": "Min"
+     },
+     "max": {
+      "type": "number",
+      "title": "Max"
+     },
+     "label": {
+      "type": "string",
+      "title": "Label"
+     },
+     "unit": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Unit"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "value",
+     "min",
+     "max",
+     "label",
+     "unit"
+    ],
+    "title": "ChartGauge"
+   },
    "ChartHeatmap": {
     "properties": {
      "y": {
@@ -16935,6 +17102,16 @@
        }
       ],
       "title": "Previous Label"
+     },
+     "trend": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartTrend"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": true,
@@ -17025,6 +17202,19 @@
      "count": {
       "type": "integer",
       "title": "Count"
+     },
+     "category_count": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Category Count",
+      "description": "二维堆叠图中归入“其他”类目的原始类目数，已包含在 count 中，其余为拆分成员数。"
      }
     },
     "additionalProperties": true,
@@ -17083,6 +17273,79 @@
      "size"
     ],
     "title": "ChartPoint"
+   },
+   "ChartRadar": {
+    "properties": {
+     "indicators": {
+      "items": {
+       "$ref": "#/components/schemas/ChartRadarIndicator"
+      },
+      "type": "array",
+      "title": "Indicators"
+     },
+     "series": {
+      "items": {
+       "$ref": "#/components/schemas/ChartRadarSeries"
+      },
+      "type": "array",
+      "title": "Series"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "indicators",
+     "series"
+    ],
+    "title": "ChartRadar"
+   },
+   "ChartRadarIndicator": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "max": {
+      "type": "number",
+      "exclusiveMinimum": 0.0,
+      "title": "Max"
+     },
+     "unit": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Unit"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "name",
+     "max",
+     "unit"
+    ],
+    "title": "ChartRadarIndicator"
+   },
+   "ChartRadarSeries": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "values": {
+      "items": {
+       "type": "number"
+      },
+      "type": "array",
+      "title": "Values"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "name",
+     "values"
+    ],
+    "title": "ChartRadarSeries"
    },
    "ChartSeries": {
     "properties": {
@@ -17184,7 +17447,16 @@
        "pareto",
        "waterfall",
        "heatmap",
-       "scatter"
+       "scatter",
+       "percent_stacked_bar",
+       "stacked_area",
+       "funnel",
+       "treemap",
+       "sankey",
+       "dumbbell",
+       "radar",
+       "gauge",
+       "calendar"
       ],
       "title": "Kind"
      },
@@ -17354,6 +17626,165 @@
        }
       ],
       "title": "Points"
+     },
+     "total": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Total"
+     },
+     "totals": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Totals"
+     },
+     "shares": {
+      "anyOf": [
+       {
+        "items": {
+         "items": {
+          "anyOf": [
+           {
+            "type": "number",
+            "maximum": 1.0,
+            "minimum": 0.0
+           },
+           {
+            "type": "null"
+           }
+          ]
+         },
+         "type": "array"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Shares",
+      "description": "与 series 和 categories 对齐的占比。环形图以整图合计为分母，堆叠图以所属类目合计为分母。"
+     },
+     "conversion": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number",
+           "maximum": 1.0,
+           "minimum": 0.0
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Conversion"
+     },
+     "of_first": {
+      "anyOf": [
+       {
+        "items": {
+         "anyOf": [
+          {
+           "type": "number",
+           "maximum": 1.0,
+           "minimum": 0.0
+          },
+          {
+           "type": "null"
+          }
+         ]
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Of First"
+     },
+     "tree": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ChartTreeNode"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tree"
+     },
+     "flow": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartFlow"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "radar": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartRadar"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "gauge": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartGauge"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "calendar": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ChartCalendar"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": true,
@@ -17370,6 +17801,90 @@
      "dropped_series"
     ],
     "title": "ChartSpec"
+   },
+   "ChartTreeLeaf": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "value": {
+      "type": "number",
+      "minimum": 0.0,
+      "title": "Value"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "name",
+     "value"
+    ],
+    "title": "ChartTreeLeaf"
+   },
+   "ChartTreeNode": {
+    "properties": {
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "value": {
+      "type": "number",
+      "minimum": 0.0,
+      "title": "Value"
+     },
+     "children": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ChartTreeLeaf"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Children"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "name",
+     "value"
+    ],
+    "title": "ChartTreeNode"
+   },
+   "ChartTrend": {
+    "properties": {
+     "categories": {
+      "items": {},
+      "type": "array",
+      "title": "Categories"
+     },
+     "values": {
+      "items": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "type": "array",
+      "title": "Values"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "categories",
+     "values"
+    ],
+    "title": "ChartTrend"
    },
    "ChartWaterfall": {
     "properties": {

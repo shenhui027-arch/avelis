@@ -31,6 +31,11 @@ _FIXED_VIEWS = {
 }
 
 
+def model_selectable_chart(option: dict) -> bool:
+    """普通指标卡默认展示，带时间走势的指标卡可由模型显式选择。"""
+    return option["kind"] != "kpi" or any(card.get("trend") for card in option.get("kpis", []))
+
+
 def category_label(value) -> str:
     """类目的显示名：与页面（chartOption 的类目轴，JS 的 String()）和导出一致；highlight 按它匹配。
 
@@ -80,11 +85,11 @@ class ChartPreference(BaseModel):
             "heatmap 展示时间与成员交叉的度量，scatter 展示两个度量的关系及可选的第三个大小度量。"
             "percent_stacked_bar 比较不同类目或期间内各成员对非负可加度量的占比。"
             "stacked_area 展示非负可加度量的总量和各成员贡献随时间的变化。"
-            "funnel 按值降序比较最多八个成员的相邻比值。"
+            "funnel 按值降序比较二至八个成员的数值及相对上一项的比例。"
             "treemap 展示一至两层成员对非负可加度量的贡献。"
             "sankey 展示两个维度之间的非负可加流量。"
             "dumbbell 比较各成员上期和本期的两个水平值。"
-            "radar 比较少数成员或单行在三至八个指标上的轮廓。"
+            "radar 比较二至六个成员在三至八个指标上的轮廓。"
             "gauge 展示单行占比或比率在其百分比量程中的位置。"
             "kpi 展示单行指标，或一至四个时间序列各自的最新一期及变化。"
             "calendar 按日展示至少二十八天的单个度量。"
@@ -332,8 +337,9 @@ def _member_names(keys, display=category_label):
     return names
 
 
-def _tree(entries: dict[tuple[str, ...], float], other: str) -> list[dict] | None:
-    if not entries or not math.isfinite(sum(entries.values())):
+def _tree(entries: dict[tuple[str, ...], float], other: str) -> tuple[list[dict], int] | None:
+    total = sum(entries.values())
+    if len(entries) < 2 or total <= 0 or not math.isfinite(total):
         return None
 
     def ranked(items):
@@ -341,20 +347,23 @@ def _tree(entries: dict[tuple[str, ...], float], other: str) -> list[dict] | Non
 
     def capped(items, limit):
         if len(items) <= limit:
-            return items
+            return items, []
         tail = items[limit - 1 :]
         other_name = _unused_name(other, {name for name, _ in items})
-        return ranked([*items[: limit - 1], (other_name, sum(amount for _, amount in tail))])
+        return ranked([*items[: limit - 1], (other_name, sum(amount for _, amount in tail))]), tail
 
     budget = 50
     if len(next(iter(entries))) == 1:
         items = ranked((name, amount) for (name,), amount in entries.items())
-        return [{"name": name, "value": amount} for name, amount in capped(items, budget)]
+        kept, tail = capped(items, budget)
+        return [{"name": name, "value": amount} for name, amount in kept], len(tail)
 
     groups = defaultdict(list)
     for (parent, child), amount in entries.items():
         groups[parent].append((child, amount))
-    roots = capped(ranked((parent, sum(value for _, value in items)) for parent, items in groups.items()), budget)
+    parent_totals = ranked((parent, sum(value for _, value in items)) for parent, items in groups.items())
+    roots, root_tail = capped(parent_totals, budget)
+    merged_count = sum(len(groups[parent]) for parent, _ in root_tail)
     children = {name: ranked(groups[name]) for name, _ in roots if name in groups}
     # 每个根先留一格。展开最大的子项时，仍给该根未展开的尾部留一格，保住每个父项的总值。
     limits = dict.fromkeys(children, 1)
@@ -365,15 +374,15 @@ def _tree(entries: dict[tuple[str, ...], float], other: str) -> list[dict] | Non
     tree = []
     for name, amount in roots:
         node = {"name": name, "value": amount}
-        if name in children:
-            node["children"] = [
-                {"name": child, "value": value} for child, value in capped(children[name], limits[name])
-            ]
+        if name in children and (limits[name] > 1 or len(children[name]) == 1):
+            kept, tail = capped(children[name], limits[name])
+            node["children"] = [{"name": child, "value": value} for child, value in kept]
+            merged_count += len(tail)
         tree.append(node)
-    return tree
+    return tree, merged_count
 
 
-def _flow(entries: dict[tuple[str, str], float], other: str) -> dict | None:
+def _flow(entries: dict[tuple[str, str], float], other: str) -> tuple[dict, int] | None:
     total = sum(entries.values())
     if total <= 0 or not math.isfinite(total):
         return None
@@ -400,7 +409,7 @@ def _flow(entries: dict[tuple[str, str], float], other: str) -> dict | None:
     ]
     if len(ranked) > 30:
         links.append({"source": names[0, None], "target": names[1, None], "value": sum(v for _, v in ranked[30:])})
-    return {"nodes": nodes, "links": links}
+    return {"nodes": nodes, "links": links}, len(ranked) - len(kept)
 
 
 def _comparison_groups(columns: list[str], roles: dict) -> list[tuple[str, str, str, str]]:
@@ -672,7 +681,7 @@ def _recommend(
         return [chart]
 
     def radar_candidate(names, values):
-        if not (3 <= len(measures) <= 8 and (2 <= len(names) <= 6 or len(rows) == len(names) == 1)):
+        if not (3 <= len(measures) <= 8 and 2 <= len(names) <= 6):
             return []
         if any(v is None or v < 0 for items in values for v in items):
             return []
@@ -734,11 +743,7 @@ def _recommend(
                     "previous_label": gettext(group[1].rsplit("·", 1)[1]) if group else None,
                 }
             )
-        result = [spec("kpi", "kpi", None, [], [], kpis=kpis)]
-        result.extend(gauge_candidate())
-        if not groups:
-            result.extend(radar_candidate([gettext("当前值")], [[k["value"]] for k in kpis]))
-        return result
+        return [spec("kpi", "kpi", None, [], [], kpis=kpis), *gauge_candidate()]
 
     if groups and dimension and len(rows) >= 2:
 
@@ -1066,10 +1071,12 @@ def _recommend(
                     and len(heatmap_periods) >= 3
                     and len(heatmap_members) >= 2
                 ):
-                    ranked = ordered(
-                        heatmap_members, lambda member: _sum(values.get((period, member)) for period in heatmap_periods)
-                    )
-                    selected_members = ranked[:12] if len(heatmap_members) > 12 else heatmap_members
+                    selected_members = heatmap_members
+                    if len(heatmap_members) > 12:
+                        selected_members = ordered(
+                            heatmap_members,
+                            lambda member: _sum(values.get((period, member)) for period in heatmap_periods),
+                        )[:12]
                     cells = [
                         [x_index, y_index, values.get((period, member))]
                         for x_index, period in enumerate(heatmap_periods)
@@ -1098,6 +1105,7 @@ def _recommend(
                     and len(members) >= 2
                     and nonnegative_additive(column)
                     and all(v is not None for v in values.values())
+                    and max(values.values()) > 0
                     and (
                         not merged
                         or all(
@@ -1192,9 +1200,9 @@ def _recommend(
                     index = measures.index(s["column"])
                     s["values"] = [*s["values"], _sum(values[category][index] for category in tail)]
             chart["omitted_categories"] = omitted(len(tail), chart["others"])
-        radar_shape = len(rows) == 1 or (not time and len(dimensions) == 1)
         if (
-            radar_shape
+            not time
+            and len(dimensions) == 1
             and not groups
             and not tail
             and all(len(items) == 1 or all(_summable(c, units) for c in measures) for items in grouped.values())
@@ -1272,23 +1280,38 @@ def _recommend(
     if any(amount is None for amount in entries.values()):
         return result
     other = gettext("其他")
-    if len(dimensions) == 1 and len(entries) <= 8:
+    if len(dimensions) == 1 and 2 <= len(entries) <= 8 and max(entries.values()) > 0:
         ranked = sorted(entries.items(), key=lambda item: -item[1])
         amounts = [amount for _, amount in ranked]
         funnel = spec("funnel", "composition", dimension, [key[0] for key, _ in ranked], [series(column, amounts)])
         funnel["conversion"] = [None, *(v / p if p else None for p, v in zip(amounts[:-1], amounts[1:], strict=True))]
         funnel["of_first"] = [v / amounts[0] if amounts[0] else None for v in amounts]
         result.append(funnel)
-    tree = _tree(entries, other)
-    if tree:
+    tree_data = _tree(entries, other)
+    if tree_data:
+        tree, merged_count = tree_data
         treemap = spec(
-            "treemap", "composition", dimension, [n["name"] for n in tree], [series(column, [n["value"] for n in tree])]
+            "treemap",
+            "composition",
+            dimension,
+            [n["name"] for n in tree],
+            [series(column, [n["value"] for n in tree])],
+            others={"count": merged_count} if merged_count else None,
         )
         result.append({**treemap, "tree": tree})
     if len(dimensions) == 2:
-        flow = _flow(entries, other)
-        if flow:
-            result.append({**spec("sankey", "composition", dimension, [], [series(column, [])]), "flow": flow})
+        flow_data = _flow(entries, other)
+        if flow_data:
+            flow, merged_count = flow_data
+            sankey = spec(
+                "sankey",
+                "composition",
+                dimension,
+                [],
+                [series(column, [])],
+                others={"count": merged_count} if merged_count else None,
+            )
+            result.append({**sankey, "flow": flow})
         stack = _category_stack(entries, other)
         if stack:
             categories, members, merged = stack
@@ -1298,7 +1321,7 @@ def _recommend(
                 dimension,
                 categories,
                 [series(column, items, name=name, other=is_other) for name, items, is_other in members],
-                others={"count": merged} if merged else None,
+                others=merged,
             )
             result.append(_stack(chart))
     return result
@@ -1308,11 +1331,12 @@ def _daily_calendar(periods, values):
     # 查询编译器统一输出 YYYY-MM-DD；缺日期的格子留白，不能把缺数当作零。
     days = [str(period) for period in periods]
     try:
-        if any(date.fromisoformat(day).isoformat() != day for day in days):
+        dates = [date.fromisoformat(day) for day in days]
+        if any(parsed.isoformat() != day for parsed, day in zip(dates, days, strict=True)):
             return None
     except ValueError:
         return None
-    if len(set(days)) != len(days):
+    if len(set(days)) != len(days) or (dates[-1] - dates[0]).days >= 366:
         return None
     cells = [[day, value] for day, value in zip(days, values, strict=True) if value is not None]
     if not cells:
@@ -1322,7 +1346,8 @@ def _daily_calendar(periods, values):
 
 
 def _category_stack(entries: dict[tuple[str, str], float], other: str):
-    if not math.isfinite(sum(entries.values())):
+    total = sum(entries.values())
+    if total <= 0 or not math.isfinite(total):
         return None
     category_totals = defaultdict(float)
     member_totals = defaultdict(float)
@@ -1349,4 +1374,8 @@ def _category_stack(entries: dict[tuple[str, str], float], other: str):
         (member, [cells.get((category, member)) for category in categories], member == other_member)
         for member in members
     ]
-    return categories, series, len(member_tail)
+    merged_count = len(member_tail) + len(category_tail)
+    others = {"count": merged_count}
+    if category_tail:
+        others["category_count"] = len(category_tail)
+    return categories, series, others if merged_count else None

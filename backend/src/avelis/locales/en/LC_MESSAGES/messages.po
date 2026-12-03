@@ -2388,8 +2388,8 @@ msgstr "{kind} only supports descending value order. Omit sort or use value_desc
 msgid "{kind} 不支持 highlight；请省略 highlight。"
 msgstr "{kind} does not support highlighting. Omit highlight."
 
-msgid "上一步转化率"
-msgstr "Conversion from previous step"
+msgid "相对上一项"
+msgstr "Relative to previous item"
 
 msgid "当前值"
 msgstr "Current value"

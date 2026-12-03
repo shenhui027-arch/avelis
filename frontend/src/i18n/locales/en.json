@@ -2698,7 +2698,10 @@
   "矩形树图": "Treemap",
   "第 {{n}} 周": "Week {{n}}",
   "紧凑折线": "Compact line",
-  "转化率": "Conversion",
+  "相对上一项": "Relative to previous",
   "雷达": "Radar",
-  "雷达图": "Radar chart"
+  "雷达图": "Radar chart",
+  "图种": "Chart type",
+  "候选按这张卡片的数据给出；所选图种不适用于之后的数据时按数据自动选择": "Options come from this card's data. If the chosen type no longer fits later data, the chart is chosen automatically.",
+  "按数据自动选择": "Choose automatically"
 }

@@ -35,7 +35,7 @@ from avelis.analysis.grounding import Cause, NumberRef, Part, decode_parts, desc
 from avelis.analysis.measures import col, like
 from avelis.ask import service
 from avelis.ask.intent import MAX_LIMIT, DimensionFilter, Intent, comparison_range
-from avelis.charts import ChartPreference
+from avelis.charts import ChartPreference, model_selectable_chart
 from avelis.collect.service import freshness_boundary
 from avelis.config import get_settings
 from avelis.connectors.base import QueryError
@@ -1845,7 +1845,7 @@ class AnalysisToolbox:
                 self._deny("你已没有该数据的访问权限", dataset=dataset)
             data = {"columns": ds.columns, "rows": ds.rows, "meta": dataset_meta(self.session, ds)}
             options = parsed.options(**dataset_chart_args(data))
-            kinds = [option["kind"] for option in options if option["kind"] != "kpi"]
+            kinds = [option["kind"] for option in options if model_selectable_chart(option)]
             if parsed.kind not in kinds:
                 raise calc.CalcError(f"{dataset} 不支持 {parsed.kind}；可选 kind：{'、'.join(kinds) or '无'}")
             if len(self.figures) >= 4 and not any(f["dataset"] == dataset for f in self.figures):

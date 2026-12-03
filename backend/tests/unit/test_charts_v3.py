@@ -122,6 +122,46 @@ def test_stacked_area_keeps_full_magnitude_when_tail_is_folded_into_eighth_serie
     assert "stacked_area" not in kinds(split_data(temporal=False))
 
 
+def test_heatmap_ranking_cannot_change_the_stacked_series_tail():
+    data = split_data()
+    data["rows"] = [[p, f"成员 {i}", i] for p in ("01", "02", "03") for i in range(1, 9)]
+    # 计入空期间时它排第一；热力图排除空期间后，它在最后。
+    data["rows"].extend([[None, "成员 X", 1000], ["01", "成员 X", 1]])
+    options = {chart["kind"]: chart for chart in recommend(**data)}
+    assert None not in options["heatmap"]["categories"]
+    for kind in ("stacked_area", "percent_stacked_bar"):
+        chart = options[kind]
+        pos = chart["categories"].index(None)
+        assert chart["totals"][pos] == 1000
+        assert next(s for s in chart["series"] if s["name"] == "成员 X")["values"][pos] == 1000
+        assert next(s for s in chart["series"] if s["other"])["values"][pos] is None
+
+
+@pytest.mark.parametrize("temporal", [False, True])
+def test_zero_total_in_every_category_excludes_new_stack_candidates(temporal):
+    data = split_data(temporal)
+    for row in data["rows"]:
+        row[-1] = 0
+    assert {"percent_stacked_bar", "stacked_area"}.isdisjoint(kinds(data))
+
+
+@pytest.mark.parametrize(
+    "category_count,member_count,expected",
+    [
+        (22, 2, {"count": 3, "category_count": 3}),
+        (2, 10, {"count": 3}),
+        (22, 10, {"count": 6, "category_count": 3}),
+    ],
+)
+def test_category_percent_stack_reports_merged_categories_and_members(category_count, member_count, expected):
+    data = split_data(temporal=False)
+    data["rows"] = [[f"类目 {i}", f"成员 {j}", 1] for i in range(category_count) for j in range(member_count)]
+    chart = select(data, "percent_stacked_bar")
+    assert chart["others"] == expected
+    assert ChartSpec.model_validate(chart).model_dump(mode="json")["others"] == expected
+    assert sum(chart["totals"]) == category_count * member_count
+
+
 @pytest.mark.parametrize("kind", ["percent_stacked_bar", "stacked_area", "funnel", "treemap", "sankey"])
 @pytest.mark.parametrize("invalid", ["ratio", "inconsistent_ratio", "unknown", "negative"])
 def test_additive_transforms_require_registered_nonnegative_amounts(kind, invalid):
@@ -156,6 +196,18 @@ def test_funnel_keeps_zero_stages_without_dividing_by_zero():
     assert chart["of_first"] == [1, 0, 0]
 
 
+@pytest.mark.parametrize("rows", [[["A", 1], ["A", 2]], [["A", 0], ["B", 0]]])
+def test_composition_candidates_require_two_members_and_positive_total(rows):
+    data = chart_data(["d", "a"], rows, dimensions=["d"])
+    assert {"funnel", "treemap"}.isdisjoint(kinds(data))
+
+
+@pytest.mark.parametrize("rows", [[["A", "X", 1], ["A", "X", 2]], [["A", "X", 0], ["B", "Y", 0]]])
+def test_two_level_tree_requires_two_distinct_paths_and_positive_total(rows):
+    data = chart_data(["d", "e", "a"], rows, dimensions=["d", "e"])
+    assert "treemap" not in kinds(data)
+
+
 def test_tree_children_and_parents_preserve_totals_and_descending_order():
     chart = select(v3_data("treemap"), "treemap")
     tree = chart["tree"]
@@ -170,8 +222,11 @@ def test_tree_children_and_parents_preserve_totals_and_descending_order():
 def test_tree_over_fifty_members_preserves_tail_in_other():
     data = v3_data("funnel")
     data["rows"] = [[f"成员 {i}", i] for i in range(1, 56)]
+    data["rows"].append(["成员 1", 0])
     with locale_context("en"):
-        tree = select(data, "treemap")["tree"]
+        chart = select(data, "treemap")
+    tree = chart["tree"]
+    assert chart["others"] == {"count": 6}
     assert len(tree) == 50
     assert [node["value"] for node in tree if node["name"] == "Other"] == [sum(range(1, 7))]
     assert sum(node["value"] for node in tree) == sum(range(1, 56))
@@ -181,7 +236,9 @@ def test_tree_caps_leaf_count_across_parents_without_losing_mass():
     data = v3_data("treemap")
     data["rows"] = [[f"A{i}", f"B{j}", j + 1] for i in range(10) for j in range(10)]
     with locale_context("en"):
-        tree = select(data, "treemap")["tree"]
+        chart = select(data, "treemap")
+    tree = chart["tree"]
+    assert chart["others"] == {"count": 60}
     assert len(tree) == 10
     leaves = [child for parent in tree for child in parent["children"]]
     assert len(leaves) == 50
@@ -190,12 +247,28 @@ def test_tree_caps_leaf_count_across_parents_without_losing_mass():
         assert node["value"] == sum(child["value"] for child in node["children"]) == 55
 
 
+def test_tree_displays_a_parent_as_a_leaf_when_there_is_no_room_for_its_children():
+    data = v3_data("treemap")
+    data["rows"] = [[f"A{i}", child, 1] for i in range(51) for child in ("B", "C")]
+    with locale_context("en"):
+        chart = select(data, "treemap")
+    tree = chart["tree"]
+    assert len(tree) == 50
+    assert all("children" not in node for node in tree)
+    assert [node["value"] for node in tree if node["name"] == "Other"] == [4]
+    assert sum(node["value"] for node in tree) == 102
+    # 尾部两个父项各含两条原始路径；其余 49 个父项在原位折叠。
+    assert chart["others"] == {"count": 4}
+
+
 def test_sankey_keeps_largest_thirty_pairs_and_conserves_remaining_flow():
     data = v3_data("sankey")
     # 两侧有同名成员，链接端点仍须唯一且方向明确。
     data["rows"] = [[f"成员 {i // 6}", f"成员 {i % 6}", i + 1] for i in range(36)]
-    data["rows"].append(["成员 5", "成员 5", 7])
-    flow = select(data, "sankey")["flow"]
+    data["rows"].extend([["成员 5", "成员 5", 7], ["成员 0", "成员 0", 0]])
+    chart = select(data, "sankey")
+    assert chart["others"] == {"count": 6}
+    flow = chart["flow"]
     depths = {node["name"]: node["depth"] for node in flow["nodes"]}
     links = flow["links"]
     assert len(depths) == len(flow["nodes"])
@@ -251,24 +324,27 @@ def test_radar_materializes_each_axis_in_its_own_unit_and_preserves_member_value
     assert {s["name"]: s["values"] for s in radar["series"]} == {"成员 1": [12, 80, 3], "成员 2": [18, 65, 9]}
 
 
-def test_radar_supports_single_row_without_dimensions_and_keeps_zero_axis_drawable():
+def test_radar_requires_multiple_members_and_keeps_zero_axis_drawable():
     data = chart_data(["a", "b", "c"], [[10, 0, 4]], measures=["a", "b", "c"])
     options = recommend(**data)
     assert options[0]["kind"] == "kpi"
+    assert all(chart["kind"] != "radar" for chart in options)
+    data = chart_data(
+        ["d", "a", "b", "c"], [["A", 10, 0, 4], ["B", 3, 0, 2]], dimensions=["d"], measures=["a", "b", "c"]
+    )
     radar = select(data, "radar")["radar"]
-    assert [s["values"] for s in radar["series"]] == [[10, 0, 4]]
     assert [i["max"] for i in radar["indicators"]] == [10, 1, 4]
 
 
-def test_single_radar_vector_keeps_its_member_label_across_dimensions():
+def test_single_row_across_dimensions_does_not_offer_radar():
     data = chart_data(
         ["d", "e", "a", "b", "c"], [["A", "B", 10, 8, 4]], dimensions=["d", "e"], measures=["a", "b", "c"]
     )
     assert recommend(**data)[0]["kind"] == "grouped_bar"
-    assert select(data, "radar")["radar"]["series"] == [{"name": "A / B", "values": [10, 8, 4]}]
+    assert "radar" not in kinds(data)
 
 
-@pytest.mark.parametrize("members,measures", [(7, 3), (3, 2), (2, 9)])
+@pytest.mark.parametrize("members,measures", [(1, 3), (7, 3), (3, 2), (2, 9)])
 def test_radar_rejects_unsupported_member_and_measure_counts(members, measures):
     assert "radar" not in kinds(radar_data(members=members, measures=measures))
 
@@ -342,6 +418,14 @@ def test_calendar_requires_twenty_eight_distinct_dates_at_day_grain(invalid):
     else:
         data["rows"][-1][0] = "2026-02-30"
     assert "calendar" not in kinds(data)
+
+
+@pytest.mark.parametrize("span,eligible", [(366, True), (367, False)])
+def test_calendar_span_is_measured_in_inclusive_days_even_with_sparse_observations(span, eligible):
+    data = daily_data()
+    start = date.fromisoformat(data["rows"][-1][0])
+    data["rows"][0][0] = (start + timedelta(days=span - 1)).isoformat()
+    assert ("calendar" in kinds(data)) == eligible
 
 
 @pytest.mark.parametrize("count", [1, 4, 5])

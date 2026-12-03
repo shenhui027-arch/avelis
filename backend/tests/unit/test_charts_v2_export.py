@@ -10,6 +10,7 @@ from reportlab.lib.colors import HexColor
 
 from avelis.analysis import export
 from avelis.analysis.figures import _shows, report_figures
+from avelis.i18n import locale_context
 from tests.unit.test_charts_v2_kinds import select
 from tests.unit.test_charts_v3 import v3_data
 
@@ -298,12 +299,24 @@ def test_stacked_area_draws_an_elevated_band():
     assert min(bands[1].points[1::2]) > min(bands[0].points[1::2])
 
 
-def test_funnel_labels_include_materialized_step_conversion():
-    spec, shapes = rendered_shapes("funnel")
-    labels = " ".join(shape.text for shape in shapes if isinstance(shape, String))
-    assert len([shape for shape in shapes if isinstance(shape, Rect)]) == len(spec["categories"])
-    for rate in spec["conversion"][1:]:
-        assert export._formatted(rate, {"kind": "share"}) in labels
+@pytest.mark.parametrize(
+    "locale,relative_label",
+    [("zh-CN", "相对上一项"), ("zh-TW", "相對上一項"), ("en", "Relative to previous item")],
+)
+def test_funnel_labels_show_amount_and_ratio_to_previous_item(locale, relative_label):
+    with locale_context(locale):
+        spec, shapes = rendered_shapes("funnel")
+        labels = [shape.text for shape in shapes if isinstance(shape, String)]
+        assert len([shape for shape in shapes if isinstance(shape, Rect)]) == len(spec["categories"])
+        measure = spec["series"][0]
+        for category, value, rate in zip(spec["categories"], measure["values"], spec["conversion"], strict=True):
+            assert category in labels
+            amount = export._formatted(value, measure["unit"])
+            if rate is None:
+                assert amount in labels
+            else:
+                fraction = export._formatted(rate, {"kind": "share"})
+                assert f"{amount}  ·  {relative_label} {fraction}" in labels
 
 
 def test_funnel_draws_finite_bars_and_formats_very_large_values():

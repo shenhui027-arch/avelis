@@ -1557,11 +1557,10 @@ def _chart_edit_context(target: dict, data: dict) -> tuple[dict, dict]:
             )
         except ValueError:  # 遗留偏好失效时保留真实可用选项，最终修改仍由 chart 严格校验。
             selected_options = []
-        choices.append({"measures": selected, "kinds": [o["kind"] for o in selected_options if o["kind"] != "kpi"]})
+        selected_options = [option for option in selected_options if charts.model_selectable_chart(option)]
+        choices.append({"measures": selected, "kinds": [o["kind"] for o in selected_options]})
         all_options.extend(selected_options)
         for option in selected_options:
-            if option["kind"] == "kpi":
-                continue
             for sort in ("value_desc", "value_asc", "category"):
                 try:
                     all_options.append(

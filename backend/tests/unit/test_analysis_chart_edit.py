@@ -364,6 +364,42 @@ def test_chart_context_lists_current_multi_measure_subset_and_keeps_it_when_addi
     assert len(model.seen) == 2 and box.budget.used_queries == 0
 
 
+@pytest.mark.parametrize(
+    "rows,unit_kind,requested,can_select",
+    [
+        ([[8]], "count", "kpi", False),
+        ([[0.65]], "share", "gauge", True),
+        ([["2026-01-01", 8], ["2026-01-02", 10]], "count", "kpi", True),
+    ],
+)
+def test_edit_model_choices_match_chart_tool_for_scalar_and_trend(monkeypatch, rows, unit_kind, requested, can_select):
+    temporal = len(rows[0]) == 2
+    current = {"kind": "line" if temporal else "kpi", "title": "度量走势" if temporal else "度量"}
+    target = {"dataset": "D1", "preference": current, "title": current["title"]}
+    box, model, config, state = configured(monkeypatch, "调整度量图表", {"kind": requested}, targets=[target])
+    ds = box.datasets()["D1"]
+    ds.columns = ["p", "v"] if temporal else ["v"]
+    ds.rows = rows
+    ds.meta = {"units": {"v": {"kind": unit_kind}}}
+    if temporal:
+        ds.meta.update(time_column="p", intent={"time_grain": "day"})
+
+    final = agent.build_graph(MemorySaver()).invoke(state, config)
+
+    context, _ = json.JSONDecoder().raw_decode(model.seen[1][1].content)
+    choices = context["available_chart_options"]
+    assert {tuple(choice["measures"] or []) for choice in choices} == {(), ("v",)}
+    for choice in choices:
+        assert ("kpi" in choice["kinds"]) is temporal
+        assert (requested in choice["kinds"]) is can_select
+    assert final["phase"] == "done" and box.verification == {"ok": can_select, "status": "chart"}
+    if can_select:
+        assert box.report["preference"]["kind"] == requested
+        assert box.figures[0]["kind"] == requested
+    else:
+        assert box.report["preference"] == {} and box.figures == []
+
+
 def test_source_question_title_is_not_saved_as_chart_title_when_previous_preference_is_empty(monkeypatch):
     source_title = "2026 年请比较各地区金额与数量，并展示每个地区的完整结果、期间范围以及所使用的口径和筛选条件"
     target = {"dataset": "D1", "title": source_title, "preference": {}}

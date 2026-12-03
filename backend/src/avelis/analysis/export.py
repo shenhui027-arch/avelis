@@ -1390,7 +1390,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         for category, value, rate in zip(spec["categories"], series[0]["values"], spec["conversion"], strict=True):
             label = _formatted(value, unit)
             if rate is not None:
-                label += f"  ·  {gettext('上一步转化率')} {_formatted(rate, {'kind': 'share'})}"
+                label += f"  ·  {gettext('相对上一项')} {_formatted(rate, {'kind': 'share'})}"
             ranked_rows.append((category_label(category), value, label))
     elif kind == "treemap":
         ranked_rows = [

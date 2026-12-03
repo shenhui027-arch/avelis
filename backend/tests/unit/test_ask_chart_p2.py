@@ -365,15 +365,57 @@ def test_unverified_or_unsupported_model_does_not_bind_tools(monkeypatch, suppor
     assert answer.explanation == "结果解释"
 
 
+def single_measure_answer(kind, value):
+    answer = answer_for()
+    answer.question = "展示度量"
+    answer.evidence = {}
+    answer.result = {
+        "columns": ["m"],
+        "rows": [[value]],
+        "column_roles": {"m": {"role": "measure", "label": "度量"}},
+        "units": {"m": {"kind": kind}},
+    }
+    return answer
+
+
+@pytest.mark.parametrize("requested", ["gauge", "kpi"])
+def test_single_ratio_binds_chart_but_only_allows_gauge(monkeypatch, requested):
+    answer = single_measure_answer("ratio", 0.625)
+    model, outcome = explain(monkeypatch, answer, chart_reply(requested, text="结果观察。", title="结果观察"))
+    model.bind_tools.assert_called_once()
+    assert payload(model)["chart_options"] == ["gauge"]
+    chart = _answer_result(answer, None)["charts"][0]
+    if requested == "gauge":
+        assert answer.evidence["chart"]["kind"] == chart["kind"] == "gauge"
+        assert chart["gauge"]["value"] == 0.625
+    else:
+        assert "chart" not in answer.evidence
+        assert {"node": "explain", "chart": "rejected", "kind": "kpi"} in outcome["steps"]
+        assert chart["kind"] == "kpi"
+
+
+def test_time_series_offers_and_saves_trend_kpi(monkeypatch):
+    answer = single_measure_answer("count", 4)
+    answer.result["columns"] = ["t", "m"]
+    answer.result["column_roles"]["t"] = {"role": "time", "label": "日期", "grain": "day"}
+    answer.result["rows"] = [["2026-09-02", 6], ["2026-09-01", 4]]
+    model, _ = explain(monkeypatch, answer, chart_reply("kpi", text="度量上升。", title="度量走势"))
+    model.bind_tools.assert_called_once()
+    assert "kpi" in payload(model)["chart_options"]
+    chart = _answer_result(answer, None)["charts"][0]
+    assert answer.evidence["chart"]["kind"] == chart["kind"] == "kpi"
+    assert chart["kpis"][0]["trend"] == {"categories": ["2026-09-01", "2026-09-02"], "values": [4, 6]}
+
+
 @pytest.mark.parametrize("mode", ["kpi", "no_options", "demo", "private"])
 def test_chart_is_not_bound_when_unavailable(monkeypatch, mode):
-    answer = answer_for()
-    if mode == "kpi":
-        answer.result["rows"] = [["华东", 1, 0.1]]
-    elif mode == "no_options":
+    answer = single_measure_answer("count", 7) if mode == "kpi" else answer_for()
+    if mode == "no_options":
         answer.result["column_roles"] = {}
     model, _ = explain(monkeypatch, answer, send=mode != "private", configured=mode != "demo")
     model.bind_tools.assert_not_called()
+    if mode == "kpi":
+        assert payload(model)["chart_options"] == []
     if mode in ("private", "demo"):
         model.invoke.assert_not_called()
         assert answer.explanation_source == "template"
