@@ -305,11 +305,9 @@ JOB_STATUS = {"succeeded": "succeeded", "failed": "failed", "paused": "skipped",
 def _own_job(session: Session, job_id: str, attempt: int):
     """本次尝试仍持有的 Job（加锁）：状态为 running 且 attempts 一致；已被恢复器终结或重新领取时为 None。
     加锁顺序全局一致：Job → 运行 → 任务。"""
-    from avelis.models import Job
+    from avelis.models import Job, hold_job
 
-    return session.scalar(
-        select(Job).where(Job.id == job_id, Job.status == "running", Job.attempts == attempt).with_for_update()
-    )
+    return session.scalar(hold_job(Job.id == job_id, Job.status == "running", Job.attempts == attempt))
 
 
 def _close_job(job, outcome: dict[str, Any]) -> dict[str, Any]:

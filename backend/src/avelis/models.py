@@ -30,6 +30,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    select,
 )
 from sqlalchemy import false as sa_false
 from sqlalchemy import text as sa_text
@@ -642,6 +643,16 @@ class Job(Base):
     created_at: Mapped[datetime] = created()
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+
+
+def hold_job(*criteria):
+    """业务事务核对执行权时读取并锁住 Job（FOR KEY SHARE）。
+
+    与回收器的 FOR UPDATE 互斥：核对之后，作业在本事务结束前不会被回收或重新排队；
+    但不挡续租与停机交还——它们只改租约列，取 FOR NO KEY UPDATE。采集写入、导入落库与提交时封链
+    这类长事务因此不会让租约过期。事务里改了 Job 行，锁会升级为 NO KEY UPDATE，应尽快提交。
+    """
+    return select(Job).where(*criteria).with_for_update(read=True, key_share=True)
 
 
 class AuditEvent(Chained, Base):

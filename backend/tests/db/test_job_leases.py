@@ -13,7 +13,7 @@ from avelis import jobs
 from avelis.analysis import service as analysis
 from avelis.api import datasources
 from avelis.db import new_id, session_scope, utcnow
-from avelis.models import CollectionRun, Datasource, Job, User
+from avelis.models import CollectionRun, Datasource, Job, User, hold_job
 
 pytestmark = pytest.mark.db
 
@@ -168,6 +168,33 @@ def test_renew_and_shutdown_only_affect_owned_running_attempts(queue):
                 assert session.get(Job, key).lease_until.replace(tzinfo=None) <= utcnow()
             for key in (foreign, done):
                 assert session.get(Job, key).lease_until.replace(tzinfo=None) == initial
+    finally:
+        keeper.stopped.set()
+
+
+def test_attempt_lock_held_by_long_business_transaction_allows_renewal_and_handoff(queue):
+    """采集写入、导入落库等长事务持有执行权锁期间：续租照常，停机能交还租约，回收器等事务结束才接管。"""
+    me = jobs.cache.worker_id()
+    initial = utcnow() + timedelta(seconds=5)
+    job_id = queue("collect", status="running", worker_id=me, lease_until=initial, attempts=1, started_at=utcnow())
+    keeper = jobs.LeaseKeeper()
+    try:
+        keeper.register(job_id, 1, "collect")
+        with session_scope() as business:
+            assert business.scalar(hold_job(Job.id == job_id)) is not None
+            keeper.renew()
+            with session_scope() as session:
+                assert session.get(Job, job_id).lease_until.replace(tzinfo=None) > initial
+            keeper.shutdown()
+            with session_scope() as session:
+                assert session.get(Job, job_id).lease_until.replace(tzinfo=None) <= utcnow()
+            # 租约已到期，但执行者仍在事务中：回收器跳过它，不会与仍在写入的尝试并行
+            assert job_id not in jobs.abandoned_jobs()
+            business.rollback()  # 相当于进程退出时事务回滚
+        assert job_id in jobs.abandoned_jobs()
+        with session_scope() as session:
+            job = session.get(Job, job_id)
+            assert (job.status, job.worker_id, job.lease_until) == ("queued", None, None)
     finally:
         keeper.stopped.set()
 

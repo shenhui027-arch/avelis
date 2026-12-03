@@ -48,6 +48,7 @@ from avelis.models import (
     LineageEdge,
     ParseResult,
     User,
+    hold_job,
 )
 
 log = logging.getLogger(__name__)
@@ -109,7 +110,7 @@ def _run_collection(
     with session_scope() as session:
         execution = None
         if job_id:
-            execution = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
+            execution = session.scalar(hold_job(Job.id == job_id))
             if execution is None or execution.status != "running" or execution.attempts != attempt:
                 raise CollectionAbandoned("采集任务已被回收或执行权已变更，本次结果未写入")
         ds = session.get(Datasource, datasource_id)
@@ -157,7 +158,7 @@ def _run_collection(
             # 与超时回收统一为 Job → CollectionRun；快照写入中的 flush 也会锁住 run。
             with session.no_autoflush:
                 if job_id:
-                    execution = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
+                    execution = session.scalar(hold_job(Job.id == job_id))
                     if execution is None or execution.status != "running" or execution.attempts != attempt:
                         raise CollectionAbandoned("采集任务已被回收或执行权已变更，本次结果未写入")
                 status = session.scalar(
@@ -185,7 +186,7 @@ def _run_collection(
         try:
             with session_scope() as session:
                 if job_id:
-                    execution = session.scalar(select(Job).where(Job.id == job_id).with_for_update())
+                    execution = session.scalar(hold_job(Job.id == job_id))
                     if execution is None or execution.status != "running" or execution.attempts != attempt:
                         raise CollectionAbandoned("采集任务已被回收或执行权已变更，本次结果未写入") from exc
                 run = session.scalar(select(CollectionRun).where(CollectionRun.id == run_id).with_for_update())

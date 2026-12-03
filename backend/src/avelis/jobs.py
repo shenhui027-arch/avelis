@@ -124,7 +124,8 @@ class LeaseKeeper:
             if not attempts or self.stopped.is_set():
                 return
             with session_scope() as session:
-                # 一个业务事务可能正在锁 Job 收尾，不能让它阻塞其他槽的续租。
+                # FOR NO KEY UPDATE 与业务核对执行权的 FOR KEY SHARE 相容（见 models.hold_job），长事务期间照常续租；
+                # 业务事务改过 Job 行（收尾）时跳过这一轮，不让它阻塞其他槽的续租。
                 owned = (
                     select(Job.id)
                     .where(
@@ -133,7 +134,7 @@ class LeaseKeeper:
                         Job.status == "running",
                     )
                     .order_by(Job.id)
-                    .with_for_update(skip_locked=True)
+                    .with_for_update(skip_locked=True, key_share=True)
                     .correlate(None)
                 )
                 session.execute(
@@ -148,9 +149,14 @@ class LeaseKeeper:
         owner = (Job.status == "running", Job.worker_id == cache.worker_id())
         with self.writes:
             with session_scope() as session:
-                # 先提交可取得的行，某个槽仍在业务事务中持锁时，其他槽也能立即交接。
+                # 只让租约到期：仍在业务事务中的槽持有 FOR KEY SHARE，不挡这里；进程退出、事务回滚后由回收器接管。
+                # 正在收尾、改过 Job 行的槽先跳过，其他槽立即交接，再单独等它一小会儿。
                 unlocked = (
-                    select(Job.id).where(*owner).order_by(Job.id).with_for_update(skip_locked=True).correlate(None)
+                    select(Job.id)
+                    .where(*owner)
+                    .order_by(Job.id)
+                    .with_for_update(skip_locked=True, key_share=True)
+                    .correlate(None)
                 )
                 release = (
                     update(Job)
