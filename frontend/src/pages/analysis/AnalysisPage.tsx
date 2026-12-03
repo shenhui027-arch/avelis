@@ -13,6 +13,7 @@ import { copyToClipboard, submitOnEnter } from "../../components/shortcuts";
 import { downloadText, toCsv } from "../../csv";
 import { formatTime, lastMonths } from "../../format";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
+import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
 import { BasisState, Evidence, ResultTable } from "../ask/AskPage";
 import { cellText, columnLabel, PERIOD_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
@@ -156,29 +157,30 @@ function PageHead({ title, hint, children }: { title: string; hint?: string; chi
 }
 
 function ExperiencesPage() {
-  const [scope, setScope] = useState<ExperienceScopeFilter>("personal");
+  const [scope, setScope] = useState<ExperienceScopeFilter | "conflicts">("personal");
   const [all, setAll] = useState(false);
   const domains = useDomains();
   const me = useMe();
   const roles = useRoles();
   const canReviewAny = roles.has("admin") || roles.has("steward") || roles.has("reviewer")
     || (domains.data ?? []).some((d) => d.owner_id === me.data?.id || d.members.some((m) => m.user_id === me.data?.id && m.role === "maintainer"));
-  const scopeOptions: { value: ExperienceScopeFilter; label: string }[] = [
+  const scopeOptions: { value: ExperienceScopeFilter | "conflicts"; label: string }[] = [
     { value: "personal", label: t("个人") },
     { value: "domain", label: t("业务域") },
     ...(canReviewAny ? [{ value: "pending" as const, label: t("待审核") }] : []),
+    { value: "conflicts", label: t("重复与冲突") },
   ];
   return (
     <div className="av-analysis__page">
       <Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("经验库")]} />
       <PageHead title={t("经验库")} hint={t("在分析中确认、否决或补充后保存；可分享到业务域经审核后团队共用")}>
         <div className="av-actions">
-          <Seg<ExperienceScopeFilter> label={t("经验范围")} value={scope} onChange={setScope} options={scopeOptions} />
-          <Seg label={t("显示范围")} value={all ? "all" : "active"} onChange={(v) => setAll(v === "all")}
-            options={[{ value: "active", label: t("有效") }, { value: "all", label: t("全部") }]} />
+          <Seg<ExperienceScopeFilter | "conflicts"> label={t("经验范围")} value={scope} onChange={setScope} options={scopeOptions} />
+          {scope !== "conflicts" ? <Seg label={t("显示范围")} value={all ? "all" : "active"} onChange={(v) => setAll(v === "all")}
+            options={[{ value: "active", label: t("有效") }, { value: "all", label: t("全部") }]} /> : null}
         </div>
       </PageHead>
-      <ExperienceList all={all} scope={scope} />
+      {scope === "conflicts" ? <ExperienceConflicts /> : <ExperienceList all={all} scope={scope} />}
     </div>
   );
 }
@@ -373,6 +375,14 @@ function ScheduleDrawer({ body, task, onClose }: {
   const [error, setError] = useState<string | null>(null);
   const picker = useModelChoice(isEdit ? ((task.model_choice as ModelChoice | null | undefined) ?? null) : undefined);
   const skillPicker = useSkillPicker(question, setQuestion, task?.skills ?? []);
+  // 报告就绪后投递到哪些通知渠道（ADR 0024）：只列管理员开放给定时任务选择的订阅，只看得到名称
+  const targets = useQuery({ queryKey: ["delivery-targets"],
+    queryFn: ({ signal }) => unwrap(api.GET("/api/analysis/delivery-targets", { signal })) });
+  const [delivery, setDelivery] = useState<string[]>(task?.delivery?.webhook_ids ?? []);
+  const available = new Set((targets.data ?? []).map((d) => d.id));
+  // 管理员停用或收回的目标保存时去掉，否则后端会拒绝
+  const deliveryBody = { webhook_ids: delivery.filter((id) => available.has(id)) };
+  const staleTargets = targets.isSuccess ? delivery.filter((id) => !available.has(id)).length : 0;
 
   const save = useAction(async () => {
     if (isEdit && task) {
@@ -384,6 +394,7 @@ function ScheduleDrawer({ body, task, onClose }: {
           window: windowBody(kind, fixed) ?? null,
           schedule_cron: cron || null,
           skills: skillPicker.skills,
+          delivery: deliveryBody,
           ...(picker.choice
             ? { model: { provider_id: picker.choice.provider_id, model_id: picker.choice.model_id }, reasoning_effort: picker.choice.reasoning_effort }
             : { model: null, reasoning_effort: null }),
@@ -395,6 +406,7 @@ function ScheduleDrawer({ body, task, onClose }: {
         ...body,
         title: title.trim(),
         schedule_cron: cron || null,
+        delivery: deliveryBody,
       } as never,
     }));
   }, ["analysis-tasks"]);
@@ -447,6 +459,19 @@ function ScheduleDrawer({ body, task, onClose }: {
       ) : null}
       <div className="av-field"><span className="av-label">{t("什么时候运行")}</span><CronPicker value={cron} onChange={setCron} /></div>
       <span className="av-caption">{t("定时运行时不会停下来等你确认依据，结果在“定时任务”里查看。")}</span>
+      <fieldset className="av-field av-schedule__delivery">
+        <legend className="av-label">{t("完成后通知到")} <Hint text={t("除了站内通知，还可以把“报告已就绪”推送到团队的通知渠道；只发送运行状态和链接，不含报告内容，打开链接时按访问者自己的权限查看")} /></legend>
+        <QueryState query={targets} rows={1} compact isEmpty={(d) => !d.length}
+          emptyText={t("暂无可选的通知渠道：管理员在“设置 → 通知订阅”里开放后可选")}>
+          {(items) => <div className="av-schedule__targets">{items.map((d) => (
+            <label key={d.id} className="av-check">
+              <input type="checkbox" checked={delivery.includes(d.id)}
+                onChange={(e) => setDelivery(e.target.checked ? [...delivery, d.id] : delivery.filter((id) => id !== d.id))} />
+              <span>{d.name}</span>
+            </label>))}</div>}
+        </QueryState>
+        {staleTargets ? <span className="av-caption">{t("有 {{count}} 个已选目标已被管理员停用或收回，保存时会移除", { count: staleTargets })}</span> : null}
+      </fieldset>
     </Drawer>
   );
 }

@@ -27,15 +27,17 @@ export const EVENT_TYPE_LABEL: Record<EventType | "webhook.test", string> = {
   "user.totp_enabled": t("启用双因素认证"), "user.totp_disabled": t("停用双因素认证"),
   "user.pat_created": t("创建个人令牌"), "user.pat_revoked": t("吊销个人令牌"),
   "user.anonymized": t("用户匿名化注销"), "data_policy.changed": t("数据安全策略变更"),
-  "analysis.exported": t("分析报告或数据导出"), "history.verify_failed": t("历史哈希链核验异常"),
+  "analysis.exported": t("分析报告或数据导出"), "analysis.report_ready": t("定时分析报告就绪"),
+  "history.verify_failed": t("历史哈希链核验异常"),
   // 只由“发送测试”产生，不能订阅
   "webhook.test": t("测试事件"),
 };
 const GROUPS: { label: string; prefix: string }[] = [
   { label: t("口径"), prefix: "metric_version." }, { label: t("关联路径"), prefix: "join_path." },
   { label: t("采集"), prefix: "collect." }, { label: t("血缘导入"), prefix: "lineage_import." },
-  { label: t("其他"), prefix: "" },
+  { label: t("分析"), prefix: "analysis." }, { label: t("其他"), prefix: "" },
 ];
+const REPORT_READY: EventType = "analysis.report_ready";
 const STATUS_LABEL: Record<string, string> = { pending: t("待投递"), delivered: t("已投递"), dead: t("已放弃") };
 const groupOf = (type: string) => GROUPS.find((g) => g.prefix && type.startsWith(g.prefix)) ?? GROUPS[GROUPS.length - 1];
 
@@ -141,6 +143,9 @@ function SubscriptionDetail({ sub, onEdit, onSecret, onMessage }: {
         <dt>{t("地址")}</dt><dd className="av-mono">{sub.url}</dd>
         <dt>{t("事件")}</dt><dd className="av-webhooks__tags">{sub.event_types.map((e) => <span key={e} className="av-tag" title={e}>{EVENT_TYPE_LABEL[e] ?? e}</span>)}</dd>
         <dt>{t("结果")}</dt><dd>{!sub.outcomes || sub.outcomes.length === 2 ? t("成功与失败") : sub.outcomes[0] === "success" ? t("仅成功") : t("仅失败")}</dd>
+        <dt>{t("定时任务")}</dt><dd>{sub.task_selectable
+          ? t("可供选择：只接收选择了它的定时任务的报告就绪事件")
+          : t("不开放选择")}</dd>
       </dl>
       <div className="av-webhooks__records-hd">
         <h3>{t("投递记录")}{outbox.isSuccess ? <> <Count n={outbox.data.total} /></> : null}</h3>
@@ -185,15 +190,17 @@ function SubscriptionEditor({ sub, onClose, onSaved }: {
   const [form, setForm] = useState({
     name: sub?.name ?? "", url: sub?.url ?? "", event_types: new Set<EventType>(sub?.event_types ?? []),
     outcome: !sub?.outcomes || sub.outcomes.length === 2 ? "both" : sub.outcomes[0],
+    task_selectable: sub?.task_selectable ?? false,
   });
   const [message, setMessage] = useMessage();
   const body = { name: form.name.trim(), url: form.url.trim(), event_types: [...form.event_types],
-    outcomes: form.outcome === "both" ? null : [form.outcome as "success" | "failure"] };
+    outcomes: form.outcome === "both" ? null : [form.outcome as "success" | "failure"], task_selectable: form.task_selectable };
   const save = useAction(async () => sub
     ? { sub: await unwrap(api.PATCH("/api/webhook-subscriptions/{subscription_id}", { params: { path: { subscription_id: sub.id } }, body })), secret: undefined }
     : await unwrap(api.POST("/api/webhook-subscriptions", { body: { ...body, enabled: true } })).then((out) => ({ sub: out as Subscription, secret: out.secret })),
   ["webhook-subscriptions"]);
-  const valid = !!body.name && /^https?:\/\//i.test(body.url) && body.event_types.length > 0;
+  const valid = !!body.name && /^https?:\/\//i.test(body.url) && body.event_types.length > 0
+    && (!form.task_selectable || form.event_types.has(REPORT_READY));
   const toggle = (type: EventType) => setForm((f) => {
     const next = new Set(f.event_types);
     if (next.has(type)) next.delete(type); else next.add(type);
@@ -213,6 +220,14 @@ function SubscriptionEditor({ sub, onClose, onSaved }: {
         <Select label={t("结果")} value={form.outcome} onChange={(v) => setForm({ ...form, outcome: v })}>
           <option value="both">{t("成功与失败")}</option><option value="success">{t("仅成功")}</option><option value="failure">{t("仅失败")}</option>
         </Select></div>
+      <div className="av-field av-webhooks__selectable">
+        <span className="av-label">{t("可供定时任务选择")} <Hint text={t("打开后，定时任务的所有者可以在任务里选中这个订阅作为报告就绪的通知渠道（只看得到名称）；这个订阅只接收选中了它的任务的报告就绪事件")} /></span>
+        <Switch label={t("可供定时任务选择")} checked={form.task_selectable}
+          onChange={(v) => setForm((f) => ({ ...f, task_selectable: v,
+            event_types: v ? new Set([...f.event_types, REPORT_READY]) : f.event_types }))} />
+      </div>
+      {form.task_selectable && !form.event_types.has(REPORT_READY)
+        ? <span className="av-caption">{t("可供定时任务选择的订阅需要勾选“定时分析报告就绪”事件")}</span> : null}
       <fieldset className="av-webhooks__types"><legend className="av-label">{t("事件类型")}</legend>
         <QueryState query={types} rows={3}>{(items) => <>{GROUPS.map((g) => {
           const inGroup = items.filter((i) => groupOf(i.type) === g);
