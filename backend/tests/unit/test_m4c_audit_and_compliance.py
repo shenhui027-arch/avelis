@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from types import SimpleNamespace
 
 import pytest
 from fastapi import Depends, FastAPI
@@ -325,18 +324,10 @@ def test_anonymize_user_preserves_audit_chain_and_revokes_tokens():
         engine.dispose()
 
 
-def test_retention_plan_includes_answer_and_analysis_dataset(monkeypatch):
-    assert "analysis_dataset" in retention.ORDER and "answer" in retention.ORDER
-    assert retention.ORDER.index("analysis_dataset") < retention.ORDER.index("answer")
-
-    captured: list[tuple[str, str]] = []
-
-    def fake_ids(_session, sql, **params):
-        captured.append((sql.strip(), str(sorted(params.keys()))))
-        return []
-
-    monkeypatch.setattr(retention, "_ids", fake_ids)
-    retention._plan(SimpleNamespace(), datetime(2025, 1, 1, tzinfo=timezone.utc))
-    sql_blob = "\n".join(sql for sql, _ in captured)
-    assert "FROM analysis_dataset d" in sql_blob
-    assert "FROM answer a" in sql_blob and "verified_query vq" in sql_blob
+def test_retention_plan_includes_answer_and_analysis_dataset():
+    order = list(retention.CANDIDATES)
+    assert order.index("analysis_dataset") < order.index("answer")
+    assert "FROM analysis_dataset d" in retention._candidate_sql("analysis_dataset")
+    query = retention._candidate_sql("answer")
+    assert "FROM answer a" in query and "verified_query vq" in query and "ad.answer_id = a.id" in query
+    assert "eligible_analysis_dataset" in retention._candidate_sql("answer", preview=True)

@@ -38,14 +38,15 @@ def _history(engine) -> tuple[list[dict], dict]:
             return rows, integrity.verify(session)
 
 
-def test_0008_upgrade_downgrade_upgrade_with_data(meta_db, factory):
+def test_0008_upgrade_downgrade_upgrade_with_data(history_schema, factory):
     from alembic import command
 
-    from avelis import audit
     from avelis.db import get_engine, session_scope
     from avelis.devtools import alembic_config
     from avelis.models import AnalysisDataset, AnalysisRun, AnalysisStep, AnalysisTask, Notification, User
 
+    engine, cfg = get_engine(), alembic_config()
+    command.downgrade(cfg, "0035_ai_dashboards")
     uid = factory.user()
     with session_scope() as s:
         task = AnalysisTask(title="t", question="q", owner_id=uid, window={}, status="active")
@@ -76,16 +77,26 @@ def test_0008_upgrade_downgrade_upgrade_with_data(meta_db, factory):
         )
         s.add(Notification(user_id=uid, kind="analysis_finished", title="完成", link="/analysis/tasks"))
         for i in range(3):  # 历史审计行：降级、再升级前后内容与哈希链都不能变
-            audit.record(s, s.get(User, uid), f"test.migration.{i}", "analysis_run", run.id, step=i)
-    engine = get_engine()
-    cfg = alembic_config()
+            s.execute(
+                text("""
+                INSERT INTO audit_event (id, at, actor_id, actor_name, action, object_type, object_id, detail)
+                VALUES (:id, now(), :uid, 'test', :action, 'analysis_run', :run, '{}')
+            """),
+                dict(id=f"migration-{i}", uid=uid, action=f"test.migration.{i}", run=run.id),
+            )
+    command.upgrade(cfg, "head")
 
     before, chain = _history(engine)
     assert len(before) == 3 and chain["ok"] and chain["checked_rows"] >= 3, chain
     command.downgrade(cfg, "0007")
-    after_down, chain_down = _history(engine)
-    assert after_down == before and chain_down["ok"] and chain_down["head"] == chain["head"]
     with engine.connect() as conn:
+        rows = conn.execute(text("SELECT * FROM audit_event WHERE action LIKE 'test.migration.%' ORDER BY action"))
+        assert [dict(row) for row in rows.mappings()] == [
+            {k: v for k, v in row.items() if k != "chain_shard"} for row in before
+        ]
+        assert all(row["chain_shard"] == 0 for row in before)
+        head_v1 = conn.execute(text("SELECT last_seq, last_hash FROM history_chain_head WHERE id = 1")).one()
+        assert tuple(head_v1) == (chain["shards"][0]["seq"], chain["shards"][0]["hash"])
         assert conn.scalar(text("SELECT version_num FROM alembic_version")) == "0007"
         assert not TABLES & set(inspect(conn).get_table_names())
         assert conn.scalar(text("SELECT count(*) FROM app_user WHERE id = :id"), {"id": uid}) == 1  # 已有数据保留

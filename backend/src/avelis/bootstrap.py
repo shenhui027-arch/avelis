@@ -445,6 +445,8 @@ def main(argv: list[str]) -> None:
                 print(json.dumps(exc.report, ensure_ascii=False, indent=1))
                 raise SystemExit("历史哈希链核验未通过，未执行清理") from exc
             print(json.dumps(result, ensure_ascii=False, indent=1, default=str))
+            if result["status"] == "partial":
+                raise SystemExit(2)
         elif cmd == "rotate-secret":
             import json
 

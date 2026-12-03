@@ -4,6 +4,7 @@ CSV 防公式。
 
 from __future__ import annotations
 
+import hashlib
 from datetime import datetime, timedelta
 from types import SimpleNamespace
 
@@ -20,7 +21,7 @@ from avelis.connectors.ddl import (
 from avelis.engines import get_engine
 from avelis.history import integrity
 from avelis.history.records import _cell
-from avelis.history.retention import _new_gaps
+from avelis.history.retention import _ranges
 
 T0 = datetime(2026, 10, 30, 8, 0, 0)
 # 上次快照 T0−10 分钟读取 2 秒；本次快照 T0+1 分钟读取 2 秒
@@ -286,55 +287,84 @@ def test_no_statement_text_is_persisted():
     assert "s3cr3t" not in repr(e[0]) and "channel text" not in repr(e[0]["attribution"])
 
 
-def _chain(n, table="audit_event"):
-    rows, prev = {}, integrity.GENESIS
+def _chain(n):
+    rows = []
+    prev = integrity.GENESIS
     for seq in range(1, n + 1):
         digest = f"d{seq}"
-        h = integrity.chain_hash(prev, seq, table, digest)
-        rows[seq] = integrity.ChainRow(seq, table, f"r{seq}", prev, h, digest)
+        h = integrity.chain_hash(prev, seq, "audit_event", digest)
+        rows.append(integrity.ChainRow(3, seq, "audit_event", f"r{seq}", prev, h, digest))
         prev = h
-    return integrity.Chain(rows=rows, issues=[], counts={table: n}, head={"seq": n, "hash": prev})
+    return rows, {"seq": n, "hash": prev}
 
 
-def test_chain_check_detects_content_link_and_gaps():
-    chain = _chain(6)
-    assert integrity.check(chain, {}) == []
-    chain.rows[3].digest = "tampered"
-    assert [(i["kind"], i["seq"]) for i in integrity.check(chain, {})] == [("content_mismatch", 3)]
-    chain = _chain(6)
-    del chain.rows[4]
-    assert [(i["kind"], i["seq"]) for i in integrity.check(chain, {})] == [("gap_unregistered", 5)]
-    chain = _chain(6)
-    chain.head = {"seq": 9, "hash": "x"}
-    assert integrity.check(chain, {})[0]["kind"] == "head_mismatch"
+def _check(rows, head, gaps=None):
+    sink = integrity.IssueSink()
+    count, last = integrity.check_shard(3, iter(rows), gaps or {}, head, sink)
+    assert count == len(rows)
+    if rows:
+        assert last.seq == rows[-1].seq
+    else:
+        assert last is None
+    assert all(i["shard"] == 3 for i in sink.issues)
+    return sink
 
 
-def test_empty_chain_requires_genesis_head():
-    # 11：链上记录全被删除、链头仍在原位 → 报告；全新的空链合法
-    chain = _chain(3)
-    emptied = integrity.Chain(rows={}, issues=[], counts={}, head=chain.head)
-    assert integrity.check(emptied, {})[0]["kind"] == "head_mismatch"
-    fresh = integrity.Chain(rows={}, issues=[], counts={}, head={"seq": 0, "hash": integrity.GENESIS})
-    assert integrity.check(fresh, {}) == []
+def test_check_shard_content_links_duplicates_and_marks():
+    rows, head = _chain(3)
+    assert _check(rows, head).count == 0
+    rows[1].digest = "changed"
+    assert [(i["kind"], i["seq"]) for i in _check(rows, head).issues] == [("content_mismatch", 2)]
+    rows, head = _chain(3)
+    rows[1].prev_hash = "different"
+    assert _check(rows, head).first["kind"] == "link_broken"
+    rows, head = _chain(3)
+    assert [i["kind"] for i in _check([rows[0], *rows], head).issues] == ["duplicate_seq"]
+    rows[0].marks_issue, rows[1].marks_issue = "duplicate_marks", "mark_mismatch"
+    assert [i["kind"] for i in _check(rows, head).issues] == ["duplicate_marks", "mark_mismatch"]
 
 
-def test_purge_gaps_keep_remaining_chain_verifiable():
-    chain = _chain(10)
-    first = {2, 3, 4, 8}
-    gaps = _new_gaps(chain, first, {})
-    assert [(g["from_seq"], g["to_seq"]) for g in gaps] == [(2, 4), (8, 8)]
-    registered = {(g["from_seq"], g["to_seq"]): {**g, "anchor_id": "a1"} for g in gaps}
-    after = integrity.Chain({s: r for s, r in chain.rows.items() if s not in first}, [], {}, chain.head)
-    assert integrity.check(after, registered) == []
-    second = {1, 5, 7}
-    gaps2 = _new_gaps(after, second, registered)
-    assert [(g["from_seq"], g["to_seq"]) for g in gaps2] == [(1, 5), (7, 8)]
-    assert gaps2[0]["before_hash"] == integrity.GENESIS
-    registered.update({(g["from_seq"], g["to_seq"]): {**g, "anchor_id": "a2"} for g in gaps2})
-    final = integrity.Chain({s: r for s, r in after.rows.items() if s not in second}, [], {}, chain.head)
-    assert integrity.check(final, registered) == []
-    del final.rows[9]
-    assert integrity.check(final, registered)[0]["kind"] == "gap_unregistered"
+def test_check_shard_exact_gap_and_both_hashes():
+    rows, head = _chain(4)
+    remaining = [rows[0], rows[3]]
+    assert _check(remaining, head).first["kind"] == "gap_unregistered"
+    gap = {"before_hash": rows[0].row_hash, "last_hash": rows[2].row_hash}
+    assert _check(remaining, head, {(2, 3): gap}).count == 0
+    assert _check(remaining, head, {(2, 2): gap}).first["kind"] == "gap_unregistered"
+    for key in gap:
+        assert _check(remaining, head, {(2, 3): {**gap, key: "wrong"}}).first["kind"] == "gap_mismatch"
+
+
+def test_check_shard_empty_and_trailing_gap():
+    rows, head = _chain(4)
+    assert _check([], {"seq": 0, "hash": integrity.GENESIS}).count == 0
+    assert _check([], head).first["kind"] == "head_mismatch"
+    assert _check([], None).first["kind"] == "head_missing"
+    assert _check(rows[:2], head).first["kind"] == "head_mismatch"
+    gap = {"before_hash": rows[1].row_hash, "last_hash": head["hash"]}
+    assert _check(rows[:2], head, {(3, 4): gap}).count == 0
+    assert _check(rows[:2], head, {(3, 4): {**gap, "last_hash": "wrong"}}).first["kind"] == "gap_mismatch"
+    assert _check([], head, {(1, 4): {**gap, "before_hash": integrity.GENESIS}}).count == 0
+
+
+def test_issue_sink_counts_beyond_sample_and_keeps_first():
+    rows, head = _chain(integrity.ISSUE_LIMIT + 13)
+    for row in rows:
+        row.digest = "wrong"
+    sink = _check(rows, head)
+    assert sink.count == len(rows)
+    assert [i["seq"] for i in sink.issues] == list(range(1, integrity.ISSUE_LIMIT + 1))
+    assert sink.first == sink.issues[0]
+
+
+def test_combined_head_orders_by_shard():
+    heads = [(11, 2, "b"), (3, 5, "a")]
+    expected = {"seq": 7, "hash": hashlib.sha256(b"3:5:a|11:2:b").hexdigest()}
+    assert integrity.combined_head(heads) == integrity.combined_head(heads[::-1]) == expected
+
+
+def test_ranges_only_merge_adjacent_deleted_sequences():
+    assert list(_ranges([9, 2, 5, 3, 8, 4])) == [(2, 5), (8, 9)]
 
 
 def test_csv_cells_cannot_become_formulas():

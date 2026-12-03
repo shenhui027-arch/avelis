@@ -399,11 +399,15 @@ def test_05_search_and_export(ctx, admin: Api, stack):
     body = resp.json()
     canonical = json.dumps(body["events"], ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(canonical).hexdigest() == body["manifest"]["content_sha256"]
-    assert body["manifest"]["rows"] == expected["total"] and body["manifest"]["chain_head"]["seq"] > 0
+    head = body["manifest"]["chain_head"]
+    assert body["manifest"]["rows"] == expected["total"] and head["seq"] == sum(h["seq"] for h in head["shards"])
+    assert resp.headers["X-Avelis-Chain-Head"] == f"{head['seq']}:{head['hash']}"
+    assert all("chain_shard" in event for event in body["events"])
     assert {e["id"] for e in body["events"]} == {e["id"] for e in expected["items"]}
     with get_engine().connect() as conn:
         exports = conn.execute(text("SELECT detail FROM audit_event WHERE action = 'history.export'")).scalars().all()
     assert len(exports) == 2 and {e["format"] for e in exports} == {"csv", "json"}
+    assert next(e["chain_head"] for e in exports if e["format"] == "json") == head
 
 
 def _rejected(sql: str, **params) -> str:
@@ -440,6 +444,7 @@ def test_06_append_only(ctx):
     _rejected("UPDATE lineage_edge SET expression = 'x' WHERE id = :id", id=edge)
     _rejected("UPDATE change_set SET status = 'open' WHERE id = :id", id=resolved)
     _rejected("UPDATE change_event SET chain_seq = chain_seq + 100000 WHERE id = :id", id=event)
+    _rejected("UPDATE change_event SET chain_shard = chain_shard + 1 WHERE id = :id", id=event)
     # 合法的状态变化留下标记（标记本身也在链上）
     with get_engine().connect() as conn:
         marks = conn.execute(
@@ -464,17 +469,25 @@ def test_07_tamper_detected(ctx, admin: Api):
 
     assert admin.get("/api/history/verify")["ok"] is True
     with get_engine().connect() as conn:
-        event_id, seq, actor = conn.execute(
-            text("SELECT id, chain_seq, actor_db_user FROM change_event WHERE actor_db_user = :u"), {"u": DEV_USER}
+        event_id, shard, seq, actor = conn.execute(
+            text("SELECT id, chain_shard, chain_seq, actor_db_user FROM change_event WHERE actor_db_user = :u"),
+            {"u": DEV_USER},
         ).first()
-        version_id, version_seq, superseded_at = conn.execute(
+        version_id, version_shard, version_seq, superseded_at = conn.execute(
             text(
-                "SELECT id, chain_seq, superseded_at FROM asset_version WHERE superseded_at IS NOT NULL "
+                "SELECT id, chain_shard, chain_seq, superseded_at FROM asset_version WHERE superseded_at IS NOT NULL "
                 "ORDER BY chain_seq LIMIT 1"
             )
         ).first()
         audit_row = (
-            conn.execute(text("SELECT * FROM audit_event ORDER BY chain_seq LIMIT 1 OFFSET 3")).mappings().first()
+            conn.execute(
+                text(
+                    "SELECT e.* FROM audit_event e JOIN history_chain_head h ON h.id = e.chain_shard "
+                    "WHERE e.chain_seq < h.last_seq ORDER BY e.chain_shard, e.chain_seq LIMIT 1"
+                )
+            )
+            .mappings()
+            .one()
         )
 
     # 1. 改内容：actor 被改成别人
@@ -486,6 +499,7 @@ def test_07_tamper_detected(ctx, admin: Api):
         "kind": "content_mismatch",
         "seq": seq,
         "table": "change_event",
+        "shard": shard,
         "row_id": event_id,
     }
     _replica("UPDATE change_event SET actor_db_user = :a WHERE id = :id", a=actor, id=event_id)
@@ -496,7 +510,7 @@ def test_07_tamper_detected(ctx, admin: Api):
     report = admin.get("/api/history/verify")
     assert (
         not report["ok"]
-        and {"kind": "mark_mismatch", "seq": version_seq, "table": "asset_version"}.items()
+        and {"kind": "mark_mismatch", "shard": version_shard, "seq": version_seq, "table": "asset_version"}.items()
         <= next(i for i in report["issues"] if i["row_id"] == version_id).items()
     )
     _replica("UPDATE asset_version SET superseded_at = :t WHERE id = :id", t=superseded_at, id=version_id)
@@ -507,7 +521,7 @@ def test_07_tamper_detected(ctx, admin: Api):
     report = admin.get("/api/history/verify")
     gap = report["first_break"]
     assert gap["kind"] == "gap_unregistered" and gap["seq"] == audit_row["chain_seq"] + 1
-    assert str(audit_row["chain_seq"]) in gap["detail"]
+    assert gap["shard"] == audit_row["chain_shard"] and str(audit_row["chain_seq"]) in gap["detail"]
 
     # 链不完整时拒绝清理，并写审计
     from avelis.history import retention
@@ -559,7 +573,7 @@ def test_08_retention(ctx, admin: Api):
     assert retention.purge(retention_days=1095)["status"] == "nothing"
 
     result = retention.purge(retention_days=1, now=_future())
-    assert result["status"] == "purged" and result["anchor_id"] and result["gaps"]
+    assert result["status"] == "purged" and len(result["anchors"]) > 1
     counts = result["counts"]
     assert counts["asset_version"] > 0 and counts["lineage_edge"] > 0 and counts["audit_event"] > 0
     with get_engine().connect() as conn:
@@ -572,27 +586,27 @@ def test_08_retention(ctx, admin: Api):
         )
         assert conn.execute(text("SELECT count(*) FROM lineage_edge WHERE status = 'superseded'")).scalar() == 0
         purge_audit = conn.execute(
-            text("SELECT detail FROM audit_event WHERE action = 'history.purge' AND object_id = :a"),
-            {"a": result["anchor_id"]},
+            text("SELECT detail FROM audit_event WHERE action = 'history.purge' ORDER BY at DESC LIMIT 1"),
         ).scalar()
-        assert purge_audit["counts"] == counts
+        assert purge_audit["counts"] == counts and purge_audit["anchors"] == len(result["anchors"])
     report = admin.get("/api/history/verify")
-    assert report["ok"] is True and report["anchors"] == 1, report["first_break"]
+    assert report["ok"] is True and report["anchors"] == len(result["anchors"]), report["first_break"]
     # 清理后再篡改一行，仍能指出位置
     with get_engine().connect() as conn:
-        row_id, seq, data_type = conn.execute(
-            text("SELECT id, chain_seq, data_type FROM column_version ORDER BY chain_seq LIMIT 1")
+        row_id, shard, seq, data_type = conn.execute(
+            text("SELECT id, chain_shard, chain_seq, data_type FROM column_version ORDER BY chain_seq LIMIT 1")
         ).first()
-    _replica("UPDATE column_version SET data_type = 'text' WHERE id = :id", id=row_id)
+    _replica("UPDATE column_version SET data_type = data_type || '_changed' WHERE id = :id", id=row_id)
     report = admin.get("/api/history/verify")
     assert report["first_break"] == {
         **report["first_break"],
         "seq": seq,
         "kind": "content_mismatch",
         "table": "column_version",
+        "shard": shard,
         "row_id": row_id,
     }
     _replica("UPDATE column_version SET data_type = :t WHERE id = :id", t=data_type, id=row_id)
     assert admin.get("/api/history/verify")["ok"] is True
     status = admin.get("/api/history/status")
-    assert status["retention_days"] == 1095 and status["anchors"][0]["id"] == result["anchor_id"]
+    assert status["retention_days"] == 1095 and status["anchors"][0]["id"] == result["anchors"][-1]

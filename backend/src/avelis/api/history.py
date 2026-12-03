@@ -163,7 +163,7 @@ def history_status(user: User = Depends(current_user), session: Session = Depend
         "purge_interval_hours": settings.history_purge_interval_hours,
         "export_max_rows": settings.history_export_max_rows,
         "chain_head": integrity.chain_head(session),
-        "chained_rows": session.execute(text("SELECT last_seq FROM history_chain_head WHERE id = 1")).scalar(),
+        "chained_rows": session.execute(text("SELECT coalesce(sum(last_seq), 0) FROM history_chain_head")).scalar(),
         "last_purge": {
             "at": last.at.isoformat(),
             "action": last.action,

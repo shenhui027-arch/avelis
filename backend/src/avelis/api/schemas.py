@@ -749,6 +749,7 @@ class ChangeRecordOut(ChangeEventOut):
     datasource: str
     detected_at: str
     window: Json
+    chain_shard: int
     chain_seq: int | None = None
     row_hash: str | None = None
 
@@ -763,6 +764,7 @@ class ChangeEventPage(Out):
 
 class ChainIssueOut(Out):
     kind: str
+    shard: int | None = None
     seq: int | None = None
     table: str
     row_id: str | None = None
@@ -775,6 +777,7 @@ class HistoryVerifyOut(Out):
     checked_rows: int
     tables: dict[str, int]
     head: Json | None = None
+    shards: list[Json] = []
     first_break: ChainIssueOut | None = None
     issue_count: int
     issues: list[ChainIssueOut]
