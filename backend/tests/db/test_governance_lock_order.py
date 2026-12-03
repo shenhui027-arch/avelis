@@ -28,6 +28,11 @@ from avelis.models import (
 pytestmark = pytest.mark.db
 
 
+def _attempt_lock(statement: str) -> bool:
+    """执行方核对执行权时锁 Job：FOR KEY SHARE（models.hold_job），与回收方的 FOR UPDATE 互斥。"""
+    return "FROM job" in statement and ("FOR KEY SHARE" in statement or "FOR UPDATE" in statement)
+
+
 def test_failed_run_and_event_commit_before_guard_and_reclaim(factory, monkeypatch):
     actor_id = factory.user()
     with session_scope() as session:
@@ -215,7 +220,7 @@ def test_normal_failure_and_reclaimer_lock_job_first_and_emit_once(factory, monk
     def before_statement(_conn, _cursor, statement, _params, _context, _many):
         role = getattr(thread, "role", None)
         if role == "worker" and getattr(thread, "failing", False):
-            if "FROM job" in statement and "FOR UPDATE" in statement:
+            if _attempt_lock(statement):
                 worker_attempt.set()
         if role == "reclaim" or (role == "worker" and getattr(thread, "failing", False)):
             if statement.startswith(("UPDATE collection_run SET", "UPDATE import_batch SET")):
@@ -225,7 +230,7 @@ def test_normal_failure_and_reclaimer_lock_job_first_and_emit_once(factory, monk
     def after_statement(_conn, _cursor, statement, _params, _context, _many):
         role = getattr(thread, "role", None)
         if role == "worker" and getattr(thread, "failing", False):
-            if "FROM job" in statement and "FOR UPDATE" in statement:
+            if _attempt_lock(statement):
                 thread.locked_job = True
                 worker_locked.set()
                 if winner == "worker":
@@ -338,7 +343,7 @@ def test_collection_and_reclaimer_lock_job_first_without_deadlock(factory, monke
     def before_statement(_conn, _cursor, statement, _params, _context, _many):
         role = getattr(thread, "role", None)
         if role == "collect" and getattr(thread, "finishing", False):
-            if "FROM job" in statement and "FOR UPDATE" in statement:
+            if _attempt_lock(statement):
                 collect_lock_attempt.set()
 
     def after_statement(_conn, _cursor, statement, _params, _context, _many):

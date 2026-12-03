@@ -23,6 +23,7 @@ def test_chart_has_no_default_credentials():
             "AVELIS_DATABASE_URL",
             "AVELIS_REDIS_URL",
             "AVELIS_SECRET",
+            "AVELIS_INITIAL_ADMIN_PASSWORD",
             "AVELIS_SKILLS_S3_ACCESS_KEY",
             "AVELIS_SKILLS_S3_SECRET_KEY",
         ),
