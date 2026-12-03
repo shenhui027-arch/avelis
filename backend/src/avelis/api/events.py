@@ -17,6 +17,7 @@ from avelis.db import utcnow
 from avelis.events import GovernanceEvent, SubscribableEventType
 from avelis.events.delivery import validate_url
 from avelis.governance import access
+from avelis.governance.errors import Invalid
 from avelis.models import EventOutbox, User, WebhookSubscription
 from avelis.security import encrypt_secret
 
@@ -114,10 +115,9 @@ def _validate_url(url: str) -> None:
         raise HTTPException(422, str(exc)) from None
 
 
-def _require_report_ready(task_selectable: bool | None, event_types: list | None) -> None:
-    """可供定时任务选择的订阅只用来投递报告就绪事件，必须订阅它（ADR 0024）。"""
-    if task_selectable and events.EventType.ANALYSIS_REPORT_READY not in (event_types or []):
-        raise HTTPException(422, "可供定时任务选择的订阅必须订阅报告就绪事件")
+def _require_selectable_event(task_selectable: bool | None, event_types: list | None) -> None:
+    if task_selectable and not events.SELECTABLE_EVENT_TYPES.intersection(event_types or []):
+        raise Invalid("可供定时任务与看板选择的订阅必须订阅报告就绪或看板刷新完成事件")
 
 
 def _subscription(session: Session, subscription_id: str) -> WebhookSubscription:
@@ -153,7 +153,7 @@ def create_subscription(
 ) -> dict:
     access.require_role(session, user, "admin")
     _validate_url(body.url)
-    _require_report_ready(body.task_selectable, body.event_types)
+    _require_selectable_event(body.task_selectable, body.event_types)
     secret = secrets.token_urlsafe(32)
     subscription = WebhookSubscription(
         name=body.name,
@@ -189,7 +189,7 @@ def update_subscription(
         if changes.get(key) is not None:
             changes[key] = list(dict.fromkeys(changes[key]))
     # 按更新后的结果检查，不合法时不改动订阅
-    _require_report_ready(
+    _require_selectable_event(
         changes.get("task_selectable", subscription.task_selectable),
         changes.get("event_types", subscription.event_types),
     )

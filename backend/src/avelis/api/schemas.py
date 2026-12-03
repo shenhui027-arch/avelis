@@ -2053,3 +2053,220 @@ class McpSettingsOut(BaseModel):
 class McpSettingsIn(BaseModel):
     context: StrictBool | None = None
     delegation: StrictBool | None = None
+
+
+# --- 共享看板（ADR 0025） -----------------------------------------------------------
+
+DashboardRole = Literal["owner", "editor", "viewer", "admin"]
+DashboardCardKind = Literal["chart", "kpi", "table", "text"]
+
+
+class DashboardCardWindow(BaseModel):
+    """fixed：用固定时的区间；rolling：保持区间长度，结束日与固定当天的间隔（lag_days）不变，对比区间同步平移。"""
+
+    mode: Literal["fixed", "rolling"] = "fixed"
+    span_days: int | None = Field(default=None, ge=1, le=3660)
+    lag_days: int | None = Field(default=None, ge=0, le=3660)
+
+
+class DashboardCardSource(BaseModel):
+    """固定来源：问数回答，或分析运行里的受治理数据集（序号 = D1、D2… 的数字）。"""
+
+    type: Literal["answer", "dataset"]
+    answer_id: str | None = Field(default=None, max_length=64)
+    run_id: str | None = Field(default=None, max_length=64)
+    dataset_seq: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def complete(self) -> DashboardCardSource:
+        if self.type == "answer" and not self.answer_id:
+            raise ValueError("answer source needs answer_id")
+        if self.type == "dataset" and not (self.run_id and self.dataset_seq):
+            raise ValueError("dataset source needs run_id and dataset_seq")
+        return self
+
+
+class DashboardCardOut(Out):
+    """卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。"""
+
+    id: str
+    kind: DashboardCardKind
+    title: str
+    access: Literal["ok", "forbidden"] = "ok"
+    x: int = 0
+    y: int = 0
+    width: int = Field(default=6, ge=1, le=12)
+    height: int = Field(default=6, ge=1, le=24)
+    note: str | None = None
+    text: str | None = None  # 文字卡片
+    source: DashboardCardSource | None = None
+    intent: Json | None = None
+    metric_codes: list[str] = Field(default_factory=list)
+    pinned_versions: dict[str, str] = Field(default_factory=dict)  # 口径代码 → 固定时的版本编号
+    window: DashboardCardWindow | None = None
+    preference: Json | None = None  # charts.ChartPreference
+
+
+class DashboardCardIn(BaseModel):
+    """已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。
+
+    数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。
+    新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=64)
+    kind: DashboardCardKind | None = None
+    title: str | None = Field(default=None, max_length=200)
+    note: str | None = Field(default=None, max_length=1000)
+    x: int | None = Field(default=None, ge=0, le=11)
+    y: int | None = Field(default=None, ge=0, le=999)
+    width: int | None = Field(default=None, ge=1, le=12)
+    height: int | None = Field(default=None, ge=1, le=24)
+    text: str | None = Field(default=None, max_length=4000)
+    window_mode: Literal["fixed", "rolling"] | None = None
+    preference: Json | None = None
+
+
+class DashboardShareIn(BaseModel):
+    principal_type: Literal["user", "domain"]
+    principal_id: str = Field(min_length=1, max_length=64)
+    role: Literal["viewer", "editor"] = "viewer"
+
+
+class DashboardShareOut(Out):
+    principal_type: Literal["user", "domain"]
+    principal_id: str
+    principal_name: str
+    role: Literal["viewer", "editor"]
+
+
+class DashboardSharesIn(BaseModel):
+    shares: list[DashboardShareIn] = Field(default_factory=list, max_length=100)
+
+
+class DashboardDeliveryIn(BaseModel):
+    webhook_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(default_factory=list, max_length=10)
+
+    @field_validator("webhook_ids")
+    @classmethod
+    def distinct_targets(cls, value: list[str]) -> list[str]:
+        return list(dict.fromkeys(value))
+
+
+class DashboardRefreshSettingsIn(BaseModel):
+    # 5 段 cron（业务时区）；为空表示只手动刷新
+    refresh_cron: str | None = Field(default=None, max_length=64)
+    delivery: DashboardDeliveryIn | None = None
+
+
+class DashboardRefreshOut(Out):
+    refresh_cron: str | None = None
+    next_refresh_at: str | None = None
+    paused_reason: str | None = None
+    status: Literal["succeeded", "partial", "failed"] | None = None
+    last_refreshed_at: str | None = None
+    # card_id → {status: ok | forbidden | error, error_code, row_count, refreshed_at}
+    cards: dict[str, Json] = Field(default_factory=dict)
+
+
+class DashboardSummaryOut(Out):
+    id: str
+    title: str
+    description: str | None = None
+    owner: UserRefOut
+    role: DashboardRole
+    current_version: int
+    card_count: int
+    shared: bool = False
+    refresh_cron: str | None = None
+    refresh_status: Literal["succeeded", "partial", "failed"] | None = None
+    last_refreshed_at: str | None = None
+    updated_at: str | None = None
+
+
+class DashboardOut(DashboardSummaryOut):
+    cards: list[DashboardCardOut] = Field(default_factory=list)
+    refresh: DashboardRefreshOut = Field(default_factory=DashboardRefreshOut)
+    # 只有创建人能看到分享名单与投递目标
+    shares: list[DashboardShareOut] | None = None
+    delivery: TaskDeliveryOut | None = None
+    created_at: str | None = None
+
+
+class DashboardCreateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+
+
+class DashboardUpdateIn(BaseModel):
+    base_version: int = Field(ge=1)
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=2000)
+    cards: list[DashboardCardIn] = Field(default_factory=list, max_length=30)
+
+
+class DashboardPinIn(BaseModel):
+    """固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。"""
+
+    source: DashboardCardSource
+    kind: Literal["chart", "kpi", "table"] = "chart"
+    title: str | None = Field(default=None, max_length=200)
+    window_mode: Literal["fixed", "rolling"] = "fixed"
+    preference: Json | None = None
+    width: int | None = Field(default=None, ge=1, le=12)
+    height: int | None = Field(default=None, ge=1, le=24)
+
+
+class DashboardRestoreIn(BaseModel):
+    base_version: int = Field(ge=1)
+
+
+class DashboardVersionOut(Out):
+    version: int
+    title: str
+    card_count: int
+    created_by: UserRefOut
+    created_at: str | None = None
+    restored_from: int | None = None
+
+
+class DashboardCopyOut(Out):
+    dashboard: DashboardOut
+    skipped: int = 0  # 因读者无权查看而没有复制的卡片数
+
+
+class DashboardCardDataOut(Out):
+    """读者本人按自己的权限查到的卡片数据。status = forbidden 时不返回任何数据与查询意图。"""
+
+    card_id: str
+    status: Literal["ok", "forbidden", "error"]
+    error_code: str | None = None
+    message: str | None = None
+    answer_id: str | None = None  # 本次取数生成或复用的问数回答，读者可打开查看依据
+    columns: list[str] = Field(default_factory=list)
+    rows: list[list[Any]] = Field(default_factory=list)
+    row_count: int = 0
+    truncated: bool = False
+    units: Json = Field(default_factory=dict)
+    polarity: dict[str, Literal["up_good", "down_good"]] = Field(default_factory=dict)
+    column_roles: dict[str, ColumnRole] = Field(default_factory=dict)
+    charts: list[ChartSpec] = Field(default_factory=list)
+    freshness: Json = Field(default_factory=dict)
+    sources: list[Json] = Field(default_factory=list)
+    window: Json | None = None  # 解析后的 {start, end, compare_start?, compare_end?}
+    # 口径代码 → {pinned, current}（版本编号）；version_changed = 任一口径当前版本与固定时不同
+    metric_versions: dict[str, Json] = Field(default_factory=dict)
+    version_changed: bool = False
+    cache_hit: bool = False
+
+
+class DashboardShareCandidateOut(Out):
+    principal_type: Literal["user", "domain"]
+    principal_id: str
+    name: str
+
+
+class DashboardRefreshJobOut(Out):
+    job_id: str

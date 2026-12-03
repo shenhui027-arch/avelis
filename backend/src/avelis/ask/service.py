@@ -306,8 +306,25 @@ def version_sources(session: Session, version: MetricVersion) -> dict[str, Asset
     return upstream_closure(session, [a.id for a in aliases.values()])
 
 
-def start_answer(session: Session, user: User, question: str, adapter: str, thread_id: str | None) -> Answer:
-    answer = Answer(question=question, asked_by=user.id, status="error", model_adapter=adapter, thread_id=thread_id)
+def start_answer(
+    session: Session,
+    user: User,
+    question: str,
+    adapter: str,
+    thread_id: str | None,
+    *,
+    origin: str = "ask",
+    origin_key: str | None = None,
+) -> Answer:
+    answer = Answer(
+        question=question,
+        asked_by=user.id,
+        status="error",
+        model_adapter=adapter,
+        thread_id=thread_id,
+        origin=origin,
+        origin_key=origin_key,
+    )
     session.add(answer)
     session.flush()
     return answer

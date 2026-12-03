@@ -108,6 +108,9 @@ def run_job(job_id: str) -> None:
         if kind in ANALYSIS_KINDS:
             _run_analysis_job(job_id, attempt, kind, payload)
             return
+        if kind == "dashboard_refresh":
+            _run_dashboard_job(job_id, attempt, payload)
+            return
         result: dict[str, Any] = {}
         error = None
         try:
@@ -199,6 +202,33 @@ def _run_analysis_job(job_id: str, attempt: int, kind: str, payload: dict[str, A
             if job is not None:
                 job.status, job.error, job.finished_at = "failed", error, utcnow()
                 analysis_service.reconcile_abandoned(session, job, error)
+
+
+def _run_dashboard_job(job_id: str, attempt: int, payload: dict[str, Any]) -> None:
+    from avelis.dashboards import refresh
+
+    claim = (Job.id == job_id, Job.status == "running", Job.attempts == attempt)
+    started = time.perf_counter()
+    try:
+        with session_scope() as session:
+            result = refresh.run_refresh(session, payload["dashboard_id"], trigger=payload["trigger"], job_id=job_id)
+            job = session.scalar(select(Job).where(*claim).with_for_update())
+            if job is None:
+                session.rollback()
+                return
+            status = result["status"]
+            job.status = {"failed": "failed", "paused": "skipped", "skipped": "skipped"}.get(status, "succeeded")
+            job.error = "DASHBOARD_REFRESH_FAILED" if status == "failed" else None
+            job.result, job.finished_at = result, utcnow()
+            outcome = job.status
+    except Exception as exc:  # noqa: BLE001 - 与通用 job 同样持久化本次尝试的失败
+        log.exception("任务 %s 失败", job_id)
+        outcome = "failed"
+        with session_scope() as session:
+            session.execute(
+                update(Job).where(*claim).values(status=outcome, error=type(exc).__name__, finished_at=utcnow())
+            )
+    METRICS.observe_job("dashboard_refresh", outcome, time.perf_counter() - started)
 
 
 def collect_now(
@@ -415,6 +445,7 @@ def _guarded(name: str, fn, default=None):
 def scan_once() -> None:
     """一轮定时扫描：回收超时任务、入队到期任务、执行排队过久的任务、清理超期历史。每一项单独容错。"""
     from avelis.analysis import service as analysis_service
+    from avelis.dashboards import refresh as dashboard_refresh
     from avelis.events.cleanup import purge as purge_events
     from avelis.oauth.cleanup import purge as purge_oauth
 
@@ -422,6 +453,7 @@ def scan_once() -> None:
     due = [
         *_guarded("定时采集入队", schedule_due, []),
         *_guarded("定时分析入队", analysis_service.schedule_due, []),
+        *_guarded("定时看板刷新入队", dashboard_refresh.schedule_due, []),
         *_guarded("扫描排队任务", stale_jobs, []),
     ]
     for job_id in due:

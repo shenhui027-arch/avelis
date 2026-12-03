@@ -31,12 +31,25 @@ TOOL_SCOPES = {
     "search_verified_queries": "context:read",
     "search_experiences": "context:read",
     "query_data": "query:execute",
+    "list_dashboards": "context:read",
+    "get_dashboard": "context:read",
+    "create_dashboard": "dashboard:write",
+    "add_dashboard_card": "dashboard:write",
+    "update_dashboard": "dashboard:write",
     "start_analysis": "analysis:run",
     "get_analysis": "analysis:run",
     "answer_analysis": "analysis:run",
     "cancel_analysis": "analysis:run",
 }
-LIST_TOOLS = ("search_metrics", "list_changes", "search_assets", "search_verified_queries", "search_experiences")
+LIST_TOOLS = (
+    "search_metrics",
+    "list_changes",
+    "search_assets",
+    "search_verified_queries",
+    "search_experiences",
+    "list_dashboards",
+)
+DASHBOARD_TOOLS = {"list_dashboards", "get_dashboard", "create_dashboard", "add_dashboard_card", "update_dashboard"}
 ARGUMENTS = {
     "search_metrics": {},
     "get_metric": {"metric": "boundary-code"},
@@ -48,6 +61,11 @@ ARGUMENTS = {
     "search_verified_queries": {"keyword": "private-query-marker"},
     "search_experiences": {"keyword": "private-query-marker"},
     "query_data": {"sql": "SELECT private_query_marker FROM t", "purpose": "private-query-marker"},
+    "list_dashboards": {"scope": "shared"},
+    "get_dashboard": {"dashboard_id": "boundary-dashboard"},
+    "create_dashboard": {"title": "private-query-marker", "description": "private-query-marker"},
+    "add_dashboard_card": {"dashboard_id": "boundary-dashboard", "answer_id": "boundary-answer"},
+    "update_dashboard": {"dashboard_id": "boundary-dashboard", "base_version": 1, "card_ids": ["boundary-card"]},
     "start_analysis": {"question": "private-query-marker"},
     "get_analysis": {"run_id": "boundary-run"},
     "answer_analysis": {"run_id": "boundary-run", "supplement": "private-query-marker"},
@@ -254,6 +272,24 @@ def test_tools_list_needs_no_initialization_or_session(resource_app):
     assert {tool["name"] for tool in tools} == set(TOOL_SCOPES)
     ask = next(tool for tool in tools if tool["name"] == "ask_metric")
     assert "sql" not in ask["inputSchema"].get("properties", {})
+
+
+def test_dashboard_tools_annotations_and_context_mode(resource_app):
+    seed_token(resource_app)
+    response = resource_app.client.post("/mcp", json=modern_message(), headers=request_headers())
+    tools = {tool["name"]: tool for tool in response.json()["result"]["tools"]}
+    for name in DASHBOARD_TOOLS:
+        assert tools[name]["annotations"]["readOnlyHint"] is (TOOL_SCOPES[name] == "context:read")
+    assert "answer_id" in tools["add_dashboard_card"]["inputSchema"]["properties"]
+    assert "card_ids" in tools["update_dashboard"]["inputSchema"]["properties"]
+    with resource_app.maker.begin() as session:
+        session.add(AppSetting(key="mcp_modes", value={"context": False, "delegation": True}))
+    response = resource_app.client.post("/mcp", json=modern_message(), headers=request_headers())
+    remaining = {tool["name"] for tool in response.json()["result"]["tools"]}
+    assert DASHBOARD_TOOLS.isdisjoint(remaining) and "get_analysis" in remaining
+    for name in DASHBOARD_TOOLS:
+        disabled = call(resource_app, name, ARGUMENTS[name])
+        assert disabled.json()["result"]["isError"] is True
 
 
 @pytest.mark.parametrize("name,required", TOOL_SCOPES.items())

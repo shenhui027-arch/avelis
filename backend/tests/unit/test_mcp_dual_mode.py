@@ -32,7 +32,11 @@ from tests.unit.test_mcp_tools import toolbox  # noqa: F401  复用离线库与�
 
 def test_every_tool_belongs_to_exactly_one_mode_and_scope():
     assert set(modes.TOOL_MODES) == set(TOOL_SCOPES)
-    assert modes.WRITE_TOOLS <= {name for name, mode in modes.TOOL_MODES.items() if mode == "delegation"}
+    assert {name for name in modes.WRITE_TOOLS if modes.TOOL_MODES[name] == "context"} == {
+        "create_dashboard",
+        "add_dashboard_card",
+        "update_dashboard",
+    }
 
 
 def test_modes_default_on_and_ignore_malformed_values(toolbox):

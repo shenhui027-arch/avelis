@@ -39,6 +39,11 @@ TOOL_SCOPES = {
     "search_verified_queries": "context:read",
     "search_experiences": "context:read",
     "query_data": "query:execute",
+    "list_dashboards": "context:read",
+    "get_dashboard": "context:read",
+    "create_dashboard": "dashboard:write",
+    "add_dashboard_card": "dashboard:write",
+    "update_dashboard": "dashboard:write",
     # ADR 0023 整次分析委派
     "start_analysis": "analysis:run",
     "get_analysis": "analysis:run",
@@ -85,6 +90,13 @@ ARGUMENT_NAMES = frozenset(
         "decisions",
         "answer",
         "supplement",
+        "scope",
+        "dashboard_id",
+        "answer_id",
+        "title",
+        "description",
+        "base_version",
+        "card_ids",
     }
 )
 

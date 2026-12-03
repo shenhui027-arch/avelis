@@ -75,6 +75,7 @@ export function CommandPalette({ open, onClose, roles }: {
       { id: "nav:analysis", group: t("页面导航"), label: t("问数与分析"), hint: "/analysis", icon: "ask", keywords: "ask analysis", run: go("/analysis") },
       { id: "nav:experiences", group: t("页面导航"), label: t("个人经验"), hint: "/analysis/experiences", icon: "chip", keywords: "experience", run: go("/analysis/experiences") },
       { id: "nav:tasks", group: t("页面导航"), label: t("定时任务"), hint: "/analysis/tasks", icon: "refresh", keywords: "schedule cron tasks", run: go("/analysis/tasks") },
+      { id: "nav:dashboards", group: t("页面导航"), label: t("看板"), hint: "/dashboards", icon: "chart", keywords: "dashboards boards share", run: go("/dashboards") },
       { id: "nav:lineage", group: t("页面导航"), label: t("血缘图"), hint: "/lineage", icon: "lineage", keywords: "lineage graph", run: go("/lineage") },
       { id: "nav:metrics", group: t("页面导航"), label: t("指标目录"), hint: "/catalog/metrics", icon: "catalog", keywords: "catalog metrics", run: go("/catalog/metrics") },
       { id: "nav:assets", group: t("页面导航"), label: t("资产目录"), hint: "/catalog/assets", icon: "table", keywords: "catalog assets tables", run: go("/catalog/assets") },

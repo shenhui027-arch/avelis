@@ -36,6 +36,20 @@ class Question(BaseModel):
     thread_id: str | None = Field(default=None, description="继续已有会话（含回答追问）；为空则新建会话")
 
 
+def _answer_charts(a: Answer, result: dict, preference: dict | None) -> list:
+    if a.status != "answered" or "column_roles" not in result:
+        return []
+    return charts.recommend(
+        result.get("columns") or [],
+        result.get("rows") or [],
+        result["column_roles"],
+        result.get("units") or {},
+        result.get("polarity") or {},
+        getattr(a, "intent", None),
+        preference=preference,
+    )
+
+
 def _answer_result(a: Answer, session: Session | None) -> dict:
     result = _answer_contract(a, session)
     if a.status == "answered" and isinstance(result, dict) and "column_roles" in result:
@@ -50,15 +64,7 @@ def _answer_result(a: Answer, session: Session | None) -> dict:
                 time_aggregations=result.get("time_aggregations"),
                 truncated=result.get("truncated", False),
             ),
-            "charts": charts.recommend(
-                result.get("columns") or [],
-                result.get("rows") or [],
-                result["column_roles"],
-                result.get("units") or {},
-                result.get("polarity") or {},
-                getattr(a, "intent", None),
-                preference=(getattr(a, "evidence", None) or {}).get("chart"),
-            ),
+            "charts": _answer_charts(a, result, (getattr(a, "evidence", None) or {}).get("chart")),
         }
     if a.status == "answered" and isinstance(result, dict) and result.get("truncated"):
         return {**result, "insights": []}
@@ -311,7 +317,7 @@ def compact_thread(thread_id: str, user: User = Depends(current_user), session: 
 def list_answers(
     all_users: bool = False, user: User = Depends(current_user), session: Session = Depends(get_session)
 ) -> list[dict]:
-    stmt = select(Answer).order_by(Answer.asked_at.desc()).limit(200)
+    stmt = select(Answer).where(Answer.origin == "ask").order_by(Answer.asked_at.desc()).limit(200)
     if not (all_users and access.is_admin(session, user)):
         stmt = stmt.where(Answer.asked_by == user.id)
     return [answer_view(a, session, user=user) for a in session.scalars(stmt)]

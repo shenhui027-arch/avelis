@@ -156,15 +156,16 @@ MCP 工具使用令牌所代表用户的现有业务域权限，并受授权范�
 | 上下文模式 | `search_metrics`、`get_metric` | `metrics:read` |
 | 上下文模式 | `ask_metric` | `ask:execute` |
 | 上下文模式 | `lineage_neighbors`、`list_changes` | `lineage:read` |
-| 上下文模式 | `search_assets`、`get_asset`、`search_verified_queries`、`search_experiences` | `context:read` |
+| 上下文模式 | `search_assets`、`get_asset`、`search_verified_queries`、`search_experiences`、`list_dashboards`、`get_dashboard` | `context:read` |
 | 上下文模式 | `query_data` | `query:execute` |
+| 上下文模式 | `create_dashboard`、`add_dashboard_card`、`update_dashboard` | `dashboard:write` |
 | 整次分析委派 | `start_analysis`、`get_analysis`、`answer_analysis`、`cancel_analysis` | `analysis:run` |
 
-- `ask_metric` 复用页面问数的编译器、查询超时与行数上限，默认最多返回 200 行。
+- `ask_metric` 复用页面问数的编译器、查询超时与行数上限，默认最多返回 200 行；成功时返回 `answer_id`，可交给 `add_dashboard_card` 固定到看板。看板工具只读写看板定义，卡片数据仍通过 `ask_metric` 读取。
 - `query_data` 走分析智能体探索查询的同一套允许清单、来源与行级权限、脱敏和审计，数据源须开启“允许探索查询”；单次最多 200 行、60 秒，被拒时返回原因与修改提示。
 - 委派运行和网页发起的分析一样使用模型选择、预算、配额与限流，费用计入授权用户，可在“分析”里回看；`get_analysis` 可等待最多 20 秒。
 - 数据外发设置（`[model] send_results` / `AVELIS_MODEL_SEND_RESULTS`）关闭时：`ask_metric` 只返回口径定义和编译后的查询说明；`query_data` 只校验、不执行；`get_analysis` 只返回状态、待确认事项和网页链接，不返回报告正文。
-- 升级前签发的令牌没有 `context:read`、`query:execute`、`analysis:run`，调用新工具会收到权限不足的质询，客户端重新授权即可。
+- 升级前签发的令牌没有 `context:read`、`query:execute`、`analysis:run`、`dashboard:write`，调用新工具会收到权限不足的质询，客户端重新授权即可。
 
 ### 初始化 `[bootstrap]`
 

@@ -1118,30 +1118,38 @@ def create_task(
     return task
 
 
-def delivery_targets(session: Session, user: User) -> list[dict[str, str]]:
-    """任务所有者可选的投递目标：已启用、可供任务选择且订阅了报告就绪事件的订阅，只给编号与名称（ADR 0024）。"""
+def delivery_targets(
+    session: Session, user: User, *, event: str = EventType.ANALYSIS_REPORT_READY
+) -> list[dict[str, str]]:
+    """按事件筛选可选投递目标，只返回编号与名称。"""
     access.require_role(session, user, "analyst", "steward", "reviewer")
-    rows = sorted(_selectable_subscriptions(session), key=lambda row: (row.name, row.id))
+    rows = sorted(_selectable_subscriptions(session, event=event), key=lambda row: (row.name, row.id))
     return [{"id": row.id, "name": row.name} for row in rows]
 
 
-def _selectable_subscriptions(session: Session, ids: list[str] | None = None) -> list[WebhookSubscription]:
+def _selectable_subscriptions(
+    session: Session, ids: list[str] | None = None, *, event: str = EventType.ANALYSIS_REPORT_READY
+) -> list[WebhookSubscription]:
     stmt = select(WebhookSubscription).where(
         WebhookSubscription.enabled.is_(True), WebhookSubscription.task_selectable.is_(True)
     )
     if ids is not None:
         stmt = stmt.where(WebhookSubscription.id.in_(ids))
     # event_types 是 JSON 列表：在 Python 里判断，不依赖数据库的 JSON 包含运算
-    return [row for row in session.scalars(stmt) if EventType.ANALYSIS_REPORT_READY in (row.event_types or [])]
+    return [row for row in session.scalars(stmt) if event in (row.event_types or [])]
 
 
-def _validate_delivery(session: Session, webhook_ids: list[str] | None) -> dict:
-    """投递目标必须是已启用、可供任务选择且订阅了报告就绪事件的订阅；空列表表示不投递。"""
+def _validate_delivery(
+    session: Session, webhook_ids: list[str] | None, *, event: str = EventType.ANALYSIS_REPORT_READY
+) -> dict:
+    """投递目标必须已启用、可供选择且订阅对应事件；空列表表示不投递。"""
     ids = list(dict.fromkeys(str(item) for item in webhook_ids or []))
     if not ids:
         return {}
-    found = {row.id for row in _selectable_subscriptions(session, ids)}
+    found = {row.id for row in _selectable_subscriptions(session, ids, event=event)}
     if any(item not in found for item in ids):
+        if event == EventType.DASHBOARD_REFRESHED:
+            raise Invalid("投递目标不存在或不可供看板选择")
         raise Invalid("投递目标不存在或不可供定时任务选择")
     return {"webhook_ids": ids}
 

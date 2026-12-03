@@ -3118,5 +3118,110 @@ msgstr "The two experiences must have different applicability conditions"
 msgid "投递目标不存在或不可供定时任务选择"
 msgstr "The delivery target does not exist or is not available to scheduled tasks"
 
-msgid "可供定时任务选择的订阅必须订阅报告就绪事件"
-msgstr "A subscription available to scheduled tasks must subscribe to the report ready event"
+msgid "看板不存在或无权访问"
+msgstr "The dashboard does not exist or you do not have access"
+
+msgid "没有权限修改此看板"
+msgstr "You do not have permission to modify this dashboard"
+
+msgid "看板版本不存在"
+msgstr "The dashboard version does not exist"
+
+msgid "看板列表范围无效"
+msgstr "Invalid dashboard list scope"
+
+msgid "看板已被他人修改，请刷新后再保存"
+msgstr "Someone else modified this dashboard. Refresh before saving"
+
+msgid "每张看板最多包含 {limit} 张卡片"
+msgstr "A dashboard can contain up to {limit} cards"
+
+msgid "滚动窗口需要有效的日期范围，结束日期不得晚于今天"
+msgstr "A rolling window requires a valid date range ending no later than today"
+
+msgid "看板卡片编号不能重复"
+msgstr "Dashboard card IDs must be unique"
+
+msgid "卡片超出画布宽度"
+msgstr "Card extends beyond the canvas width"
+
+msgid "卡片超出画布高度"
+msgstr "Card position exceeds the canvas row limit"
+
+msgid "卡片类型不能这样修改"
+msgstr "Card type cannot be changed this way"
+
+msgid "保留哪些卡片及其顺序；顺序变化时按新顺序重新排布"
+msgstr "Cards to keep and their order. Changing their order rearranges the cards."
+
+msgid "新增数据卡片必须从回答或受治理数据集固定"
+msgstr "Pin new data cards from an answer or a governed dataset"
+
+msgid "文字说明"
+msgstr "Text note"
+
+msgid "只能固定已成功的受治理问数回答"
+msgstr "Only successful governed answers can be pinned"
+
+msgid "只能固定保存了查询意图的受治理数据集"
+msgstr "Only governed datasets with saved query intent can be pinned"
+
+msgid "只能固定包含口径的查询"
+msgstr "Only queries with metrics can be pinned"
+
+msgid "（副本）"
+msgstr " (copy)"
+
+msgid "分享目标必须是其他启用中的用户"
+msgstr "Share with another active user"
+
+msgid "业务域不存在或不可分享"
+msgstr "The domain does not exist or cannot receive this share"
+
+msgid "看板分享设置无效"
+msgstr "Invalid dashboard sharing settings"
+
+msgid "看板分享目标不能重复"
+msgstr "Dashboard share recipients must be unique"
+
+msgid "看板卡片查询失败"
+msgstr "The dashboard card query failed"
+
+msgid "看板卡片不存在"
+msgstr "The dashboard card does not exist"
+
+msgid "文字卡片没有查询数据"
+msgstr "Text cards have no query data"
+
+msgid "发起人账号不存在或已停用"
+msgstr "The owner's account does not exist or is disabled"
+
+msgid "看板刷新部分失败"
+msgstr "Dashboard refresh partially failed"
+
+msgid "看板刷新失败"
+msgstr "Dashboard refresh failed"
+
+msgid "投递目标不存在或不可供看板选择"
+msgstr "The delivery target does not exist or is not available to dashboards"
+
+msgid "可供定时任务与看板选择的订阅必须订阅报告就绪或看板刷新完成事件"
+msgstr "A subscription available to scheduled tasks and dashboards must subscribe to report ready or dashboard refreshed events"
+
+msgid "创建与编辑看板 / Create and edit dashboards"
+msgstr "Create and edit dashboards"
+
+msgid "列出可访问的看板。List accessible dashboards."
+msgstr "List accessible dashboards."
+
+msgid "读取看板定义与刷新状态。Read dashboard definition and refresh status."
+msgstr "Read dashboard definition and refresh status."
+
+msgid "创建个人看板。Create a dashboard."
+msgstr "Create a dashboard."
+
+msgid "把自己的问数回答固定到看板。Pin your own metric answer to a dashboard."
+msgstr "Pin your own metric answer to a dashboard."
+
+msgid "保存看板标题、说明和卡片顺序。传入卡片列表时，省略的卡片会删除，空说明可清除说明。Save metadata and card order at a base version. Omitted cards in a supplied list are removed."
+msgstr "Save the title, description, and card order at a base version. Omitted cards in a supplied list are removed. Pass an empty description to clear it."

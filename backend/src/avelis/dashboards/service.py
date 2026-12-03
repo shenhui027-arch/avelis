@@ -1,0 +1,657 @@
+"""看板定义、分享、复制、版本与“固定到看板”（ADR 0025 §1、§3）。
+
+约定：
+- 调用方（API 路由）负责提交事务；本模块只 flush。
+- 角色：创建人 owner；分享给本人或本人所在业务域的 editor / viewer（取最高）；管理员 admin（可看定义，不能改）。
+  看不到看板时一律 NotFound（不暴露存在与否）。
+- 卡片定义存在 DashboardVersion.cards（list[dict]，字段同 api.schemas.DashboardCardOut，不含 access）。
+- 每次内容变化（保存、固定、恢复）生成新版本 current_version + 1，并同步 Dashboard.title / description / updated_at。
+- 审计动作：dashboard.create / dashboard.update / dashboard.pin / dashboard.restore / dashboard.copy /
+  dashboard.share / dashboard.delete / dashboard.refresh_settings（object_type = "dashboard"）。
+- 复用：access.domain_ids / is_admin、audit.record、ask.service.visible_catalog、
+  analysis.service.parse_cron 与下次运行时间的算法、analysis.service 的投递目标校验。
+- src 里不写任何具体业务词（ADR 0010）。
+"""
+
+from __future__ import annotations
+
+from copy import deepcopy
+from operator import itemgetter
+from typing import Any
+
+from pydantic import ValidationError
+from sqlalchemy import and_, delete, or_, select
+from sqlalchemy.orm import Session
+
+from avelis import audit
+from avelis.analysis import dataset_access
+from avelis.ask import service as ask
+from avelis.ask.intent import Intent, business_today, comparison_range
+from avelis.config import get_settings
+from avelis.db import new_id, utcnow
+from avelis.governance import access
+from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
+from avelis.i18n import Msg, gettext
+from avelis.models import (
+    AnalysisDataset,
+    AnalysisRun,
+    Answer,
+    Dashboard,
+    DashboardShare,
+    DashboardVersion,
+    Domain,
+    DomainMember,
+    Metric,
+    MetricVersion,
+    User,
+)
+
+MAX_CARDS = 30
+_GRID_COLUMNS = 12
+_MAX_CARD_Y = 999
+_DEFAULT_CARD_SIZE = {"chart": (6, 6), "table": (6, 6), "kpi": (4, 4), "text": (12, 2)}
+_LAYOUT_FIELDS = ("x", "y", "width", "height")
+_CARD_POSITION = itemgetter("y", "x")
+_ROLE_RANK = {"admin": 0, "viewer": 0, "editor": 1, "owner": 2}
+
+
+def _share_match(user: User):
+    memberships = select(DomainMember.domain_id).where(DomainMember.user_id == user.id)
+    return or_(
+        and_(DashboardShare.principal_type == "user", DashboardShare.principal_id == user.id),
+        and_(DashboardShare.principal_type == "domain", DashboardShare.principal_id.in_(memberships)),
+    )
+
+
+def role_of(session: Session, user: User, dashboard: Dashboard) -> str | None:
+    """owner | editor | viewer | admin | None。已删除的看板返回 None。"""
+    if dashboard.status == "deleted":
+        return None
+    if dashboard.owner_id == user.id:
+        return "owner"
+    roles = set(
+        session.scalars(
+            select(DashboardShare.role).where(DashboardShare.dashboard_id == dashboard.id, _share_match(user))
+        )
+    )
+    if roles:
+        return max(roles, key=_ROLE_RANK.__getitem__)
+    return "admin" if access.is_admin(session, user) else None
+
+
+def _require_dashboard(session: Session, user: User, dashboard: Dashboard | None, need: str) -> tuple[Dashboard, str]:
+    role = role_of(session, user, dashboard) if dashboard is not None else None
+    if dashboard is None or role is None:
+        raise NotFound("看板不存在或无权访问")
+    if _ROLE_RANK[role] < _ROLE_RANK[need]:
+        raise Forbidden("没有权限修改此看板")
+    return dashboard, role
+
+
+def get_dashboard(session: Session, user: User, dashboard_id: str, *, need: str = "viewer") -> tuple[Dashboard, str]:
+    """取看板与调用者角色。不可见 → NotFound；可见但角色不够 → Forbidden。"""
+    return _require_dashboard(session, user, session.get(Dashboard, dashboard_id), need)
+
+
+def _locked(session: Session, user: User, dashboard_id: str, need: str) -> Dashboard:
+    dashboard = session.scalar(
+        select(Dashboard)
+        .where(Dashboard.id == dashboard_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    return _require_dashboard(session, user, dashboard, need)[0]
+
+
+def _version(session: Session, dashboard_id: str, version: int) -> DashboardVersion:
+    row = session.scalar(
+        select(DashboardVersion).where(
+            DashboardVersion.dashboard_id == dashboard_id, DashboardVersion.version == version
+        )
+    )
+    if row is None:
+        raise NotFound("看板版本不存在")
+    return row
+
+
+def _current(session: Session, dashboard: Dashboard) -> DashboardVersion:
+    return _version(session, dashboard.id, dashboard.current_version)
+
+
+def _iso(value) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def _user_ref(session: Session, user_id: str) -> dict[str, str]:
+    user = session.get(User, user_id)
+    return {"id": user_id, "display_name": user.display_name if user is not None else user_id}
+
+
+def _shares(session: Session, dashboard_id: str) -> list[DashboardShare]:
+    return list(
+        session.scalars(
+            select(DashboardShare)
+            .where(DashboardShare.dashboard_id == dashboard_id)
+            .order_by(DashboardShare.principal_type, DashboardShare.principal_id)
+        )
+    )
+
+
+def _principal(session: Session, principal_type: str, principal_id: str) -> User | Domain | None:
+    if principal_type == "user":
+        return session.get(User, principal_id)
+    if principal_type == "domain":
+        return session.get(Domain, principal_id)
+    return None
+
+
+def _principal_name(principal: User | Domain | None, fallback: str) -> str:
+    if isinstance(principal, User):
+        return principal.display_name
+    return principal.name if principal is not None else fallback
+
+
+def _share_view(session: Session, share: DashboardShare) -> dict[str, str]:
+    principal = _principal(session, share.principal_type, share.principal_id)
+    return {
+        "principal_type": share.principal_type,
+        "principal_id": share.principal_id,
+        "principal_name": _principal_name(principal, share.principal_id),
+        "role": share.role,
+    }
+
+
+def _summary(session: Session, dashboard: Dashboard, role: str, card_count: int, *, shared: bool) -> dict[str, Any]:
+    return {
+        "id": dashboard.id,
+        "title": dashboard.title,
+        "description": dashboard.description,
+        "owner": _user_ref(session, dashboard.owner_id),
+        "role": role,
+        "current_version": dashboard.current_version,
+        "card_count": card_count,
+        "shared": shared,
+        "refresh_cron": dashboard.refresh_cron,
+        "refresh_status": dashboard.refresh_status,
+        "last_refreshed_at": _iso(dashboard.last_refreshed_at),
+        "updated_at": _iso(dashboard.updated_at),
+    }
+
+
+def list_dashboards(session: Session, user: User, *, scope: str = "all") -> list[dict[str, Any]]:
+    """列出本人创建、分享给本人或全部可见的看板，按更新时间倒序。"""
+    owned = Dashboard.owner_id == user.id
+    shared = select(DashboardShare.id).where(DashboardShare.dashboard_id == Dashboard.id, _share_match(user)).exists()
+    has_shares = select(DashboardShare.id).where(DashboardShare.dashboard_id == Dashboard.id).exists()
+    stmt = (
+        select(Dashboard, DashboardVersion.cards, has_shares.label("shared"))
+        .join(
+            DashboardVersion,
+            and_(
+                DashboardVersion.dashboard_id == Dashboard.id,
+                DashboardVersion.version == Dashboard.current_version,
+            ),
+        )
+        .where(Dashboard.status != "deleted")
+        .order_by(Dashboard.updated_at.desc(), Dashboard.id)
+    )
+    if scope == "mine":
+        stmt = stmt.where(owned)
+    elif scope == "shared":
+        stmt = stmt.where(~owned, shared)
+    elif scope == "all":
+        if not access.is_admin(session, user):
+            stmt = stmt.where(or_(owned, shared))
+    else:
+        raise Invalid("看板列表范围无效")
+    result = []
+    for dashboard, cards, is_shared in session.execute(stmt):
+        role = role_of(session, user, dashboard)
+        if role is not None:
+            result.append(_summary(session, dashboard, role, len(cards), shared=is_shared))
+    return result
+
+
+def _can_read_card(card: dict[str, Any], versions: dict) -> bool:
+    codes = card.get("metric_codes") or []
+    return card["kind"] == "text" or (bool(codes) and all(code in versions for code in codes))
+
+
+def _visible_catalog(session: Session, user: User) -> ask.Catalog:
+    try:
+        return ask.visible_catalog(session, user, with_values=False)
+    except Forbidden:
+        return ask.Catalog([], {})
+
+
+def _visible_versions(session: Session, user: User, cards: list[dict[str, Any]]) -> dict:
+    if all(card["kind"] == "text" for card in cards):
+        return {}
+    return _visible_catalog(session, user).versions
+
+
+def _flow_layout(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """按卡片顺序填充各行，换行时前进本行最高卡片的高度。"""
+    x = y = row_height = 0
+    positioned = []
+    for card in cards:
+        if x + card["width"] > _GRID_COLUMNS:
+            x, y, row_height = 0, y + row_height, 0
+        positioned.append({**card, "x": x, "y": y})
+        x += card["width"]
+        row_height = max(row_height, card["height"])
+    return positioned
+
+
+def _cards_with_layout(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if all("x" in card and "y" in card for card in cards):
+        return cards
+    positioned = [
+        card if "x" in card and "y" in card else fallback
+        for card, fallback in zip(cards, _flow_layout(cards), strict=True)
+    ]
+    return sorted(positioned, key=_CARD_POSITION)
+
+
+def _layout_bottom(cards: list[dict[str, Any]]) -> int:
+    return max((card["y"] + card["height"] for card in cards if "y" in card), default=0)
+
+
+def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str) -> dict[str, Any]:
+    """投影读者可见的卡片定义。分享名单和投递目标只给创建人。"""
+    cards = _cards_with_layout(_current(session, dashboard).cards)
+    shares = _shares(session, dashboard.id)
+    versions = _visible_versions(session, user, cards)
+    projected = []
+    refresh_cards = {}
+    for card in cards:
+        if _can_read_card(card, versions):
+            projected.append({**card, "access": "ok"})
+            if card["id"] in dashboard.refresh_state:
+                state = dict(dashboard.refresh_state[card["id"]])
+                if role != "owner":
+                    state.pop("row_count", None)
+                refresh_cards[card["id"]] = state
+        else:
+            public_fields = ("id", "kind", "title", *_LAYOUT_FIELDS)
+            projected.append({**{key: card[key] for key in public_fields}, "access": "forbidden"})
+    view = {
+        **_summary(session, dashboard, role, len(cards), shared=bool(shares)),
+        "cards": projected,
+        "refresh": {
+            "refresh_cron": dashboard.refresh_cron,
+            "next_refresh_at": _iso(dashboard.next_refresh_at),
+            "paused_reason": dashboard.paused_reason,
+            "status": dashboard.refresh_status,
+            "last_refreshed_at": _iso(dashboard.last_refreshed_at),
+            "cards": refresh_cards,
+        },
+        "created_at": _iso(dashboard.created_at),
+    }
+    if role == "owner":
+        view["shares"] = [_share_view(session, share) for share in shares]
+        view["delivery"] = {"webhook_ids": (dashboard.delivery or {}).get("webhook_ids", [])}
+    return view
+
+
+def _append_version(
+    session: Session,
+    user: User,
+    dashboard: Dashboard,
+    *,
+    version: int,
+    title: str,
+    description: str | None,
+    cards: list[dict[str, Any]],
+    restored_from: int | None = None,
+) -> None:
+    for card in cards:
+        if card["x"] + card["width"] > _GRID_COLUMNS:
+            raise Invalid("卡片超出画布宽度")
+        if card["y"] > _MAX_CARD_Y:
+            raise Invalid("卡片超出画布高度")
+    session.add(
+        DashboardVersion(
+            dashboard_id=dashboard.id,
+            version=version,
+            title=title,
+            description=description,
+            cards=deepcopy(sorted(cards, key=_CARD_POSITION)),
+            restored_from=restored_from,
+            created_by=user.id,
+        )
+    )
+    dashboard.current_version = version
+    dashboard.title, dashboard.description, dashboard.updated_at = title, description, utcnow()
+    session.flush()
+
+
+def _create(
+    session: Session, user: User, title: str, description: str | None, cards: list[dict[str, Any]]
+) -> Dashboard:
+    dashboard = Dashboard(owner_id=user.id, title=title, description=description)
+    session.add(dashboard)
+    session.flush()
+    _append_version(session, user, dashboard, version=1, title=title, description=description, cards=cards)
+    return dashboard
+
+
+def create_dashboard(session: Session, user: User, *, title: str, description: str | None) -> Dashboard:
+    """新建空看板（版本 1，cards = []）。"""
+    dashboard = _create(session, user, title, description, [])
+    audit.record(session, user, "dashboard.create", "dashboard", dashboard.id, version=1)
+    return dashboard
+
+
+def _check_base(dashboard: Dashboard, base_version: int) -> None:
+    if dashboard.current_version != base_version:
+        raise Conflict("看板已被他人修改，请刷新后再保存")
+
+
+def _check_card_count(count: int) -> None:
+    if count > MAX_CARDS:
+        raise Invalid(Msg("每张看板最多包含 {limit} 张卡片", limit=MAX_CARDS))
+
+
+def _window(intent: Intent, mode: str) -> dict[str, Any]:
+    today = business_today(get_settings().business_timezone)
+    span = (intent.end_date - intent.start_date).days + 1 if intent.start_date and intent.end_date else 0
+    lag = (today - intent.end_date).days if intent.end_date else -1
+    window: dict[str, Any] = {"mode": mode}
+    if 1 <= span <= 3660 and 0 <= lag <= 3660:
+        window.update(span_days=span, lag_days=lag)
+    elif mode == "rolling":
+        raise Invalid("滚动窗口需要有效的日期范围，结束日期不得晚于今天")
+    return window
+
+
+def update_dashboard(
+    session: Session,
+    user: User,
+    dashboard_id: str,
+    *,
+    base_version: int,
+    title: str | None = None,
+    description: str | None = None,
+    cards: list[dict[str, Any]] | None = None,
+    card_ids: list[str] | None = None,
+) -> Dashboard:
+    """合并卡片编辑字段，或按 MCP 提供的卡片编号保留和重排卡片。"""
+    dashboard = _locked(session, user, dashboard_id, "editor")
+    _check_base(dashboard, base_version)
+    original = _cards_with_layout(_current(session, dashboard).cards)
+    existing = {card["id"]: card for card in original}
+    reorder = False
+    if cards is None:
+        description = dashboard.description if description is None else description or None
+        retained_ids = existing.keys() if card_ids is None else set(card_ids)
+        if retained_ids - existing.keys():
+            raise NotFound("看板卡片不存在")
+        current_order = [card["id"] for card in sorted(original, key=_CARD_POSITION) if card["id"] in retained_ids]
+        requested_order = current_order if card_ids is None else card_ids
+        reorder = requested_order != current_order
+        cards = [{"id": card_id} for card_id in requested_order]
+    _check_card_count(len(cards))
+    if len({card["id"] for card in cards}) != len(cards):
+        raise Invalid("看板卡片编号不能重复")
+    visible = _visible_versions(session, user, original)
+    merged = []
+    for patch in cards:
+        card = existing.get(patch["id"])
+        if card is None:
+            if patch.get("kind") != "text":
+                raise Invalid("新增数据卡片必须从回答或受治理数据集固定")
+            width, height = _DEFAULT_CARD_SIZE["text"]
+            card = {
+                "id": patch["id"],
+                "kind": "text",
+                "title": gettext("文字说明"),
+                "x": 0,
+                "width": width,
+                "height": height,
+            }
+        card = {**card, **{key: patch[key] for key in _LAYOUT_FIELDS if patch.get(key) is not None}}
+        if _can_read_card(card, visible):
+            kind = patch.get("kind")
+            if kind is not None and kind != card["kind"]:
+                if kind not in _DEFAULT_CARD_SIZE or "text" in (card["kind"], kind):
+                    raise Invalid("卡片类型不能这样修改")
+                card["kind"] = kind
+            editable = ("title", "note", "text" if card["kind"] == "text" else "preference")
+            card.update(
+                {key: patch[key] for key in editable if key in patch and (key != "title" or patch[key] is not None)}
+            )
+            if card["kind"] != "text" and (mode := patch.get("window_mode")):
+                window = dict(card["window"])
+                if mode == "rolling" and window.get("span_days") is None:
+                    raise Invalid("滚动窗口需要有效的日期范围，结束日期不得晚于今天")
+                card["window"] = {**window, "mode": mode}
+        merged.append(card)
+    bottom = _layout_bottom(merged)
+    for card in merged:
+        if "y" not in card:
+            card["y"] = bottom
+            bottom += card["height"]
+    if reorder:
+        merged = _flow_layout(merged)
+    version = base_version + 1
+    title = dashboard.title if title is None else title
+    _append_version(session, user, dashboard, version=version, title=title, description=description, cards=merged)
+    audit.record(session, user, "dashboard.update", "dashboard", dashboard.id, version=version)
+    return dashboard
+
+
+def _answer_versions(session: Session, answer: Answer) -> dict[str, str]:
+    plan = answer.plan or {}
+    versions = {}
+    for item in plan.get("subqueries", []):
+        if item.get("metric_code") and item.get("metric_version_id"):
+            versions.setdefault(item["metric_code"], item["metric_version_id"])
+    # 请求的派生口径不直接生成子查询，仍记录其实际锁定的版本。
+    version_ids = list(answer.metric_version_ids or [])
+    if version_id := plan.get("metric_version_id"):
+        version_ids.append(version_id)
+    version_numbers: dict[str, int] = {}
+    for version_id in version_ids:
+        version = session.get(MetricVersion, version_id)
+        metric = session.get(Metric, version.metric_id) if version is not None else None
+        if metric is not None and version.version_no > version_numbers.get(metric.code, 0):
+            versions[metric.code] = version_id
+            version_numbers[metric.code] = version.version_no
+    evidence = (answer.evidence or {}).get("metric_version") or {}
+    if evidence.get("metric_code") and evidence.get("id"):
+        versions[evidence["metric_code"]] = evidence["id"]
+    return versions
+
+
+def _pin_source(session: Session, user: User, source: dict) -> tuple[str, dict, dict, dict | None]:
+    if source["type"] == "answer":
+        answer = session.get(Answer, source["answer_id"])
+        if answer is None or answer.asked_by != user.id:
+            raise NotFound("答案不存在或无权访问")
+        if answer.origin not in ("ask", "mcp") or answer.status != "answered":
+            raise Invalid("只能固定已成功的受治理问数回答")
+        return answer.question, answer.intent, _answer_versions(session, answer), (answer.evidence or {}).get("chart")
+    run = session.get(AnalysisRun, source["run_id"])
+    if run is None or run.user_id != user.id:
+        raise NotFound("分析运行不存在或不属于当前用户")
+    dataset = session.scalar(
+        select(AnalysisDataset).where(AnalysisDataset.run_id == run.id, AnalysisDataset.seq == source["dataset_seq"])
+    )
+    if dataset is None:
+        raise NotFound("数据集不存在")
+    meta = dataset.meta or {}
+    if dataset.kind != "governed" or not meta.get("intent"):
+        raise Invalid("只能固定保存了查询意图的受治理数据集")
+    dataset_access.require_dataset_access(session, user, dataset)
+    return dataset.title, meta["intent"], meta.get("versions") or {}, meta.get("chart")
+
+
+def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> Dashboard:
+    """校验调用者拥有受治理来源，并将卡片追加到画布底部左侧。"""
+    dashboard = _locked(session, user, dashboard_id, "editor")
+    current = _current(session, dashboard)
+    _check_card_count(len(current.cards) + 1)
+    source = fields["source"]
+    title, raw_intent, versions, preference = _pin_source(session, user, source)
+    source_keys = ("type", "answer_id") if source["type"] == "answer" else ("type", "run_id", "dataset_seq")
+    source = {key: source[key] for key in source_keys}
+    try:
+        intent = Intent.model_validate(raw_intent)
+    except ValidationError:
+        raise Invalid("问数意图无效") from None
+    codes = list(dict.fromkeys([*intent.metric_codes, *([intent.metric_code] if intent.metric_code else [])]))
+    if not codes:
+        raise Invalid("只能固定包含口径的查询")
+    if intent.compare and intent.compare != "custom" and intent.start_date and intent.end_date:
+        intent.compare_start, intent.compare_end = comparison_range(intent.start_date, intent.end_date, intent.compare)
+    cards = _cards_with_layout(current.cards)
+    kind = fields.get("kind", "chart")
+    default_width, default_height = _DEFAULT_CARD_SIZE[kind]
+    width, height = fields.get("width"), fields.get("height")
+    card_id = new_id()
+    card = {
+        "id": card_id,
+        "kind": kind,
+        "title": fields.get("title") or title[:200],
+        "x": 0,
+        "y": _layout_bottom(cards),
+        "width": default_width if width is None else width,
+        "height": default_height if height is None else height,
+        "source": source,
+        "intent": intent.model_dump(mode="json"),
+        "metric_codes": codes,
+        "pinned_versions": {code: versions[code] for code in codes if code in versions},
+        "window": _window(intent, fields.get("window_mode", "fixed")),
+        "preference": fields.get("preference") if fields.get("preference") is not None else preference,
+    }
+    version = current.version + 1
+    _append_version(
+        session,
+        user,
+        dashboard,
+        version=version,
+        title=current.title,
+        description=current.description,
+        cards=[*cards, card],
+    )
+    audit.record(session, user, "dashboard.pin", "dashboard", dashboard.id, version=version, card_id=card_id)
+    return dashboard
+
+
+def restore_version(session: Session, user: User, dashboard_id: str, version: int, *, base_version: int) -> Dashboard:
+    """以历史内容生成一个新版本。"""
+    dashboard = _locked(session, user, dashboard_id, "editor")
+    _check_base(dashboard, base_version)
+    target = _version(session, dashboard_id, version)
+    _append_version(
+        session,
+        user,
+        dashboard,
+        version=base_version + 1,
+        title=target.title,
+        description=target.description,
+        cards=_cards_with_layout(target.cards),
+        restored_from=version,
+    )
+    audit.record(
+        session, user, "dashboard.restore", "dashboard", dashboard.id, version=base_version + 1, restored_from=version
+    )
+    return dashboard
+
+
+def list_versions(session: Session, user: User, dashboard_id: str) -> list[dict[str, Any]]:
+    """返回倒序版本摘要。"""
+    get_dashboard(session, user, dashboard_id)
+    return [
+        {
+            "version": version.version,
+            "title": version.title,
+            "card_count": len(version.cards),
+            "created_by": _user_ref(session, version.created_by),
+            "created_at": _iso(version.created_at),
+            "restored_from": version.restored_from,
+        }
+        for version in session.scalars(
+            select(DashboardVersion)
+            .where(DashboardVersion.dashboard_id == dashboard_id)
+            .order_by(DashboardVersion.version.desc())
+        )
+    ]
+
+
+def copy_dashboard(session: Session, user: User, dashboard_id: str) -> tuple[Dashboard, int]:
+    """只复制调用者有权查看的卡片。"""
+    dashboard, _ = get_dashboard(session, user, dashboard_id)
+    current = _current(session, dashboard)
+    versions = _visible_versions(session, user, current.cards)
+    cards = [card for card in _cards_with_layout(current.cards) if _can_read_card(card, versions)]
+    suffix = gettext("（副本）")
+    copied = _create(session, user, current.title[: 200 - len(suffix)] + suffix, current.description, cards)
+    skipped = len(current.cards) - len(cards)
+    audit.record(session, user, "dashboard.copy", "dashboard", copied.id, source_id=dashboard_id, skipped=skipped)
+    return copied, skipped
+
+
+def replace_shares(
+    session: Session, user: User, dashboard_id: str, shares: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """创建人整体替换分享名单。"""
+    dashboard = _locked(session, user, dashboard_id, "owner")
+    allowed = access.domain_ids(session, user)
+    validated = {}
+    for share in shares:
+        kind, principal_id, role = share["principal_type"], share["principal_id"], share["role"]
+        principal = _principal(session, kind, principal_id)
+        if kind == "user" and (not isinstance(principal, User) or not principal.is_active or principal_id == user.id):
+            raise Invalid("分享目标必须是其他启用中的用户")
+        if kind == "domain" and (principal is None or principal_id not in allowed):
+            raise Invalid("业务域不存在或不可分享")
+        if kind not in {"user", "domain"} or role not in {"editor", "viewer"}:
+            raise Invalid("看板分享设置无效")
+        if (kind, principal_id) in validated:
+            raise Invalid("看板分享目标不能重复")
+        validated[kind, principal_id] = role
+    session.execute(delete(DashboardShare).where(DashboardShare.dashboard_id == dashboard_id))
+    rows = [
+        DashboardShare(
+            dashboard_id=dashboard_id, principal_type=kind, principal_id=principal_id, role=role, created_by=user.id
+        )
+        for (kind, principal_id), role in validated.items()
+    ]
+    session.add_all(rows)
+    dashboard.updated_at = utcnow()
+    session.flush()
+    audit.record(session, user, "dashboard.share", "dashboard", dashboard_id, share_count=len(rows))
+    return [_share_view(session, row) for row in rows]
+
+
+def share_candidates(session: Session, user: User, *, keyword: str) -> list[dict[str, Any]]:
+    """列出启用的其他用户及允许分享的业务域。"""
+    keyword = keyword.strip()
+    users = select(User).where(User.is_active.is_(True), User.id != user.id)
+    domains = select(Domain).where(Domain.id.in_(access.domain_ids(session, user)))
+    if keyword:
+        users = users.where(
+            or_(
+                User.username.icontains(keyword, autoescape=True), User.display_name.icontains(keyword, autoescape=True)
+            )
+        )
+    return [
+        {"principal_type": "user", "principal_id": row.id, "name": row.display_name}
+        for row in session.scalars(users.order_by(User.username).limit(20))
+    ] + [
+        {"principal_type": "domain", "principal_id": row.id, "name": row.name}
+        for row in session.scalars(domains.order_by(Domain.name, Domain.id))
+    ]
+
+
+def delete_dashboard(session: Session, user: User, dashboard_id: str) -> None:
+    """创建人软删除看板，同步撤销分享与刷新计划。"""
+    dashboard = _locked(session, user, dashboard_id, "owner")
+    dashboard.status, dashboard.updated_at = "deleted", utcnow()
+    dashboard.refresh_cron = dashboard.next_refresh_at = dashboard.paused_reason = None
+    dashboard.delivery = {}
+    session.execute(delete(DashboardShare).where(DashboardShare.dashboard_id == dashboard_id))
+    audit.record(session, user, "dashboard.delete", "dashboard", dashboard_id)
+    session.flush()

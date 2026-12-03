@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import time
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import ValidationError
+from pydantic import Field, ValidationError
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,8 @@ from avelis.api.governance import change_set_view
 from avelis.ask import service
 from avelis.ask.alignment import AlignmentResult, align_filters, candidate_sources, has_dimension_table
 from avelis.ask.intent import MAX_LIMIT, MAX_METRICS, DimensionFilter, Intent
+from avelis.dashboards import service as dashboards
+from avelis.db import new_id
 from avelis.governance import access, metrics
 from avelis.governance.errors import GovernanceError, Invalid, NotFound
 from avelis.mcp.context import ContextTools
@@ -142,6 +145,52 @@ class ToolService(ContextTools, DelegationTools):
         self.session, self.user, self.settings = session, user, settings
         self.web_base = web_base.rstrip("/")  # 令牌资源地址去掉 /mcp，即网页对外地址
         self.after_commit: list = []  # 事务提交后才执行的回调（唤醒 Job、实时通知）
+
+    def list_dashboards(self, scope: Literal["mine", "shared", "all"] = "all") -> list[dict]:
+        return dashboards.list_dashboards(self.session, self.user, scope=scope)
+
+    def get_dashboard(self, dashboard_id: str) -> dict:
+        dashboard, role = dashboards.get_dashboard(self.session, self.user, dashboard_id)
+        view = dashboards.dashboard_view(self.session, self.user, dashboard, role)
+        view["refresh"]["cards"] = {
+            card_id: {key: value for key, value in state.items() if key != "row_count"}
+            for card_id, state in view["refresh"]["cards"].items()
+        }
+        return view
+
+    def create_dashboard(
+        self,
+        title: Annotated[str, Field(min_length=1, max_length=200)],
+        description: Annotated[str, Field(max_length=2000)] | None = None,
+    ) -> dict:
+        row = dashboards.create_dashboard(self.session, self.user, title=title, description=description)
+        return self.get_dashboard(row.id)
+
+    def add_dashboard_card(self, dashboard_id: str, answer_id: str) -> dict:
+        dashboards.pin_card(self.session, self.user, dashboard_id, source={"type": "answer", "answer_id": answer_id})
+        return self.get_dashboard(dashboard_id)
+
+    def update_dashboard(
+        self,
+        dashboard_id: str,
+        base_version: Annotated[int, Field(ge=1)],
+        title: Annotated[str, Field(min_length=1, max_length=200)] | None = None,
+        description: Annotated[str, Field(max_length=2000)] | None = None,
+        card_ids: Annotated[
+            Annotated[list[str], Field(max_length=dashboards.MAX_CARDS)] | None,
+            Field(description="保留哪些卡片及其顺序；顺序变化时按新顺序重新排布"),
+        ] = None,
+    ) -> dict:
+        dashboards.update_dashboard(
+            self.session,
+            self.user,
+            dashboard_id,
+            base_version=base_version,
+            title=title,
+            description=description,
+            card_ids=card_ids,
+        )
+        return self.get_dashboard(dashboard_id)
 
     def _metric(self, code: str) -> tuple[Metric, MetricVersion]:
         access.require_role(self.session, self.user, "analyst", "steward", "reviewer")
@@ -288,8 +337,13 @@ class ToolService(ContextTools, DelegationTools):
             evidence["filter_alignment"] = alignment.explanations
         if alignment and alignment.unknown:
             evidence["filter_alignment_unknown"] = alignment.unknown
+        started = time.monotonic()
+        # 成功时入库，供 add_dashboard_card 固定；origin = mcp 不进入问数历史，问题写成口径名与日期，作卡片默认标题
+        names = "、".join(definition.name for _, definition, _ in resolved_metrics)
         answer = Answer(
-            question="MCP structured metric request",
+            id=new_id() if allowed else None,
+            question=f"{names} · {start_date} ~ {end_date}",
+            origin="mcp",
             asked_by=self.user.id,
             status="error",
             model_adapter="mcp",
@@ -352,6 +406,9 @@ class ToolService(ContextTools, DelegationTools):
         if warnings:
             response["warnings"] = warnings
         if allowed and answer.status == "answered":
+            self.session.add(answer)
+            service.finish_answer(self.session, self.user, answer, started)
+            response["answer_id"] = answer.id
             raw_rows = answer.result.get("rows", [])
             client_truncated = len(raw_rows) > limit
             result = dict(answer.result)

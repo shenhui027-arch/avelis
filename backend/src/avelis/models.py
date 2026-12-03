@@ -748,7 +748,10 @@ class Answer(Base):
     可追溯 ≠ 可复现：不保存数据快照。"""
 
     __tablename__ = "answer"
-    __table_args__ = (Index("ix_answer_user", "asked_by", "asked_at"),)
+    __table_args__ = (
+        Index("ix_answer_user", "asked_by", "asked_at"),
+        Index("ix_answer_origin_key", "asked_by", "origin_key"),
+    )
     id: Mapped[str] = pk()
     question: Mapped[str] = mapped_column(Text, nullable=False)
     thread_id: Mapped[str | None] = mapped_column(IdType, index=True)
@@ -776,6 +779,11 @@ class Answer(Base):
     feedback_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     feedback_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     feedback_by: Mapped[str | None] = fk("app_user.id", nullable=True, index=False)
+    # ask：用户提问；mcp：MCP ask_metric（可固定到看板）；dashboard：看板卡片按读者权限取数（ADR 0025）。
+    # 问数历史只列 ask
+    origin: Mapped[str] = mapped_column(String(16), default="ask", server_default="ask", nullable=False)
+    # 看板取数的复用键（看板、卡片、内容版本、解析后的时间窗口的摘要）；问数为空
+    origin_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 # --- 导入血缘（M2） ---------------------------------------------------------------
@@ -1043,6 +1051,66 @@ class AnalysisTask(Base):
     delivery: Mapped[dict] = mapped_column(JsonType, default=dict, server_default="{}", nullable=False)
     created_at: Mapped[datetime] = created()
     updated_at: Mapped[datetime] = created()
+
+
+class Dashboard(Base):
+    """共享看板（ADR 0025）。卡片只存“怎么查”（查询意图与图表偏好），读者打开时按自己的权限取数；
+    title / description / current_version 与最新的 DashboardVersion 保持一致，便于列表查询。"""
+
+    __tablename__ = "dashboard"
+    __table_args__ = (Index("ix_dashboard_owner", "owner_id"),)
+    id: Mapped[str] = pk()
+    owner_id: Mapped[str] = fk("app_user.id", index=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    current_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", nullable=False)
+    # 定时刷新：5 段 cron（业务时区）；创建人失去账号或被停用时清空 next_refresh_at 并写 paused_reason
+    refresh_cron: Mapped[str | None] = mapped_column(String(64))
+    next_refresh_at: Mapped[datetime | None] = mapped_column(UTCDateTime, index=True)
+    paused_reason: Mapped[str | None] = mapped_column(Text)
+    # 最近一次刷新：succeeded | partial | failed
+    # refresh_state = {card_id: {status, error_code, row_count, refreshed_at}}
+    refresh_status: Mapped[str | None] = mapped_column(String(16))
+    refresh_state: Mapped[dict] = mapped_column(JsonType, default=dict, server_default="{}", nullable=False)
+    last_refreshed_at: Mapped[datetime | None] = mapped_column(UTCDateTime)
+    # 刷新完成事件的投递目标：{"webhook_ids": [可供选择且订阅了 dashboard.refreshed 的订阅 id…]}
+    delivery: Mapped[dict] = mapped_column(JsonType, default=dict, server_default="{}", nullable=False)
+    created_at: Mapped[datetime] = created()
+    updated_at: Mapped[datetime] = created()
+
+
+class DashboardVersion(Base):
+    """看板内容的只追加版本。cards 是卡片定义列表（顺序即排版顺序），结构见 api.schemas.DashboardCardOut。"""
+
+    __tablename__ = "dashboard_version"
+    __table_args__ = (UniqueConstraint("dashboard_id", "version", name="uq_dashboard_version"),)
+    id: Mapped[str] = pk()
+    dashboard_id: Mapped[str] = fk("dashboard.id", index=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    cards: Mapped[list] = mapped_column(JsonType, default=list, server_default="[]", nullable=False)
+    restored_from: Mapped[int | None] = mapped_column(Integer)
+    created_by: Mapped[str] = fk("app_user.id", index=False)
+    created_at: Mapped[datetime] = created()
+
+
+class DashboardShare(Base):
+    """看板分享：principal_type = user | domain；role = viewer | editor。业务域的全部成员按该角色访问。"""
+
+    __tablename__ = "dashboard_share"
+    __table_args__ = (
+        UniqueConstraint("dashboard_id", "principal_type", "principal_id", name="uq_dashboard_share"),
+        Index("ix_dashboard_share_principal", "principal_type", "principal_id"),
+    )
+    id: Mapped[str] = pk()
+    dashboard_id: Mapped[str] = fk("dashboard.id", index=False)
+    principal_type: Mapped[str] = mapped_column(String(16), nullable=False)
+    principal_id: Mapped[str] = mapped_column(IdType, nullable=False)
+    role: Mapped[str] = mapped_column(String(16), nullable=False)
+    created_by: Mapped[str] = fk("app_user.id", index=False)
+    created_at: Mapped[datetime] = created()
 
 
 class AnalysisRun(Base):

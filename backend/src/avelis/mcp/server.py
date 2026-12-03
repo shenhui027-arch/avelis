@@ -65,6 +65,14 @@ DESCRIPTIONS = {
         "被拒时返回原因与修改提示。数据源须开启探索查询。"
         "Run one governed read-only SELECT through the exploration allow-list; returns reasons when rejected."
     ),
+    "list_dashboards": "列出可访问的看板。List accessible dashboards.",
+    "get_dashboard": "读取看板定义与刷新状态。Read dashboard definition and refresh status.",
+    "create_dashboard": "创建个人看板。Create a dashboard.",
+    "add_dashboard_card": "把自己的问数回答固定到看板。Pin your own metric answer to a dashboard.",
+    "update_dashboard": (
+        "保存看板标题、说明和卡片顺序。传入卡片列表时，省略的卡片会删除，空说明可清除说明。"
+        "Save metadata and card order at a base version. Omitted cards in a supplied list are removed."
+    ),
     "start_analysis": (
         "把一个问题交给 Avelis 做整次分析，立即返回 run_id；之后用 get_analysis 查询进度。"
         "Delegate a full analysis to Avelis and return a run_id."

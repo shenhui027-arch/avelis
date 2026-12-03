@@ -14,7 +14,15 @@ from avelis.db import new_id
 from avelis.models import OAuthAuthorizationCode, OAuthClient, OAuthGrant, OAuthToken, User
 
 # 后四项见 ADR 0023（MCP 双模式）；顺序即授权确认页的展示顺序。
-SCOPES = ("metrics:read", "lineage:read", "ask:execute", "context:read", "query:execute", "analysis:run")
+SCOPES = (
+    "metrics:read",
+    "lineage:read",
+    "ask:execute",
+    "context:read",
+    "query:execute",
+    "dashboard:write",
+    "analysis:run",
+)
 
 
 def credential_hash(value: str) -> str:

@@ -2446,6 +2446,196 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Dashboards */
+        get: operations["list_dashboards_api_dashboards_get"];
+        put?: never;
+        /** Create Dashboard */
+        post: operations["create_dashboard_api_dashboards_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/share-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Share Candidates */
+        get: operations["share_candidates_api_dashboards_share_candidates_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Dashboard */
+        get: operations["get_dashboard_api_dashboards__dashboard_id__get"];
+        /** Update Dashboard */
+        put: operations["update_dashboard_api_dashboards__dashboard_id__put"];
+        post?: never;
+        /** Delete Dashboard */
+        delete: operations["delete_dashboard_api_dashboards__dashboard_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/cards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pin Card */
+        post: operations["pin_card_api_dashboards__dashboard_id__cards_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/cards/{card_id}/data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Card Data */
+        get: operations["card_data_api_dashboards__dashboard_id__cards__card_id__data_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Versions */
+        get: operations["list_versions_api_dashboards__dashboard_id__versions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/versions/{version}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore Version */
+        post: operations["restore_version_api_dashboards__dashboard_id__versions__version__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/copy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Copy Dashboard */
+        post: operations["copy_dashboard_api_dashboards__dashboard_id__copy_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/shares": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Replace Shares */
+        put: operations["replace_shares_api_dashboards__dashboard_id__shares_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/refresh-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Update Refresh Settings */
+        put: operations["update_refresh_settings_api_dashboards__dashboard_id__refresh_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/{dashboard_id}/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Request Refresh */
+        post: operations["request_refresh_api_dashboards__dashboard_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/model-providers/presets": {
         parameters: {
             query?: never;
@@ -5239,6 +5429,460 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * DashboardCardDataOut
+         * @description 读者本人按自己的权限查到的卡片数据。status = forbidden 时不返回任何数据与查询意图。
+         */
+        DashboardCardDataOut: {
+            /** Card Id */
+            card_id: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "forbidden" | "error";
+            /** Error Code */
+            error_code?: string | null;
+            /** Message */
+            message?: string | null;
+            /** Answer Id */
+            answer_id?: string | null;
+            /** Columns */
+            columns?: string[];
+            /** Rows */
+            rows?: unknown[][];
+            /**
+             * Row Count
+             * @default 0
+             */
+            row_count?: number;
+            /**
+             * Truncated
+             * @default false
+             */
+            truncated?: boolean;
+            /** Units */
+            units?: {
+                [key: string]: unknown;
+            };
+            /** Polarity */
+            polarity?: {
+                [key: string]: "up_good" | "down_good";
+            };
+            /** Column Roles */
+            column_roles?: {
+                [key: string]: components["schemas"]["ColumnRole"];
+            };
+            /** Charts */
+            charts?: components["schemas"]["ChartSpec"][];
+            /** Freshness */
+            freshness?: {
+                [key: string]: unknown;
+            };
+            /** Sources */
+            sources?: {
+                [key: string]: unknown;
+            }[];
+            /** Window */
+            window?: {
+                [key: string]: unknown;
+            } | null;
+            /** Metric Versions */
+            metric_versions?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+            /**
+             * Version Changed
+             * @default false
+             */
+            version_changed?: boolean;
+            /**
+             * Cache Hit
+             * @default false
+             */
+            cache_hit?: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DashboardCardIn
+         * @description 已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。
+         *
+         *     数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。
+         *     新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。
+         */
+        DashboardCardIn: {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind?: ("chart" | "kpi" | "table" | "text") | null;
+            /** Title */
+            title?: string | null;
+            /** Note */
+            note?: string | null;
+            /** X */
+            x?: number | null;
+            /** Y */
+            y?: number | null;
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+            /** Text */
+            text?: string | null;
+            /** Window Mode */
+            window_mode?: ("fixed" | "rolling") | null;
+            /** Preference */
+            preference?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /**
+         * DashboardCardOut
+         * @description 卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。
+         */
+        DashboardCardOut: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "chart" | "kpi" | "table" | "text";
+            /** Title */
+            title: string;
+            /**
+             * Access
+             * @default ok
+             * @enum {string}
+             */
+            access?: "ok" | "forbidden";
+            /**
+             * X
+             * @default 0
+             */
+            x?: number;
+            /**
+             * Y
+             * @default 0
+             */
+            y?: number;
+            /**
+             * Width
+             * @default 6
+             */
+            width?: number;
+            /**
+             * Height
+             * @default 6
+             */
+            height?: number;
+            /** Note */
+            note?: string | null;
+            /** Text */
+            text?: string | null;
+            source?: components["schemas"]["DashboardCardSource"] | null;
+            /** Intent */
+            intent?: {
+                [key: string]: unknown;
+            } | null;
+            /** Metric Codes */
+            metric_codes?: string[];
+            /** Pinned Versions */
+            pinned_versions?: {
+                [key: string]: string;
+            };
+            window?: components["schemas"]["DashboardCardWindow"] | null;
+            /** Preference */
+            preference?: {
+                [key: string]: unknown;
+            } | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DashboardCardSource
+         * @description 固定来源：问数回答，或分析运行里的受治理数据集（序号 = D1、D2… 的数字）。
+         */
+        DashboardCardSource: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "answer" | "dataset";
+            /** Answer Id */
+            answer_id?: string | null;
+            /** Run Id */
+            run_id?: string | null;
+            /** Dataset Seq */
+            dataset_seq?: number | null;
+        };
+        /**
+         * DashboardCardWindow
+         * @description fixed：用固定时的区间；rolling：保持区间长度，结束日与固定当天的间隔（lag_days）不变，对比区间同步平移。
+         */
+        DashboardCardWindow: {
+            /**
+             * Mode
+             * @default fixed
+             * @enum {string}
+             */
+            mode?: "fixed" | "rolling";
+            /** Span Days */
+            span_days?: number | null;
+            /** Lag Days */
+            lag_days?: number | null;
+        };
+        /** DashboardCopyOut */
+        DashboardCopyOut: {
+            dashboard: components["schemas"]["DashboardOut"];
+            /**
+             * Skipped
+             * @default 0
+             */
+            skipped?: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardCreateIn */
+        DashboardCreateIn: {
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+        };
+        /** DashboardDeliveryIn */
+        DashboardDeliveryIn: {
+            /** Webhook Ids */
+            webhook_ids?: string[];
+        };
+        /** DashboardOut */
+        DashboardOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            owner: components["schemas"]["UserRefOut"];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "editor" | "viewer" | "admin";
+            /** Current Version */
+            current_version: number;
+            /** Card Count */
+            card_count: number;
+            /**
+             * Shared
+             * @default false
+             */
+            shared?: boolean;
+            /** Refresh Cron */
+            refresh_cron?: string | null;
+            /** Refresh Status */
+            refresh_status?: ("succeeded" | "partial" | "failed") | null;
+            /** Last Refreshed At */
+            last_refreshed_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Cards */
+            cards?: components["schemas"]["DashboardCardOut"][];
+            refresh?: components["schemas"]["DashboardRefreshOut"];
+            /** Shares */
+            shares?: components["schemas"]["DashboardShareOut"][] | null;
+            delivery?: components["schemas"]["TaskDeliveryOut"] | null;
+            /** Created At */
+            created_at?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DashboardPinIn
+         * @description 固定自己的问数回答或分析运行里的受治理数据集，追加到画布底部。
+         */
+        DashboardPinIn: {
+            source: components["schemas"]["DashboardCardSource"];
+            /**
+             * Kind
+             * @default chart
+             * @enum {string}
+             */
+            kind?: "chart" | "kpi" | "table";
+            /** Title */
+            title?: string | null;
+            /**
+             * Window Mode
+             * @default fixed
+             * @enum {string}
+             */
+            window_mode?: "fixed" | "rolling";
+            /** Preference */
+            preference?: {
+                [key: string]: unknown;
+            } | null;
+            /** Width */
+            width?: number | null;
+            /** Height */
+            height?: number | null;
+        };
+        /** DashboardRefreshJobOut */
+        DashboardRefreshJobOut: {
+            /** Job Id */
+            job_id: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardRefreshOut */
+        DashboardRefreshOut: {
+            /** Refresh Cron */
+            refresh_cron?: string | null;
+            /** Next Refresh At */
+            next_refresh_at?: string | null;
+            /** Paused Reason */
+            paused_reason?: string | null;
+            /** Status */
+            status?: ("succeeded" | "partial" | "failed") | null;
+            /** Last Refreshed At */
+            last_refreshed_at?: string | null;
+            /** Cards */
+            cards?: {
+                [key: string]: {
+                    [key: string]: unknown;
+                };
+            };
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardRefreshSettingsIn */
+        DashboardRefreshSettingsIn: {
+            /** Refresh Cron */
+            refresh_cron?: string | null;
+            delivery?: components["schemas"]["DashboardDeliveryIn"] | null;
+        };
+        /** DashboardRestoreIn */
+        DashboardRestoreIn: {
+            /** Base Version */
+            base_version: number;
+        };
+        /** DashboardShareCandidateOut */
+        DashboardShareCandidateOut: {
+            /**
+             * Principal Type
+             * @enum {string}
+             */
+            principal_type: "user" | "domain";
+            /** Principal Id */
+            principal_id: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardShareIn */
+        DashboardShareIn: {
+            /**
+             * Principal Type
+             * @enum {string}
+             */
+            principal_type: "user" | "domain";
+            /** Principal Id */
+            principal_id: string;
+            /**
+             * Role
+             * @default viewer
+             * @enum {string}
+             */
+            role?: "viewer" | "editor";
+        };
+        /** DashboardShareOut */
+        DashboardShareOut: {
+            /**
+             * Principal Type
+             * @enum {string}
+             */
+            principal_type: "user" | "domain";
+            /** Principal Id */
+            principal_id: string;
+            /** Principal Name */
+            principal_name: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "viewer" | "editor";
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardSharesIn */
+        DashboardSharesIn: {
+            /** Shares */
+            shares?: components["schemas"]["DashboardShareIn"][];
+        };
+        /** DashboardSummaryOut */
+        DashboardSummaryOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            owner: components["schemas"]["UserRefOut"];
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "editor" | "viewer" | "admin";
+            /** Current Version */
+            current_version: number;
+            /** Card Count */
+            card_count: number;
+            /**
+             * Shared
+             * @default false
+             */
+            shared?: boolean;
+            /** Refresh Cron */
+            refresh_cron?: string | null;
+            /** Refresh Status */
+            refresh_status?: ("succeeded" | "partial" | "failed") | null;
+            /** Last Refreshed At */
+            last_refreshed_at?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** DashboardUpdateIn */
+        DashboardUpdateIn: {
+            /** Base Version */
+            base_version: number;
+            /** Title */
+            title: string;
+            /** Description */
+            description?: string | null;
+            /** Cards */
+            cards?: components["schemas"]["DashboardCardIn"][];
+        };
+        /** DashboardVersionOut */
+        DashboardVersionOut: {
+            /** Version */
+            version: number;
+            /** Title */
+            title: string;
+            /** Card Count */
+            card_count: number;
+            created_by: components["schemas"]["UserRefOut"];
+            /** Created At */
+            created_at?: string | null;
+            /** Restored From */
+            restored_from?: number | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** DatasourceCreate */
         DatasourceCreate: {
             /** Name */
@@ -5720,7 +6364,7 @@ export interface components {
          * EventType
          * @enum {string}
          */
-        EventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "analysis.report_ready" | "history.verify_failed";
+        EventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "analysis.report_ready" | "history.verify_failed" | "dashboard.refreshed";
         /** EventTypeOut */
         EventTypeOut: {
             type: components["schemas"]["EventType"];
@@ -6099,7 +6743,7 @@ export interface components {
          * GovernanceEventType
          * @enum {string}
          */
-        GovernanceEventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "analysis.report_ready" | "history.verify_failed" | "webhook.test";
+        GovernanceEventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "analysis.report_ready" | "history.verify_failed" | "webhook.test" | "dashboard.refreshed";
         /** GrainDeclare */
         GrainDeclare: {
             /** Columns */
@@ -13738,7 +14382,9 @@ export interface operations {
     };
     list_delivery_targets_api_analysis_delivery_targets_get: {
         parameters: {
-            query?: never;
+            query?: {
+                event?: "analysis.report_ready" | "dashboard.refreshed";
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13752,6 +14398,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DeliveryTargetOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -13930,6 +14585,462 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_dashboards_api_dashboards_get: {
+        parameters: {
+            query?: {
+                scope?: "mine" | "shared" | "all";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardSummaryOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_dashboard_api_dashboards_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardCreateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    share_candidates_api_dashboards_share_candidates_get: {
+        parameters: {
+            query?: {
+                keyword?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardShareCandidateOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_dashboard_api_dashboards__dashboard_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_dashboard_api_dashboards__dashboard_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_dashboard_api_dashboards__dashboard_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pin_card_api_dashboards__dashboard_id__cards_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardPinIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    card_data_api_dashboards__dashboard_id__cards__card_id__data_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardCardDataOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_versions_api_dashboards__dashboard_id__versions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardVersionOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_version_api_dashboards__dashboard_id__versions__version__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+                version: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardRestoreIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    copy_dashboard_api_dashboards__dashboard_id__copy_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardCopyOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_shares_api_dashboards__dashboard_id__shares_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardSharesIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardShareOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_refresh_settings_api_dashboards__dashboard_id__refresh_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardRefreshSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_refresh_api_dashboards__dashboard_id__refresh_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardRefreshJobOut"];
+                };
             };
             /** @description Validation Error */
             422: {

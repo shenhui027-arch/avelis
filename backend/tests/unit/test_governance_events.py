@@ -461,6 +461,7 @@ def test_failure_event_requires_error_and_all_event_names_are_append_only(databa
         "analysis.report_ready",
         "history.verify_failed",
         "webhook.test",
+        "dashboard.refreshed",
     ]
     with database() as session:
         row = audit.record(session, None, "collect", "datasource", "ds", run_id="r")

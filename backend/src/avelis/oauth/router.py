@@ -41,6 +41,7 @@ SCOPE_DESCRIPTIONS = {
     "ask:execute": "按受治理的口径查询数据 / Query data through governed metrics",
     "context:read": "读取资产、标准查询与业务经验 / Read assets, verified queries and experiences",
     "query:execute": "在治理校验下执行只读探索查询 / Run governed read-only exploration queries",
+    "dashboard:write": "创建与编辑看板 / Create and edit dashboards",
     "analysis:run": "发起并跟进整次分析 / Start and follow full analyses",
 }
 

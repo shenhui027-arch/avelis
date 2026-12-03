@@ -24,7 +24,8 @@
 | `lineage_import.failed` | `import.failed`；同名 action 用於失敗守衛 | `failure` | 建立匯入、補參數或匯入背景工作拋出例外，或 worker 回收執行逾時的匯入工作。 |
 | `attribution.unavailable` | `attribution.unavailable` | `success` | 擷取歸因不可用，且原因為 `no_permission` 或 `not_enabled`。這裡的 success 表示成功記錄了「歸因不可用」這個事實，不表示歸因成功。其他歸因不可用原因不產生此類型。 |
 | `auth.login_failure_threshold` | `auth.login_failure_threshold` | `failure` | 按「使用者名稱 + 來源位址」計數，失敗次數首次達到設定閾值。鎖定期間後續請求不重複發閾值事件；帳號不存在時 object.id 可為 `null`。 |
-| `analysis.report_ready` | `analysis.report_ready` | `success`；狀態為 `failed` 或 `paused` 時為 `failure` | 分析任務的一次執行完成、失敗，或任務因權限、需要澄清、配額等原因暫停（ADR 0024）。detail 只有 `run_id`（任務未能建立執行時為空）、`task_id`、`status`（`succeeded` / `unverified` / `failed` / `paused`）、`trigger`（`schedule` / `manual`）、`job_id`（負責這次執行的背景作業編號，與其他事件相同）與 `link`（執行頁網址，設定了 `AVELIS_PUBLIC_URL` 時為絕對網址）；不含報告正文、結果、SQL 或錯誤原文，failure 的 error 為固定的 `ANALYSIS_FAILED` / `ANALYSIS_PAUSED`。設為「可供定時任務選擇」（`task_selectable`）的訂閱只接收選中它的任務的此類事件。 |
+| `analysis.report_ready` | `analysis.report_ready` | `success`；狀態為 `failed` 或 `paused` 時為 `failure` | 分析任務的一次執行完成、失敗，或任務因權限、需要澄清、配額等原因暫停（ADR 0024）。detail 只有 `run_id`（任務未能建立執行時為空）、`task_id`、`status`（`succeeded` / `unverified` / `failed` / `paused`）、`trigger`（`schedule` / `manual`）、`job_id`（負責這次執行的背景作業編號，與其他事件相同）與 `link`（執行頁網址，設定了 `AVELIS_PUBLIC_URL` 時為絕對網址）；不含報告正文、結果、SQL 或錯誤原文，failure 的 error 為固定的 `ANALYSIS_FAILED` / `ANALYSIS_PAUSED`。設為「可供排程任務與看板選擇」（`task_selectable`）的訂閱只接收選取了它的任務的此類事件。 |
+| `dashboard.refreshed` | `dashboard.refreshed` | `success`；狀態為 `partial` 或 `failed` 時為 `failure` | 看板的一次排程或手動重新整理結束（ADR 0025）。detail 只有 `dashboard_id`、`status`（`succeeded` / `partial` / `failed`）、`trigger`（`schedule` / `manual`）、`cards_total`、`cards_failed`、`job_id` 和 `link`（看板頁位址，設定了 `AVELIS_PUBLIC_URL` 時為絕對位址）；不含卡片資料、篩選取值或 SQL，failure 的 error 為固定的 `DASHBOARD_REFRESH_PARTIAL` / `DASHBOARD_REFRESH_FAILED`。設為「可供排程任務與看板選擇」的訂閱只接收選取了它的看板的此類事件。 |
 | `webhook.test` | 無（直接入匣；操作稽核為 `webhook_subscription.test`） | `success` | 只由「傳送測試」產生，僅投遞給被測試的訂閱，不受其 event_types 或 outcomes 篩選。不可訂閱，接收方可依此類型忽略測試事件。 |
 
 ## 事件契約與去識別
@@ -161,7 +162,7 @@ URL 只接受 http/https，不接受 URL 帳號／密碼、片段、控制字元
 |---|---|---|
 | `GET /api/events/types` | 無 | `200`，`[{"type":"metric_version.submitted"}, ...]`，僅回傳可訂閱的類型，不含 `webhook.test`。 |
 | `GET /api/webhook-subscriptions` | 無 | `200`，訂閱陣列，不含 secret。 |
-| `POST /api/webhook-subscriptions` | name、url、非空 event_types；選用 outcomes、enabled、task_selectable（為 true 時 event_types 須含 `analysis.report_ready`，否則 `422`） | `201`，訂閱物件與一次性 secret。 |
+| `POST /api/webhook-subscriptions` | name、url、非空 event_types；選用 outcomes、enabled、task_selectable（為 true 時 event_types 須含 `analysis.report_ready` 或 `dashboard.refreshed`，否則 `422`） | `201`，訂閱物件與一次性 secret。 |
 | `PATCH /api/webhook-subscriptions/{id}` | 部分更新同上欄位；outcomes=null 清除 outcome 過濾 | `200`，訂閱物件，不含 secret。 |
 | `DELETE /api/webhook-subscriptions/{id}` | 無 | `204`，無回應主體；刪除該訂閱全部寄件匣項目。 |
 | `POST /api/webhook-subscriptions/{id}/rotate-secret` | 無 | `200`，訂閱物件與一次性新 secret。 |

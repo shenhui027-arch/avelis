@@ -20,6 +20,7 @@ import { cellText, columnLabel, PERIOD_LABEL, type AskIntent, type AskResult } f
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
+import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
 import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { ArchivedConversations } from "../../layout/Conversations";
@@ -381,7 +382,8 @@ function ScheduleDrawer({ body, task, onClose }: {
   const [delivery, setDelivery] = useState<string[]>(task?.delivery?.webhook_ids ?? []);
   const available = new Set((targets.data ?? []).map((d) => d.id));
   // 管理员停用或收回的目标保存时去掉，否则后端会拒绝
-  const deliveryBody = { webhook_ids: delivery.filter((id) => available.has(id)) };
+  // 渠道列表取到之后才去掉已停用的渠道；仍在加载或加载失败时原样保留，避免只改计划却清空投递
+  const deliveryBody = { webhook_ids: targets.isSuccess ? delivery.filter((id) => available.has(id)) : delivery };
   const staleTargets = targets.isSuccess ? delivery.filter((id) => !available.has(id)).length : 0;
 
   const save = useAction(async () => {
@@ -690,6 +692,8 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           </button>
         ) : null}
         <SaveAsVqrButton answer={a} runId={run.id} />
+        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
         <span className="av-analysis__menu" ref={ref}>
           <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
             aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
