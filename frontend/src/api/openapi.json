@@ -22459,6 +22459,7 @@
       "type": "string",
       "enum": [
        "active",
+       "held",
        "revoked",
        "superseded"
       ],

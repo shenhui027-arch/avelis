@@ -38,6 +38,9 @@ const SOURCE: Record<string, [string, "ok" | "info" | "warn" | ""]> = {
 const ITEM_STATUS: Record<string, string> = { confirmed: t("已确认"), rejected: t("已否决"), unconfirmed: t("未确认"), grounded: t("有依据") };
 export const EXP_KIND: Record<string, string> = { join: t("关联"), driver: t("驱动因素"), alias: t("别名"), rule: t("规则"), preference: t("偏好"),
   negative: t("否定") };
+const STATUS_LABEL: Record<Experience["status"], string> = {
+  active: "", held: t("等待同组经验全部批准后生效"), revoked: t("已撤销"), superseded: t("已替代"),
+};
 
 function SourcePill({ source }: { source: string }) {
   const [label, tone] = SOURCE[source] ?? [source, ""];
@@ -429,10 +432,11 @@ export function ExperienceList({
   const [rejecting, setRejecting] = useState<Experience | null>(null);
   const [message, setMessage] = useMessage();
 
+  // 审批、撤销会改变哪些经验有效，重复与冲突的候选对随之出现或消失
   const revoke = useAction((id: string) => unwrap(api.POST("/api/analysis/experiences/{experience_id}/revoke", {
-    params: { path: { experience_id: id } }, body: {} as never })), ["analysis-experiences"]);
+    params: { path: { experience_id: id } }, body: {} as never })), ["analysis-experiences", "experience-conflicts"]);
   const approve = useAction((id: string) => unwrap(api.POST("/api/analysis/experiences/{experience_id}/approve", {
-    params: { path: { experience_id: id } }, body: {} })), ["analysis-experiences"]);
+    params: { path: { experience_id: id } }, body: {} })), ["analysis-experiences", "experience-conflicts"]);
   // 表关联由治理维护：旧的“关联”经验可以转成待审核的关联路径，转完后经验自动撤销
   const [proposed, setProposed] = useState<{ name: string; status: string } | null>(null);
   const toJoin = useAction((id: string) => unwrap(api.POST("/api/analysis/experiences/{experience_id}/to-join-path", {
@@ -448,8 +452,10 @@ export function ExperienceList({
   };
 
   const term = search.trim().toLocaleLowerCase();
+  // held：已批准，等待同一裁决的其他经验批准后一起生效；和待审核一样属于进行中，默认列出
+  const inProgress = (e: Experience) => e.status === "active" || e.status === "held";
   const matchesRow = (e: Experience) =>
-    (all || e.status === "active")
+    (all || inProgress(e))
     && (!term || `${e.content} ${EXP_KIND[e.kind] ?? e.kind} ${e.review_note ?? ""}`.toLocaleLowerCase().includes(term));
 
   const emptyText = term
@@ -477,14 +483,14 @@ export function ExperienceList({
               const selfReview = !!me.data && (me.data.id === e.owner_id || me.data.id === e.submitted_by);
               const domainName = e.domain_id ? (domainMap.get(e.domain_id)?.name ?? e.domain_id) : null;
               return (
-                <div key={e.id} className={`av-row av-experience${e.status === "active" ? "" : " is-inactive"}`}>
+                <div key={e.id} className={`av-row av-experience${inProgress(e) ? "" : " is-inactive"}`}>
                   <Pill tone="">{EXP_KIND[e.kind] ?? e.kind}</Pill>
                   <span className="av-row__main">
                     <span className="av-row__title av-experience__content">{e.content}</span>
                     <span className="av-row__meta" title={refsTitle(e.refs)}>
                       v{e.version} {t("· 引用 {{count}} 项 ·", { count: e.refs.length })} {formatTime(e.created_at, tz)}
                       {domainName ? ` · ${domainName}` : ""}
-                      {e.status !== "active" ? ` · ${e.status === "revoked" ? t("已撤销") : t("已替代")}` : ""}
+                      {e.status !== "active" ? ` · ${STATUS_LABEL[e.status]}` : ""}
                     </span>
                     <span className="av-experience__badges">
                       {e.scope === "domain" && e.review_status !== "none" ? (
@@ -531,7 +537,8 @@ export function ExperienceList({
                             onError: (err) => setMessage({ ok: false, text: errorText(err) }),
                           }); }}>{approve.isPending ? t("批准中…") : t("批准")}</button>
                       </> : null}
-                      {e.review_status === "rejected" && isOwner ? (
+                      {/* 裁决生成的经验被驳回后不单独重新分享，应回到“重复与冲突”重新裁决原经验 */}
+                      {e.review_status === "rejected" && isOwner && !e.replaces?.length ? (
                         <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSharing(e)}>
                           <Icon name="share" small />{t("重新分享")}
                         </button>
@@ -630,10 +637,11 @@ export function RejectExperienceDrawer({ experience, onClose, onRejected }: {
 }) {
   const [note, setNote] = useState("");
   const [message, setMessage] = useMessage();
+  // 驳回裁决生成的经验会撤回整组，原经验的候选对重新出现
   const reject = useAction(() => unwrap(api.POST("/api/analysis/experiences/{experience_id}/reject", {
     params: { path: { experience_id: experience.id } },
     body: { note: note.trim() },
-  })), ["analysis-experiences"]);
+  })), ["analysis-experiences", "experience-conflicts"]);
 
   return (
     <Drawer

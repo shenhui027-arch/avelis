@@ -2782,6 +2782,12 @@ msgstr "Only active domain experiences pending review can be approved"
 msgid "只有有效且待审核的业务域经验可以驳回"
 msgstr "Only active domain experiences pending review can be rejected"
 
+msgid "同一裁决中的另一条经验已被驳回"
+msgstr "Another experience in the same arbitration was rejected."
+
+msgid "该裁决已驳回，请重新裁决原经验"
+msgstr "This arbitration was rejected. Arbitrate the original experiences again."
+
 msgid "只有有效经验可以共享到业务域"
 msgstr "Only active experiences can be shared to a domain"
 

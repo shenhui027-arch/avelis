@@ -1301,8 +1301,9 @@ class Experience(Base):
     reviewed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     review_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     current_version: Mapped[int] = mapped_column(Integer, default=1, server_default="1", nullable=False)
+    # active | held（已批准，等待同组全部批准）| revoked | superseded
     status: Mapped[str] = mapped_column(String(16), default="active", server_default="active", nullable=False)
-    # 裁决生成的待复核业务域经验：批准时把这些原经验标为已替代；批准前原经验照常生效（ADR 0024）
+    # 裁决结果全部批准时，各自替代这里列出的原经验（ADR 0024）
     replaces: Mapped[list] = mapped_column(JsonType, default=list, server_default="[]", nullable=False)
     created_at: Mapped[datetime] = created()
 
