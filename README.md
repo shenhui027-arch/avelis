@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8C%81%E7%9A%84%E6%95%B0%E6%8D%AE%E5%BA%93)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
-[![version](https://img.shields.io/badge/version-v1.8.3-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3)
+[![version](https://img.shields.io/badge/version-v1.9.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)
 
 [功能](#功能) · [截图](#截图) · [支持的数据库](#支持的数据库) · [快速开始](#快速开始) · [文档](#文档) · [版本](#版本) · [路线图](#路线图) · [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis 用自然语言回答关于业务数据的问题，并说清每个数从�
 ![分析会话：结论优先的报告、原因排序、证据栏与模型栏](docs/images/analysis.png)
 
 > [!NOTE]
-> 最新版本 **v1.8.3**（2026-12-04）：英文提问的深度分析报告改为跟随界面语言，不再有时整篇写成中文，见[发布说明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3)；历次版本见[版本](#版本)。界面与文档都提供简体中文、繁体中文与英文。
+> 最新版本 **v1.9.0**（2026-12-05）：问数支持逐期对比（环比、同比）、占比与派生指标嵌套；系统生成的文字与页面布局按三种界面语言逐页修正，见[发布说明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)；历次版本见[版本](#版本)。界面与文档都提供简体中文、繁体中文与英文。
 
 ## 写在前面
 
@@ -211,6 +211,7 @@ pnpm dev
 
 | 系列 | 主题 | 版本 |
 |---|---|---|
+| 1.9 | 问数表达能力与三语打磨 | [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 万表规模与多副本高可用 | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | 图表、表格与看板升级 | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | 共享看板 | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
@@ -223,10 +224,9 @@ pnpm dev
 
 ## 路线图
 
-M1–M5 五个阶段均已完成：认证安全、界面与无障碍、智能体能力、数据合规与可观测性随 v1.1.0 发布；分析依据、MCP 双模式、经验裁决与报告投递、共享看板、图表升级随 v1.3–v1.7 发布；万表规模与多副本高可用随 v1.8.0 发布。接下来的方向（不承诺日期），详情与边界约束见[开发路线图](docs/roadmap.md)：
+M1–M5 五个阶段均已完成：认证安全、界面与无障碍、智能体能力、数据合规与可观测性随 v1.1.0 发布；分析依据、MCP 双模式、经验裁决与报告投递、共享看板、图表升级随 v1.3–v1.7 发布；万表规模与多副本高可用随 v1.8.0 发布。问数表达能力增强（派生指标嵌套、按周 / 月等时间分组的逐期环比与同比、占比）随 v1.9.0 发布。接下来的方向（不承诺日期），详情与边界约束见[开发路线图](docs/roadmap.md)：
 
 - **更多引擎的外部 Catalog 与物化视图**：持续扩展跨引擎外部表与物化视图的元数据采集和血缘解析。
-- **问数表达能力（已完成，待发布）**：派生指标嵌套、按周 / 月等时间分组的逐期环比与同比、占比。
 
 ## 参与贡献
 

@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [1.9.0] - 2026-12-05
+
+本版本增强问数表达能力（逐期对比、占比、派生指标嵌套），并按简体、繁体、英文三种界面语言逐页修正系统生成的文字与页面布局。
+
 ### 新增
 
 - **逐期对比**：按日、周、月、季、年分组的问题可以同时要求环比或同比，例如“近 6 个月每月的指标值及环比”。每个期间与上一期（前一天、上一周、上个月、上个季度、上一年）或去年同期的同一期间对齐；按周同比对比 52 周前的同一周，保持周一对齐。指定对比期间时，对比窗口必须是本期窗口整体平移整数个时间单位，否则拒绝并说明原因。
@@ -731,7 +735,8 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.8.3...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.9.0...HEAD
+[1.9.0]: https://github.com/shenhui027-arch/avelis/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/shenhui027-arch/avelis/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/shenhui027-arch/avelis/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/shenhui027-arch/avelis/compare/v1.8.0...v1.8.1
