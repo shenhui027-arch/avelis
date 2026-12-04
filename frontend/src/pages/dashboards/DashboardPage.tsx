@@ -20,7 +20,7 @@ import { ResultTable } from "../ask/AskPage";
 import type { AskResult } from "../ask/presentation";
 import { EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
 import {
-  canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, REFRESH_LABEL, ROLE_LABEL, TEXT_HEIGHT_OPTIONS, useCardData, useDashboard, WIDTH_OPTIONS,
+  canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, KPI_HEIGHT_OPTIONS, REFRESH_LABEL, ROLE_LABEL, TEXT_HEIGHT_OPTIONS, useCardData, useDashboard, WIDTH_OPTIONS,
   type CardData, type CardKind, type Dashboard, type DashboardCard,
 } from "./dashboardApi";
 import { bareBlock, textBlocks, type Block, type Inline } from "./textBlocks";
@@ -194,7 +194,9 @@ const ROW = 40;
 const GAP = 12;
 const STACK_BELOW = 720;
 // 每种卡片的最小尺寸（栏 × 行）：数据卡片不小于“矮”档，小节标题与分隔线可以只占一行
-const MIN_SIZE: Record<string, [number, number]> = { chart: [3, 3], table: [3, 3], kpi: [2, 2], text: [2, 1] };
+const MIN_SIZE: Record<string, [number, number]> = { chart: [3, 3], table: [3, 3], kpi: [2, 4], text: [2, 1] };
+// 早先存下的卡片可能低于现在的最小高度（如 3 行的指标卡片），按最小高度显示，保存时随布局写回
+const cardHeight = (c: DashboardCard) => Math.max(c.height ?? 6, (MIN_SIZE[c.kind] ?? [2, 2])[1]);
 // 单列时数据卡片给定高度（图表按卡片高度伸缩），文字卡片随内容
 const stackStyle = (c: DashboardCard): CSSProperties | undefined =>
   c.kind === "text" ? undefined : { height: Math.min(Math.max(c.height ?? 6, 5), 9) * (ROW + GAP) - GAP };
@@ -207,7 +209,7 @@ function Canvas({ cards, editing = false, onLayout, children }: {
   const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
   const layout = useMemo(() => cards.map((c) => {
     const [minW, minH] = MIN_SIZE[c.kind] ?? [2, 2];
-    return { i: c.id, x: c.x ?? 0, y: c.y ?? 0, w: c.width ?? 6, h: c.height ?? 6, minW, minH };
+    return { i: c.id, x: c.x ?? 0, y: c.y ?? 0, w: c.width ?? 6, h: cardHeight(c), minW, minH };
   }), [cards]);
   const stacked = width < STACK_BELOW;
   // 编辑时画出 12 栏参考线，拖动与缩放时看得清卡片落在哪几栏
@@ -524,7 +526,7 @@ function CardSettings({ d, card, onChange, onRemove }: {
       <div className="av-field"><span className="av-label">{t("宽度")}</span>
         <Seg<string> label={t("宽度")} value={`${card.width ?? 6}`} options={WIDTH_OPTIONS} onChange={(v) => resize(Number(v))} /></div>
       <div className="av-field"><span className="av-label">{t("高度")}</span>
-        <Seg<string> label={t("高度")} value={`${card.height ?? 6}`} options={card.kind === "text" ? TEXT_HEIGHT_OPTIONS : HEIGHT_OPTIONS} onChange={(v) => onChange({ height: Number(v) })} /></div>
+        <Seg<string> label={t("高度")} value={`${cardHeight(card)}`} options={card.kind === "text" ? TEXT_HEIGHT_OPTIONS : card.kind === "kpi" ? KPI_HEIGHT_OPTIONS : HEIGHT_OPTIONS} onChange={(v) => onChange({ height: Number(v) })} /></div>
       <button type="button" className="av-btn av-btn--ghost av-btn--sm av-dash-panel__remove" onClick={onRemove}>
         <Icon name="trash" small />{t("移除卡片")}</button>
     </aside>

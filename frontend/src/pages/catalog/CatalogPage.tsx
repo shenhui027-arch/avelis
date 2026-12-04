@@ -16,12 +16,13 @@ import { t } from "../../i18n";
 
 const ASSET_PAGE = 100;
 
+// 导航与列表标题用 list 语境（英文复数），单值字段名用不带语境的单数
 const SECTIONS = [
-  { key: "metrics", label: t("指标"), icon: "chart" },
-  { key: "assets", label: t("资产"), icon: "db" },
-  { key: "domains", label: t("业务域"), icon: "users" },
-  { key: "joins", label: t("关联路径"), icon: "link" },
-  { key: "queries", label: t("标准查询"), icon: "check" },
+  { key: "metrics", label: t("指标", { context: "list" }), search: t("搜索指标"), icon: "chart" },
+  { key: "assets", label: t("资产", { context: "list" }), search: t("搜索资产"), icon: "db" },
+  { key: "domains", label: t("业务域", { context: "list" }), search: t("搜索业务域"), icon: "users" },
+  { key: "joins", label: t("关联路径"), search: t("搜索关联路径"), icon: "link" },
+  { key: "queries", label: t("标准查询", { context: "list" }), search: t("搜索标准查询"), icon: "check" },
 ] as const;
 type Section = typeof SECTIONS[number]["key"];
 
@@ -106,7 +107,7 @@ export function CatalogPage() {
         {current && section !== "joins" && section !== "queries" ? <>
           <div className="av-catalog-page__search">
             <div className="av-search" role="search"><Icon name="search" />
-              <input aria-label={t("搜索{{label}}", { label: current.label })} placeholder={t("搜索{{label}}", { label: current.label })} value={query}
+              <input aria-label={current.search} placeholder={current.search} value={query}
                 onChange={(e) => setQueries({ ...queries, [section]: e.target.value })} />
             </div>
           </div>

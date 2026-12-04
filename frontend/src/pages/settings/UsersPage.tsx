@@ -90,7 +90,7 @@ export function UsersPage() {
                       <th style={{ paddingLeft: 16 }}>{t("用户", { context: "column" })}</th>
                       <th>{t("账号")}</th>
                       <th>{t("角色")}</th>
-                      <th>{t("业务域")}</th>
+                      <th>{t("业务域", { context: "list" })}</th>
                       <th>{t("最近登录")}</th>
                       <th>{t("状态")}</th>
                       <th className="end" style={{ paddingRight: 16 }}>{t("操作")}</th>
@@ -110,12 +110,12 @@ export function UsersPage() {
                           </td>
                           <td className="av-mono">{u.username}</td>
                           <td>{u.roles.map((r) => <span key={r} className="av-tag" style={{ marginRight: 4 }}>{ROLE_LABEL[r] ?? r}</span>)}</td>
-                          <td>{u.domains.map((d) => <span key={d.id} className="av-tag" style={{ marginRight: 4 }}>{d.name} · {DOMAIN_ROLE[d.role] ?? d.role}</span>)}</td>
+                          <td className="wrap"><span className="av-users__domains">{u.domains.map((d) => <span key={d.id} className="av-tag">{d.name} · {DOMAIN_ROLE[d.role] ?? d.role}</span>)}</span></td>
                           <td className="av-mono">{u.last_login_at ? formatTime(u.last_login_at, tz) : "—"}</td>
                           <td>{!u.is_active ? <Pill>{t("停用")}</Pill> : u.must_change_password ? <Pill tone="warn">{t("待改密码")}</Pill> : <Pill tone="ok">{t("启用")}</Pill>}</td>
                           <td className="end" style={{ paddingRight: 16 }}>
                             {isAdmin ? (
-                              <span className="av-actions">
+                              <span className="av-actions av-users__actions">
                                 <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditing(u)}>{t("编辑")}</button>
                                 <button
                                   type="button"

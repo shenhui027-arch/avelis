@@ -13,10 +13,10 @@ type ImportResult = components["schemas"]["VerifiedQueryImportOut"];
 type ImportRow = ImportResult["rows"][number];
 
 const MAX_BYTES = 2_000_000;
-// 模板只用中性占位，不写具体行业词（ADR 0010）
+// 模板只用中性占位，不写具体行业词（ADR 0010）；表头是导入协议不翻译，占位跟随界面语言
 const TEMPLATE = "question,sql,source,title,dialect,tags\n"
-  + "\"<业务问题>\",\"SELECT <维度列>, SUM(<度量列>) AS <别名> FROM <库>.<表> GROUP BY <维度列>\","
-  + "\"<报表名称或链接>\",\"<短标题>\",,\"<标签1>;<标签2>\"\n";
+  + `"<${t("业务问题")}>","SELECT <${t("维度列")}>, SUM(<${t("度量列")}>) AS <${t("别名")}> FROM <${t("库")}>.<${t("表")}> GROUP BY <${t("维度列")}>",`
+  + `"<${t("报表名称或链接")}>","<${t("短标题")}>",,"<${t("标签1")}>;<${t("标签2")}>"\n`;
 
 const ROW_STATUS: Record<ImportRow["status"], [Tone, string]> = {
   would_create: ["info", t("将新建")],

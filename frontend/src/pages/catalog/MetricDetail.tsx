@@ -78,7 +78,7 @@ function MetricContent({ metric }: { metric: Metric }) {
 
   return <div className="av-metric-detail">
     <header className="av-metric-detail__header">
-      <Crumbs back={{ label: t("指标"), to: "/catalog/metrics" }}
+      <Crumbs back={{ label: t("指标", { context: "list" }), to: "/catalog/metrics" }}
         items={[<span className="av-mono">{metric.code}</span>, <>{t("负责人")} {metric.owner.display_name}</>]} />
       <div className="av-pagehd">
         <div className="av-pagehd__title"><h1>{metric.name}</h1>

@@ -34,6 +34,10 @@ export const WIDTH_OPTIONS: { value: string; label: string }[] = [
 export const HEIGHT_OPTIONS: { value: string; label: string }[] = [
   { value: "3", label: t("矮") }, { value: "6", label: t("中") }, { value: "9", label: t("高") }, { value: "12", label: t("特高") },
 ];
+// 关键数字卡片最矮 4 行（与后端默认一致）：3 行放不下数值名、数值和涨跌对比
+export const KPI_HEIGHT_OPTIONS: { value: string; label: string }[] = [
+  { value: "4", label: t("矮") }, ...HEIGHT_OPTIONS.slice(1),
+];
 // 文字卡片还可以只占一行（小节标题、分隔线）
 export const TEXT_HEIGHT_OPTIONS: { value: string; label: string }[] = [
   { value: "1", label: t("单行") }, ...HEIGHT_OPTIONS.slice(0, 3),

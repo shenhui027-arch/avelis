@@ -133,6 +133,9 @@
 .av-kv { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 10px var(--space-3); margin: 0; font-size: 13px; line-height: 20px; }
 .av-kv dt { color: var(--text-tertiary); }
 .av-kv dd { margin: 0; min-width: 0; color: var(--text-primary); }
+/* 英文标签比中文长：标签列按内容取宽（不窄于 88px，超过 180px 才折行），中文仍是固定 88px */
+html:lang(en) .av-kv { grid-template-columns: fit-content(180px) minmax(0, 1fr); }
+html:lang(en) .av-kv dt { min-width: 88px; }
 .av-list { display: flex; flex-direction: column; }
 .av-row { display: grid; grid-template-columns: var(--row-cols, 96px minmax(0, 1fr) 120px 88px); align-items: center; column-gap: var(--space-4); min-height: var(--size-list-row); padding: 8px var(--space-4); border-bottom: 1px solid var(--line-subtle); text-decoration: none; color: inherit; }
 .av-row:last-child { border-bottom: none; }
@@ -151,6 +154,8 @@
 .av-table tr:last-child td { border-bottom: none; }
 .av-table tbody tr:hover td { background: var(--bg-raised); }
 .av-table .num { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+/* 数字列只有单元格用等宽字体，表头与其他列标题保持一致 */
+.av-table th.num { font-family: var(--font-sans); }
 .av-table .end { width: 1%; text-align: right; }
 
 /* App shell: 248px 侧边栏（可收起到 72px）+ 主区；背景是主题渐变图，面板为玻璃 */

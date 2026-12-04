@@ -38,7 +38,7 @@ function AssetContent({ a }: { a: AssetDetailT }) {
       <div className="av-page av-asset-detail av-dossier-page">
         <div className="av-asset-heading">
           <div className="av-pagehd">
-            <Crumbs back={{ label: t("资产"), to: "/catalog/assets" }}
+            <Crumbs back={{ label: t("资产", { context: "list" }), to: "/catalog/assets" }}
               items={[<><Plat kind={a.datasource.kind} /> {a.datasource.name}</>, <span className="av-mono">{a.qualified.split(".").slice(0, -1).join(".")}</span>]} />
             <div className="av-actions">
               <DomainSelect asset={a} />

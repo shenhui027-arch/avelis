@@ -21,6 +21,11 @@ const MODES: { mode: Mode; tone: string; title: string; text: string }[] = [
 const SCOPE_LABEL: Record<string, string> = {
   "metrics:read": t("读口径"), "lineage:read": t("读血缘"), "ask:execute": t("按口径问数"),
   "context:read": t("读上下文"), "query:execute": t("探索查询"), "analysis:run": t("委派分析"),
+  "dashboard:write": t("建改看板"),
+};
+// 写工具按权限说明会改动什么；没有登记的权限只提示会写入
+const WRITE_NOTE: Record<string, string> = {
+  "analysis:run": t("会发起或改变运行"), "dashboard:write": t("会新建或修改看板"),
 };
 
 export function McpPage() {
@@ -110,7 +115,7 @@ ${t("外部工具按授权用户的权限读取上下文、查询数据或委派
                   <ul className="av-mcp__tools">{tools.map((tool) => <li key={tool.name}>
                     <code className="av-mono">{tool.name}</code>
                     <span className="av-tag" title={tool.scope}>{SCOPE_LABEL[tool.scope] ?? tool.scope}</span>
-                    {tool.read_only ? null : <span className="av-caption">{t("会发起或改变运行")}</span>}
+                    {tool.read_only ? null : <span className="av-caption">{WRITE_NOTE[tool.scope] ?? t("会写入数据")}</span>}
                   </li>)}</ul>
                 </div>;
               })}</div>}

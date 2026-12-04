@@ -90,6 +90,11 @@
 /* 卡片本身已有边框：关键数字去掉自己的框，只留标签与数字 */
 .av-dash-card__bd .av-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .av-dash-card__bd .av-kpi { padding: 0; border: 0; background: none; }
+/* 单个关键数字按卡片高度排版：迷你走势占剩余高度；卡片矮到放不下时收起走势，主数值与涨跌完整显示，不出现卡内滚动条 */
+.av-dash-card__bd:has(> .av-kpis > .av-kpi:only-child) { container: dash-kpi / size; }
+.av-dash-card__bd > .av-kpis:has(> .av-kpi:only-child), .av-dash-card__bd > .av-kpis > .av-kpi:only-child { height: 100%; }
+.av-dash-card__bd > .av-kpis > .av-kpi:only-child > .av-kpi__spark { flex: 1 1 0; height: auto; min-height: 24px; max-height: 72px; }
+@container dash-kpi (max-height: 150px) { .av-kpi__spark { display: none; } }
 
 /* 图表填满卡片：随卡片（或放大视图）的高度伸缩，卡片里不出现第二条滚动条 */
 .av-chartpanel--fill { display: flex; flex-direction: column; height: 100%; min-height: 0; }
