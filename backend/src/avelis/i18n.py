@@ -124,6 +124,27 @@ def translate(message: Any) -> Any:
     return message
 
 
+def dump_msg(message: str) -> dict:
+    """保存简体模板和参数，只有显式标记的嵌套消息保留翻译信息。"""
+    if not isinstance(message, Msg):
+        return {"template": message, "params": {}}
+    return {
+        "template": message.template,
+        "params": {key: dump_msg(value) if isinstance(value, Msg) else value for key, value in message.params.items()},
+    }
+
+
+def load_msg(data: dict | str) -> str:
+    """按当前语言渲染已保存的消息，兼容未落库的 Msg 和旧记录里的字符串。"""
+    if isinstance(data, str):
+        return translate(data)
+    params = {
+        key: load_msg(value) if isinstance(value, dict) and value.keys() == {"template", "params"} else value
+        for key, value in data["params"].items()
+    }
+    return gettext(data["template"], **params)
+
+
 def reply_language_instruction(locale: str) -> str:
     """只追加到每次运行的用户上下文，系统提示保持稳定以复用前缀缓存。"""
     if locale == "en":

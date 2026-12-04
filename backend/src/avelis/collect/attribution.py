@@ -27,18 +27,18 @@ from sqlalchemy.orm import Session
 from avelis.config import get_settings
 from avelis.connectors.ddl import AuditUnavailable, DdlEvent, column_refs, redefines, same_identifier
 from avelis.engines.base import DDL_AUDIT, Engine
-from avelis.i18n import gettext
+from avelis.i18n import Msg, dump_msg, translate
 from avelis.models import Asset
 
 DERIVED = {"derivation_changed", "upstream_broken", "identity_link_changed", "server_identity_changed"}
 STATUSES = ("matched", "ambiguous", "unmatched", "unavailable", "unsupported", "not_applicable")
 CANDIDATE_LIMIT = 10
 CAUSE_LABEL = {
-    "no_permission": "采集账号无权读取 DDL 审计",
-    "not_enabled": "数据源未开启 DDL 审计",
-    "incompatible": "DDL 审计来源的结构与连接器要求不符",
-    "instance_changed": "数据源实例已切换，本轮重新建立归因基线，不做归因",
-    "error": "读取 DDL 审计失败",
+    "no_permission": Msg("采集账号无权读取 DDL 审计"),
+    "not_enabled": Msg("数据源未开启 DDL 审计"),
+    "incompatible": Msg("DDL 审计来源的结构与连接器要求不符"),
+    "instance_changed": Msg("数据源实例已切换，本轮重新建立归因基线，不做归因"),
+    "error": Msg("读取 DDL 审计失败"),
 }
 
 
@@ -75,6 +75,16 @@ def _candidate(e: DdlEvent, certain: bool) -> dict[str, Any]:
     return out
 
 
+def _reason_fields(reason: str) -> dict:
+    # reason 按写入时的语言渲染（采集 worker 是简体，落库即简体原文）；reason_msg 保留模板，界面按查看人的语言重渲染。
+    return {"reason": translate(reason), "reason_msg": dump_msg(reason)}
+
+
+def _attribution_error(exc: Exception) -> Msg:
+    # 异常原文只进参数并截断，整句仍不超过 500 字。
+    return Msg("归因时出错，无法归因（{error}）", error=f"{type(exc).__name__}: {exc}"[:480])
+
+
 def attribute(
     session: Session, engine: Engine, connector: Any, events: list[dict[str, Any]], window: Window | None
 ) -> dict[str, Any]:
@@ -83,11 +93,12 @@ def attribute(
     try:
         return _attribute(session, engine, connector, events, window)
     except Exception as exc:  # noqa: BLE001 - 归因出错不能让采集失败
-        reason = f"归因时出错，无法归因（{type(exc).__name__}: {exc}）"[:500]
+        reason = _attribution_error(exc)
         for e in events:
             if "attribution_status" not in e:
                 _set(e, "not_applicable" if e["kind"] in DERIVED else "unavailable", cause="error", reason=reason)
-        return {"status": "error", "error": reason}
+        fields = _reason_fields(reason)
+        return {"status": "error", "error": fields["reason"], **fields}
 
 
 def _attribute(
@@ -96,18 +107,18 @@ def _attribute(
     source = getattr(connector, "ddl_audit_source", None)
     if window is None:
         for e in events:
-            _set(e, "not_applicable", reason="首次采集：对象在开始观察之前已存在，不对应本窗口内的 DDL")
-        return {"status": "not_applicable", "reason": "首次采集"}
+            _set(e, "not_applicable", reason=Msg("首次采集：对象在开始观察之前已存在，不对应本窗口内的 DDL"))
+        return {"status": "not_applicable", **_reason_fields(Msg("首次采集"))}
     unbound_reason = getattr(connector, "ddl_audit_unbound_reason", None)
     if not engine.supports(DDL_AUDIT) or not hasattr(connector, "ddl_events") or unbound_reason:
-        reason = unbound_reason or f"{engine.label} 适配器未接入 DDL 审计来源"
+        reason = unbound_reason or Msg("{engine} 适配器未接入 DDL 审计来源", engine=engine.label)
         for e in events:
             _set(
                 e,
                 "not_applicable" if e["kind"] in DERIVED else "unsupported",
-                reason=reason if e["kind"] not in DERIVED else "推导出的变化，不是对该对象执行的 DDL",
+                reason=reason if e["kind"] not in DERIVED else Msg("推导出的变化，不是对该对象执行的 DDL"),
             )
-        return {"status": "unsupported", "reason": reason}
+        return {"status": "unsupported", **_reason_fields(reason)}
     if window.instance_changed:
         reason = CAUSE_LABEL["instance_changed"]
         for e in events:
@@ -118,7 +129,7 @@ def _attribute(
                 cause="instance_changed",
                 reason=reason,
             )
-        return {"status": "unavailable", "source": source, "cause": "instance_changed", "reason": reason}
+        return {"status": "unavailable", "source": source, "cause": "instance_changed", **_reason_fields(reason)}
     slack = timedelta(seconds=get_settings().ddl_audit_slack_seconds)
     lag = timedelta(seconds=getattr(connector, "ddl_effect_lag_seconds", 0))
     audit_lag = timedelta(seconds=getattr(connector, "ddl_audit_lag_seconds", 0))
@@ -158,7 +169,7 @@ def _attribute(
         message = str(exc) if isinstance(exc, AuditUnavailable) else f"{type(exc).__name__}: {exc}"
         for e in events:
             if e["kind"] in DERIVED:
-                _set(e, "not_applicable", reason="推导出的变化，不是对该对象执行的 DDL")
+                _set(e, "not_applicable", reason=Msg("推导出的变化，不是对该对象执行的 DDL"))
             else:
                 _set(
                     e,
@@ -166,7 +177,7 @@ def _attribute(
                     source=source,
                     window=basis_window,
                     cause=cause,
-                    reason=f"{CAUSE_LABEL[cause]}，无法归因（数据库报错：{message}）",
+                    reason=Msg("{cause}，无法归因（数据库报错：{error}）", cause=CAUSE_LABEL[cause], error=message),
                 )
         return {
             "status": "unavailable",
@@ -197,14 +208,14 @@ def _attribute(
             by_object.setdefault(_object_key(db or "", name or "", object_fold), []).append(a)
     for e in events:
         if e["kind"] in DERIVED:
-            _set(e, "not_applicable", reason="推导出的变化，不是对该对象执行的 DDL")
+            _set(e, "not_applicable", reason=Msg("推导出的变化，不是对该对象执行的 DDL"))
             continue
         try:
             # 只声明某个 Catalog 的来源不能给其他 Catalog 的同名对象归因。
             audit_catalog = getattr(connector, "ddl_audit_catalog", None)
             asset = session.get(Asset, e["asset_id"]) if audit_catalog and e.get("asset_id") else None
             if asset is not None and asset.catalog_name != audit_catalog:
-                _set(e, "unsupported", source=source, reason=gettext("DDL 审计来源不覆盖此 Catalog，无法归因"))
+                _set(e, "unsupported", source=source, reason=Msg("DDL 审计来源不覆盖此 Catalog，无法归因"))
                 continue
             _attribute_one(session, e, by_object, source, basis_window, fold, certain, object_fold)
         except Exception as exc:  # noqa: BLE001 - 单个事件归因出错：如实记为未知，不影响其他事件与采集
@@ -214,7 +225,7 @@ def _attribute(
                 source=source,
                 window=basis_window,
                 cause="error",
-                reason=f"归因时出错，无法归因（{type(exc).__name__}: {exc}）"[:500],
+                reason=_attribution_error(exc),
             )
     return {"status": "ok", "source": source, "window": basis_window, "audit_events": len(audit_events)}
 
@@ -246,8 +257,11 @@ def _attribute_one(
             e,
             "unmatched",
             **basis,
-            reason=f"审计窗口内没有 {'、'.join(basis['objects'])} 的 DDL 记录"
-            "（可能是审计日志尚未落盘、改动发生在审计开启之前，或经由未审计的路径）",
+            reason=Msg(
+                "审计窗口内没有 {objects} 的 DDL 记录"
+                "（可能是审计日志尚未落盘、改动发生在审计开启之前，或经由未审计的路径）",
+                objects="、".join(basis["objects"]),
+            ),
         )
         return
     column = e.get("column_name")
@@ -274,8 +288,12 @@ def _attribute_one(
                 e,
                 "unmatched",
                 **basis,
-                reason=f"窗口内有 {'、'.join(basis['objects'])} 的 DDL，但没有一条点名列 {column} 或整体重定义"
-                "（该列的改动可能经由未审计的路径）",
+                reason=Msg(
+                    "窗口内有 {objects} 的 DDL，但没有一条点名列 {column} 或整体重定义"
+                    "（该列的改动可能经由未审计的路径）",
+                    objects="、".join(basis["objects"]),
+                    column=column,
+                ),
             )
             return
     users = sorted({a.db_user for a in candidates})
@@ -288,7 +306,7 @@ def _attribute_one(
             **basis,
             candidates=users,
             statements=statements,
-            reason=f"窗口内该对象的 DDL 来自多个用户（{'、'.join(users)}），无法确定是谁",
+            reason=Msg("窗口内该对象的 DDL 来自多个用户（{users}），无法确定是谁", users="、".join(users)),
         )
     elif unknown:
         _set(
@@ -297,8 +315,12 @@ def _attribute_one(
             **basis,
             candidates=users,
             statements=statements,
-            reason=f"候选语句都来自 {users[0]}，但有 {len(unknown)} 条识别不出涉及哪些列，"
-            f"不能确定就是它改了列 {column}",
+            reason=Msg(
+                "候选语句都来自 {user}，但有 {count} 条识别不出涉及哪些列，不能确定就是它改了列 {column}",
+                user=users[0],
+                count=len(unknown),
+                column=column,
+            ),
         )
     elif boundary:
         # 只要有边界候选就不确定：边界语句可能属于上个窗口，本窗口的变化也可能来自未审计的路径
@@ -308,8 +330,12 @@ def _attribute_one(
             **basis,
             candidates=users,
             statements=statements,
-            reason=f"候选语句都来自 {users[0]}，但有 {len(boundary)} 条在快照读取期间、窗口边界附近，"
-            "或无法按事务确认属于本窗口，不能确定归因",
+            reason=Msg(
+                "候选语句都来自 {user}，但有 {count} 条在快照读取期间、窗口边界附近，"
+                "或无法按事务确认属于本窗口，不能确定归因",
+                user=users[0],
+                count=len(boundary),
+            ),
         )
     else:
         _set(
@@ -318,11 +344,13 @@ def _attribute_one(
             actor=users[0],
             **basis,
             statements=statements,
-            reason=f"窗口内该对象的 {len(candidates)} 条 DDL 都来自 {users[0]}，且都确定在本窗口内",
+            reason=Msg(
+                "窗口内该对象的 {count} 条 DDL 都来自 {user}，且都确定在本窗口内", count=len(candidates), user=users[0]
+            ),
         )
 
 
-def _set(event: dict[str, Any], status: str, actor: str | None = None, **detail: Any) -> None:
+def _set(event: dict[str, Any], status: str, actor: str | None = None, *, reason: str, **detail: Any) -> None:
     event["attribution_status"] = status
     event["actor_db_user"] = actor
-    event["attribution"] = detail
+    event["attribution"] = {**detail, **_reason_fields(reason)}
