@@ -1772,6 +1772,8 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
                 "time_column": d.meta.get("time_column"),
                 "window": None if d.id in restricted else d.meta.get("window"),
                 "compare": None if d.id in restricted else (d.meta.get("intent") or {}).get("compare"),
+                "time_grain": None if d.id in restricted else (d.meta.get("intent") or {}).get("time_grain"),
+                "share_by": [] if d.id in restricted else (d.meta.get("intent") or {}).get("share_by") or [],
                 "units": metadata[d.id].get("units", {}) if d.id in readable else {},
                 "polarity": metadata[d.id].get("polarity", {}) if d.id in readable else {},
                 "column_roles": build_column_roles(d.columns, metadata[d.id]) if d.id in readable else {},

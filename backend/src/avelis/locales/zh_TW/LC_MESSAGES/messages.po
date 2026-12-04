@@ -459,6 +459,61 @@ msgstr "剩餘變化"
 msgid "单位"
 msgstr "單位"
 
+msgid "未知时间分组粒度 {grain}"
+msgstr "未知的時間分組粒度 {grain}"
+
+msgid "占比维度不能重复"
+msgstr "佔比維度不能重複"
+
+msgid "占比维度 {dimension} 必须出现在分组或筛选中"
+msgstr "佔比維度 {dimension} 必須出現在分組或篩選中"
+
+msgid "对比窗口须是本期窗口向过去整体平移整数个时间单位"
+msgstr "對比視窗須由本期視窗整體往前平移整數個時間單位"
+
+msgid "占比最多支持 {limit} 个维度，请缩小范围"
+msgstr "佔比最多支援 {limit} 個維度，請縮小範圍"
+
+msgid "组成指标 {metric} 不存在"
+msgstr "組成指標 {metric} 不存在"
+
+msgid "派生指标在 {metric} 处循环引用"
+msgstr "派生指標在 {metric} 處循環引用"
+
+msgid "指标 {metric} 展开后的基础版本超过 {limit} 个"
+msgstr "指標 {metric} 展開後的基礎版本超過 {limit} 個"
+
+msgid "指标 {metric} 的派生层数超过 {limit} 层"
+msgstr "指標 {metric} 的派生層數超過 {limit} 層"
+
+msgid "派生指标 {metric} 缺少锁定的组成版本"
+msgstr "派生指標 {metric} 缺少鎖定的組成版本"
+
+msgid "组成指标 {metric} 的锁定版本不存在或不匹配"
+msgstr "組成指標 {metric} 的鎖定版本不存在或不符"
+
+msgid "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域"
+msgstr "派生指標「{metric}」的組成指標 {component} 不在你可存取的業務域"
+
+msgid "指标“{metric}”是比率，占比没有意义；可以分别查看分子、分母的占比"
+msgstr "指標「{metric}」是比率，佔比沒有意義；可以分別查看分子、分母的佔比"
+
+msgid "{period}占比"
+msgstr "{period}佔比"
+
+msgid "占比变化"
+msgstr "佔比變化"
+
+msgid "占比维度 {dimension} 不在允许范围"
+msgstr "佔比維度 {dimension} 不在允許範圍"
+
+msgid "排名需要分组维度（group_by）或时间分组（time_grain）"
+msgstr "排名需要分組維度（group_by）或時間分組（time_grain）"
+
+msgid " 占比按{dimension}"
+msgstr " 佔比按{dimension}"
+
+
 msgid "占比"
 msgstr "佔比"
 

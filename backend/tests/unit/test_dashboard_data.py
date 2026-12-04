@@ -202,3 +202,58 @@ def test_fulfil_exception_after_changes_is_still_a_card_error(board_db, pinned, 
     view = data.card_data(board_db.session, board_db.reader, dashboard.id, card["id"])
     assert view["status"] == "error" and view["error_code"] == "ask_error"
     assert "rows" not in view
+
+
+def test_rolling_grained_comparison_stays_period_by_period(board_db, pinned, governed_query, monkeypatch):
+    """按月逐期对比的滚动卡片（ADR 0032）：每次按新窗口整体平移，不因按天平移的旧对比日期改成 custom。"""
+    from sqlalchemy.orm.attributes import flag_modified
+
+    db = board_db
+    dashboard, card, _ = pinned
+    current = service._current(db.session, dashboard)
+    current.cards = [
+        {
+            **c,
+            "window": {"mode": "rolling", "span_days": 90, "lag_days": 0},
+            "intent": {
+                **c["intent"],
+                "start_date": "2026-01-01",
+                "end_date": "2026-03-31",
+                "time_grain": "month",
+                "compare": "previous_period",
+                "compare_start": "2025-12-01",
+                "compare_end": "2026-02-28",
+            },
+        }
+        if c["id"] == card["id"]
+        else c
+        for c in current.cards
+    ]
+    flag_modified(current, "cards")
+    db.session.commit()
+    seen = []
+    inner = ask.fulfil
+
+    def spy(session, user, intent, answer, catalog):
+        seen.append((intent.compare, intent.time_grain))
+        inner(session, user, intent, answer, catalog)
+
+    monkeypatch.setattr(ask, "fulfil", spy)
+    assert data.card_data(db.session, db.owner, dashboard.id, card["id"])["status"] == "ok"
+    assert seen == [("previous_period", "month")]
+
+
+def test_pinned_grained_comparison_records_shifted_window():
+    """固定为卡片时记录的对比窗口与问数执行一致：按月环比是整体平移一个月（ADR 0032）。"""
+    query = service._governed_query(
+        {
+            "metric_codes": [METRIC],
+            "start_date": "2026-01-01",
+            "end_date": "2026-03-31",
+            "time_grain": "month",
+            "compare": "previous_period",
+        },
+        {METRIC: VERSION},
+        "fixed",
+    )
+    assert (query["intent"]["compare_start"], query["intent"]["compare_end"]) == ("2025-12-01", "2026-02-28")

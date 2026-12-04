@@ -10,6 +10,7 @@ import { submitOnEnter } from "../../components/shortcuts";
 import { EvidenceLink } from "./DatasetView";
 import { ContextMeter } from "./ModelPicker";
 import { t } from "../../i18n";
+import { TIME_GRAIN_LABEL } from "../ask/presentation";
 
 type Run = Schemas["AnalysisRunOut"];
 type Step = NonNullable<Run["steps"]>[number];
@@ -50,7 +51,9 @@ function describe(s: Step): { icon: string; title: string; detail?: string; code
       detail: join(a.metric_code as string, filters(a.filters as Filter[]), (a.dimensions as string[])?.join(t("、"))) };
     case "query_metric": return { icon: "db", title: t("受治理查询"),
       detail: join(a.metric_code as string, filters(a.filters as Filter[]),
-        (a.group_by as string[])?.length ? t("按 {{v1}}", { v1: (a.group_by as string[]).join(t("、")) }) : "", a.time_grain ? t("按{{v1}}", { v1: a.time_grain === "day" ? t("日") : a.time_grain }) : "",
+        (a.group_by as string[])?.length ? t("按 {{v1}}", { v1: (a.group_by as string[]).join(t("、")) }) : "",
+        a.time_grain ? TIME_GRAIN_LABEL[a.time_grain as string] ?? String(a.time_grain) : "",
+        (a.share_by as string[])?.length ? t("占比：按 {{dims}}", { dims: (a.share_by as string[]).join(t("、")) }) : "",
         period(a)) };
     case "query_sql": return { icon: "db", title: t("探索查询"), code: a.sql as string };
     case "load_skill":

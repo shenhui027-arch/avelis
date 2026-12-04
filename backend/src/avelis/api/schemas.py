@@ -1584,6 +1584,8 @@ class AnalysisDatasetOut(Out):
     time_column: str | None = None  # 按时间分组时的时间段列（据此画趋势图）
     window: Json | None = None
     compare: str | None = None
+    time_grain: str | None = None  # 受治理查询的时间分组（ADR 0032）
+    share_by: list[str] = Field(default_factory=list)  # 受治理查询的占比维度（ADR 0032）
     units: Json = Field(default_factory=dict)
     polarity: dict[str, Literal["up_good", "down_good"]] = Field(default_factory=dict)
     column_roles: dict[str, ColumnRole] = Field(default_factory=dict)

@@ -396,7 +396,10 @@ def test_lookup_maps_understood_time_grain_to_intent(monkeypatch, question, time
     "scope,error",
     [
         ({"compare_start": "2026-08-31", "compare_end": "2026-08-01"}, "compare_start"),
-        ({"time_grain": "day", "compare_start": "2026-08-01", "compare_end": "2026-08-31"}, "按时间分组时不能同时"),
+        (
+            {"time_grain": "month", "compare_start": "2026-08-03", "compare_end": "2026-08-20"},
+            "对比窗口须是本期窗口向过去整体平移整数个时间单位",
+        ),
         ({"metric_codes": []}, "取数范围没有指标"),
     ],
 )

@@ -389,6 +389,57 @@ def test_purge_keeps_versions_pinned_by_derived_metrics(metadb, world):
     assert _verify()["ok"] is True
 
 
+def test_purge_keeps_versions_pinned_through_archived_derived_metric(metadb, world):
+    with session_scope() as s:
+        asset = s.get(Asset, world["asset"])
+        owner = world["admin_id"]
+        historical = []
+        for no in (31, 32):
+            row = AssetVersion(
+                asset_id=asset.id,
+                version_no=no,
+                observed_run_id=world["run"],
+                last_seen_run_id=world["run"],
+                kind="table",
+                catalog_name=asset.catalog_name,
+                db_name=asset.db_name,
+                name=asset.name,
+                content_hash=f"nested-{no}",
+                superseded_at=utcnow(),
+            )
+            s.add(row)
+            s.flush()
+            historical.append(row.id)
+        pinned, unused = historical
+        child = None
+        for code, status in (("leaf_a", "archived"), ("inner_a", "archived"), ("outer_a", "published")):
+            metric = Metric(code=code, name=code, domain_id=asset.domain_id, owner_id=owner, created_by=owner)
+            s.add(metric)
+            s.flush()
+            version = MetricVersion(
+                metric_id=metric.id,
+                version_no=1,
+                status=status,
+                kind="derived" if child else "base",
+                description=code,
+                expression=child["metric_code"] if child else "SUM(x)",
+                time_column="t",
+                timezone="UTC",
+                created_by=owner,
+                components=[child] if child else [],
+                asset_versions={} if child else {asset.id: {"version_id": pinned}},
+            )
+            s.add(version)
+            s.flush()
+            child = {"metric_id": metric.id, "metric_code": code, "version_id": version.id}
+    result = retention.purge(retention_days=1, now=utcnow() + timedelta(days=2))
+    assert result["status"] == "purged", result
+    with metadb.connect() as conn:
+        left = set(conn.execute(text("SELECT id FROM asset_version")).scalars())
+    assert pinned in left and unused not in left
+    assert _verify()["ok"] is True
+
+
 def test_purge_rechecks_eligibility_when_a_version_regains_protection(metadb, world, monkeypatch):
     # 复核新 P1：计划时被驳回的口径不保护 AV；计划后、删除前它被改回草稿（仍引用旧 AV）→ 删除事务重新判定，AV 必须保留
     with session_scope() as s:

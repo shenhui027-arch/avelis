@@ -623,10 +623,19 @@ def _table_value(value: Any, meta: dict | None = None) -> str:
     return _formatted(value, meta)
 
 
+def _automatic_comparison(intent: dict, start: date, end: date) -> tuple[date, date]:
+    """非 custom 对比的对比窗口，与问数执行一致：有时间分组时把本期窗口整体平移（ADR 0032）。"""
+    from avelis.ask.intent import comparison_range, period_offset, shift_date
+
+    if intent.get("time_grain"):
+        offset = period_offset(intent["time_grain"], intent["compare"], start, end)
+        return shift_date(start, offset), shift_date(end, offset)
+    return comparison_range(start, end, intent["compare"])
+
+
 def _core_scope_matches(d: dict, scope: dict) -> bool:
     """只排除已知范围冲突；旧报告或数据集缺少范围信息时沿用原有选择规则。"""
     from avelis.analysis.grounding import scope_key
-    from avelis.ask.intent import comparison_range
     from avelis.governance.errors import Invalid
 
     meta = _meta(d)
@@ -646,10 +655,10 @@ def _core_scope_matches(d: dict, scope: dict) -> bool:
         and window["end_date"]
     ):
         try:
-            start, end = comparison_range(
+            start, end = _automatic_comparison(
+                intent,
                 date.fromisoformat(str(window["start_date"])),
                 date.fromisoformat(str(window["end_date"])),
-                intent["compare"],
             )
         except (ValueError, Invalid):
             pass
@@ -714,7 +723,6 @@ def _core_metrics(view: dict) -> list[dict]:
 def _header(view: dict) -> str:
     w = view.get("window") or {}
     if not w:
-        from avelis.ask.intent import comparison_range
         from avelis.governance.errors import Invalid
 
         counts = _reference_counts(view.get("report") or {})
@@ -738,8 +746,8 @@ def _header(view: dict) -> str:
                 w.update(compare_start=intent["compare_start"], compare_end=intent["compare_end"])
             elif intent.get("compare") in ("previous_period", "previous_calendar", "previous_year"):
                 try:
-                    start, end = comparison_range(
-                        date.fromisoformat(str(w["start"])), date.fromisoformat(str(w["end"])), intent["compare"]
+                    start, end = _automatic_comparison(
+                        intent, date.fromisoformat(str(w["start"])), date.fromisoformat(str(w["end"]))
                     )
                 except (ValueError, Invalid):
                     pass

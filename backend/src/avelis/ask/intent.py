@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import re
+from calendar import monthrange
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -18,9 +19,14 @@ from zoneinfo import ZoneInfo
 from pydantic import BaseModel, Field, model_validator
 
 from avelis.governance.errors import Invalid
+from avelis.i18n import gettext
 
 MAX_METRICS = 4
 MAX_LIMIT = 100
+MAX_SHARE_DIMENSIONS = 3
+# 结果列名后缀（稳定列键；界面与导出按 dataset_projection.system_column_label 翻译）
+SHARE_SUFFIX = "占比"
+SHARE_CHANGE_SUFFIX = "占比变化"
 
 
 class DimensionFilter(BaseModel):
@@ -44,13 +50,16 @@ class Intent(BaseModel):
     # compare="custom"（M8）：指定对比期，如本期 9 月对比自然月 8 月（上一期是紧邻的同长度区间 8 月 2 日至 31 日）
     compare_start: date | None = None
     compare_end: date | None = None
-    # 按时间分组：结果多一列时间段（默认 period，与维度重名时见 period_column），
-    # 排在维度之前。不能与对比期同用
+    # 按时间分组：结果多一列时间段（默认 period，与维度重名时见 period_column），排在维度之前。
+    # 与对比期同用时逐期对比：每个期间与平移同样距离后的期间对齐（ADR 0032 第 1 节，见 period_offset）
     time_grain: Literal["day", "week", "month", "quarter", "year"] | None = Field(
         default=None,
         description="时间分组：day 为 YYYY-MM-DD，week 为周一的 YYYY-MM-DD，month 为 YYYY-MM，"
         "quarter 为季初日期 YYYY-MM-DD，year 为 YYYY；不能比口径 data_grain 更细",
     )
+    # 占比（ADR 0032 第 3 节）：每行在这些维度上的成员，占去掉这些维度后的整体或上级分组的比例。
+    # 分母是独立的受治理查询：分组与筛选都去掉这些维度；其余分组维度与时间段构成上级分组
+    share_by: list[str] = Field(default_factory=list, max_length=MAX_SHARE_DIMENSIONS)
     clarification: str | None = None
     candidates: list[str] = Field(default_factory=list)
 
@@ -60,18 +69,120 @@ class Intent(BaseModel):
             self.metric_code = self.metric_codes[0]
         if self.metric_code and not self.metric_codes:
             self.metric_codes = [self.metric_code]
-        if self.time_grain and self.compare:
-            raise ValueError("按时间分组时不能同时与上一期或去年同期对比（两期的日期对不上）")
         if self.compare == "custom" and not (
             self.compare_start and self.compare_end and self.compare_start <= self.compare_end
         ):
             raise ValueError("compare=custom 需要有效的 compare_start 与 compare_end")
+        if len(set(self.share_by)) != len(self.share_by):
+            raise ValueError(gettext("占比维度不能重复"))
+        dimensions = {*self.group_by, *(f.dimension for f in self.filters)}
+        for d in self.share_by:
+            if d not in dimensions:
+                raise ValueError(gettext("占比维度 {dimension} 必须出现在分组或筛选中", dimension=d))
+        if self.time_grain and self.compare and self.start_date and self.end_date:
+            try:
+                period_offset(
+                    self.time_grain, self.compare, self.start_date, self.end_date, self.compare_start, self.compare_end
+                )
+            except Invalid as exc:
+                raise ValueError(str(exc)) from exc
         return self
 
     @property
     def is_simple(self) -> bool:
-        """单指标、无对比：可以整体下推为一条 SQL（排序与 LIMIT 也在 SQL 中完成）。"""
-        return len(self.metric_codes) <= 1 and self.compare is None
+        """单指标、无对比、无占比：可以整体下推为一条 SQL（排序与 LIMIT 也在 SQL 中完成）。"""
+        return len(self.metric_codes) <= 1 and self.compare is None and not self.share_by
+
+
+@dataclass(frozen=True)
+class PeriodOffset:
+    """对比窗口相对本期窗口向过去平移的距离（ADR 0032 第 1 节）：days 与 months 恰有一个为正，另一个为 0。"""
+
+    days: int = 0
+    months: int = 0
+
+
+_PERIOD_STEPS = {
+    "day": PeriodOffset(days=1),
+    "week": PeriodOffset(days=7),
+    "month": PeriodOffset(months=1),
+    "quarter": PeriodOffset(months=3),
+    "year": PeriodOffset(months=12),
+}
+
+
+def shift_date(day: date, offset: PeriodOffset, *, forward: bool = False) -> date:
+    """把日期向过去（默认）或向未来平移 offset。
+    按月平移：原日期是月末时落到目标月的月末；否则保留同日，超出目标月天数时取目标月月末
+    （例：3 月 31 日向过去 1 个月为 2 月末，3 月 30 日在闰年为 2 月 29 日，1 月 15 日为上年 12 月 15 日）。"""
+    sign = 1 if forward else -1
+    if not offset.months:
+        return day + timedelta(days=sign * offset.days)
+    year, month_index = divmod(day.year * 12 + day.month - 1 + sign * offset.months, 12)
+    last = monthrange(year, month_index + 1)[1]
+    target_day = last if day.day == monthrange(day.year, day.month)[1] else min(day.day, last)
+    return date(year, month_index + 1, target_day)
+
+
+def period_offset(
+    time_grain: str,
+    compare: str,
+    start: date,
+    end: date,
+    compare_start: date | None = None,
+    compare_end: date | None = None,
+) -> PeriodOffset:
+    """时间分组与对比同用时，对比窗口的整体平移量（ADR 0032 第 1 节的表）：
+    - previous_period / previous_calendar：day 1 天，week 7 天，month 1 个月，quarter 3 个月，year 12 个月；
+    - previous_year：week 364 天（52 周前的同一周，保持周一对齐），其余 12 个月；
+    - custom：推断平移量——day、week 按天（week 须是 7 的倍数），month、quarter、year 按月（须是 1、3、12 的倍数），
+      day 也接受整月平移；平移后的 start、end 必须恰好等于 compare_start、compare_end（按 shift_date 的月末规则），
+      且平移量为正（对比期在本期之前）。不满足时抛 Invalid（说明对比窗口须是本期窗口整体平移整数个时间单位）。"""
+    unit = _PERIOD_STEPS.get(time_grain)
+    if unit is None:
+        raise Invalid(gettext("未知时间分组粒度 {grain}", grain=time_grain))
+    if compare == "previous_year":
+        return PeriodOffset(days=364) if time_grain == "week" else PeriodOffset(months=12)
+    if compare in ("previous_period", "previous_calendar"):
+        return unit
+    if compare == "custom" and compare_start and compare_end and compare_start < start:
+        days = (start - compare_start).days
+        if unit.days and days % unit.days == 0 and (end - compare_end).days == days:
+            return PeriodOffset(days=days)
+        months = (start.year - compare_start.year) * 12 + start.month - compare_start.month
+        if time_grain != "week" and months > 0 and months % (unit.months or 1) == 0:
+            offset = PeriodOffset(months=months)
+            if shift_date(start, offset) == compare_start and shift_date(end, offset) == compare_end:
+                return offset
+    raise Invalid(gettext("对比窗口须是本期窗口向过去整体平移整数个时间单位"))
+
+
+def comparison_window(intent: Intent) -> tuple[date, date]:
+    """对比窗口：custom 用 compare_start、compare_end；有时间分组时把本期窗口按 period_offset 整体平移；
+    否则沿用 comparison_range（不改变没有时间分组时的既有行为）。"""
+    if intent.compare == "custom":
+        return intent.compare_start, intent.compare_end
+    if intent.time_grain:
+        offset = period_offset(intent.time_grain, intent.compare, intent.start_date, intent.end_date)
+        return shift_date(intent.start_date, offset), shift_date(intent.end_date, offset)
+    return comparison_range(intent.start_date, intent.end_date, intent.compare)
+
+
+def shift_period_key(key: Any, grain: str, offset: PeriodOffset, *, forward: bool = False) -> Any:
+    """把结果里的期间键平移 offset（向过去默认，forward=True 向未来）：day、week、quarter 的键是 YYYY-MM-DD，
+    month 是 YYYY-MM，year 是 YYYY；平移后按同样格式输出。键为空或不是这些格式时原样返回（不猜）。
+    逐期对比用它把本期的期间键映射到对比期的期间键（向过去），以及把只在对比期出现的期间键映射回本期（向未来）。"""
+    suffix = {"month": "-01", "year": "-01-01"}.get(grain, "")
+    if not isinstance(key, str):
+        return key
+    try:
+        full = key + suffix
+        day = date.fromisoformat(full)
+        if day.isoformat() == full:
+            return shift_date(day, offset, forward=forward).isoformat()[: len(key)]
+    except (ValueError, OverflowError):
+        pass
+    return key
 
 
 def period_column(group_by: list[str], reserved: list[str] | tuple[str, ...] = ()) -> str:
@@ -277,7 +388,32 @@ class DemoIntentModel:
             order, limit = "asc", int(m.group(1))
         elif any(w in text for w in ("排名", "最高", "最多", "排行")):
             order = "desc"
-        if order and not group_by:
+        time_grain = next(
+            (
+                grain
+                for grain, words in (
+                    ("day", ("按日", "按天", "每日", "每天", "哪天")),
+                    ("week", ("按周", "每周", "哪一周", "哪周")),
+                    ("month", ("按月", "每月", "哪个月")),
+                    ("quarter", ("按季", "每季", "哪个季度")),
+                    ("year", ("按年", "每年", "哪年")),
+                )
+                if any(word in text for word in words)
+            ),
+            None,
+        )
+        share_by = []
+        # 只看指标名以外的文字：名称里带“比例”“占比”的指标不等于要求占比
+        rest = list(text)
+        for begin, end_, _ in spans:
+            rest[begin:end_] = " " * (end_ - begin)
+        if any(word in "".join(rest) for word in ("占比", "比例", "份额")):
+            share_by = group_by or [f.dimension for f in filters]
+            if len(share_by) > MAX_SHARE_DIMENSIONS:
+                return Intent(
+                    clarification=gettext("占比最多支持 {limit} 个维度，请缩小范围", limit=MAX_SHARE_DIMENSIONS)
+                )
+        if order and not group_by and not time_grain:
             return Intent(
                 metric_codes=[c.code for c in ordered],
                 clarification="排名需要一个维度，请说明按哪个维度排（候选见下）",
@@ -292,20 +428,8 @@ class DemoIntentModel:
             order=order,
             limit=min(limit, MAX_LIMIT) if limit else None,
             compare=compare,
-            time_grain=next(
-                (
-                    grain
-                    for grain, words in (
-                        ("day", ("按日", "按天", "每日", "每天")),
-                        ("week", ("按周", "每周")),
-                        ("month", ("按月", "每月")),
-                        ("quarter", ("按季", "每季")),
-                        ("year", ("按年", "每年")),
-                    )
-                    if any(word in text for word in words)
-                ),
-                None,
-            ),
+            time_grain=time_grain,
+            share_by=share_by,
         )
 
     @staticmethod

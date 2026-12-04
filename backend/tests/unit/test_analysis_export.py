@@ -857,3 +857,21 @@ def test_pdf_generates_compact_body_and_appendix_starts_with_page_break(monkeypa
     assert not any(isinstance(item, PageBreak) for item in captured[-1])
     assert "附录" not in list(_story_text(captured[-1]))
     assert len(re.findall(rb"/Type\s*/Page\b", compact)) <= 3
+
+
+def test_header_grained_comparison_shifts_whole_periods():
+    """按月逐期对比（ADR 0032）：对比窗口是本期窗口整体平移一个月，不是紧邻的同长度区间。"""
+    view = sample_view()
+    view["datasets"][0]["kind"] = "calc"
+    selected = view["datasets"][2]
+    selected["meta"]["window"] = {"start": "2026-07-01", "end": "2026-09-30"}
+    selected["intent"].update(
+        {"start_date": "2026-07-01", "end_date": "2026-09-30", "compare": "previous_period", "time_grain": "month"}
+    )
+    header = export._header(view)
+    assert "对比 2026-06-01 ~ 08-31" in header
+    selected["intent"]["compare"] = "previous_year"
+    selected["intent"]["time_grain"] = "week"
+    selected["meta"]["window"] = {"start": "2026-06-29", "end": "2026-09-27"}
+    selected["intent"].update({"start_date": "2026-06-29", "end_date": "2026-09-27"})
+    assert "对比 2025-06-30 ~ 09-28" in export._header(view)

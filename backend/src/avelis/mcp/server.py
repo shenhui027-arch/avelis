@@ -51,9 +51,9 @@ DESCRIPTIONS = {
     "get_metric": "读取口径完整定义、版本与依赖资产。Read a governed metric definition.",
     "ask_metric": (
         "按结构化意图编译并执行受治理的多指标问数，支持排序（order）、限制行数（limit）及筛选取值对齐，"
-        "默认最多 200 行且不超过页面上限。"
-        "Execute a governed single/multi-metric query with optional sorting and filter alignment; "
-        "SQL input is not accepted."
+        "支持占比（share_by）与按时间分组的逐期对比。默认最多 200 行且不超过页面上限。"
+        "Execute a governed single/multi-metric query with sorting, filter alignment, shares (share_by), "
+        "and period-by-period comparisons grouped by time. SQL input is not accepted."
     ),
     "lineage_neighbors": "读取有权访问的资产或列的上下游血缘。Read authorized lineage neighbors.",
     "list_changes": "读取资产或口径近期的结构变化与影响。Read authorized structural changes and impacts.",

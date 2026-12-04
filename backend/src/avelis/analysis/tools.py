@@ -34,13 +34,13 @@ from avelis.analysis import attribution, calc, exploration, explore, investigati
 from avelis.analysis.grounding import Cause, NumberRef, Part, decode_parts, describe_scope, resolve, scope_key
 from avelis.analysis.measures import col, like
 from avelis.ask import service
-from avelis.ask.intent import MAX_LIMIT, DimensionFilter, Intent, comparison_range
+from avelis.ask.intent import MAX_LIMIT, MAX_SHARE_DIMENSIONS, DimensionFilter, Intent, comparison_range
 from avelis.charts import ChartPreference, model_selectable_chart
 from avelis.collect.service import freshness_boundary
 from avelis.config import get_settings
 from avelis.connectors.base import QueryError
 from avelis.db import utcnow
-from avelis.governance import access
+from avelis.governance import access, derived
 from avelis.governance.business_calendar import get_business_calendar
 from avelis.governance.derived import parse_formula
 from avelis.governance.errors import GovernanceError, Invalid, NotFound
@@ -607,14 +607,18 @@ class QueryArgs(BaseModel):
     end_date: date
     filters: list[DimensionFilter] = Field(default_factory=list)
     group_by: list[str] = Field(default_factory=list, description="维度名")
+    share_by: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_SHARE_DIMENSIONS,
+        description="占比维度。某成员占整体时筛选该成员，分母另查，去掉这些维度的分组和筛选。",
+    )
     time_grain: Literal["day", "week", "month", "quarter", "year"] | None = Field(
-        None, description="按日、周、月、季或年分组；周从周一开始，季用季初日期 YYYY-MM-DD（结果首列 period）"
+        None, description="按日、周、月、季或年分组；周从周一开始，季用季初日期 YYYY-MM-DD。与 compare 同用时逐期对比"
     )
     compare: Literal["previous_period", "previous_calendar", "previous_year", "custom"] | None = Field(
         None,
-        description="对比：上一期（紧邻的同长度区间）/ 上一自然期（本期须为整月、整季或整年）/ 去年同期 / "
-        "custom（用 compare_start、compare_end 指定，"
-        "如 9 月对比自然月 8 月）；不能与 time_grain 同用",
+        description="无时间分组时，上一期取紧邻的同长度区间，上一自然期要求本期为整月、整季或整年。"
+        "与 time_grain 同用时逐期对比，环比移一个时间单位，按周同比移 52 周。custom 用 compare_start、compare_end 指定",
     )
     compare_start: date | None = None
     compare_end: date | None = None
@@ -813,6 +817,11 @@ class Scope(BaseModel):
     )
     dimensions: list[str] = Field(
         default_factory=list, max_length=3, description="取数时的分组或关系类问题要对比的维度名"
+    )
+    share_by: list[str] = Field(
+        default_factory=list,
+        max_length=MAX_SHARE_DIMENSIONS,
+        description="占比维度。某成员占整体时筛选该成员，分母另查，去掉这些维度的分组和筛选。",
     )
     time_grain: Literal["day", "week", "month", "quarter", "year"] | None = Field(
         None, description="只在问题要求按日、周、月、季或年列出时填写；周用周一日期，季用季初日期 YYYY-MM-DD"
@@ -1959,15 +1968,18 @@ class AnalysisToolbox:
         metric, version = self._metric(code)
         versions = [version]
         if version.kind == "derived":
-            versions = []
-            for c in version.components or []:
-                cm, cv = self.session.get(Metric, c["metric_id"]), self.session.get(MetricVersion, c["version_id"])
-                if cm is None or cv is None or cm.domain_id not in self._allowed:
+            tree = derived.expand(self.session, version, metric)
+            for cm, _ in (*tree.nodes, *tree.leaves):
+                if cm.domain_id not in self._allowed:
                     self._deny(
-                        f"派生指标“{metric.name}”的组成指标 {c.get('metric_name')} 不在你可访问的业务域",
+                        gettext(
+                            "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域",
+                            metric=metric.name,
+                            component=cm.name,
+                        ),
                         metric_code=code,
                     )
-                versions.append(cv)
+            versions = [v for _, v in tree.leaves]
         closure: dict[str, Asset] = {}
         for v in versions:
             closure.update(service.version_sources(self.session, v))
@@ -3324,6 +3336,7 @@ class AnalysisToolbox:
                     reused is None
                     and args.group_by
                     and not args.time_grain
+                    and not args.share_by
                     and args.order is None
                     and args.limit is None
                 )
@@ -3368,6 +3381,7 @@ class AnalysisToolbox:
             filters=args.filters,
             group_by=args.group_by,
             time_grain=args.time_grain,
+            share_by=args.share_by,
             compare=args.compare,
             compare_start=args.compare_start,
             compare_end=args.compare_end,
@@ -3423,6 +3437,8 @@ class AnalysisToolbox:
                 "previous_year": gettext("去年同期"),
             }.get(args.compare) or f"{args.compare_start}~{args.compare_end}"
             title += gettext(" 对比{period}", period=period)
+        if args.share_by:
+            title += gettext(" 占比按{dimension}", dimension="、".join(args.share_by))
         versions = {scoped.versions[c][0].name: scoped.versions[c][1] for c in args.metric_codes}
         period_label = service.PERIOD_LABEL[args.compare] if args.compare else None
         units = measures.governed_units(columns, versions, period_label)

@@ -26,10 +26,10 @@ from avelis.config import get_settings
 from avelis.connectors.base import sha256_json
 from avelis.db import utcnow
 from avelis.engines import engine_of
-from avelis.governance import access
+from avelis.governance import access, derived
 from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
 from avelis.governance.metric_sql import BASE_ALIAS, column_ref, is_additive, parse_snippet
-from avelis.i18n import Msg
+from avelis.i18n import Msg, gettext, translate
 from avelis.lineage.grain import cardinality, effective_grains
 from avelis.models import (
     Asset,
@@ -418,14 +418,11 @@ def derived_components(session: Session, version: MetricVersion) -> list[dict[st
     """派生指标公式引用的组成指标，以及各自当前进入过发布流程的版本（可能为空）。"""
     from avelis.governance.derived import parse_formula
 
-    own = session.get(Metric, version.metric_id)
     out = []
     for code in parse_formula(version.expression):
         metric = session.scalar(select(Metric).where(Metric.code == code))
         if metric is None:
             raise Invalid(Msg("公式引用了不存在的指标 {code}", code=code))
-        if metric.id == own.id:
-            raise Invalid("派生指标不能引用自身")
         pinned = (version.publish_check or {}).get("ossie", {}).get("components", [])
         pin = next((c for c in pinned if c.get("metric_code") == code), None)
         current = (
@@ -456,7 +453,7 @@ def _shared_dimensions(components: list[dict[str, Any]]) -> list[dict[str, Any]]
     return [{"name": d["name"], "label": d.get("label") or d["name"]} for d in lists[0] if d["name"] in names]
 
 
-def validate_spec(session: Session, version: MetricVersion) -> dict[str, Any]:
+def validate_spec(session: Session, version: MetricVersion, *, for_publish: bool = False) -> dict[str, Any]:
     _validate_time_semantics(version)
     if version.kind == "derived":
         time_aggregation = getattr(version, "time_aggregation", None) or "sum"
@@ -469,6 +466,8 @@ def validate_spec(session: Session, version: MetricVersion) -> dict[str, Any]:
                 )
             )
         components = derived_components(session, version)
+        if not for_publish and any(c["metric"].id == version.metric_id for c in components):
+            raise Invalid("派生指标不能引用自身")
         return {
             "aliases": {},
             "steps": [],
@@ -648,9 +647,10 @@ def publish_check(session: Session, version: MetricVersion, viewer: User) -> dic
                 "checked_at": utcnow().replace(tzinfo=timezone.utc).isoformat(),
             },
         )
-    resolved = validate_spec(session, version)
     if version.kind == "derived":
-        return _with_ossie(version, _derived_check(resolved))
+        resolved = validate_spec(session, version, for_publish=True)
+        return _with_ossie(version, _derived_check(session, version, resolved))
+    resolved = validate_spec(session, version)
     blockers: list[str] = []
     warnings: list[str] = []
     for dep in resolved["dependency"]:
@@ -752,22 +752,38 @@ def public_publish_check(check: dict[str, Any] | None) -> dict[str, Any]:
     return {key: value for key, value in (check or {}).items() if key != "ossie"}
 
 
-def _derived_check(resolved: dict[str, Any]) -> dict[str, Any]:
-    """派生指标的发布检查：组成指标都已发布、不嵌套派生；锁定组成版本作为“依赖”。"""
+def _derived_check(session: Session, version: MetricVersion, resolved: dict[str, Any]) -> dict[str, Any]:
+    """检查各组成树及整棵树的上限，只锁定直接组成版本。"""
     blockers, warnings, pinned = [], [], []
+    leaves = set()
+    depth = 0
+
+    def own_name() -> str:  # 只在需要提示时读取指标名称
+        own = session.get(Metric, version.metric_id)
+        return own.name if own is not None else version.metric_id
+
     for c in resolved["components"]:
         metric, cv = c["metric"], c["version"]
         if c.get("warning"):
             warnings.append(c["warning"])
+        if metric.id == version.metric_id:
+            blockers.append(gettext("派生指标不能引用自身"))
+            continue
         if cv is None or cv.status != "published":
             blockers.append(
                 f"组成指标 {metric.name}（{metric.code}）当前没有已发布版本"
                 + (f"（V{cv.version_no} 为 {cv.status}）" if cv else "")
             )
             continue
-        if cv.kind == "derived":
-            blockers.append(f"组成指标 {metric.name} 本身是派生指标；暂不支持派生嵌套")
+        try:
+            tree = derived.expand(session, cv, metric)
+        except Invalid as exc:
+            blockers.append(translate(exc.message))
             continue
+        depth = max(depth, 1 + tree.depth)
+        leaves.update(v.id for _, v in tree.leaves)
+        if any(m.id == version.metric_id for m, _ in (*tree.nodes, *tree.leaves)):
+            blockers.append(gettext("派生指标在 {metric} 处循环引用", metric=own_name()))
         pinned.append(
             {
                 "metric_code": metric.code,
@@ -775,8 +791,15 @@ def _derived_check(resolved: dict[str, Any]) -> dict[str, Any]:
                 "metric_name": metric.name,
                 "version_id": cv.id,
                 "version_no": cv.version_no,
+                "kind": cv.kind,
                 "dependency_fingerprint": cv.dependency_fingerprint,
             }
+        )
+    if depth > derived.MAX_DEPTH:
+        blockers.append(gettext("指标 {metric} 的派生层数超过 {limit} 层", metric=own_name(), limit=derived.MAX_DEPTH))
+    if len(leaves) > derived.MAX_LEAVES:
+        blockers.append(
+            gettext("指标 {metric} 展开后的基础版本超过 {limit} 个", metric=own_name(), limit=derived.MAX_LEAVES)
         )
     if not resolved["dimensions"]:
         warnings.append("组成指标没有共有维度：只能按时间范围汇总，不能按维度过滤或分组")

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from avelis.analysis import dataset_access, measures
 from avelis.ask import service as ask
-from avelis.ask.intent import Intent, comparison_range
+from avelis.ask.intent import Intent, comparison_window
 from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
 from avelis.i18n import Msg
 from avelis.models import AnalysisDataset, AnalysisRun, AnalysisStep, User
@@ -52,7 +52,7 @@ def rerun_dataset(
     if not intent.start_date or not intent.end_date or intent.start_date > intent.end_date:
         raise Invalid("请指定有效的时间窗口")
     if intent.compare in ("previous_period", "previous_year"):
-        intent.compare_start, intent.compare_end = comparison_range(intent.start_date, intent.end_date, intent.compare)
+        intent.compare_start, intent.compare_end = comparison_window(intent)
 
     catalog = ask.visible_catalog(session, user, with_values=False)
     if any(code not in catalog.versions for code in intent.metric_codes):
