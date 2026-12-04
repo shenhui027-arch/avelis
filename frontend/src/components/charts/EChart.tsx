@@ -13,6 +13,8 @@ import { CanvasRenderer } from "echarts/renderers";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 
 import { chartHeight, chartOption, type ChartSpec, type ChartTheme } from "./chartOption";
+import { echartsLocale } from "./echartsLocale";
+import { currentLanguage } from "../../i18n";
 import type { NumberStyle } from "../../numbers";
 
 echarts.use([
@@ -105,7 +107,7 @@ const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; l
 
   useEffect(() => {
     if (!host.current) return;
-    const instance = echarts.init(host.current, undefined, { renderer: "canvas" });
+    const instance = echarts.init(host.current, undefined, { renderer: "canvas", locale: echartsLocale(currentLanguage()) });
     chart.current = instance;
     setSize({ width: instance.getWidth(), height: instance.getHeight() });
     let timer: ReturnType<typeof setTimeout>;

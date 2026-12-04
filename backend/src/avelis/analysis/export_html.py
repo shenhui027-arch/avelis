@@ -7,7 +7,7 @@ from html import escape
 from xml.etree import ElementTree
 
 from avelis.analysis import export as content
-from avelis.i18n import current_locale, gettext
+from avelis.i18n import current_locale, gettext, punct
 
 FONT_STACK = "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
 
@@ -114,7 +114,7 @@ def _svg(drawing, identifier: str) -> str:
 def _claim(claim: dict, check: dict, *, brief: bool) -> str:
     bad = [] if brief else content._claim_errors(claim, check)
     text = (claim.get("text") or content._rendered(claim)) + (
-        " " + gettext("未通过：{error}", error="；".join(bad)) if bad else ""
+        " " + gettext("未通过：{error}", error=punct("clause").join(bad)) if bad else ""
     )
     value = _text(text)
     if claim.get("type") in ("inference", "recommendation"):
@@ -219,7 +219,7 @@ def to_html(
             bad = (cause.get("errors") or []) if not brief else []
             if content._cause_value(cause)[0] is None:
                 text = content._cause_text(cause) + (
-                    " " + gettext("未通过：{error}", error="；".join(bad)) if bad else ""
+                    " " + gettext("未通过：{error}", error=punct("clause").join(bad)) if bad else ""
                 )
                 citation = (
                     ""
@@ -230,7 +230,9 @@ def to_html(
             elif bad:
                 fallback.append(
                     '<li class="warning">'
-                    + _text(content._cause_label(cause) + " " + gettext("未通过：{error}", error="；".join(bad)))
+                    + _text(
+                        content._cause_label(cause) + " " + gettext("未通过：{error}", error=punct("clause").join(bad))
+                    )
                     + "</li>"
                 )
         if fallback:
@@ -293,7 +295,7 @@ def to_html(
                 '<p class="note">'
                 + _text(
                     f"{dataset['ref']} {content._dataset_title(dataset)} · "
-                    + gettext("口径版本：{versions}", versions="、".join(versions) or gettext("未登记"))
+                    + gettext("口径版本：{versions}", versions=punct("list").join(versions) or gettext("未登记"))
                 )
                 + "</p>",
                 "<pre><code>"

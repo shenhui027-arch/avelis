@@ -150,7 +150,7 @@ export function AuditCompliancePage() {
               <input
                 className="av-input av-mono"
                 aria-label={t("按请求号筛选")}
-                placeholder="Request ID"
+                placeholder={t("请求追踪号")}
                 value={requestIdFilter}
                 onChange={(e) => setRequestIdFilter(e.target.value)}
               />

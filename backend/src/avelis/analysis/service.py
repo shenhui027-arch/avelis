@@ -1468,6 +1468,12 @@ def _without_ref_origins(value: Any) -> Any:
     return value
 
 
+def _run_title(report: dict) -> str | None:
+    """未完成运行（等待确认、待澄清、预算内未提交报告）的报告标题只是占位文字，不作为运行与对话的标题；
+    调用方回退到问题本身，避免多条对话同名。"""
+    return None if report.get("incomplete") else report.get("title")
+
+
 def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: User | None = None) -> dict[str, Any]:
     from avelis.analysis.dataset_access import can_read_dataset
     from avelis.analysis.dataset_projection import (
@@ -1533,7 +1539,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         "created_at": run.created_at.isoformat(),
         "started_at": run.started_at.isoformat() if run.started_at else None,
         "finished_at": run.finished_at.isoformat() if run.finished_at else None,
-        "title": (run.report or {}).get("title"),
+        "title": _run_title(run.report or {}),
         "verified": (run.verification or {}).get("ok"),
         "messages": [],
         "filter_alignment": (run.report or {}).get("evidence", {}).get("filter_alignment")
@@ -1591,7 +1597,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
                 for d in datasets
                 if f"D{d.seq}" in title_refs and not can_read_dataset(session, user, d, known)
             }
-            data["title"] = restrict_report(run.report or {}, restricted_refs).get("title")
+            data["title"] = _run_title(restrict_report(run.report or {}, restricted_refs))
             if restricted_refs:
                 data["filter_alignment"] = []
         return _without_ref_origins(data)
@@ -1729,7 +1735,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
     data.update(
         plan=run.plan,
         report=report,
-        title=report.get("title"),
+        title=_run_title(report),
         verification=restrict_verification(run.verification or {}, report),
         messages=[] if candidates_restricted else [message_view(message) for message in messages],
         proposal=checkpoint.get("proposal"),

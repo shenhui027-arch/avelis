@@ -16,7 +16,7 @@ from avelis.api import schemas as S
 from avelis.api.deps import current_user, get_session
 from avelis.config import get_settings
 from avelis.db import utcnow
-from avelis.i18n import Msg, gettext
+from avelis.i18n import Msg, gettext, translate
 from avelis.importer import batch, service
 from avelis.importer.archive import ImportFile, read_uploads
 from avelis.models import (
@@ -632,11 +632,20 @@ def model_payload(
     files = _ordered_files(
         imported, list(session.scalars(select(ImportJob).where(ImportJob.id.in_(_file_ids(session, batch_id)))))
     )
-    return [
-        {**payload, "file_id": item.id, "filename": item.filename}
-        for item in files
-        for payload in (item.model_payload or [])
-    ]
+    result = []
+    for item in files:
+        for payload in item.model_payload or []:
+            sent = payload.get("sent")
+            if sent is None:
+                sent_to = payload.get("sent_to") or ""
+                sent = bool(sent_to) and not sent_to.startswith("未发送")
+            entry = {**payload, "sent": sent, "file_id": item.id, "filename": item.filename}
+            if not sent:
+                for key in ("sent_to", "note"):
+                    if key in entry:
+                        entry[key] = translate(entry[key])
+            result.append(entry)
+    return result
 
 
 @router.put("/imports/{batch_id}/params", status_code=202, response_model=S.ImportBatchOut)

@@ -21,7 +21,7 @@ import pymysql
 
 from avelis.connectors.base import QueryError
 from avelis.connectors.mysql import MySQLMetaConnector, _query_error
-from avelis.i18n import gettext
+from avelis.i18n import Msg, gettext
 
 # TiDB 特有错误码：8175 单条查询超出内存上限（tidb_mem_quota_query）；8121 权限检查失败（如只读账号执行 UPDATE）
 TIDB_MEMORY_QUOTA_ERRNO = 8175
@@ -40,7 +40,7 @@ class TiDBConnector(MySQLMetaConnector):
 
     @property
     def ddl_audit_unbound_reason(self) -> str | None:
-        return gettext("TiDB 的 DDL 作业记录不含执行用户，暂不支持 DDL 归因")
+        return Msg("TiDB 的 DDL 作业记录不含执行用户，暂不支持 DDL 归因")
 
     def ddl_events(self, since, until, cursors=None):  # noqa: ANN001 - 签名与父类一致
         raise NotImplementedError("TiDB 未声明 DDL 归因能力")

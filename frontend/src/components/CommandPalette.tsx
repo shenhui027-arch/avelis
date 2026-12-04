@@ -79,9 +79,9 @@ export function CommandPalette({ open, onClose, roles }: {
       { id: "nav:lineage", group: t("页面导航"), label: t("血缘图"), hint: "/lineage", icon: "lineage", keywords: "lineage graph", run: go("/lineage") },
       { id: "nav:metrics", group: t("页面导航"), label: t("指标目录"), hint: "/catalog/metrics", icon: "catalog", keywords: "catalog metrics", run: go("/catalog/metrics") },
       { id: "nav:assets", group: t("页面导航"), label: t("资产目录"), hint: "/catalog/assets", icon: "table", keywords: "catalog assets tables", run: go("/catalog/assets") },
-      { id: "nav:domains", group: t("页面导航"), label: t("业务域"), hint: "/catalog/domains", icon: "catalog", keywords: "domains", run: go("/catalog/domains") },
+      { id: "nav:domains", group: t("页面导航"), label: t("业务域", { context: "list" }), hint: "/catalog/domains", icon: "catalog", keywords: "domains", run: go("/catalog/domains") },
       { id: "nav:joins", group: t("页面导航"), label: t("关联路径"), hint: "/catalog/joins", icon: "link", keywords: "joins", run: go("/catalog/joins") },
-      { id: "nav:queries", group: t("页面导航"), label: t("标准查询"), hint: "/catalog/queries", icon: "check", keywords: "vqr golden sql verified query", run: go("/catalog/queries") },
+      { id: "nav:queries", group: t("页面导航"), label: t("标准查询", { context: "list" }), hint: "/catalog/queries", icon: "check", keywords: "vqr golden sql verified query", run: go("/catalog/queries") },
       { id: "nav:changes", group: t("页面导航"), label: t("变更集"), hint: "/changes", icon: "change", keywords: "changesets", run: go("/changes") },
       { id: "nav:records", group: t("页面导航"), label: t("变更记录"), hint: "/changes?view=records", icon: "change", keywords: "change records", run: go("/changes?view=records") },
       { id: "nav:skills", group: t("页面导航"), label: t("技能市场"), hint: "/skills/market", icon: "skill", keywords: "skills market", run: go("/skills/market") },
@@ -98,7 +98,7 @@ export function CommandPalette({ open, onClose, roles }: {
 
     const metricItems: CommandItem[] = (metrics.data ?? []).map((m) => ({
       id: `metric:${m.id}`,
-      group: t("指标"),
+      group: t("指标", { context: "list" }),
       label: m.name,
       hint: m.code,
       icon: "chart",

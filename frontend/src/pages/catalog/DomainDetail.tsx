@@ -14,8 +14,8 @@ import { OssieExportButton } from "./OssieInterchange";
 const ROLE: Record<string, string> = { owner: t("负责人"), maintainer: t("维护者"), viewer: t("可查询") };
 const ASSET_PAGE = 100;
 const TABS = [
-  { value: "metrics", label: t("指标") },
-  { value: "assets", label: t("资产") },
+  { value: "metrics", label: t("指标", { context: "list" }) },
+  { value: "assets", label: t("资产", { context: "list" }) },
   { value: "members", label: t("成员") },
   { value: "experiences", label: t("共享经验") },
 ] as const;
@@ -36,7 +36,7 @@ export function DomainDetail({ domainId }: { domainId: string }) {
   const me = useMe();
   const d = domains.data?.find((x) => x.id === domainId);
   useEffect(() => {
-    if (d) document.title = `${d.name} · ${t("业务域")} · Avelis`;
+    if (d) document.title = `${d.name} · ${t("业务域", { context: "list" })} · Avelis`;
   }, [d]);
   const [tab, setTab] = useState<DomainTab>("metrics");
   const [searches, setSearches] = useState({ metrics: "", assets: "", members: "", experiences: "" });
@@ -96,7 +96,7 @@ export function DomainDetail({ domainId }: { domainId: string }) {
       {() => d ? (
         <div className="av-domain-detail">
           <header className="av-domain-detail__header">
-            <Crumbs back={{ label: t("业务域"), to: "/catalog/domains" }} items={[<span className="av-mono">{d.code}</span>]} />
+            <Crumbs back={{ label: t("业务域", { context: "list" }), to: "/catalog/domains" }} items={[<span className="av-mono">{d.code}</span>]} />
             <div className="av-pagehd">
               <div className="av-pagehd__title"><h1>{d.name}</h1><span className="av-tag av-mono">{d.code}</span></div>
               <div className="av-actions">

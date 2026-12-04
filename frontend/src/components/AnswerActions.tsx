@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { api, unwrap } from "../api/client";
 import { errorText, useAction, type Answer } from "../api/hooks";
 import { useRoles } from "../layout/Shell";
-import { VqrEditorDrawer } from "../pages/catalog/VqrDrawer";
+import { DIALECTS, VqrEditorDrawer } from "../pages/catalog/VqrDrawer";
 import { t } from "../i18n";
 import { Icon } from "./Icon";
 import { useOverlay } from "./overlay";
@@ -233,6 +233,9 @@ export function SaveAsVqrButton({ answer, runId }: { answer: Answer; runId?: str
   const metricCodes = Array.isArray(intent.metric_codes) && intent.metric_codes.length
     ? intent.metric_codes
     : intent.metric_code ? [intent.metric_code] : [];
+  // SQL 方言按回答读取的数据源引擎预填（引擎代号与方言取值一致）；旧回答没有引擎时仍用默认
+  const engine = ((answer.evidence?.sources ?? []) as { engine?: string }[]).map((s) => s.engine).find(Boolean);
+  const dialect = DIALECTS.some((d) => d.value === engine) ? engine : undefined;
 
   return (
     <>
@@ -261,6 +264,7 @@ export function SaveAsVqrButton({ answer, runId }: { answer: Answer; runId?: str
             title: answer.question.slice(0, 120),
             question: answer.question,
             sql_text: formatSql(answer.sql),
+            dialect,
             metric_codes: metricCodes,
             source_answer_id: answer.id,
             source_run_id: runId,

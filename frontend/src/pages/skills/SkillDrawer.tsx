@@ -483,7 +483,7 @@ export function SkillDrawer({
                   value={tab}
                   onChange={setTab}
                   options={[
-                    { value: "readme", label: t("说明") },
+                    { value: "readme", label: t("说明", { context: "skill" }) },
                     { value: "files", label: <>{t("文件")} <Count n={ver.files.length} /></> },
                     { value: "versions", label: <>{t("版本")} <Count n={d.versions.length} /></> },
                   ]}

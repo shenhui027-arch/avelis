@@ -256,7 +256,7 @@ export function AuthSettingsPage() {
                       </label>
                       <label className="av-field">
                         <span className="av-label">{t("品牌 Logo 地址")}</span>
-                        <input className="av-input av-mono" value={brandLogoUrl} placeholder="https://... 或 /logo.svg" onChange={(e) => setBrandLogoUrl(e.target.value)} />
+                        <input className="av-input av-mono" value={brandLogoUrl} placeholder={t("https://... 或 /logo.svg")} onChange={(e) => setBrandLogoUrl(e.target.value)} />
                       </label>
                       <label className="av-field">
                         <span className="av-label">{t("登录页副标题")}</span>

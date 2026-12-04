@@ -93,7 +93,7 @@ export function VerifiedQueries() {
       <div className="av-page av-vqr-page">
         <div className="av-pagehd">
           <div className="av-pagehd__title">
-            <h1>{t("标准查询")}</h1>
+            <h1>{t("标准查询", { context: "list" })}</h1>
             <Hint text={t("经审核的只读 SQL 模板；问数与分析会按问题召回作口径参考，仍经由受治理引擎执行")} />
           </div>
           <div className="av-actions">{importButton}{addButton}</div>

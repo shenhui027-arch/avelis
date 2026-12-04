@@ -21,6 +21,13 @@ import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboa
 
 const STEP_LABEL: Record<string, string> = { understand: t("理解"), clarify: t("追问"), govern: t("版本与权限"), explain: t("解释") };
 
+/** 来源表更新时间：带时区的换算到业务时区；不带时区的是来源库的本地时间，原样显示（无法确定时区，不擅自换算）。 */
+const HAS_ZONE = /(?:Z|[+-]\d{2}:?\d{2})$/;
+function freshnessTime(at: string | null | undefined, tz: string): string {
+  if (!at) return "";
+  return HAS_ZONE.test(at) ? formatTime(at, tz) : at;
+}
+
 /** 每一步按它自己的结果着色：成功为绿，拦截或失败为红，追问、未执行、未知保持中性——不用最终答案代替步骤状态。 */
 function stepClass(s: Record<string, unknown>, a: { status: string }): string {
   switch (s.node) {
@@ -597,7 +604,7 @@ export function Evidence({ a }: { a: Answer }) {
               <div className="av-evidence-section">
                 <span className="av-section-label">{t("读取的来源")} <Hint text={t("沿血缘与“同一张表”找到的全部来源；每个都需要业务域权限")} /></span>
                 {sources.map((s) => (
-                  <span key={s.qualified} className="av-chain__item"><span className="av-plat">{s.datasource}</span><span>{s.asset_id ? <Link to={`/catalog/assets/${s.asset_id}`}>{s.qualified}</Link> : s.qualified}</span>
+                  <span key={s.qualified} className="av-chain__item av-evidence-source"><span className="av-plat">{s.datasource}</span><span className="av-evidence-source__name">{s.asset_id ? <Link to={`/catalog/assets/${s.asset_id}`}>{s.qualified}</Link> : s.qualified}</span>
                     {s.version_no ? <span className="av-tag av-evidence-source__ver">v{s.version_no}</span> : null}</span>
                 ))}
               </div>
@@ -618,10 +625,12 @@ export function Evidence({ a }: { a: Answer }) {
               <dt>{t("执行")}</dt><dd className="av-mono">{a.executed_at ? formatTime(a.executed_at, tz) : partiallyCompleted ? t("部分子查询已完成") : t("未执行")}{a.cache_hit ? (semanticCache?.hit ? t(" · 语义缓存") : t(" · 缓存")) : ""}</dd>
               <dt>{t("限制")}</dt><dd>{limits ? t("只读 · 超时 {{query_timeout_seconds}}s · ≤{{max_rows}} 行", { query_timeout_seconds: limits.query_timeout_seconds, max_rows: limits.max_rows }) : "—"}</dd>
               <dt>{t("元数据")}</dt><dd className="av-mono">{fresh?.last_collected_at ? formatTime(fresh.last_collected_at, tz) : "—"}</dd>
-              <dt>{t("数据")}</dt><dd className="av-mono">{Object.entries(fresh?.tables ?? {}).map(([t, v]) => `${t} ${v ?? ""}`).join(" · ") || "—"}</dd>
-              <dt>{t("模型")}</dt><dd>{String((ev.model as { adapter?: string })?.adapter ?? "")}</dd>
+              <dt>{t("数据")}</dt><dd className="av-mono">{Object.entries(fresh?.tables ?? {}).map(([table, at]) => `${table} ${freshnessTime(at, tz)}`).join(" · ") || "—"}
+                {Object.values(fresh?.tables ?? {}).some((at) => at && !HAS_ZONE.test(at)) ? <span className="av-caption av-evidence-fresh-note">{t("表更新时间按来源库的本地时间显示")}</span> : null}</dd>
+              <dt>{t("模型")}</dt><dd>{String((ev.model as { adapter?: string })?.adapter ?? "") || "—"}</dd>
             </dl>
-            <span className="av-caption">{String(ev.traceability ?? t("可追溯 ≠ 可复现：不保存数据快照。"))}</span>
+            {/* 固定的产品说明按界面语言显示；旧回答里存的是简体原文 */}
+            <span className="av-caption">{ev.traceability ? t("可追溯 ≠ 可复现：保存了 SQL、口径与元数据版本，但不保存数据快照，历史答案不保证能按当时数据重算。") : t("可追溯 ≠ 可复现：不保存数据快照。")}</span>
           </>
         ) : null}
         {tab === "sql" ? (a.sql ? <div className="av-sql-sections">

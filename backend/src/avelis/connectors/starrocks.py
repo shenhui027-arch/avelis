@@ -28,7 +28,7 @@ from avelis.connectors.base import (
 )
 from avelis.connectors.ddl import AuditUnavailable, DdlEvent, Token, lex, objects_in
 from avelis.connectors.tls import parse_tls_options, pymysql_ssl_kwargs
-from avelis.i18n import gettext
+from avelis.i18n import Msg, gettext
 
 IDENT = re.compile(r"^[A-Za-z0-9_\-]+$")
 PROP = re.compile(r'"([A-Za-z0-9_.]+)"\s*=\s*"((?:[^"\\]|\\.)*)"')
@@ -252,7 +252,7 @@ class StarRocksConnector:
     @property
     def ddl_audit_unbound_reason(self) -> str | None:
         if self.ddl_audit_source is None:
-            return gettext("未绑定审计表：请在数据源选项 ddl_audit_table 中绑定 AuditLoader 审计表")
+            return Msg("未绑定审计表：请在数据源选项 ddl_audit_table 中绑定 AuditLoader 审计表")
         return None
 
     def _connect(self, read_timeout: int = 60) -> pymysql.Connection:
