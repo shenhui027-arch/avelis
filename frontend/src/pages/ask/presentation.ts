@@ -11,6 +11,8 @@ export type AskResult = { columns?: string[]; rows?: unknown[][]; row_count?: nu
   column_roles?: Record<string, ColumnRole>; polarity?: Record<string, Polarity>; units?: Record<string, UnitMeta>;
   // 度量跨期的聚合方式（sum / last / avg …）；旧答案没有时，带时间列的结果不给跨期合计
   time_aggregations?: Record<string, string | null | undefined>;
+  // 只用于筛选、不在结果列里的占比维度的显示名（ADR 0032）
+  share_labels?: Record<string, string>;
   // 图表规格（后端 charts.recommend）：第一个为默认图，其余为同一份数据的候选
   charts?: ChartSpec[];
   // 确定性要点（后端 ask/insights.py）：合计、变化、最高最低、集中度、差距
@@ -50,11 +52,16 @@ export type AskIntent = {
   order?: "desc" | "asc" | null;
   limit?: number | null;
   compare?: "previous_period" | "previous_year" | "previous_calendar" | "custom" | null;
+  time_grain?: "day" | "week" | "month" | "quarter" | "year" | null;
+  // 占比（ADR 0032）：每行在这些维度上的成员占“去掉这些维度之后”的整体或上级分组的比例
+  share_by?: string[];
 };
 export type PlanQuery = {
   metric_code: string;
   metric_version_id?: string;
   period: string;
+  // 占比分母子查询（ADR 0032）
+  share_base?: boolean;
   range?: string[];
   status?: string;
   cache_hit?: boolean;
@@ -68,12 +75,23 @@ export type DerivedMetric = {
     metric_name: string;
     version_id: string;
     version_no: number;
+    // 组成指标本身是派生指标时为 derived（ADR 0032 起支持嵌套）；旧版本的锁定条目没有这个字段
+    kind?: string;
   }[];
 };
 
 export const PERIOD_LABEL: Record<string, string> = {
-  current: t("本期"), previous_period: t("上一期"), previous_year: t("去年同期"), previous_calendar: t("上一自然期"),
+  current: t("本期"), previous_period: t("上一期"), previous_year: t("去年同期"), previous_calendar: t("上一自然期"), custom: t("对比期"),
 };
+export const TIME_GRAIN_LABEL: Record<string, string> = {
+  day: t("按日"), week: t("按周"), month: t("按月"), quarter: t("按季"), year: t("按年"),
+};
+
+/** 执行计划条目的期间名；占比分母子查询加“占比基数”。 */
+export function planPeriodLabel(query: PlanQuery): string {
+  const period = PERIOD_LABEL[query.period] ?? query.period;
+  return query.share_base ? t("{{period}} · 占比基数", { period }) : period;
+}
 
 export function planQueries(answer: Answer): PlanQuery[] {
   // 查询被阻断时，后端只在 evidence.plan 留下已经尝试过的子查询。

@@ -27,7 +27,7 @@ from avelis import audit
 from avelis.analysis import dataset_access
 from avelis.analysis.dataset_projection import build_column_roles
 from avelis.ask import service as ask
-from avelis.ask.intent import Intent, business_today, comparison_range
+from avelis.ask.intent import Intent, business_today, comparison_window
 from avelis.config import get_settings
 from avelis.db import new_id, utcnow
 from avelis.governance import access
@@ -509,7 +509,7 @@ def _governed_query(raw_intent: dict, versions: dict, window_mode: str) -> dict:
     if not codes:
         raise Invalid("只能固定包含口径的查询")
     if intent.compare and intent.compare != "custom" and intent.start_date and intent.end_date:
-        intent.compare_start, intent.compare_end = comparison_range(intent.start_date, intent.end_date, intent.compare)
+        intent.compare_start, intent.compare_end = comparison_window(intent)
     return {
         "intent": intent.model_dump(mode="json"),
         "metric_codes": codes,

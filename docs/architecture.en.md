@@ -124,9 +124,10 @@ flowchart LR
   - a time range;
   - dimension filters and grouping;
   - ranking and top N;
-  - period-over-period and year-over-year comparison.
-- Compound questions (several metrics, comparison periods, derived metrics) expand into “metric × period” sub-queries. Each sub-query goes through the full pipeline; once all pass, the backend aligns them by dimension keys, computes derived formulas and comparison columns, then sorts and takes the top N ([ADR 0005](decisions/0005-ask-expressiveness.md), Simplified Chinese).
-- A derived metric (for example average order value = paid sales / order count) locks the versions of its component metrics when submitted; when a component is affected, the derived metric is affected too and goes to review.
+  - period-over-period and year-over-year comparison, also combined with day, week, month, quarter or year grouping (period by period);
+  - share: a member's share of the whole or of its parent group.
+- Compound questions (several metrics, comparison periods, shares, derived metrics) expand into “metric × period” sub-queries; the denominator of a share is a separate sub-query for the same metric without the share dimensions. Each sub-query goes through the full pipeline; once all pass, the backend aligns them by dimension keys, computes derived formulas, comparison columns and share columns, then sorts and takes the top N ([ADR 0005](decisions/0005-ask-expressiveness.md) and [ADR 0032](decisions/0032-ask-period-share-nested-derived.md), Simplified Chinese).
+- A derived metric (for example average order value = paid sales / order count) locks the versions of its component metrics when submitted; a component can itself be a derived metric (up to 3 levels and 8 base metrics once expanded). When a component is affected, every derived metric that references it is affected in turn and goes to review.
 - Metrics in the intent must be visible to the current user; dimensions must be ones the metric exposes; values only ever become escaped constants. Forged or injected intents are rejected or neutralized.
 - **Pre-query schema check (stale metadata)**: the database may change between collection runs. So before every execution (including cache hits), Avelis reads the current columns and view definitions of the source objects with the read-only account and compares them with the last collection:
   - only the columns the metric definition actually depends on are checked, followed through lineage down to physical tables; unrelated added or dropped columns do not block;

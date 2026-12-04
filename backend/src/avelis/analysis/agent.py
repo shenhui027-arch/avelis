@@ -60,7 +60,7 @@ from avelis.ask.alignment import (
 )
 from avelis.config import get_settings
 from avelis.engines import dialect_of, get_engine
-from avelis.governance import access, experiences, joins
+from avelis.governance import access, derived, experiences, joins
 from avelis.governance.errors import GovernanceError
 from avelis.i18n import current_locale, gettext, reply_language_instruction
 from avelis.llm_protocol import (
@@ -103,8 +103,8 @@ _REPORT_GOAL = """你是 Avelis 的分析智能体，帮助业务人员回答需
 """
 _TOOL_GUIDE = (
     """   分析窗口给了对比期时，query_metric 用 compare=custom 并传 compare_start、compare_end；"""
-    """previous_period 是紧邻的同长度区间，
-   previous_calendar 取上一自然期，只适用于整月、整季或整年；time_grain 与 compare 不能同时传入。
+    """无时间分组时，previous_period 是紧邻的同长度区间，
+   previous_calendar 取上一自然期，无时间分组时只适用于整月、整季或整年。time_grain 与 compare 同用时逐期对比。
 3. “为什么变了”：系统预检已按固定顺序排查过，结果在上下文包里：
    (1) 口径与数据本身：口径详情、changes（元数据变更与口径版本流转）、data_health；它们的结果也是数据集（上下文证据），
        治理原因的结论引用它们；
@@ -269,8 +269,10 @@ UNDERSTAND_PROMPT = (
 - filters：问题中明确限定的每一个维度条件（如渠道/品类/区域/城市/网点）都必须提取进 filters，"""
     """不要漏掉更细切片（如“线上”“食品”），取值照问题里的写法；不要把问题没提到的范围写进来；
 - dimensions：取数时的分组或关系类问题要对比的维度名（取自该指标的维度）；
+- share_by：问占比时填写成员所属维度。分母由系统另查，保留其余维度与筛选；
 - time_grain：只在问题要求按日、周、月、季或年列出时填写 day、week、month、quarter、year；"""
-    """周用周一日期，季用季初日期 YYYY-MM-DD；
+    """周用周一日期，季用季初日期 YYYY-MM-DD。问每月、每周的同比或环比时，写明本期与对比期的起止日期。
+  对比窗口由本期窗口整体向过去平移，环比移一个时间单位，同比移一年，按周同比移 52 周；
 - order / limit：只在取数问排名、前 N 时填写，order 为 asc / desc，limit 为前 N 的正整数（最多 100）；
 - 窗口：问题没有另说时不写，系统用本次分析的窗口（续问需写出沿用的上一轮窗口）；
   问题写了别的日期区间（如某一周、前一周）时写明本期与对比期的起止；
@@ -1496,6 +1498,7 @@ def lookup(state: AnalysisState, config) -> dict[str, Any]:
             filters=scope.filters,
             group_by=scope.dimensions,
             time_grain=scope.time_grain,
+            share_by=scope.share_by,
             start_date=window["start"],
             end_date=window["end"],
             compare="custom" if window["compare_start"] or window["compare_end"] else None,
@@ -2220,9 +2223,7 @@ def _investigation_feedback(toolbox: AnalysisToolbox) -> str | None:
         if version is None:
             return None
         versions = (
-            [toolbox.session.get(MetricVersion, c["version_id"]) for c in version.components or []]
-            if version.kind == "derived"
-            else [version]
+            [v for _, v in derived.expand(toolbox.session, version).leaves] if version.kind == "derived" else [version]
         )
         if not versions or any(v is None for v in versions):
             return None

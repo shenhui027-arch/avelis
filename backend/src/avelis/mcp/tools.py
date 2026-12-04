@@ -272,6 +272,7 @@ class ToolService(ContextTools, DelegationTools):
         limit: int | None = None,
         metrics: list[str] | str | None = None,
         order: Literal["asc", "desc"] | None = None,
+        share_by: list[str] | None = None,
     ) -> dict:
         if start_date is None or end_date is None:
             raise Invalid("必须提供 start_date 与 end_date")
@@ -328,6 +329,7 @@ class ToolService(ContextTools, DelegationTools):
                 compare_start=compare_start,
                 compare_end=compare_end,
                 time_grain=time_grain,
+                share_by=share_by or [],
             )
         except ValidationError as exc:
             raise Invalid(exc.errors()[0]["msg"] if exc.errors() else "问数意图无效") from exc

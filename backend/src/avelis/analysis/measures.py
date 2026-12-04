@@ -14,6 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from avelis.analysis.attribution import base_additive
+from avelis.ask.intent import SHARE_CHANGE_SUFFIX, SHARE_SUFFIX
 
 UNKNOWN = {"kind": "unknown"}
 # 0 是中性常量；其余用于比例、数量级与时间单位换算，探索查询共用此白名单。
@@ -66,13 +67,16 @@ def governed_units(columns: list[str], metrics: dict[str, Any], period_label: st
             and base["kind"] in {"level", "count"}
             and base_additive(getattr(version, "expression", None) or "")[0]
         )
-        declared = [(name, base)]
+        share = {"kind": "share", "additive": False}
+        declared = [(name, base), (f"{name}·{SHARE_SUFFIX}", share)]
         if period_label is not None:
             declared.extend(
                 (
                     (f"{name}·{period_label}", base),
                     (f"{name}·变化", like(base, "delta", additive=base["additive"])),
                     (f"{name}·变化率", {"kind": "rate_change", "additive": False}),
+                    (f"{name}·{period_label}{SHARE_SUFFIX}", share),
+                    (f"{name}·{SHARE_CHANGE_SUFFIX}", like(share, "delta", additive=False)),
                 )
             )
         for column, meta in declared:
@@ -88,8 +92,12 @@ def governed_polarity(columns: list[str], metrics: dict[str, Any], period_label:
         direction = getattr(version, "polarity", None)
         if direction not in {"up_good", "down_good"}:
             continue
-        for column in governed_units(columns, {name: version}, period_label):
-            polarity[column] = direction
+        directed = [name]
+        if period_label is not None:
+            directed.extend((f"{name}·{period_label}", f"{name}·变化", f"{name}·变化率"))
+        for column in directed:
+            if column in columns:
+                polarity[column] = direction
     return polarity
 
 

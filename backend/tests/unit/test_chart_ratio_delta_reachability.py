@@ -54,13 +54,9 @@ def comparison_box(monkeypatch, *, temporal=False):
             else ([120, 140] if current else [100, 110])
         )
         answer.status = "answered"
-        answer.result = {
-            "rows": [
-                ["2026-09" if temporal else region, value] for region, value in zip(["北", "南"], values, strict=True)
-            ]
-        }
-        if temporal:
-            answer.result["rows"][1][0] = "2026-10"
+        # 按月分组时每个窗口返回自己的月份：本期 9、10 月，对比期 7、8 月
+        keys = (["2026-09", "2026-10"] if current else ["2026-07", "2026-08"]) if temporal else ["北", "南"]
+        answer.result = {"rows": [[key, value] for key, value in zip(keys, values, strict=True)]}
         answer.sql, answer.evidence, answer.freshness, answer.cache_hit = None, {}, {}, False
 
     monkeypatch.setattr(service, "start_answer", start)
@@ -91,10 +87,16 @@ def comparison_box(monkeypatch, *, temporal=False):
     return box, answers[0]
 
 
-def test_time_grouped_comparison_is_rejected_before_dataset_creation(monkeypatch):
+def test_time_grouped_comparison_aligns_each_period(monkeypatch):
+    """按月逐期对比（ADR 0032）：对比窗口整体平移两个月，9 月对齐 7 月、10 月对齐 8 月。"""
     box, result = comparison_box(monkeypatch, temporal=True)
-    assert "按时间分组时不能同时" in result["error"]
-    assert box.datasets() == {}
+    assert "error" not in result, result
+    ds = box.datasets()["D1"]
+    assert ds.columns[:5] == ["period", "转化率", "转化率·对比期", "转化率·变化", "转化率·变化率"]
+    rows = {row[0]: row for row in ds.rows}
+    assert set(rows) == {"2026-09", "2026-10"}
+    assert [float(v) for v in rows["2026-09"][1:3]] == [0.2, 0.1]
+    assert [float(v) for v in rows["2026-10"][5:7]] == [140, 110]
 
 
 def test_real_comparison_and_analysis_tools_split_mixed_deltas(monkeypatch):

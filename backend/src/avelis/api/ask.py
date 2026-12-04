@@ -21,7 +21,7 @@ from avelis.api.deps import current_user, get_session
 from avelis.api.sse import KEEPALIVE_FRAME, format_sse, sse_response
 from avelis.ask import agent
 from avelis.ask.insights import build as build_insights
-from avelis.ask.intent import Intent
+from avelis.ask.intent import SHARE_CHANGE_SUFFIX, SHARE_SUFFIX, Intent
 from avelis.ask.service import (
     PERIOD_LABEL,
     _result_contract,
@@ -65,15 +65,26 @@ def display_column_roles(a: Answer, result: dict) -> dict | None:
     roles = result.get("column_roles")
     intent = getattr(a, "intent", None)
     period = PERIOD_LABEL.get(intent.get("compare")) if isinstance(intent, dict) else None
-    if not isinstance(roles, dict) or period is None:
+    share = bool(intent.get("share_by")) if isinstance(intent, dict) else False
+    if not isinstance(roles, dict) or (period is None and not share):
         return roles
     projected = dict(roles)
-    for _, previous, change, rate in charts._comparison_groups(result.get("columns") or [], roles):
-        name = roles[change].get("label")
-        if not name or (previous, change, rate) != (f"{name}·{period}", f"{name}·变化", f"{name}·变化率"):
-            continue
-        for column in (previous, change, rate):
-            projected[column] = {**roles[column], "label": system_column_label(column, name, period)}
+    if period is not None:
+        for _, previous, change, rate in charts._comparison_groups(result.get("columns") or [], roles):
+            name = roles[change].get("label")
+            if not name or (previous, change, rate) != (f"{name}·{period}", f"{name}·变化", f"{name}·变化率"):
+                continue
+            for column in (previous, change, rate):
+                projected[column] = {**roles[column], "label": system_column_label(column, name, period)}
+    if share:
+        # 占比列（指标·占比、指标·对比期占比、指标·占比变化，ADR 0032）：同样只认按指标名登记的列键
+        for column, role in roles.items():
+            name = role.get("label") if isinstance(role, dict) else None
+            registered = {f"{name}·{SHARE_SUFFIX}"}
+            if period is not None:
+                registered |= {f"{name}·{period}{SHARE_SUFFIX}", f"{name}·{SHARE_CHANGE_SUFFIX}"}
+            if name and column in registered:
+                projected[column] = {**role, "label": system_column_label(column, name, period)}
     return projected
 
 

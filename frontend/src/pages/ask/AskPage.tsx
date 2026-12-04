@@ -10,7 +10,7 @@ import { Code, CommentDoc, Empty, Hint, Icon, Pill, Status, Tabs } from "../../c
 import { Banner, useMessage } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatClock, formatShortTime, formatTime } from "../../format";
-import { cellText, changeTone, columnLabel, columnRole, dateRange, PERIOD_LABEL, planQueries, sqlSections, type AskIntent, type AskResult, type DerivedMetric, type PlanQuery } from "./presentation";
+import { cellText, changeTone, columnLabel, columnRole, dateRange, PERIOD_LABEL, planPeriodLabel, planQueries, sqlSections, TIME_GRAIN_LABEL, type AskIntent, type AskResult, type DerivedMetric, type PlanQuery } from "./presentation";
 import { barRatio, barScales, columnTotals } from "./tableFormat";
 import { t } from "../../i18n";
 import { ChartPanel } from "../../components/charts/ChartPanel";
@@ -350,6 +350,36 @@ function PendingAnswerCard({ question, pending }: { question: string; pending: P
   );
 }
 
+/** 答案头部的意图标签：排序、时间分组、对比、占比（ADR 0005 / 0032）；问数与分析的取数答案共用。 */
+export function AnswerIntentMeta({ a }: { a: Answer }) {
+  const result = (a.result ?? {}) as AskResult;
+  const intent = (a.intent ?? {}) as AskIntent;
+  const share = intent.share_by ?? [];
+  if (!intent.order && !intent.compare && !intent.time_grain && !share.length) return null;
+  const mv = a.evidence?.metric_version as { metric_code?: string; metric_name?: string } | undefined;
+  // 第一个度量列：有列契约时按角色找；旧答案按“期间列 + 分组列”之后的位置
+  const firstMetric = result.column_roles
+    ? result.columns?.find((c) => result.column_roles?.[c]?.role === "measure")
+    : result.columns?.[(intent.group_by?.length ?? 0) + (intent.time_grain ? 1 : 0)];
+  const firstCode = intent.metric_codes?.[0] ?? intent.metric_code;
+  const evidenceMetricName = !mv?.metric_code || !firstCode || mv.metric_code === firstCode ? mv?.metric_name : undefined;
+  const firstMetricName = firstMetric && firstMetric !== "value" ? firstMetric : evidenceMetricName ?? firstCode ?? t("指标");
+  const comparisonRanges = [...new Set(planQueries(a).filter((q) => q.period === intent.compare && !q.share_base).map((q) => dateRange(q.range)))];
+  // 占比维度不在结果列里（只筛选了一个成员）时，后端在 share_labels 里单独给出显示名
+  const dimensionName = (name: string) => result.column_roles?.[name]?.label ?? result.share_labels?.[name] ?? name;
+  const nonAdditive = (a.evidence?.share_non_additive as string[] | undefined) ?? [];
+  return (
+    <div className="av-answer-meta">
+      {intent.order ? <span className="av-tag">{intent.limit ? t("前 {{limit}} · ", { limit: intent.limit }) : ""}{t("按")} {firstMetricName} {intent.order === "asc" ? t("从低到高") : t("从高到低")}</span> : null}
+      {intent.time_grain ? <span className="av-tag">{TIME_GRAIN_LABEL[intent.time_grain] ?? intent.time_grain}</span> : null}
+      {intent.compare ? <span className="av-tag">{t("对比")} {PERIOD_LABEL[intent.compare] ?? intent.compare}</span> : null}
+      {share.length ? <span className="av-tag">{t("占比：按 {{dims}}", { dims: share.map(dimensionName).join(t("、")) })}</span> : null}
+      {intent.compare && comparisonRanges.length ? <span className="av-caption av-mono">{comparisonRanges.join(" · ")}</span> : null}
+      {nonAdditive.length ? <span className="av-caption">{t("{{metrics}} 跨成员不可加，各成员占比之和可能不等于 100%", { metrics: nonAdditive.join(t("、")) })}</span> : null}
+    </div>
+  );
+}
+
 function AnswerCard({ a, active, onSelect, onPick, disabled }: {
   a: Answer; active: boolean; onSelect: () => void; onPick: (q: string) => void; disabled: boolean;
 }) {
@@ -362,12 +392,7 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
   const blocked = a.status === "blocked" || a.status === "denied" || a.status === "error";
   const steps = (a.steps ?? []).filter((s) => s.node !== "clarify");
   const single = result?.rows?.length === 1 && result.columns?.length === 1;
-  const firstMetric = result.columns?.[intent.group_by?.length ?? 0];
-  const firstCode = intent.metric_codes?.[0] ?? intent.metric_code;
-  const evidenceMetricName = !mv?.metric_code || !firstCode || mv.metric_code === firstCode ? mv?.metric_name : undefined;
-  const firstMetricName = firstMetric && firstMetric !== "value" ? firstMetric : evidenceMetricName ?? firstCode ?? t("指标");
   const partiallyCompleted = !a.executed_at && queries.some((q) => q.status === "answered");
-  const comparisonRanges = [...new Set(queries.filter((q) => q.period === intent.compare).map((q) => dateRange(q.range)))];
   const warning = a.evidence?.warning;
   const { grounding } = parseAnswerEvidence(a);
   const showModelNarrative = !!(a.explanation && a.explanation_source === "model");
@@ -380,13 +405,7 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
         <BasisState a={a} />
         <span className="av-caption av-mono av-answer__duration">{a.duration_ms ? `${(a.duration_ms / 1000).toFixed(2)} s` : ""}</span>
       </div>
-      {intent.order || intent.compare ? (
-        <div className="av-answer-meta">
-          {intent.order ? <span className="av-tag">{intent.limit ? t("前 {{limit}} · ", { limit: intent.limit }) : ""}{t("按")} {firstMetricName} {intent.order === "asc" ? t("从低到高") : t("从高到低")}</span> : null}
-          {intent.compare ? <span className="av-tag">{t("对比")} {PERIOD_LABEL[intent.compare]}</span> : null}
-          {intent.compare && comparisonRanges.length ? <span className="av-caption av-mono">{comparisonRanges.join(" · ")}</span> : null}
-        </div>
-      ) : null}
+      <AnswerIntentMeta a={a} />
       {single ? (
         <div className="av-answer__single">
           <span className="av-answer__value">{cellText(result, result.columns![0], result.rows![0][0], false, style)}</span>
@@ -581,6 +600,7 @@ export function Evidence({ a }: { a: Answer }) {
                   {metric.components.map((component) => <li key={`${component.metric_code}-${component.version_id}`}>
                     {component.metric_id ? <Link to={`/catalog/metrics/${component.metric_id}`}>{component.metric_name} · V{component.version_no}</Link>
                       : <span>{component.metric_name} · V{component.version_no}</span>}
+                    {component.kind === "derived" ? <Pill>{t("派生")}</Pill> : null}
                     <span className="av-caption av-mono">{component.metric_code}</span>
                   </li>)}
                 </ul>
@@ -665,10 +685,10 @@ function QueryPlan({ queries }: { queries: PlanQuery[] }) {
     <section className="av-evidence-section" aria-label={t("执行计划")}>
       <span className="av-section-label">{t("执行计划 · {{count}} 个子查询", { count: queries.length })}</span>
       <ol className="av-query-plan">
-        {queries.map((query, index) => <li key={`${query.metric_code}-${query.period}-${index}`} className="av-query-plan__item">
+        {queries.map((query, index) => <li key={`${query.metric_code}-${query.period}-${query.share_base ? "base" : ""}-${index}`} className="av-query-plan__item">
           <div className="av-query-plan__header">
             <span className="av-mono">{query.metric_code}</span>
-            <span className="av-tag">{PERIOD_LABEL[query.period] ?? query.period}</span>
+            <span className="av-tag">{planPeriodLabel(query)}</span>
             <Status value={query.status} />
           </div>
           <div className="av-query-plan__meta">

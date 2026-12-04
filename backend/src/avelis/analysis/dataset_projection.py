@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from avelis.ask.intent import SHARE_CHANGE_SUFFIX, SHARE_SUFFIX
 from avelis.i18n import gettext
 
 RESTRICTED_TEXT = "[无访问权限]"
@@ -19,6 +20,12 @@ def system_column_label(column: str, metric_name: str, period_label: str | None)
         suffix = gettext("变化")
     elif period_label and column == f"{metric_name}·变化率":
         suffix = gettext("变化率")
+    elif column == f"{metric_name}·{SHARE_SUFFIX}":
+        suffix = gettext("占比")
+    elif period_label and column == f"{metric_name}·{period_label}{SHARE_SUFFIX}":
+        suffix = gettext("{period}占比", period=gettext(period_label))
+    elif period_label and column == f"{metric_name}·{SHARE_CHANGE_SUFFIX}":
+        suffix = gettext("占比变化")
     else:
         return column
     return gettext("{metric}·{period}", metric=metric_name, period=suffix)

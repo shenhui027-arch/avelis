@@ -165,15 +165,26 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
 
     # 2b. 派生指标：锁定的组成版本受影响，派生版本随之受影响并生成复核任务
     affected_ids = {v.id for v in affected_versions}
-    _update_referencing_answers(session, affected_ids)
+    parents: dict[str, list[MetricVersion]] = {}
     for derived in session.scalars(
         select(MetricVersion).where(
-            MetricVersion.kind == "derived", MetricVersion.status.in_(("published", "pending_review"))
+            MetricVersion.kind == "derived", MetricVersion.status.in_(("published", "pending_review", "affected"))
         )
     ):
-        hit = [c for c in derived.components or [] if c["version_id"] in affected_ids]
-        if not hit:
-            continue
+        for c in derived.components or []:
+            parents.setdefault(c["version_id"], []).append(derived)
+    # 先找全受影响的版本，再记录每个派生版本直接命中的组成，避免遗漏从较长路径传来的变化。
+    pending = deque(affected_ids)
+    affected_derived = []
+    while pending:
+        for parent in parents.get(pending.popleft(), []):
+            if parent.id not in affected_ids:
+                affected_ids.add(parent.id)
+                pending.append(parent.id)
+                affected_derived.append(parent)
+    _update_referencing_answers(session, affected_ids)
+    for derived in affected_derived:
+        hit = [c for c in derived.components if c["version_id"] in affected_ids]
         reason = "组成指标受影响：" + "、".join(f"{c['metric_name']} V{c['version_no']}" for c in hit)
         if not mark_affected(session, derived, reason):
             continue

@@ -226,7 +226,7 @@ Select a version to read its release notes; every change is recorded in the [cha
 All five phases, M1–M5, are complete: authentication security, interface and accessibility, agent capabilities, and data compliance and observability shipped in v1.1.0; the analysis basis, MCP dual mode, experience arbitration and report delivery, shared dashboards and the chart upgrade shipped in v1.3–v1.7; 10k-table scale and multi-replica high availability shipped in v1.8.0. Planned next (without dates); see the [development roadmap](docs/roadmap.en.md) for scope and boundaries:
 
 - **External catalogs and materialized views for more engines**: broader metadata collection and lineage for cross-engine external tables and materialized views.
-- **Richer Ask expressions**: nested derived metrics, week and month grains, share of total.
+- **Richer Ask expressions (done, unreleased)**: nested derived metrics, period-by-period comparisons by week, month and other grains, shares.
 
 ## Contributing
 

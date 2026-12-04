@@ -13,6 +13,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
@@ -23,20 +24,30 @@ from sqlalchemy.orm.attributes import flag_modified
 from sqlglot import exp
 
 from avelis import audit, cache
-from avelis.analysis import measures
+from avelis.analysis import attribution, measures
 from avelis.analysis.dataset_projection import build_column_roles
 from avelis.analysis.grounding import _unit, number
 from avelis.analysis.locale_numbers import localized_display
 from avelis.ask.compiler import TIME_GRAINS, ValidationFailed, compile_metric_query, distinct_values_sql, validate_sql
 from avelis.ask.insights import build as build_insights
-from avelis.ask.intent import Intent, MetricCard, period_column
+from avelis.ask.intent import (
+    SHARE_CHANGE_SUFFIX,
+    SHARE_SUFFIX,
+    DimensionFilter,
+    Intent,
+    MetricCard,
+    comparison_window,
+    period_column,
+    period_offset,
+    shift_period_key,
+)
 from avelis.collect.service import freshness_boundary
 from avelis.config import get_settings
 from avelis.connectors.base import QueryError
 from avelis.db import utcnow
 from avelis.engines import dialect_of, engine_of, query_connector
 from avelis.engines.base import LIVE_CHECK, QUERY
-from avelis.governance import access, data_policy
+from avelis.governance import access, data_policy, derived
 from avelis.governance.errors import GovernanceError, Invalid
 from avelis.governance.metric_sql import column_ref
 from avelis.governance.metrics import (
@@ -1005,6 +1016,54 @@ PERIOD_LABEL = {
     "previous_calendar": "上一自然期",
     "custom": "对比期",
 }
+SHARE_BASE_LABEL = "占比基数"  # SQL 分段标题与执行计划里占比分母子查询的标记
+
+
+@dataclass(frozen=True)
+class Subquery:
+    """执行计划中的一条子查询规格（ADR 0032）。period：current 或对比方式；share_base：占比分母。"""
+
+    period: str
+    share_base: bool
+    start: date
+    end: date
+    group_by: tuple[str, ...]
+    filters: tuple[DimensionFilter, ...]
+
+
+def plan_subqueries(intent: Intent) -> list[Subquery]:
+    """展开一次问数需要的子查询（每个基础指标版本各执行一遍）：
+    1. 本期：意图的窗口、分组与筛选；
+    2. 对比期（有 compare 时）：comparison_window(intent) 的窗口，分组与筛选同本期；
+    3. 占比分母（有 share_by 时，本期与对比期各一条）：窗口同所属期间，分组与筛选都去掉 share_by 中的维度。
+    顺序固定为：本期、对比期、本期分母、对比期分母。时间分组（time_grain）沿用到每一条。"""
+    windows = [("current", intent.start_date, intent.end_date)]
+    if intent.compare:
+        windows.append((intent.compare, *comparison_window(intent)))
+    subs = [Subquery(p, False, start, end, tuple(intent.group_by), tuple(intent.filters)) for p, start, end in windows]
+    if intent.share_by:
+        groups = tuple(d for d in intent.group_by if d not in intent.share_by)
+        filters = tuple(f for f in intent.filters if f.dimension not in intent.share_by)
+        subs.extend(Subquery(p, True, start, end, groups, filters) for p, start, end in windows)
+    return subs
+
+
+def share_parent_key(key: tuple, intent: Intent) -> tuple:
+    """结果行键（有时间分组时第一个是期间，其后按 group_by 顺序）投影为占比分母的行键：
+    保留期间与不在 share_by 里的维度，顺序与分母子查询的分组一致。"""
+    first = int(bool(intent.time_grain))
+    return key[:first] + tuple(v for d, v in zip(intent.group_by, key[first:]) if d not in intent.share_by)
+
+
+def comparison_key(key: tuple, intent: Intent, *, forward: bool = False) -> tuple:
+    """本期行键对应的对比期行键：有时间分组且有对比时，期间按 period_offset 向过去平移（shift_period_key），
+    其余位置不变；没有时间分组时原样返回。"""
+    if not intent.time_grain or not intent.compare:
+        return key
+    offset = period_offset(
+        intent.time_grain, intent.compare, intent.start_date, intent.end_date, intent.compare_start, intent.compare_end
+    )
+    return (shift_period_key(key[0], intent.time_grain, offset, forward=forward), *key[1:])
 
 
 def _result_contract(
@@ -1044,6 +1103,8 @@ def _result_contract(
         "measure_labels": labels,
     }
     roles = build_column_roles(columns, meta)
+    # 占比维度只用于筛选（某个成员占整体）时不在结果列里，单独给出显示名供答案标签使用
+    share_labels = {d: dimension_labels.get(d, d) for d in intent.share_by if d not in columns}
     time_aggregations = {
         column: getattr(version, "time_aggregation", None) or "sum"
         for column, version in ({value_column: requested[0][1]} if value_column is not None else metrics).items()
@@ -1054,6 +1115,7 @@ def _result_contract(
         "units": units,
         "polarity": polarity,
         "column_roles": roles,
+        **({"share_labels": share_labels} if share_labels else {}),
         "time_aggregations": time_aggregations,
         "insights": build_insights(
             columns,
@@ -1145,12 +1207,9 @@ def _fulfil_plan(
     """执行计划：把问题展开为若干“指标 × 时间段”的子查询，每个子查询都经过完整的单指标治理管线
     （两条状态线、来源权限、执行前核对、只读执行）。任何一个没有通过，整个答案就按它的原因拦截或报错；
     全部通过后在后端按维度键对齐，计算派生公式与对比列，最后排序、取前 N。模型只给出意图，不参与计算。"""
-    from avelis.ask.intent import comparison_range
-    from avelis.governance.derived import evaluate
-
     answer.intent = intent.model_dump(mode="json")
     unknown = [c for c in intent.metric_codes if c not in catalog.versions]
-    if unknown:
+    if not intent.metric_codes or unknown:
         answer.status, answer.error_code = "denied", "invalid_intent"
         answer.message = gettext("意图引用了不可见或不存在的指标，已拒绝")
         return
@@ -1160,6 +1219,9 @@ def _fulfil_plan(
 
     requested = [(code, *catalog.versions[code]) for code in intent.metric_codes]
     runs: dict[tuple[str, str], tuple[Metric, MetricVersion]] = {}
+    trees = {}
+    formulas = {}
+    non_additive = []
     allowed = access.domain_ids(session, user)
     for code, metric, version in requested:
         if version.kind == "derived" and version.id not in answer.metric_version_ids:
@@ -1176,22 +1238,49 @@ def _fulfil_plan(
                     data_grain=data_grain,
                 )
             )
-        if version.kind != "derived":
-            runs[(metric.id, version.id)] = (metric, version)
-            continue
-        if not _check_version(session, user, metric, version, answer):
-            return
-        for c in version.components:
-            cm, cv = session.get(Metric, c["metric_id"]), session.get(MetricVersion, c["version_id"])
-            if cm is None or cv is None or cm.domain_id not in allowed:
-                answer.status, answer.error_code = "denied", "permission"
+        tree = derived.DerivedExpansion(leaves=[(metric, version)])
+        if version.kind == "derived":
+            if not _check_version(session, user, metric, version, answer):
+                return
+            try:
+                tree = derived.expand(session, version, metric)
+            except Invalid as exc:
+                answer.status, answer.error_code = "denied", "invalid_intent"
+                answer.message = translate(exc.message)
+                return
+            for cm, _ in (*tree.nodes, *tree.leaves):
+                if cm.domain_id not in allowed:
+                    answer.status, answer.error_code = "denied", "permission"
+                    answer.message = gettext(
+                        "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域",
+                        metric=metric.name,
+                        component=cm.name,
+                    )
+                    return
+        if intent.share_by:
+            if measures.metric_kind(version) == "ratio":
+                answer.status, answer.error_code = "denied", "invalid_intent"
                 answer.message = gettext(
-                    "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域",
-                    metric=metric.name,
-                    component=c["metric_name"],
+                    "指标“{metric}”是比率，占比没有意义；可以分别查看分子、分母的占比", metric=metric.name
                 )
                 return
-            runs[(cm.id, cv.id)] = (cm, cv)  # 同一版本复用，不同锁定版本独立执行
+            if not (
+                all(derived.linear(v.expression) for _, v in tree.nodes)
+                and all(
+                    measures.metric_unit(v)["kind"] in {"level", "count"} and attribution.base_additive(v.expression)[0]
+                    for _, v in tree.leaves
+                )
+            ):
+                non_additive.append(metric.name)
+        for cm, cv in tree.nodes:
+            formulas.setdefault(
+                cm.code, {"metric_code": cm.code, "formula": cv.expression, "components": cv.components}
+            )
+            if cv.id not in answer.metric_version_ids:
+                answer.metric_version_ids = [*answer.metric_version_ids, cv.id]
+        trees[code] = tree
+        for cm, cv in tree.leaves:
+            runs[(cm.id, cv.id)] = (cm, cv)
 
     used = {d for d in [*intent.group_by, *(f.dimension for f in intent.filters)]}
     for metric, version in runs.values():
@@ -1205,35 +1294,24 @@ def _fulfil_plan(
             )
             return
 
-    periods = [("current", intent.start_date, intent.end_date)]
-    if intent.compare:
-        periods.append(
-            (
-                intent.compare,
-                *(
-                    (intent.compare_start, intent.compare_end)
-                    if intent.compare == "custom"
-                    else comparison_range(intent.start_date, intent.end_date, intent.compare)
-                ),
-            )
-        )
-    values: dict[tuple[str, str, str], dict[tuple, Decimal | None]] = {}
-    keys: list[tuple] = []
-    comparison_keys: list[tuple] = []
+    values: dict[tuple[str, str, str, bool], dict[tuple, Decimal | None]] = {}
+    keys: dict[tuple, None] = {}
     plan, sqls, sources, lineage = [], [], {}, []
     truncated, cache_hits = False, []
-    for (metric_id, version_id), (metric, version) in runs.items():
-        code = metric.code
-        if version_id not in answer.metric_version_ids:
-            answer.metric_version_ids = [*answer.metric_version_ids, version_id]
-        for label, start, end in periods:
+    for spec in plan_subqueries(intent):
+        label, start, end = spec.period, spec.start, spec.end
+        period_name = PERIOD_LABEL[label] + (f"·{SHARE_BASE_LABEL}" if spec.share_base else "")
+        for (metric_id, version_id), (metric, version) in runs.items():
+            code = metric.code
+            if version_id not in answer.metric_version_ids:
+                answer.metric_version_ids = [*answer.metric_version_ids, version_id]
             sub = _scratch(answer, user)
             sub_intent = Intent(
                 metric_code=code,
                 start_date=start,
                 end_date=end,
-                filters=intent.filters,
-                group_by=intent.group_by,
+                filters=list(spec.filters),
+                group_by=list(spec.group_by),
                 time_grain=intent.time_grain,
             )
             _fulfil(
@@ -1250,6 +1328,7 @@ def _fulfil_plan(
                     "metric_code": code,
                     "metric_version_id": version.id,
                     "period": label,
+                    "share_base": spec.share_base,
                     "range": [str(start), str(end)],
                     "status": sub.status,
                     "error_code": sub.error_code,
@@ -1259,14 +1338,14 @@ def _fulfil_plan(
                 }
             )
             if sub.sql:
-                head = f"-- {metric.name} V{version.version_no} · {PERIOD_LABEL[label]} {start} ~ {end}"
+                head = f"-- {metric.name} V{version.version_no} · {period_name} {start} ~ {end}"
                 sqls.append(head + chr(10) + sub.sql)
             if sub.status != ("answered" if execute else "compiled"):
                 answer.status, answer.error_code = sub.status, sub.error_code
                 answer.message = gettext(
                     "{metric}（{period}）：{message}",
                     metric=metric.name,
-                    period=gettext(PERIOD_LABEL[label]),
+                    period=gettext(PERIOD_LABEL[label]) + (f"·{gettext(SHARE_BASE_LABEL)}" if spec.share_base else ""),
                     message=sub.message,
                 )
                 answer.sql = (chr(10) * 2).join(sqls) or None
@@ -1275,11 +1354,17 @@ def _fulfil_plan(
             if not execute:
                 continue
             rows = {tuple(r[:-1]): _decimal(r[-1]) for r in sub.result.get("rows", [])}
-            values[(metric_id, version_id, label)] = rows
-            if label == "current":
-                keys += [k for k in rows if k not in keys]
-            else:
-                comparison_keys += [k for k in rows if k not in comparison_keys]
+            values[(metric_id, version_id, label, spec.share_base)] = rows
+            if not spec.share_base:
+                for k in rows:
+                    mapped = k if label == "current" else comparison_key(k, intent, forward=True)
+                    if intent.time_grain == "day" and mapped != k:
+                        # 月末平移并非一一对应。只合并本期窗口内、确实会取到这个对比日的行。
+                        day = min(max(mapped[0], intent.start_date.isoformat()), intent.end_date.isoformat())
+                        mapped = (day, *mapped[1:])
+                        if comparison_key(mapped, intent) != k:
+                            continue
+                    keys.setdefault(mapped, None)
             truncated = truncated or bool(sub.result.get("truncated"))
             cache_hits.append(sub.cache_hit)
             for s in sub.evidence.get("sources", []):
@@ -1300,36 +1385,42 @@ def _fulfil_plan(
                 specs.update(sub.evidence["pii_column_specs"])
             if not answer.freshness:
                 answer.freshness = sub.freshness
-            if label == "current" and "limits" in sub.evidence:
+            if label == "current" and not spec.share_base and "limits" in sub.evidence:
                 answer.evidence["limits"] = sub.evidence["limits"]
+    answer.plan = {
+        "kind": "plan",
+        "subqueries": plan,
+        "compare": intent.compare,
+        "share_by": intent.share_by,
+        "time_grain": intent.time_grain,
+    }
+    answer.evidence["derived"] = list(formulas.values())
+    if non_additive:
+        answer.evidence["share_non_additive"] = non_additive
     if not execute:
         answer.status = "compiled"
         answer.message = gettext("数据外发已关闭，仅提供口径定义与编译后的查询说明")
         answer.sql = (chr(10) * 2).join(sqls)
-        answer.plan = {"kind": "plan", "subqueries": plan, "compare": intent.compare}
         return
-    keys += [k for k in comparison_keys if k not in keys]
 
-    def value(code: str, label: str, key: tuple) -> Decimal | None:
+    metric_of = {version_id: metric_id for metric_id, version_id in runs}  # 基础版本 → 所属指标
+
+    def value(code: str, period: str, key: tuple, share_base: bool = False) -> Decimal | None:
         metric, version = catalog.versions[code]
-        if version.kind == "derived":
-            return evaluate(
-                version.expression,
-                {
-                    c["metric_code"]: values[(c["metric_id"], c["version_id"], label)].get(key)
-                    for c in version.components
-                },
-            )
-        return values[(metric.id, version.id, label)].get(key)
+        if version.kind != "derived":
+            return values[(metric.id, version.id, period, share_base)].get(key)
+
+        def leaf_value(v):
+            return values[(metric_of[v.id], v.id, period, share_base)].get(key)
+
+        return derived.evaluate_tree(session, version, leaf_value)
 
     def missing_row(code: str, label: str, key: tuple) -> bool:
-        metric, version = catalog.versions[code]
-        components = (
-            [(c["metric_id"], c["version_id"]) for c in version.components]
-            if version.kind == "derived"
-            else [(metric.id, version.id)]
-        )
-        return all(key not in values[(*component, label)] for component in components)
+        return all(key not in values[(m.id, v.id, label, False)] for m, v in trees[code].leaves)
+
+    def share(code: str, label: str, key: tuple, numerator: Decimal | None) -> Decimal | None:
+        denominator = value(code, label, share_parent_key(key, intent), share_base=True)
+        return numerator / denominator if numerator is not None and denominator else None
 
     metric_columns = []
     for _, metric, _ in requested:
@@ -1340,15 +1431,20 @@ def _fulfil_plan(
                 f"{metric.name}·变化",
                 f"{metric.name}·变化率",
             ]
-    columns = ([period_column(intent.group_by, metric_columns)] if intent.time_grain else []) + list(intent.group_by)
-    for _, metric, _ in requested:
-        columns.append(metric.name)
-        if intent.compare:
-            columns += [f"{metric.name}·{PERIOD_LABEL[intent.compare]}", f"{metric.name}·变化", f"{metric.name}·变化率"]
+        if intent.share_by:
+            metric_columns.append(f"{metric.name}·{SHARE_SUFFIX}")
+            if intent.compare:
+                metric_columns += [
+                    f"{metric.name}·{PERIOD_LABEL[intent.compare]}{SHARE_SUFFIX}",
+                    f"{metric.name}·{SHARE_CHANGE_SUFFIX}",
+                ]
+    period_columns = [period_column(intent.group_by, metric_columns)] if intent.time_grain else []
+    columns = [*period_columns, *intent.group_by, *metric_columns]
     rows_out = []
     missing_members: dict[tuple, list[str]] = {}
     for key in keys or ([()] if not intent.group_by and not intent.time_grain else []):
         row: list[Any] = list(key)
+        previous_key = comparison_key(key, intent)
         missing_members[key] = []
         for code, metric, _ in requested:
             current = value(code, "current", key)
@@ -1356,12 +1452,20 @@ def _fulfil_plan(
             if missing_row(code, "current", key):
                 missing_members[key].append(metric.name)
             if intent.compare:
-                before = value(code, intent.compare, key)
-                if missing_row(code, intent.compare, key):
+                before = value(code, intent.compare, previous_key)
+                if missing_row(code, intent.compare, previous_key):
                     missing_members[key].append(f"{metric.name}·{PERIOD_LABEL[intent.compare]}")
                 delta = current - before if current is not None and before is not None else None
                 rate = (delta / before).quantize(Decimal("0.0001")) if delta is not None and before else None
                 row += [before, delta, rate]
+            if intent.share_by:
+                precision = Decimal("0.0001")
+                part = share(code, "current", key, current)
+                row.append(part.quantize(precision) if part is not None else None)
+                if intent.compare:
+                    prior = share(code, intent.compare, previous_key, before)
+                    row.append(prior.quantize(precision) if prior is not None else None)
+                    row.append((part - prior).quantize(precision) if part is not None and prior is not None else None)
         rows_out.append(row)
     if intent.time_grain and not intent.order:
         rows_out.sort(key=lambda r: str(r[0]))
@@ -1387,24 +1491,13 @@ def _fulfil_plan(
         "column_docs": docs,
     }
     answer.sql = (chr(10) * 2).join(sqls)
-    answer.plan = {
-        "kind": "plan",
-        "subqueries": plan,
-        "order": intent.order,
-        "limit": intent.limit,
-        "compare": intent.compare,
-    }
+    answer.plan = {**answer.plan, "order": intent.order, "limit": intent.limit}
     answer.evidence.update(
         {
             "metric_version": _version_evidence(session, first_metric, first_version),
             "plan": plan,
             "sources": list(sources.values()),
             "lineage": lineage,
-            "derived": [
-                {"metric_code": c, "formula": v.expression, "components": v.components}
-                for c, _, v in requested
-                if v.kind == "derived"
-            ],
             "cache": {"hit": all(cache_hits)},
         }
     )

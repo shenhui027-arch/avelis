@@ -139,8 +139,13 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
     settings = get_settings()
     resolved = resolve_window(card, today=business_today(settings.business_timezone))
     intent = Intent.model_validate(resolved)
-    if (card.get("window") or {}).get("mode") == "rolling" and intent.compare not in (None, "custom"):
+    if (
+        (card.get("window") or {}).get("mode") == "rolling"
+        and intent.compare not in (None, "custom")
+        and not intent.time_grain
+    ):
         # 自然周期和同比按日期重新推算会改变与原窗口的间隔。已有显式日期时执行平移后的对比期。
+        # 按时间分组的逐期对比每次按新窗口整体平移（ADR 0032），不改成 custom。
         if intent.compare_start and intent.compare_end and intent.start_date and intent.end_date:
             try:
                 automatic = comparison_range(intent.start_date, intent.end_date, intent.compare)
