@@ -89,11 +89,17 @@ What you confirm or correct during analyses is kept as personal experience (rule
 
 As experience accumulates, some of it repeats or disagrees. “Duplicates & conflicts” in the experience library lists, side by side, two pieces of experience that say the same thing, or two that say different things about the same object, and you choose to merge them, keep both (stating when each applies), keep one, or leave them as they are. Domain maintainers can also switch to a business domain to arbitrate shared experience; the result replaces the originals only after another maintainer approves it. Experience with a stated condition is given to the model together with that condition.
 
+![Duplicates and conflicts: two experiences side by side, with merge, keep both, keep one or dismiss](images/en/experience-conflicts.png)
+
 ## Dashboards
 
 **Dashboards** in the sidebar keep the charts, key figures and tables you check often in one place. On an answer, or on a governed dataset in an analysis, choose **Pin to dashboard**, then pick a dashboard (or create one), the card title, how to show it and its time window: a fixed range always queries the same period, while a rolling window keeps the range length and moves forward with the date. What gets pinned is the query's definitions, dimensions, filters and time window, not the numbers at that moment.
 
+![Shared dashboard: key figures, chart, table and text cards](images/en/dashboard.png)
+
 A dashboard is a 12-column canvas of cards, and newly pinned cards go to the bottom. While editing, drag a card's title bar to move it and its bottom-right corner to resize it; the other cards make room automatically. Select a card to change its title, presentation, time window and note in the panel on the right, or add text cards. On narrow screens the cards stack in a single column in layout order. Every save, pin or restore creates a new version, and any version can be restored from the history.
+
+![Editing a dashboard: drag cards into place and change them in the side panel](images/en/dashboard-edit.png)
 
 The owner can share a dashboard with users or business domains (can view or can edit). Everyone who opens it queries the data under their own permissions; cards whose definitions a reader cannot see show only a placeholder. Each card links to the evidence for that query (definition versions, sources and SQL). When a definition publishes a new version after the card was pinned, the card is marked **Definition updated**. Anyone who can see a dashboard can copy it as their own; only the cards they can see are copied.
 
@@ -212,6 +218,10 @@ Data sources, models, users, business calendar, notifications and MCP access. Th
 ![Settings: data sources](images/en/settings.png)
 
 A notification subscription can be marked “Selectable by scheduled tasks”. The owner of a scheduled task picks it as a delivery target in the task (only the subscription name is shown), and each time a scheduled run finishes or fails, or the task is paused, the subscription receives a “Scheduled analysis report ready” event: just the run status and a link to the run page, with no report content; opening the link checks the viewer's own permissions.
+
+Administrators can open **Settings → System status** to see the online workers with their slot usage and latest heartbeat, and background jobs by type that are queued, running or awaiting takeover.
+
+![System status: online workers, slot usage and the job queue](images/en/system-status.png)
 
 ### MCP access
 
