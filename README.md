@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8C%81%E7%9A%84%E6%95%B0%E6%8D%AE%E5%BA%93)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
-[![version](https://img.shields.io/badge/version-v1.8.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1)
+[![version](https://img.shields.io/badge/version-v1.8.2-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2)
 
 [功能](#功能) · [截图](#截图) · [支持的数据库](#支持的数据库) · [快速开始](#快速开始) · [文档](#文档) · [版本](#版本) · [路线图](#路线图) · [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis 用自然语言回答关于业务数据的问题，并说清每个数从�
 ![分析会话：结论优先的报告、原因排序、证据栏与模型栏](docs/images/analysis.png)
 
 > [!NOTE]
-> 最新版本 **v1.8.1**（2026-12-04）：修复采集接管遇锁、MCP 委派重试、业务域经验整组生效、看板刷新与树图导出等问题，见[发布说明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1)；历次版本见[版本](#版本)。界面与文档都提供简体中文、繁体中文与英文。
+> 最新版本 **v1.8.2**（2026-12-04）：英文界面与英文导出的数字缩写改用 K、M、B，不再显示“×10,000”，见[发布说明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2)；历次版本见[版本](#版本)。界面与文档都提供简体中文、繁体中文与英文。
 
 ## 写在前面
 
@@ -211,7 +211,7 @@ pnpm dev
 
 | 系列 | 主题 | 版本 |
 |---|---|---|
-| 1.8 | 万表规模与多副本高可用 | [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
+| 1.8 | 万表规模与多副本高可用 | [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | 图表、表格与看板升级 | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | 共享看板 | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
 | 1.5 | 经验裁决与报告投递 | [v1.5.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.5.0) |

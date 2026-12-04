@@ -15,7 +15,7 @@
 name: avelis
 
 x-avelis: &avelis
-  image: ${AVELIS_IMAGE:-avelis:1.8.1}
+  image: ${AVELIS_IMAGE:-avelis:1.8.2}
   build:
     context: ../..
     dockerfile: Dockerfile

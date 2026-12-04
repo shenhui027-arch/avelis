@@ -144,15 +144,15 @@ docker compose down                                                # 停止（�
 已有外部 PostgreSQL 与 Redis 时，可以只运行镜像：
 
 ```bash
-docker build -t avelis:1.8.1 .                       # 在仓库根目录构建
+docker build -t avelis:1.8.2 .                       # 在仓库根目录构建
 docker run -d --name avelis -p 8080:8000 \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.8.1
+  avelis:1.8.2
 docker run -d --name avelis-worker --no-healthcheck \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.8.1 python -m avelis.jobs
+  avelis:1.8.2 python -m avelis.jobs
 ```
 
 镜像默认读取 `/etc/avelis/avelis.toml`；镜像自带的健康检查针对 API，worker 容器用 `--no-healthcheck` 关闭。`[database]`、`[redis]` 写外部服务的地址；`[bootstrap] auto_migrate`、`auto_init_admin` 默认均为 `true`，可省略。也可以不挂载配置文件，全部用 `-e AVELIS_*` 环境变量传入。
@@ -208,13 +208,13 @@ uv run python -m avelis.jobs                 # worker，另起一个进程
 
 ```bash
 # 联网机器（仓库根目录）
-docker build -t avelis:1.8.1 .
+docker build -t avelis:1.8.2 .
 docker pull postgres:18-alpine
 docker pull valkey/valkey:8-alpine
-docker save avelis:1.8.1 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.8.1-images.tar.gz   # 约 260 MB
+docker save avelis:1.8.2 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.8.2-images.tar.gz   # 约 260 MB
 
 # 服务器（把镜像包与 deploy/docker 目录拷过去）
-docker load -i avelis-1.8.1-images.tar.gz
+docker load -i avelis-1.8.2-images.tar.gz
 cd deploy/docker
 cp avelis.example.toml avelis.toml   # 填写
 docker compose up -d --no-build --pull never
@@ -230,14 +230,14 @@ docker compose up -d --no-build --pull never
 cd deploy/docker
 # 停机前：在与正式启动相同的目录、环境和参数下，列出实际要用的镜像
 docker compose config --images
-# 结果里的 avelis 镜像应与本次导入的版本一致（如 avelis:1.8.1）。不一致时只改 .env 里的 AVELIS_IMAGE 这一行
+# 结果里的 avelis 镜像应与本次导入的版本一致（如 avelis:1.8.2）。不一致时只改 .env 里的 AVELIS_IMAGE 这一行
 # （或删掉它，使用 Compose 的默认值），不要用样例覆盖整个 .env 或 avelis.toml
 
 docker compose up -d --no-build --pull never
 
 # 启动后：核对 app 与 worker 实际运行的镜像 ID，应与导入的镜像相同
 docker compose ps --format '{{.Service}} {{.Image}}'
-docker image inspect --format '{{.Id}}' avelis:1.8.1
+docker image inspect --format '{{.Id}}' avelis:1.8.2
 docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker)
 ```
 
