@@ -7,6 +7,7 @@ from collections import defaultdict
 from decimal import Decimal, DecimalException, localcontext
 
 from avelis.analysis.grounding import _unit, display, number
+from avelis.analysis.locale_numbers import localized_display
 from avelis.analysis.measures import like
 from avelis.charts import _category_order, _comparison_groups, _number, additive, category_label, selected_measures
 from avelis.i18n import gettext
@@ -72,7 +73,7 @@ def build(
 
     def formatted(value, unit=None, *, direction=None):
         try:
-            return display(value, _unit(meta if unit is None else unit), direction=direction)
+            return localized_display(value, _unit(meta if unit is None else unit), direction=direction)
         except DecimalException:
             return None
 

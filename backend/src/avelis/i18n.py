@@ -124,21 +124,62 @@ def translate(message: Any) -> Any:
     return message
 
 
+def dump_msg(message: str) -> dict:
+    """保存简体模板和参数，只有显式标记的嵌套消息保留翻译信息。"""
+    if not isinstance(message, Msg):
+        return {"template": message, "params": {}}
+    return {
+        "template": message.template,
+        "params": {key: dump_msg(value) if isinstance(value, Msg) else value for key, value in message.params.items()},
+    }
+
+
+def load_msg(data: dict | str) -> str:
+    """按当前语言渲染已保存的消息，兼容未落库的 Msg 和旧记录里的字符串。"""
+    if isinstance(data, str):
+        return translate(data)
+    params = {
+        key: load_msg(value) if isinstance(value, dict) and value.keys() == {"template", "params"} else value
+        for key, value in data["params"].items()
+    }
+    return gettext(data["template"], **params)
+
+
+# 系统拼接文字用的标点：中文（简体、繁体）为全角，英文为半角并带空格；用户与模型写的原文不经过这里。
+_PUNCTUATION = {
+    "list": ("、", ", "),
+    "clause": ("；", "; "),
+    "comma": ("，", ", "),
+    "colon": ("：", ": "),
+    "period": ("。", "."),
+}
+
+
+def punct(kind: str) -> str:
+    """按当前语言取系统拼接用的标点：list 列举、clause 分句、comma 逗号、colon 冒号、period 句末。"""
+    chinese, english = _PUNCTUATION[kind]
+    return english if current_locale() == "en" else chinese
+
+
 def reply_language_instruction(locale: str) -> str:
     """只追加到每次运行的用户上下文，系统提示保持稳定以复用前缀缓存。"""
     if locale == "en":
         return (
-            "Write user-facing text in English. Keep metric names, dimension members, field names, data values, "
+            "Write user-facing text in English, including text you put into tool arguments that users will see, "
+            "such as titles of charts, dashboards and cards, purpose descriptions of datasets and exploration steps, "
+            "and every part of the report. Keep metric names, dimension members, field names, data values, "
             "and quoted metadata in their original language. Do not translate them. "
             "Verification and citation rules remain unchanged."
         )
     if locale == "zh-TW":
         return (
-            "請用繁體中文（台灣）撰寫給使用者看的文字；指標名稱、維度成員、欄位名稱、資料值及引用的中繼資料"
-            "保持原文，不要翻譯；核驗與引用規則不變。"
+            "請用繁體中文（台灣）撰寫給使用者看的文字，包括寫進工具參數、會顯示給使用者的文字，"
+            "例如圖表、看板與卡片的標題，資料集與探索步驟的用途說明，以及報告各部分；"
+            "指標名稱、維度成員、欄位名稱、資料值及引用的中繼資料保持原文，不要翻譯；核驗與引用規則不變。"
         )
     # 简体也给出明确指令：固定 reply_language = "zh-CN" 或从其他语言切回简体时，模型不会沿用上一轮的语言
     return (
-        "请用简体中文撰写给用户看的文字；指标名称、维度成员、字段名称、数据取值及引用的元数据"
-        "保持原文，不要翻译；核验与引用规则不变。"
+        "请用简体中文撰写给用户看的文字，包括写进工具参数、会展示给用户的文字，"
+        "例如图表、看板与卡片的标题，数据集与探索步骤的用途说明，以及报告各部分；"
+        "指标名称、维度成员、字段名称、数据取值及引用的元数据保持原文，不要翻译；核验与引用规则不变。"
     )

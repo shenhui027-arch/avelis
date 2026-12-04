@@ -14,6 +14,7 @@ from avelis.api import schemas as S
 from avelis.api.catalog import qualified
 from avelis.api.deps import current_user, get_session
 from avelis.governance import access, changes, joins, metrics, vqr
+from avelis.history.records import attribution_view
 from avelis.i18n import gettext
 from avelis.models import (
     Asset,
@@ -557,6 +558,8 @@ def change_set_view(session: Session, cs: ChangeSet, full: bool, user: User | No
             "note": gettext("变化发生在上次成功采集之后、本次采集之前；更精确的时间无法确认"),
         },
     }
+    if cs.summary and "ddl_audit" in cs.summary:
+        data["summary"] = {**cs.summary, "ddl_audit": attribution_view(cs.summary["ddl_audit"])}
     if full:
         names = {}
         events = list(session.scalars(select(ChangeEvent).where(ChangeEvent.change_set_id == cs.id)))
@@ -584,7 +587,7 @@ def change_set_view(session: Session, cs: ChangeSet, full: bool, user: User | No
                 "after": e.after,
                 "actor_db_user": e.actor_db_user,
                 "attribution_status": e.attribution_status,
-                "attribution": e.attribution,
+                "attribution": attribution_view(e.attribution),
             }
             for e in events
         ]
