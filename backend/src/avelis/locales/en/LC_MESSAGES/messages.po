@@ -3655,6 +3655,9 @@ msgstr "The item behind this cause is not specified or cannot be found in the ev
 msgid "原因引用的证据不是查询或计算得到的数据"
 msgstr "The evidence cited for this cause is not data from a query or calculation"
 
+msgid "治理事件类原因引用的证据不是变更记录或数据健康检查结果"
+msgstr "The evidence cited for this governance-event cause is not a change record or a data-health check result"
+
 msgid "结论类型与列出的原因不一致"
 msgstr "The conclusion type does not match the causes listed"
 

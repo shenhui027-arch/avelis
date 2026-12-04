@@ -147,6 +147,26 @@ def test_conclusion_problems_map_to_reasons(overrides, explanations, question_ty
     assert v["conclusion"]["problems"]  # 给模型的修订提示照旧保留
 
 
+@pytest.mark.parametrize("locale", LOCALES)
+def test_governance_and_fact_cause_evidence_notices_point_the_right_way(locale):
+    """治理事件类原因要的是变更或数据健康记录，事实类原因要的是查询或计算结果：两类证据问题的说明不能混用。"""
+    governance = {"type": "governance", "entity": {"evidence_id": "D2#1"}, "direction": "down", "evidence": ["D2"]}
+    fact = {**MEMBER, "evidence": ["D2", "D3"]}
+    _, v = _ground(_report(causes=[governance, fact]))
+    assert [c["reasons"] for c in v["causes"]] == [["governance_evidence"], ["cause_evidence"]]
+    with locale_context(locale):
+        shown = [c["notices"] for c in with_notices(v)["causes"]]
+        expected = [notices({"reasons": ["governance_evidence"]}), notices({"reasons": ["cause_evidence"]})]
+    assert shown == expected and shown[0] != shown[1]
+    for (text,) in shown:
+        assert _clean(text, locale), text
+    if locale == "zh-CN":
+        assert shown == [
+            ["治理事件类原因引用的证据不是变更记录或数据健康检查结果"],
+            ["原因引用的证据不是查询或计算得到的数据"],
+        ]
+
+
 def test_model_feedback_keeps_the_original_instructions():
     """给模型的修订提示不变：仍是带工具名与改法的简体原文，方便它修订。"""
     _, v = _ground(_report())

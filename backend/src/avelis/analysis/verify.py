@@ -74,6 +74,7 @@ VERIFY_NOTICE = {
     "no_source": "没有引用数据，缺少来源",
     "cause_entity": "原因对应的对象没有写清，或在证据里找不到",
     "cause_evidence": "原因引用的证据不是查询或计算得到的数据",
+    "governance_evidence": "治理事件类原因引用的证据不是变更记录或数据健康检查结果",
     "conclusion_causes": "结论类型与列出的原因不一致",
     "offsetting": "结论为成员变化相互抵消，但列出的不是增加最多和减少最多的两项",
     "scope_missing": "报告没有写明分析的指标、筛选条件与时间范围，无法与自动归因的结果对照",
@@ -457,7 +458,7 @@ def _causes(report: dict, datasets: dict[str, dict], window: dict | None) -> tup
                 errs.append(Problem(f"证据数据集 {ref} 不存在", "unresolved"))
             elif cause.type == "governance" and ds.get("kind") != "context":
                 errs.append(
-                    Problem(f"治理事件的证据 {ref} 必须是 changes / data_health 的上下文证据", "cause_evidence")
+                    Problem(f"治理事件的证据 {ref} 必须是 changes / data_health 的上下文证据", "governance_evidence")
                 )
             elif cause.type != "governance" and ds.get("kind") not in FACT_SOURCES:
                 errs.append(
