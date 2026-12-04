@@ -52,6 +52,10 @@ CN_FRACTION = re.compile(rf"百分之|[{_CN_DIGIT}]+\s*分之")
 CN_FINANCIAL = re.compile(r"[壹贰叁肆伍陆柒捌玖拾佰仟]")
 JOINER = re.compile(r"^[\s.,eE+\-×]*$")
 SUFFIX = re.compile(r"^\s*(?:%|％|倍|成|元|万|亿|个百分点|折)")
+# 报告语言检查只数模型写的文字片段：引用段渲染出的维度取值、日期与数字来自数据，本来就保持原文
+CJK = re.compile(r"[㐀-鿿豈-﫿]")
+LATIN = re.compile(r"[A-Za-z]")
+LANGUAGE_NAMES = {"en": "English", "zh-TW": "繁體中文", "zh-CN": "简体中文"}
 STATUS_LABEL = {
     "all_passed": "来源全部通过",
     "with_inference": "含未核实的推断",
@@ -116,6 +120,32 @@ def _restricted_problems(segments: list[dict]) -> list[str]:
 def check(segments: list[dict], errors: list[str]) -> list[str]:
     """事实、计算类结论与标题等字段的结构检查：返回问题列表，空表示通过。"""
     return [*errors, *_concat_problems(segments), *_text_problems(segments), *_restricted_problems(segments)]
+
+
+def language_problem(report: dict[str, Any], locale: str) -> str | None:
+    """渲染后的报告整体是否用错了回答语言，返回给模型的修订提示，None 表示没问题。
+    只按文字的书写系统粗判，不识别具体用词：要求英文时，模型写的汉字多于拉丁字母（引用的中文指标名、维度取值夹在
+    英文句子里不会到这个比例）；要求中文时，几乎没有汉字而拉丁字母成段。文字太少时不判定。"""
+    segments = [
+        *(segment for field in (report.get("fields") or {}).values() for segment in field.get("segments") or []),
+        *(segment for claim in report.get("claims") or [] for segment in claim.get("segments") or []),
+        *(
+            segment
+            for claim in report.get("claims") or []
+            for detail in (claim.get("details") or {}).values()
+            for segment in detail.get("segments") or []
+        ),
+    ]
+    text = "".join(segment.get("text") or "" for segment in segments if segment.get("kind") == "text")
+    cjk, latin = len(CJK.findall(text)), len(LATIN.findall(text))
+    mismatched = (cjk >= 10 and latin < cjk) if locale == "en" else (latin >= 40 and cjk * 4 < latin)
+    if not mismatched:
+        return None
+    language = LANGUAGE_NAMES.get(locale, LANGUAGE_NAMES["zh-CN"])
+    return (
+        f"报告没有使用要求的回答语言（{language}）：标题、摘要、结论、原因与未解释都要改用 {language} 重写；"
+        "指标名称、维度成员、字段名称、数据取值等元数据保持原文，不要翻译，引用片段保持不变。"
+    )
 
 
 def _record(parts: Any, datasets: dict[str, dict], window: dict | None, *, checked: bool) -> tuple[dict, list[str]]:

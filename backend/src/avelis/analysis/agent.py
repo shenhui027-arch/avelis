@@ -48,7 +48,7 @@ from sqlalchemy.orm import Session
 from avelis import charts, modelcfg, usage
 from avelis.analysis import conversation_context, evidence, investigation, live, retrieval
 from avelis.analysis.tools import CONCURRENT_READ_ONLY_TOOLS, AnalysisToolbox, ChartArgs, Scope, SkillScope
-from avelis.analysis.verify import ground_report
+from avelis.analysis.verify import ground_report, language_problem
 from avelis.ask import service
 from avelis.ask.agent import SKILL_CONTEXT_ID, SKILL_REFERENCE_NOTE, explain_answer
 from avelis.ask.alignment import (
@@ -918,7 +918,12 @@ def _round(
     if not reply.tool_calls and not getattr(reply, "invalid_tool_calls", None):
         output = "看板" if toolbox.budget.closing_tool == "submit_dashboard" else "报告"
         out.append(
-            HumanMessage(f"请通过工具继续：需要时下钻取数与计算，然后用 {toolbox.budget.closing_tool} 提交{output}。")
+            HumanMessage(
+                _with_reply_language(
+                    f"请通过工具继续：需要时下钻取数与计算，然后用 {toolbox.budget.closing_tool} 提交{output}。",
+                    toolbox,
+                )
+            )
         )
     return out
 
@@ -963,11 +968,21 @@ def _skill_catalog_text(catalog: list[dict]) -> str:
     return f"<available_skills>\n{entries}\n</available_skills>"
 
 
-def _reply_context(text: str, context: dict) -> str:
+def _reply_locale(context: dict) -> str:
     language = getattr(get_settings(), "reply_language", "auto")
-    locale = context.get("request_locale", "zh-CN") if language == "auto" else language
-    instruction = reply_language_instruction(locale)
+    return context.get("request_locale", "zh-CN") if language == "auto" else language
+
+
+def _reply_context(text: str, context: dict) -> str:
+    instruction = reply_language_instruction(_reply_locale(context))
     return f"{text}\n\n{instruction}" if instruction else text
+
+
+def _with_reply_language(text: str, toolbox: AnalysisToolbox) -> str:
+    """推理阶段后来追加的提示（预算告急、催促提交、核验修订）都是中文，且离首条消息里的语言指令越来越远；
+    模型提交或重写报告前紧挨着再给一次，否则中文的提示、元数据与证据会把报告带成中文。"""
+    locale = getattr(toolbox, "reply_locale", None)
+    return f"{text}\n\n{reply_language_instruction(locale)}" if locale else text
 
 
 def _chart_targets(inherited: dict) -> list[dict]:
@@ -2013,6 +2028,7 @@ def reason(state: AnalysisState, config) -> dict[str, Any]:
     消息在本节点里维护，修订提示追加在末尾，前缀保持不变。"""
     toolbox, _ = _ctx(config)
     ctx = state.get("context") or {}
+    toolbox.reply_locale = _reply_locale(ctx)
     budget = toolbox.budget
     scope = state.get("scope")
     if scope is not None and "skills" in scope:
@@ -2160,7 +2176,7 @@ def act(state: AnalysisState, config) -> dict[str, Any]:
         for key, text in notices.items():
             if text and key not in told:
                 told.add(key)
-                messages.append(HumanMessage(text))
+                messages.append(HumanMessage(_with_reply_language(text, toolbox)))
         request_messages = list(messages)
         out = _round({"messages": request_messages}, toolbox, model, only_report=bool(over), context_prepared=True)
         present = {id(message) for message in request_messages}
@@ -2317,9 +2333,9 @@ def verify(state: AnalysisState, config) -> dict[str, Any]:
     }
     if toolbox.report is None:
         summary = (
-            f"分析停止（{toolbox.stopped}）；以下列出已取得的数据集，未下结论。"
+            gettext("分析停止（{reason}）；以下列出已取得的数据集，未下结论。", reason=toolbox.stopped)
             if toolbox.stopped
-            else "预算内没有得到模型提交的报告；以下列出已取得的数据集，未下结论。"
+            else gettext("预算内没有得到模型提交的报告；以下列出已取得的数据集，未下结论。")
         )
         toolbox.report = {
             "title": gettext("分析未完成"),
@@ -2340,6 +2356,11 @@ def verify(state: AnalysisState, config) -> dict[str, Any]:
     )
     toolbox.report = report
     toolbox.verification = {**result, "revised": bool(state.get("revised"))}
+    locale = getattr(toolbox, "reply_locale", None)
+    language = language_problem(report, locale) if locale and not report.get("incomplete") else None
+    toolbox.language_problem = language
+    if language:
+        toolbox.verification["language"] = language
     feedback = None
     if get_settings().analysis_investigation:
         toolbox.investigation_feedback = None
@@ -2352,7 +2373,7 @@ def verify(state: AnalysisState, config) -> dict[str, Any]:
             feedback = _investigation_feedback(toolbox)
             toolbox.investigation_feedback = feedback
     if (
-        (not result["ok"] or feedback)
+        (not result["ok"] or feedback or language)
         and not state.get("revised")
         and not report.get("incomplete")
         and not toolbox.stopped
@@ -2377,7 +2398,7 @@ def revise(state: AnalysisState, config) -> dict[str, Any]:
         message = "请修订以下问题，然后用 submit_dashboard 重新提交完整看板。\n" + "\n".join(
             toolbox.verification["problems"]
         )
-        return {"messages": [HumanMessage(message)], "phase": "act", "revised": True}
+        return {"messages": [HumanMessage(_with_reply_language(message, toolbox))], "phase": "act", "revised": True}
     report = toolbox.report
     claims = report.get("claims", [])
     lines = []
@@ -2397,6 +2418,8 @@ def revise(state: AnalysisState, config) -> dict[str, Any]:
     lines += [f"- 结论类型：{p}" for p in (toolbox.verification.get("conclusion") or {}).get("problems", [])]
     if get_settings().analysis_investigation and (feedback := getattr(toolbox, "investigation_feedback", None)):
         lines.append(f"- 证据解释：{feedback}")
+    if language := getattr(toolbox, "language_problem", None):
+        lines.append(f"- 回答语言：{language}")
     toolbox.report = None
     message = (
         "核验发现以下问题：\n"
@@ -2408,9 +2431,10 @@ def revise(state: AnalysisState, config) -> dict[str, Any]:
         "对比双方写“本期 / 上期”或“两期相比”，例如“两期之差为100元”改写为 "
         '["两期相比，差额为 ", {"dataset": "D7", "summary": "value"}]）；'
         "方向不一致的改正 direction 与前面的“增长 / 下降”；估计值、推算值改写为 inference。"
+        "以上改写示例按中文举例，报告用其他语言时换成该语言的对应说法。"
         "然后重新调用 submit_report 提交完整报告（保留其余结论）。"
     )
-    return {"messages": [HumanMessage(message)], "phase": "act", "revised": True}
+    return {"messages": [HumanMessage(_with_reply_language(message, toolbox))], "phase": "act", "revised": True}
 
 
 def _after_understand(state: AnalysisState) -> str:

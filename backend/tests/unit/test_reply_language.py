@@ -16,6 +16,7 @@ from avelis import config, configfile
 from avelis.analysis import agent as analysis_agent
 from avelis.analysis import conversation_context
 from avelis.analysis import service as analysis_service
+from avelis.analysis.verify import language_problem
 from avelis.api import analysis as analysis_api
 from avelis.ask import agent as ask_agent
 from avelis.ask import service as ask_service
@@ -153,8 +154,9 @@ def test_analysis_instructions_are_user_context_and_system_is_stable(monkeypatch
     monkeypatch.setattr(analysis_agent, "get_settings", lambda: settings)
     systems = []
     for locale in ("zh-CN", "zh-TW", "en"):
+        report = english_report_reply() if locale == "en" else report_reply()
         box, model, graph_config, state, _ = configured(
-            monkeypatch, [scope_reply(), reply("submit_proposal", {"items": []}, "proposal"), report_reply()]
+            monkeypatch, [scope_reply(), reply("submit_proposal", {"items": []}, "proposal"), report]
         )
         state["context"]["request_locale"] = locale
         result = analysis_agent.build_graph(MemorySaver()).invoke(state, graph_config)
@@ -167,8 +169,127 @@ def test_analysis_instructions_are_user_context_and_system_is_stable(monkeypatch
             if instruction:
                 assert any(instruction in message.content for message in messages if isinstance(message, HumanMessage))
                 assert instruction not in messages[0].content
-        assert box.report["title"] == "分析结果"
+        assert box.report["title"] == ("Orders in 华南 fell" if locale == "en" else "分析结果")
     assert systems[0] == systems[1] == systems[2]
+
+
+def english_report_reply(dataset="D1"):
+    """英文报告里夹着中文的指标名与维度取值（文字里直接写的、引用渲染出的都有），这是正常写法。"""
+    return reply(
+        "submit_report",
+        {
+            "title": ["Orders in 华南 fell"],
+            "summary": ["The 门店订单数 metric for the 华南 region declined compared with the previous period."],
+            "claims": [
+                {
+                    "type": "fact",
+                    "parts": ["The 门店订单数 value in 华南 is ", {"dataset": dataset, "column": "值"}],
+                    "refs": [dataset],
+                }
+            ],
+            "conclusion": "insufficient_evidence",
+        },
+        "report",
+    )
+
+
+def chinese_report_reply(dataset="D1"):
+    return reply(
+        "submit_report",
+        {
+            "title": ["华南门店订单数下滑主要由线下门店减少导致"],
+            "summary": ["华南地区门店订单数较上期下降，主要来自线下渠道。"],
+            "claims": [
+                {"type": "fact", "parts": ["门店订单数为 ", {"dataset": dataset, "column": "值"}], "refs": [dataset]}
+            ],
+            "conclusion": "insufficient_evidence",
+        },
+        "report",
+    )
+
+
+def _report(title, summary, claim=""):
+    segments = lambda text: [{"kind": "text", "text": text}]  # noqa: E731
+    return {
+        "fields": {"title": {"segments": segments(title)}, "summary": {"segments": segments(summary)}},
+        "claims": [{"segments": [*segments(claim), {"kind": "label", "text": "华南门店订单数华南门店订单数"}]}],
+    }
+
+
+def test_language_problem_counts_only_model_written_text():
+    """要求英文时，英文句子里夹中文指标名、维度取值不算错，整篇中文算错；引用渲染出的取值不计入。"""
+    english = _report("Orders in 华南 fell", "The 门店订单数 metric for 华南 declined.", "Value is ")
+    chinese = _report("华南门店订单数下滑主要由线下门店减少导致", "华南地区门店订单数较上期下降。")
+    assert language_problem(english, "en") is None
+    assert "English" in language_problem(chinese, "en")
+    assert language_problem(chinese, "zh-CN") is None and language_problem(chinese, "zh-TW") is None
+    assert language_problem(_report("短", "短"), "en") is None  # 文字太少不判定
+    long_english = _report(
+        "Store orders in the south region declined",
+        "Most of the decline came from offline stores closing during the period.",
+    )
+    assert "简体中文" in language_problem(long_english, "zh-CN")
+    assert "繁體中文" in language_problem(long_english, "zh-TW")
+    assert language_problem(_report("GMV 与 SKU 数下降", "主要来自 offline 渠道的 SKU 减少。"), "zh-CN") is None
+
+
+def test_english_request_with_chinese_metadata_revises_chinese_report_into_english(monkeypatch, settings):
+    """英文请求、中文元数据：模型先交了整篇中文报告，核验指出语言不对，修订提示紧挨着再给英文指令，最终报告是英文。"""
+    monkeypatch.setattr(analysis_agent, "get_settings", lambda: settings)
+    box, model, graph_config, state, _ = configured(
+        monkeypatch,
+        [
+            scope_reply(),
+            reply("submit_proposal", {"items": []}, "proposal"),
+            chinese_report_reply(),
+            english_report_reply(),
+        ],
+    )
+    state["context"]["request_locale"] = "en"
+    result = analysis_agent.build_graph(MemorySaver()).invoke(state, graph_config)
+    assert result["phase"] == "done" and result["revised"]
+    assert len(model.seen) == 4
+    revision = model.seen[-1][-1]
+    assert isinstance(revision, HumanMessage)
+    assert "回答语言" in revision.content and "English" in revision.content
+    assert revision.content.endswith(reply_language_instruction("en"))
+    assert box.report["title"] == "Orders in 华南 fell"
+    assert "华南" in box.report["summary"] and "门店订单数" in box.report["summary"]
+    assert "language" not in box.verification
+
+
+def test_chinese_request_keeps_chinese_report_without_language_revision(monkeypatch, settings):
+    monkeypatch.setattr(analysis_agent, "get_settings", lambda: settings)
+    box, model, graph_config, state, _ = configured(
+        monkeypatch, [scope_reply(), reply("submit_proposal", {"items": []}, "proposal"), chinese_report_reply()]
+    )
+    result = analysis_agent.build_graph(MemorySaver()).invoke(state, graph_config)
+    assert result["phase"] == "done" and not result["revised"]
+    assert len(model.seen) == 3 and box.report["title"].startswith("华南门店订单数")
+
+
+def test_late_prompts_repeat_the_reply_language(monkeypatch, settings):
+    """预算告急、催促提交这类后期提示紧挨着带上语言指令；没进推理阶段（没有 reply_locale）时保持原样。"""
+    monkeypatch.setattr(analysis_agent, "get_settings", lambda: settings)
+    box = SimpleNamespace(reply_locale="en")
+    assert analysis_agent._with_reply_language("请提交报告。", box) == (
+        "请提交报告。\n\n" + reply_language_instruction("en")
+    )
+    assert analysis_agent._with_reply_language("请提交报告。", SimpleNamespace()) == "请提交报告。"
+    box, model, graph_config, state, _ = configured(
+        monkeypatch,
+        [
+            scope_reply(),
+            reply("submit_proposal", {"items": []}, "proposal"),
+            AIMessage("I will now summarize."),
+            english_report_reply(),
+        ],
+    )
+    state["context"]["request_locale"] = "en"
+    analysis_agent.build_graph(MemorySaver()).invoke(state, graph_config)
+    nudge = model.seen[-1][-1]
+    assert isinstance(nudge, HumanMessage) and "submit_report" in nudge.content
+    assert nudge.content.endswith(reply_language_instruction("en"))
 
 
 def test_fixed_reply_language_overrides_request_only_in_user_context(monkeypatch, settings):
