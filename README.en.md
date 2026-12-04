@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.8.2-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2)
+[![version](https://img.shields.io/badge/version-v1.8.3-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3)
 
 [Features](#features) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Releases](#releases) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis answers business questions about your databases and shows where every num
 ![Analysis session: conclusion-first report, ranked causes, evidence panel and model bar](docs/images/en/analysis.png)
 
 > [!NOTE]
-> The latest release is **v1.8.2** (2026-12-04). The English interface and English exports now abbreviate numbers with K, M and B instead of showing “×10,000”; see the [release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2). Earlier versions are listed under [Releases](#releases). The user interface and the documentation are available in English, Simplified Chinese and Traditional Chinese.
+> The latest release is **v1.8.3** (2026-12-04). In-depth analysis reports for English questions now follow the interface language instead of sometimes coming back entirely in Chinese; see the [release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3). Earlier versions are listed under [Releases](#releases). The user interface and the documentation are available in English, Simplified Chinese and Traditional Chinese.
 
 ## A note from the author
 
@@ -211,7 +211,7 @@ Select a version to read its release notes; every change is recorded in the [cha
 
 | Series | Theme | Versions |
 |---|---|---|
-| 1.8 | 10k-table scale and multi-replica HA | [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
+| 1.8 | 10k-table scale and multi-replica HA | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | Chart, table and dashboard upgrade | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | Shared dashboards | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
 | 1.5 | Experience arbitration and report delivery | [v1.5.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.5.0) |
