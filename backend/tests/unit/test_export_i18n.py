@@ -56,7 +56,7 @@ def test_source_csv_translates_headers_and_number_suffixes_but_preserves_source_
     with locale_context("zh-CN"):
         original = list(csv.reader(io.StringIO(export.sources_csv(view).decode("utf-8-sig"))))
     # 系统生成的显示后缀随语言变化；来源名、路径、业务单位、小数位及原值必须相同。
-    assert rows[1][2] == "125.30×10,000元"
+    assert rows[1][2] == "1.25M元"
     assert original[1][2] == "125.30万元"
     preserved = (3, 4, 5, 7, 8, 11)
     assert [[row[index] for index in preserved] for row in rows[1:]] == [

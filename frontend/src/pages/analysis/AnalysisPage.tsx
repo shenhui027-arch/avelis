@@ -33,7 +33,8 @@ import { CronPicker, describeCron } from "./CronPicker";
 import { ModelPicker, useModelChoice, type ModelChoice } from "./ModelPicker";
 import { Interject, RunTranscript } from "./RunTranscript";
 import { useRunStream, useRunStreamState } from "./runStream";
-import { t } from "../../i18n";
+import { t, useLanguage } from "../../i18n";
+import { localizeNumberText } from "../../numbers";
 
 type Run = Schemas["AnalysisRunOut"];
 type Task = Schemas["AnalysisTaskOut"];
@@ -484,6 +485,7 @@ const DatasetSql = createContext<Record<string, string>>({});
 
 function Segments({ segments, text }: { segments?: Segment[]; text?: string | null }) {
   const sqlOf = useContext(DatasetSql);
+  const language = useLanguage();
   if (!segments?.length) return <>{text}</>;
   return <>{segments.map((s, i) => {
     if (s.kind === "text") return <span key={i}>{s.text}</span>;
@@ -497,7 +499,8 @@ function Segments({ segments, text }: { segments?: Segment[]; text?: string | nu
       s.role === "proposal" ? t("建议目标（非观测值）") : ""].filter(Boolean).join(" · ");
     const cls = ["av-num", s.kind === "label" ? "" : "av-mono", s.role === "proposal" ? "is-proposal" : "",
       s.explore ? "is-explore" : ""].filter(Boolean).join(" ");
-    return <span key={i} className={cls} title={title}>{s.text}
+    // 报告存档与核验用中文原值，只在显示时换成界面语言的写法（与导出一致）
+    return <span key={i} className={cls} title={title}>{s.kind === "value" ? localizeNumberText(s.text, s.unit, language) : s.text}
       {s.ref && s.ref !== "window" ? <sup>{s.ref}</sup> : null}</span>;
   })}</>;
 }

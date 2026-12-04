@@ -84,9 +84,7 @@ def test_export_localizes_ratio_delta_without_changing_saved_report(monkeypatch,
     assert view == before
 
 
-@pytest.mark.parametrize(
-    "locale,wan,yi", [("zh-CN", "万", "亿"), ("zh-TW", "萬", "億"), ("en", "×10,000", "×100,000,000")]
-)
+@pytest.mark.parametrize("locale,wan,yi", [("zh-CN", "万", "亿"), ("zh-TW", "萬", "億")])
 def test_export_localizes_compact_system_suffixes(monkeypatch, locale, wan, yi):
     monkeypatch.setattr(grounding, "get_settings", lambda: SimpleNamespace(number_style="cn"))
     with locale_context(locale):
@@ -96,6 +94,64 @@ def test_export_localizes_compact_system_suffixes(monkeypatch, locale, wan, yi):
         assert export._axis_label(125000000, {"kind": "level"}) == f"1.25{yi}"
         assert export._axis_label(125, {"kind": "ratio"}) == f"1.3{wan}%"
         assert grounding.display(Decimal("12500"), grounding._unit({"kind": "level"})) == "1.25万"
+
+
+@pytest.mark.parametrize("setting", ["cn", "intl"])
+def test_english_export_uses_k_m_b_instead_of_multiplied_wan(monkeypatch, setting):
+    """英文没有“万、亿”：英文导出不论部署配置都按 K、M、B，不再写成“×10,000”这种像没算完的乘式。"""
+    monkeypatch.setattr(grounding, "get_settings", lambda: SimpleNamespace(number_style=setting))
+    with locale_context("en"):
+        assert export._formatted(12500, {"kind": "level", "unit": "件"}) == "12.50K件"
+        assert export._formatted(125000000, {"kind": "level"}) == "125.00M"
+        assert export._formatted(610600, {"kind": "level", "unit": "元"}) == "610.60K元"
+        assert export._axis(12500) == "12.5K"
+        assert export._axis_label(125000000, {"kind": "level"}) == "125M"
+        assert export._axis_label(125, {"kind": "ratio"}) == "12.5K%"
+        # 报告存档与核验仍是部署配置的原值，只有导出的展示换写法
+        expected = "1.25万" if setting == "cn" else "12.50K"
+        assert grounding.display(Decimal("12500"), grounding._unit({"kind": "level"})) == expected
+
+
+@pytest.mark.parametrize(
+    "text,unit,expected",
+    [
+        ("61.06万元", "元", "610.60K元"),
+        ("2189.58万元", "元", "21.90M元"),
+        ("1.23亿", "", "123.00M"),
+        ("12.5亿", "", "1.25B"),
+        ("2000万", "", "20M"),
+        ("1.5万件", "件", "15K件"),
+        ("-61.94万元", "元", "-619.40K元"),
+        ("+19.60万元", "元", "+196.00K元"),
+        ("+1.2个百分点", "", "+1.2 pp"),
+        ("3489单", "单", "3489单"),
+        ("10.6%", "", "10.6%"),
+        ("约61.06万元", "元", "约61.06万元"),
+    ],
+)
+def test_english_export_rewrites_saved_wan_text(text, unit, expected):
+    with locale_context("en"):
+        assert export._localized_number(text, unit) == expected
+
+
+def test_english_export_rewrites_saved_report_value_segments_only():
+    report = {
+        "summary": "合计 61.06万元",
+        "fields": {
+            "summary": {
+                "text": "合计 61.06万元",
+                "segments": [
+                    {"kind": "text", "text": "合计 "},
+                    {"kind": "value", "text": "61.06万元", "unit": "元"},
+                ],
+            }
+        },
+    }
+    with locale_context("en"):
+        localized = export._localized_report(report)
+    assert localized["fields"]["summary"]["segments"][1]["text"] == "610.60K元"
+    assert localized["summary"] == "合计 610.60K元"
+    assert report["fields"]["summary"]["segments"][1]["text"] == "61.06万元"
 
 
 @pytest.mark.parametrize("locale", ["en", "zh-TW"])

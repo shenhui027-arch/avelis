@@ -3,7 +3,7 @@ import {
   keepPreviousData, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, type InfiniteData, type QueryKey,
 } from "@tanstack/react-query";
 
-import { t } from "../i18n";
+import { currentLanguage, t } from "../i18n";
 import { api, ApiError, unwrap, type Schemas } from "./client";
 
 export type Asset = Schemas["AssetOut"];
@@ -38,8 +38,11 @@ export const useAppSettings = () => useQuery({
   queryFn: ({ signal }) => unwrap(api.GET("/api/settings", { signal })) as Promise<{ business_timezone?: string; self_review_policy?: string; number_style?: "cn" | "intl" }>,
 });
 export const useTimeZone = () => useAppSettings().data?.business_timezone ?? "Asia/Shanghai";
-/** 数字显示体系（ADR 0014）：cn 用万、亿，intl 用 K、M、B；与后端报告渲染一致 */
-export const useNumberStyle = () => useAppSettings().data?.number_style ?? "cn";
+/** 数字显示体系（ADR 0014）：cn 用万、亿，intl 用 K、M、B；英文界面一律用 K、M、B，与导出一致 */
+export const useNumberStyle = (): "cn" | "intl" => {
+  const setting = useAppSettings().data?.number_style ?? "cn";
+  return currentLanguage() === "en" ? "intl" : setting; // 英文没有“万、亿”
+};
 export const useWorkbench = () => useQuery({ queryKey: ["workbench"], queryFn: ({ signal }) => unwrap(api.GET("/api/workbench", { signal })) });
 export const useDatasources = () => useQuery({ queryKey: ["datasources"], queryFn: ({ signal }) => unwrap(api.GET("/api/datasources", { signal })) });
 /** 支持问数执行的数据源（按引擎能力，不按数据库类型）：指标与关联路径只能建在这些数据源的资产上。 */

@@ -24,6 +24,24 @@ function rounded(value: number, places: number, strip = false): string {
   return strip && text.includes(".") ? text.replace(/\.?0+$/, "") : text;
 }
 
+const CN_SCALE: Record<string, number> = { 万: 1e4, 亿: 1e8 };
+const CN_SUFFIX: Record<string, () => string> = { 个百分点: () => t("个百分点"), 万: () => t("万"), 亿: () => t("亿") };
+
+/**
+ * 后端按中文体系落地的数值文字（如报告里的“61.06万元”）换成界面语言的写法，规则与导出一致：
+ * 英文按 K、M、B 重新缩写（保留 2 位，原文去过零的照样去零），繁体换成“萬、億、個百分點”；
+ * 业务单位（如单位本身是“万元”）、标签和其他文字原样保留。
+ */
+export function localizeNumberText(text: string, unit: string | null | undefined, language: string): string {
+  const u = unit ?? "";
+  if (u && !text.endsWith(u)) return text;
+  const m = /^([+\-−]?)(\d+(?:\.(\d+))?)(个百分点|万|亿)$/.exec(u ? text.slice(0, -u.length) : text);
+  if (!m) return text;
+  const [, sign, digits, frac = "", suffix] = m;
+  if (language === "en" && suffix in CN_SCALE) return sign + compact(Number(digits) * CN_SCALE[suffix], 2, "intl", frac.length < 2) + u;
+  return sign + digits + CN_SUFFIX[suffix]() + u;
+}
+
 /** 两种数字体系都从绝对值 1 万起缩写：cn 用万、亿，intl 用 K、M、B。 */
 export function compact(value: number, places: number, style: NumberStyle, strip = false): string {
   const scales: [number, string][] = style === "intl" ? [[1e9, "B"], [1e6, "M"], [1e3, "K"]] : [[1e8, t("亿")], [1e4, t("万")]];
