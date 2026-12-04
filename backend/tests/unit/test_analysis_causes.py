@@ -138,7 +138,7 @@ def test_conclusion_must_match_causes():
     assert problems([MEMBER], "no_material_change") == ["结论为 no_material_change 时不能给出原因排序"]
     assert "结论类型应为" in problems([], "maybe")[0]
     _, v = run("no_material_change", [])
-    assert v["ok"] and v["conclusion"] == {"value": "no_material_change", "problems": []}
+    assert v["ok"] and v["conclusion"] == {"value": "no_material_change", "problems": [], "reasons": []}
     _, v = run(None, [])
     assert not v["ok"]  # 结论类型必填
 
@@ -229,7 +229,10 @@ def test_exports_show_cause_ranking():
     }
     md = export.to_markdown(view, audience="full")
     assert "## 主要原因" in md and "有排序的原因" in md
-    assert "1. 甲" in md and "下降" in md and "2. 甲" in md and "上升" in md and "方向与贡献" in md
+    # 导出只写给用户看的说明；给模型的修订提示（“方向与贡献的正负不一致：direction=…”）只回给模型
+    assert "1. 甲" in md and "下降" in md and "2. 甲" in md and "上升" in md
+    assert "写的增减方向与数据的正负不一致" in md and "方向与贡献" not in md
+    assert "方向与贡献" in verification["causes"][1]["problems"][0]
     assert "成员 · 地区：" not in md
     assert "下降 80" in md and "数字来源" not in md  # 贡献保留在原因正文，逐条来源由 CSV 提供。
     assert export.to_pdf(view, audience="full").startswith(b"%PDF")

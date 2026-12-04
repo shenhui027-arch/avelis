@@ -203,7 +203,7 @@ def test_exports_keep_method_warning_separate_from_report_verdict(monkeypatch):
     view["verification"].update(
         unverified_fields=1,
         fields=[
-            {"field": "method", "status": "unverified", "problems": [problem]},
+            {"field": "method", "status": "unverified", "problems": [problem], "reasons": ["literal_number"]},
         ],
     )
 
@@ -214,7 +214,8 @@ def test_exports_keep_method_warning_separate_from_report_verdict(monkeypatch):
     ]
     for document in documents:
         assert "来源全部通过，含未核实的推断，1 处报告字段未通过" in document
-        assert "分析方法：" + problem in document
+        assert "分析方法：正文直接写了数字或数量，没有引用数据，来源无法核实" in document
+        assert problem not in document
         assert "有未通过的事实或字段" not in document
     assert "有 1 处数字未通过系统校验，请谨慎使用。" in export.to_markdown(view)
 

@@ -699,8 +699,9 @@ def test_exports_escape_refs_and_neutralise_formulas():
         },
     }
     md = export.to_markdown(view, audience="full")
-    assert "<link" not in md and "D1（另有 1 个无效引用）" in md and "摘要：文字片段里出现数字“999”" in md
-    assert "a" in md and "文字片段里出现数字“7”" in md and "⚠" in md
+    # 没有原因代码的旧记录：导出给一句通用说明，不写给模型的原文
+    assert "<link" not in md and "D1（另有 1 个无效引用）" in md and "摘要：没有通过来源核验" in md
+    assert "a ⚠ 没有通过来源核验" in md and "文字片段里出现数字" not in md
     assert export.to_pdf(view, audience="full").startswith(b"%PDF")  # 畸形标签不会让 PDF 解析失败
     csv = (
         export.to_csv(["=cmd", "值"], [['=HYPERLINK("http://x")', -5], ["@SUM(A1)", "-12.5"], ["\tx", None], ["+1", 3]])

@@ -82,7 +82,12 @@ def test_method_problems_are_visible_without_failing_overall_verification(claims
     record = rendered["fields"]["method"]
     assert record["parts"] == method and record["status"] == "unverified"
     assert "数字“9”" in record["errors"][0]
-    assert verification["fields"][-1] == {"field": "method", "status": "unverified", "problems": record["errors"]}
+    assert verification["fields"][-1] == {
+        "field": "method",
+        "status": "unverified",
+        "problems": record["errors"],
+        "reasons": ["literal_number"],
+    }
     assert verification["unverified_fields"] == 1
     assert verification["ok"] and verification["status"] == status
 

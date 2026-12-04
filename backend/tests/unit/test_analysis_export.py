@@ -568,10 +568,13 @@ def test_pdf_reasons_have_only_chart_with_small_gray_references(monkeypatch):
 def test_pdf_reason_without_numeric_contribution_and_errors_remain_visible(monkeypatch):
     view = sample_view()
     view["report"]["causes"][0]["errors"] = ["保存的贡献值尚未核实"]
+    view["report"]["causes"][0]["reasons"] = ["unresolved"]
     view["report"]["causes"][1]["contribution"] = {"text": "尚未量化", "segments": []}
     story = _pdf_story(monkeypatch, view, audience="full")
     text = "\n".join(_story_text(story))
-    assert "保存的贡献值尚未核实" in text and "成员乙" in text and "尚未量化" in text
+    # 原因的核验说明照样显示，但显示给用户的说明，不是给模型的原文
+    assert "引用的数据在证据里找不到或对不上" in text and "保存的贡献值尚未核实" not in text
+    assert "成员乙" in text and "尚未量化" in text
     assert not re.search(r"[1-6]\. (成员甲|成员乙|成员丙|日历因素|指标丁|治理事件)", text)
 
 
@@ -790,16 +793,22 @@ def test_unchecked_inference_reference_errors_remain_visible_in_body(monkeypatch
         return original(self, flowables, *args, **kwargs)
 
     monkeypatch.setattr(SimpleDocTemplate, "build", record)
+    notice = "引用的数据在证据里找不到或对不上"
     for in_detail, reason in [(False, "引用数据集 D404 不存在"), (True, "前提引用数据集 D405 不存在")]:
         view = sample_view()
         claim = view["report"]["claims"][2]
         claim["errors"] = [] if in_detail else [reason]
+        claim["reasons"] = [] if in_detail else ["unresolved"]
         claim["details"]["premise"]["errors"] = [reason] if in_detail else []
+        claim["details"]["premise"]["reasons"] = ["unresolved"] if in_detail else []
         view["report"]["claims"] = [claim]
         view["verification"]["claims"] = [{"index": 0, "status": "unchecked", "problems": []}]
-        assert reason in export.to_markdown(view, audience="full")
+        expected = ("前提：" if in_detail else "") + notice
+        markdown = export.to_markdown(view, audience="full")
+        assert expected in markdown and reason not in markdown
         assert export.to_pdf(view, audience="full").startswith(b"%PDF")
-        assert reason in "\n".join(_story_text(captured[-1]))
+        pdf = "\n".join(_story_text(captured[-1]))
+        assert expected in pdf and reason not in pdf
 
 
 def test_chart_preserves_materialized_categories_and_missing_values():

@@ -533,6 +533,7 @@ def test_report_fields_decode_json_array_strings_into_text_and_parts(field):
         "segments": [{"kind": "text", "part": 1, "text": words}],
         "status": "verified",
         "errors": [],
+        "reasons": [],
     }
     assert verification["ok"]
     assert report[field] == encoded
