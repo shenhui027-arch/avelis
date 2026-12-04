@@ -15,13 +15,19 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from avelis import audit, charts, usage
+from avelis.analysis.dataset_projection import system_column_label
 from avelis.api import schemas as S
 from avelis.api.deps import current_user, get_session
 from avelis.api.sse import KEEPALIVE_FRAME, format_sse, sse_response
 from avelis.ask import agent
 from avelis.ask.insights import build as build_insights
 from avelis.ask.intent import Intent
-from avelis.ask.service import _result_contract, filter_alignment_restricted, project_alignment_clarifications
+from avelis.ask.service import (
+    PERIOD_LABEL,
+    _result_contract,
+    filter_alignment_restricted,
+    project_alignment_clarifications,
+)
 from avelis.db import utcnow
 from avelis.governance import access
 from avelis.governance.errors import GovernanceError
@@ -50,6 +56,27 @@ def _answer_charts(a: Answer, result: dict, preference: dict | None) -> list:
     )
 
 
+def display_column_roles(a: Answer, result: dict) -> dict | None:
+    """返回给界面的列契约副本：系统登记的对比列（指标·对比期、指标·变化、指标·变化率）按当前语言给出显示名。
+
+    指标名取生成时按锁定版本登记的显示名（measure_labels，即这些列原有的 label），并核对列键正是该指标
+    按对比方式登记的三列，不从列名猜；本期列（指标名或 SQL 别名）与其他列的显示名不变，落库结果不改。
+    要点与图表仍用落库契约生成，简体文字不受影响。"""
+    roles = result.get("column_roles")
+    intent = getattr(a, "intent", None)
+    period = PERIOD_LABEL.get(intent.get("compare")) if isinstance(intent, dict) else None
+    if not isinstance(roles, dict) or period is None:
+        return roles
+    projected = dict(roles)
+    for _, previous, change, rate in charts._comparison_groups(result.get("columns") or [], roles):
+        name = roles[change].get("label")
+        if not name or (previous, change, rate) != (f"{name}·{period}", f"{name}·变化", f"{name}·变化率"):
+            continue
+        for column in (previous, change, rate):
+            projected[column] = {**roles[column], "label": system_column_label(column, name, period)}
+    return projected
+
+
 def _answer_result(a: Answer, session: Session | None) -> dict:
     result = _answer_contract(a, session)
     if a.status == "answered" and isinstance(result, dict) and "column_roles" in result:
@@ -65,6 +92,7 @@ def _answer_result(a: Answer, session: Session | None) -> dict:
                 truncated=result.get("truncated", False),
             ),
             "charts": _answer_charts(a, result, (getattr(a, "evidence", None) or {}).get("chart")),
+            "column_roles": display_column_roles(a, result),
         }
     if a.status == "answered" and isinstance(result, dict) and result.get("truncated"):
         return {**result, "insights": []}

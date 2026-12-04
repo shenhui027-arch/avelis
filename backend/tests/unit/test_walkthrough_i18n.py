@@ -4,23 +4,26 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
-from avelis import config
-from avelis.analysis import grounding
+from avelis import charts, config
+from avelis.analysis import export, grounding
 from avelis.analysis.grounding import _unit
 from avelis.analysis.locale_numbers import localized_display
+from avelis.api import ask as ask_api
 from avelis.ask import insights, service
+from avelis.ask.intent import Intent
 from avelis.collect.attribution import Window, _attribution_error, attribute
 from avelis.connectors.ddl import AuditUnavailable
 from avelis.engines import get_engine
 from avelis.governance import metrics
 from avelis.history.records import _csv_fields, _view, attribution_view
-from avelis.i18n import Msg, dump_msg, load_msg, locale_context
+from avelis.i18n import Msg, dump_msg, load_msg, locale_context, reply_language_instruction
 
 FIRST_SEEN = "首次采集：对象在开始观察之前已存在，不对应本窗口内的 DDL"
 
@@ -267,3 +270,281 @@ def test_asset_evidence_includes_engine_for_dialect_prefill():
     )
     evidence = service._asset_evidence(session, asset)
     assert evidence["engine"] == "starrocks" and evidence["datasource_id"] == "ds1"
+
+
+# --- B6 回复语言指令覆盖工具参数里的展示文字 ---------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "locale,visible,kept",
+    [
+        ("zh-CN", "写进工具参数、会展示给用户的文字", "保持原文"),
+        ("zh-TW", "寫進工具參數、會顯示給使用者的文字", "保持原文"),
+        ("en", "text you put into tool arguments that users will see", "in their original language"),
+    ],
+)
+def test_reply_language_instruction_covers_user_visible_tool_arguments(locale, visible, kept):
+    instruction = reply_language_instruction(locale)
+    assert visible in instruction and kept in instruction
+
+
+# --- B7 问数对比列的显示名在读取时本地化 -----------------------------------------------
+
+COMPARE_COLUMNS = ["member", "指标甲", "指标甲·上一期", "指标甲·变化", "指标甲·变化率"]
+
+
+def _comparison_answer():
+    metric = SimpleNamespace(id="m1", code="metric_a", name="指标甲")
+    version = SimpleNamespace(
+        id="v1",
+        metric_id="m1",
+        kind="base",
+        value_kind="level",
+        unit="元",
+        unit_scale=1,
+        expression="SUM(amount)",
+        polarity="up_good",
+        dimensions=[{"name": "member", "label": "成员"}],
+        time_aggregation="sum",
+    )
+    intent = Intent.model_validate(
+        {
+            "metric_code": "metric_a",
+            "metric_codes": ["metric_a"],
+            "compare": "previous_period",
+            "group_by": ["member"],
+            "start_date": "2026-09-01",
+            "end_date": "2026-09-30",
+        }
+    )
+    rows = [["甲", 100, 80, 20, 0.25], ["乙", 50, 60, -10, -0.1667], ["丙", 30, 20, 10, 0.5]]
+    with locale_context("zh-CN"):
+        result = service._result_contract({"columns": COMPARE_COLUMNS, "rows": rows}, intent, [(metric, version)])
+    return SimpleNamespace(
+        status="answered", result=_stored(result), intent=intent.model_dump(mode="json"), evidence={}
+    )
+
+
+def _chart_texts(specs):
+    return [text for spec in specs for s in spec["series"] for text in (s["name"], s["label"])]
+
+
+def test_ask_comparison_labels_localize_on_read_and_simplified_insights_and_charts_stay_the_same():
+    answer = _comparison_answer()
+    stored = json.loads(json.dumps(answer.result, ensure_ascii=False))
+    roles = stored["column_roles"]
+    assert {roles[c]["label"] for c in COMPARE_COLUMNS[1:]} == {"指标甲"}  # 生成时的显示名：都是指标名
+    expected_insights = insights.build(
+        stored["columns"],
+        stored["rows"],
+        roles,
+        stored["units"],
+        stored["polarity"],
+        time_aggregations=stored["time_aggregations"],
+    )
+    expected_charts = charts.recommend(
+        stored["columns"], stored["rows"], roles, stored["units"], stored["polarity"], answer.intent
+    )
+
+    simplified = ask_api._answer_result(answer, None)
+    labels = {column: role["label"] for column, role in simplified["column_roles"].items()}
+    assert labels == {
+        "member": "成员",
+        "指标甲": "指标甲",  # 本期列不变
+        "指标甲·上一期": "指标甲·上一期",  # 三类对比列在简体下等于列键
+        "指标甲·变化": "指标甲·变化",
+        "指标甲·变化率": "指标甲·变化率",
+    }
+    assert simplified["insights"] == expected_insights and simplified["charts"] == expected_charts
+    assert answer.result == stored  # 落库结果不改
+
+    with locale_context("en"):
+        english = ask_api._answer_result(answer, None)
+    labels = {column: role["label"] for column, role in english["column_roles"].items()}
+    assert labels["指标甲"] == "指标甲" and labels["member"] == "成员"
+    assert labels["指标甲·上一期"] == "指标甲 · Previous period"
+    assert labels["指标甲·变化"] == "指标甲 · Change"
+    assert labels["指标甲·变化率"] == "指标甲 · Change rate"
+    grouped = next(spec for spec in english["charts"] if spec["kind"] == "grouped_bar")
+    assert [s["name"] for s in grouped["series"]] == ["Current period", "Previous period"]
+
+    with locale_context("zh-TW"):
+        traditional = ask_api._answer_result(answer, None)
+    labels = {column: role["label"] for column, role in traditional["column_roles"].items()}
+    assert labels["指标甲·变化"] == "指标甲·變化" and labels["指标甲·变化率"] == "指标甲·變化率"
+    assert labels["指标甲"] == "指标甲"
+
+    suffix = re.compile(r"·(?:本期|上一期|对比期|去年同期|上一自然期|变化|变化率)$")
+    for view in (english, traditional):
+        texts = _chart_texts(view["charts"])
+        assert texts and not any(suffix.search(text) for text in texts)
+    assert answer.result == stored
+
+
+def test_ask_comparison_labels_keep_unregistered_columns_and_answers_without_comparison():
+    answer = _comparison_answer()
+    answer.result["column_roles"]["指标甲·变化"]["label"] = "自定义显示名"  # 与登记的四列契约对不上：不猜
+    with locale_context("en"):
+        roles = ask_api.display_column_roles(answer, answer.result)
+    assert roles["指标甲·变化"]["label"] == "自定义显示名"
+    assert roles["指标甲·上一期"]["label"] == "指标甲"
+    plain = SimpleNamespace(**{**vars(_comparison_answer()), "intent": {"metric_codes": ["metric_a"]}})
+    with locale_context("en"):
+        assert ask_api.display_column_roles(plain, plain.result) is plain.result["column_roles"]
+
+
+# --- B8 分析数据集标题的系统前缀 ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "locale,explore,derived,sandbox",
+    [
+        ("zh-CN", "探索：客流", "派生：估算", "沙箱计算：合并"),
+        ("en", "Exploration: 客流", "Derived: 估算", "Sandbox calculation: 合并"),
+        ("zh-TW", "探索：客流", "衍生：估算", "沙箱計算：合并"),
+    ],
+)
+def test_analysis_dataset_title_prefixes_follow_the_asker_language(monkeypatch, locale, explore, derived, sandbox):
+    from tests.unit.test_analysis_toolbox import make_box
+
+    box = make_box(monkeypatch=monkeypatch)
+    source = box._dataset(
+        "governed",
+        "销售",
+        ["region", "sales"],
+        [["华东", Decimal("200")], ["华南", Decimal("100")]],
+        meta={"units": {"sales": {"kind": "level", "unit": "元"}}},
+    )
+    titles = []
+    monkeypatch.setattr(box, "_explore", lambda sql, purpose, *, title, **_: (titles.append(title) or {}, None, "ok"))
+    pick = {"name": "a", "dataset": f"D{source.seq}", "column": "sales", "match": {"region": "华东"}}
+    with locale_context(locale):
+        box.query_sql(sql="SELECT 1", purpose="客流")
+        box.dispatch("derive", {"label": "估算", "formula": "a * 100", "values": [pick]})
+        box.dispatch(
+            "sandbox_calc",
+            {"datasets": [f"D{source.seq}"], "label": "合并", "code": "result = {'n': len(D1)}", "purpose": "合并"},
+        )
+    assert titles == [explore]
+    assert [d.title for d in box.datasets().values()][1:] == [derived, sandbox]
+
+
+# --- B9 导出里系统拼接的标点 -------------------------------------------------------------
+
+CHINESE_PUNCTUATION = re.compile(r"[、；，：。]")
+
+
+def test_english_export_joins_use_english_punctuation(monkeypatch):
+    from tests.unit.test_analysis_export import _pdf_story, _story_text, sample_view
+
+    view = sample_view()
+    view["report"]["method"] = "按成员拆解"
+    view["report"]["claims"][0]["details"] = {"premise": {"errors": ["前提出错"]}}
+    view["datasets"][0]["metric_version_ids"] = ["version-1", "version-1b"]
+    verification = {"status": "failed", "unverified": 1, "unverified_fields": 2}
+    fields = {"fields": [{"field": "title", "status": "unverified", "problems": ["P1", "P2"]}]}
+    chart = {"series": [], "highlight": ["甲", "乙"]}
+    with locale_context("en"):
+        check = export._data_check_note(view)
+        refs = export._refs({"refs": ["D2", "D3"]})
+        verdict = export._verdict(verification)
+        bad_fields = export._bad_fields(fields)
+        claim_errors = export._claim_errors(view["report"]["claims"][0], {})
+        highlight = export._chart_annotation_notes(chart)
+        markdown = export.to_markdown(view, audience="full")
+        html = export.to_html(view, audience="full")
+        pdf = "\n".join(_story_text(_pdf_story(monkeypatch, view, audience="full")))
+    assert check.endswith(".") and not CHINESE_PUNCTUATION.search(check)
+    assert refs == "D2, D3"
+    assert verdict == (
+        "Some facts or fields failed verification, 1 factual or calculated findings failed verification, "
+        "2 report fields failed verification"
+    )
+    assert bad_fields == ["Title: P1; P2"] and claim_errors == ["Premise: 前提出错"]
+    assert highlight == ["Highlighted: 甲, 乙; the remaining categories are dimmed."]
+    assert "**Analysis method**: 按成员拆解" in markdown
+    assert "D1, D3" in markdown and "D2、" not in markdown
+    assert re.search(r"Generated on \d{4}-\d{2}-\d{2}(?!\d)", markdown)
+    for rendered in (markdown, html, pdf):
+        assert "Definition versions: version-1, version-1b" in rendered
+        assert check in rendered
+
+
+def test_simplified_export_joins_keep_chinese_punctuation(monkeypatch):
+    from tests.unit.test_analysis_export import sample_view
+
+    view = sample_view()
+    view["report"]["method"] = "按成员拆解"
+    view["datasets"][0]["metric_version_ids"] = ["version-1", "version-1b"]
+    check = export._data_check_note(view)
+    assert check == (
+        "来源全部通过，含未核实的推断；已保存范围内未发现变更；已保存的采集记录均成功，无口径漂移；"
+        "已保存 2 条检查记录，未保存汇总结论。"
+    )
+    assert export._refs({"refs": ["D2", "D3"]}) == "D2、D3"
+    assert export._verdict({"status": "failed", "unverified": 1}) == "有未通过的事实或字段，1 条事实 / 计算类结论未通过"
+    markdown = export.to_markdown(view, audience="full")
+    assert "**分析方法**：按成员拆解" in markdown
+    assert "D1、 D3" in markdown
+    assert "口径版本：version-1、version-1b" in markdown
+    assert re.search(r"生成日期 \d{4}年[1-9]\d?月[1-9]\d?日", markdown)
+
+
+# --- B10 未完成的分析运行不用占位标题 ----------------------------------------------------
+
+
+def _run(report):
+    now = datetime(2026, 12, 4, 8, 0, 0)
+    return SimpleNamespace(
+        id="r1",
+        conversation_id="r1",
+        task_id=None,
+        parent_run_id=None,
+        confirmation_mode="auto",
+        question="比较指标甲的变化",
+        trigger="manual",
+        status="waiting",
+        window={},
+        budget={},
+        model_adapter=None,
+        reasoning_effort=None,
+        model_choice=None,
+        error=None,
+        created_at=now,
+        started_at=now,
+        finished_at=None,
+        archived_at=None,
+        display_title=None,
+        checkpoint={},
+        report=report,
+        verification={},
+        plan={},
+    )
+
+
+class _EmptySession:
+    def scalars(self, statement):
+        return []
+
+    def get(self, *args, **kwargs):
+        return None
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        {"title": "等待确认", "incomplete": True, "notes": []},
+        {"title": "分析未完成", "summary": "预算内没有得到模型提交的报告", "claims": [], "incomplete": True},
+    ],
+)
+def test_incomplete_run_has_no_placeholder_title_and_conversation_uses_question(report):
+    from avelis.analysis import service as analysis_service
+
+    run = _run(report)
+    session = _EmptySession()
+    for full in (False, True):
+        assert analysis_service.run_view(session, run, full=full)["title"] is None
+    conversation = analysis_service.conversation_view(session, run, run, 1, user=None)
+    assert conversation["title"] == run.question
+    finished = _run({"title": "指标甲下降", "summary": "s", "claims": []})
+    assert analysis_service.run_view(session, finished, full=False)["title"] == "指标甲下降"

@@ -147,4 +147,6 @@ def test_steward_and_admin_can_list_and_read_import_payload(roles):
     assert original.status_code == 200
     assert original.json()["content"] == "SELECT 'private-source';"
     assert payloads.status_code == 200
-    assert payloads.json() == [{"text": "private-model-payload", "file_id": "job-1", "filename": "private.sql"}]
+    assert payloads.json() == [
+        {"text": "private-model-payload", "sent": False, "file_id": "job-1", "filename": "private.sql"}
+    ]

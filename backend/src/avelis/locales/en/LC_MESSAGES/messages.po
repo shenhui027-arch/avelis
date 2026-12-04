@@ -932,7 +932,7 @@ msgid "对比"
 msgstr "Comparison"
 
 msgid "生成日期 {year}年{month}月{day}日"
-msgstr "Generated on {year}-{month}-{day}"
+msgstr "Generated on {year}-{month:02d}-{day:02d}"
 
 msgid "日历因素（天数）"
 msgstr "Calendar factor (days)"
@@ -3621,3 +3621,12 @@ msgstr "{code}: {warning}"
 
 msgid "{metric}（{period}）：{message}"
 msgstr "{metric} ({period}): {message}"
+
+msgid "探索：{purpose}"
+msgstr "Exploration: {purpose}"
+
+msgid "派生：{label}"
+msgstr "Derived: {label}"
+
+msgid "沙箱计算：{label}"
+msgstr "Sandbox calculation: {label}"

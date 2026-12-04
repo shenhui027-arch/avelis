@@ -3620,3 +3620,12 @@ msgstr "（未歸屬業務域）"
 
 msgid "可追溯 ≠ 可复现：保存了 SQL、口径与元数据版本，但不保存数据快照，历史答案不保证能按当时数据重算。"
 msgstr "可追溯 ≠ 可復現：保存了 SQL、定義與中繼資料版本，但不儲存資料快照，歷史答案不保證能按當時資料重新計算。"
+
+msgid "探索：{purpose}"
+msgstr "探索：{purpose}"
+
+msgid "派生：{label}"
+msgstr "衍生：{label}"
+
+msgid "沙箱计算：{label}"
+msgstr "沙箱計算：{label}"
