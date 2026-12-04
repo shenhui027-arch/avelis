@@ -1092,7 +1092,7 @@ def _result_contract(
         "measure_labels": labels,
     }
     roles = build_column_roles(columns, meta)
-    # 占比维度只用于筛选（如“华东占全国”）时不在结果列里，单独给出显示名供答案标签使用
+    # 占比维度只用于筛选（某个成员占整体）时不在结果列里，单独给出显示名供答案标签使用
     share_labels = {d: dimension_labels.get(d, d) for d in intent.share_by if d not in columns}
     time_aggregations = {
         column: getattr(version, "time_aggregation", None) or "sum"
