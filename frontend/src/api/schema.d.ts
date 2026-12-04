@@ -3882,6 +3882,10 @@ export interface components {
             } | null;
             /** Compare */
             compare?: string | null;
+            /** Time Grain */
+            time_grain?: string | null;
+            /** Share By */
+            share_by?: string[];
             /** Units */
             units?: {
                 [key: string]: unknown;

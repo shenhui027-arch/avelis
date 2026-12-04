@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from avelis import audit
 from avelis.config import get_settings
 from avelis.db import advisory_lock, session_factory, utcnow
+from avelis.governance.derived import MAX_DEPTH
 from avelis.history import integrity
 from avelis.i18n import gettext
 from avelis.models import HistoryAnchor, User
@@ -48,13 +49,19 @@ CANDIDATES = {
     "lineage_edge": "SELECT id FROM lineage_edge WHERE status = 'superseded' AND superseded_at < :cutoff",
     "grain": "SELECT id FROM grain WHERE superseded_at < :cutoff",
     "asset_version": """
-        WITH active AS (SELECT id, asset_versions, components FROM metric_version WHERE status = ANY(:statuses)),
-             pinned AS (SELECT mv.asset_versions FROM metric_version mv
-                        WHERE mv.id IN (SELECT c->>'version_id' FROM active a, jsonb_array_elements(a.components) c
-                                        WHERE jsonb_typeof(a.components) = 'array')),
+        WITH RECURSIVE pinned(id, depth) AS (
+               SELECT id, 0 FROM metric_version WHERE status = ANY(:statuses)
+               UNION
+               SELECT child.id, p.depth + 1 FROM pinned p
+               JOIN metric_version parent ON parent.id = p.id
+               CROSS JOIN LATERAL jsonb_array_elements(
+                 CASE WHEN jsonb_typeof(parent.components) = 'array' THEN parent.components ELSE '[]'::jsonb END
+               ) c
+               JOIN metric_version child ON child.id = c->>'version_id'
+               WHERE p.depth < {pin_depth}),
              protected_versions AS (
                SELECT e.value->>'version_id' AS version_id
-               FROM (SELECT asset_versions FROM active UNION ALL SELECT asset_versions FROM pinned) r,
+               FROM metric_version r JOIN (SELECT DISTINCT id FROM pinned) p ON p.id = r.id,
                     jsonb_each(r.asset_versions) e
                WHERE jsonb_typeof(r.asset_versions) = 'object' AND e.value->>'version_id' IS NOT NULL)
         SELECT v.id FROM asset_version v
@@ -107,6 +114,7 @@ LOCK_TABLES = {"asset_version": "asset, metric_version, lineage_edge, grain", "c
 
 def _candidate_sql(table: str, *, preview: bool = False) -> str:
     return CANDIDATES[table].format(
+        pin_depth=MAX_DEPTH + 1,
         edges="AND NOT (l.status = 'superseded' AND l.superseded_at < :cutoff)" if preview else "",
         grains="AND (g.superseded_at IS NULL OR g.superseded_at >= :cutoff)" if preview else "",
         datasets="AND ad.id NOT IN (SELECT id FROM eligible_analysis_dataset)" if preview else "",

@@ -117,10 +117,13 @@ def test_load_msg_translates_plain_strings_from_old_records():
 
 def _derived_check():
     component = {
-        "metric": SimpleNamespace(name="组成甲", code="metric_a"),
+        "metric": SimpleNamespace(id="m_a", name="组成甲", code="metric_a"),
         "version": SimpleNamespace(version_no=2, status="draft", kind="base"),
     }
-    check = metrics._derived_check({"components": [component], "dimensions": []})
+    session = SimpleNamespace(get=lambda *args: None)
+    check = metrics._derived_check(
+        session, SimpleNamespace(metric_id="m_root"), {"components": [component], "dimensions": []}
+    )
     return metrics._with_ossie(SimpleNamespace(publish_check={"ossie": {"warnings": ["交换文档的提示"]}}), check)
 
 

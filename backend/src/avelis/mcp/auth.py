@@ -68,6 +68,7 @@ ARGUMENT_NAMES = frozenset(
         "compare_start",
         "compare_end",
         "time_grain",
+        "share_by",
         "asset_id",
         "column",
         "direction",

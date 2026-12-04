@@ -389,10 +389,10 @@ def test_time_grain_cannot_be_finer_than_data(grain, data_grain):
         comp_query(grain=grain, data_grain=data_grain)
 
 
-@pytest.mark.parametrize("grain", ["week", "quarter", "year"])
+@pytest.mark.parametrize("grain", ["day", "week"])
 def test_encoded_date_unsupported_grain_is_explicit(grain):
-    with pytest.raises(MetaInvalid, match="编码日期键只支持 day 与 month"):
-        comp_query(grain=grain, time_format="yyyymmdd", time_type="int")
+    with pytest.raises(MetaInvalid, match="不能比数据粒度 month 更细"):
+        comp_query(grain=grain, time_format="yyyymm", time_type="int", data_grain="month")
 
 
 @pytest.mark.parametrize(

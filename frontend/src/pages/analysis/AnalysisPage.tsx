@@ -15,8 +15,8 @@ import { formatTime, lastMonths } from "../../format";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
-import { BasisState, Evidence, ResultTable } from "../ask/AskPage";
-import { cellText, columnLabel, PERIOD_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
+import { AnswerIntentMeta, BasisState, Evidence, ResultTable } from "../ask/AskPage";
+import { cellText, columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
@@ -688,6 +688,7 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           <AnswerEvidenceBadges a={a} />
         </div>
       ) : null}
+      <AnswerIntentMeta a={a} />
       {single ? <div className="av-lookup__value"><span>{cellText(result, result.columns![0], result.rows![0][0], false, style)}</span>
         <span className="av-caption">{a.message}</span></div>
         : <p className="av-doc__lead">{a.message}</p>}
@@ -1124,10 +1125,17 @@ function Datasets({ id }: { id: string }) {
         const winText = winMeta?.start && winMeta?.end ? `${shortDate(winMeta.start)}~${shortDate(winMeta.end)}` : "";
         const cmpRaw = (d as { compare?: string | null }).compare;
         const cmpText = cmpRaw ? (PERIOD_LABEL[cmpRaw] ?? cmpRaw) : "";
+        // 时间分组与占比（ADR 0032）：占比维度用列契约里的显示名，筛选掉的维度不在列里时用维度名
+        const grainRaw = d.time_grain;
+        const shareBy = d.share_by ?? [];
+        const shareText = shareBy.length
+          ? t("占比：按 {{dims}}", { dims: shareBy.map((n) => d.column_roles?.[n]?.label ?? n).join(t("、")) }) : "";
         const metaTags = [
           dims.length ? t("按 {{dims}}", { dims: dims.join("·") }) : "",
           winText,
+          grainRaw ? (TIME_GRAIN_LABEL[grainRaw] ?? grainRaw) : "",
           cmpText,
+          shareText,
         ].filter(Boolean);
         return (
           <section key={d.ref} id={`dataset-${d.ref}`} className={`av-dataset${isOpen ? " is-open" : ""}`}>

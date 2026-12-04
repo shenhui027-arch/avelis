@@ -13651,6 +13651,24 @@
       ],
       "title": "Compare"
      },
+     "time_grain": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Time Grain"
+     },
+     "share_by": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Share By"
+     },
      "units": {
       "additionalProperties": true,
       "type": "object",

@@ -348,6 +348,7 @@ function DerivedComponents({ components }: { components: NonNullable<MetricVersi
       const label = `${String(component.metric_name ?? metric?.name ?? code)} · V${String(component.version_no ?? "—")}`;
       return <li key={String(component.version_id ?? `${code}-${index}`)}>
         {metricId ? <Link to={`/catalog/metrics/${metricId}`}>{label}</Link> : <span>{label}</span>}
+        {component.kind === "derived" ? <Pill>{t("派生")}</Pill> : null}
         <span className="av-caption av-mono">{code}</span>
       </li>;
     })}

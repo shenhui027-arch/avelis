@@ -99,7 +99,7 @@ def compile_metric_query(
             )
     t_alias, t_col = column_ref(version.time_column, dialect=dialect, label="时间字段", aliases=names)
     time_column = exp.column(t_col, table=t_alias)
-    if time_grain:  # 时间段列：日期按方言格式化；编码键只做确定性的整数除法或字符串截取
+    if time_grain:  # 时间段列按指定粒度和数据源方言生成。
         period = _period_expression(version, time_column.copy(), time_grain, time_type, dialect)
         select = select.select(exp.alias_(period, period_column(intent.group_by, reserved_names)))
         group_cols.append(period.copy())
@@ -240,30 +240,42 @@ def _period_expression(version, column: exp.Expression, grain: str, time_type: s
     """期间格式：日/周/季为 YYYY-MM-DD（周一/季初），月为 YYYY-MM，年为 YYYY。"""
     time_format = getattr(version, "time_format", None)
     if time_format:
-        if grain not in ("day", "month") or (time_format == "yyyymm" and grain != "month"):
-            raise Invalid("编码日期键只支持 day 与 month 分组，按月编码不能按日分组")
+        if time_format == "yyyymm" and grain in ("day", "week"):
+            raise Invalid(Msg("时间分组粒度 {grain} 不能比数据粒度 {data_grain} 更细", grain=grain, data_grain="month"))
+        if time_format not in ("yyyymm", "yyyymmdd", "yyyy-mm-dd"):
+            raise Invalid(Msg("未知时间编码格式 {time_format}", time_format=time_format))
         kind = encoded_time_type(time_type)
         if kind is None or (time_format == "yyyy-mm-dd" and kind != "string"):
             raise Invalid("编码日期键的列类型与 time_format 不匹配")
         if time_format == "yyyymmdd" and grain == "month" and kind == "integer":
             column = exp.IntDiv(this=column, expression=exp.Literal.number(100))
         text = exp.Cast(this=column, to=exp.DataType.build("VARCHAR")) if kind == "integer" else column
-        if time_format == "yyyy-mm-dd":
-            return (
-                text
-                if grain == "day"
-                else exp.Substring(this=text, start=exp.Literal.number(1), length=exp.Literal.number(7))
-            )
-        if time_format not in ("yyyymm", "yyyymmdd"):
-            raise Invalid(Msg("未知时间编码格式 {time_format}", time_format=time_format))
 
         def part(start: int, length: int) -> exp.Expression:
             return exp.Substring(this=text.copy(), start=exp.Literal.number(start), length=exp.Literal.number(length))
 
-        pieces = [part(1, 4), exp.Literal.string("-"), part(5, 2)]
-        if grain == "day":
-            pieces += [exp.Literal.string("-"), part(7, 2)]
-        return exp.Concat(expressions=pieces, safe=True, coalesce=False)
+        if grain == "year":
+            return part(1, 4)
+        if time_format == "yyyy-mm-dd":
+            if grain == "month":
+                return part(1, 7)
+            iso = text
+        else:
+            pieces = [part(1, 4), exp.Literal.string("-"), part(5, 2)]
+            if grain != "month":
+                pieces += [
+                    exp.Literal.string("-"),
+                    part(7, 2) if time_format == "yyyymmdd" else exp.Literal.string("01"),
+                ]
+            iso = exp.Concat(expressions=pieces, safe=True, coalesce=False)
+        if grain in ("day", "month"):
+            return iso
+        local_date = (
+            exp.StrToDate(this=iso, format=exp.Literal.string("%Y-%m-%d"))
+            if dialect == "oracle"
+            else exp.Cast(this=iso, to=exp.DataType.build("DATE"))
+        )
+        return period_expression(local_date, grain, data_type="date", business_timezone=None, dialect=dialect)
     return period_expression(
         column, grain, data_type=time_type, business_timezone=getattr(version, "timezone", None), dialect=dialect
     )

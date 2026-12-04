@@ -663,10 +663,8 @@ def test_ask_metric_order_and_limit_alignment(toolbox, monkeypatch):
         toolbox.tool.ask_metric("metric_a", START, END, order="desc")
     with pytest.raises(Invalid):
         toolbox.tool.ask_metric("metric_a", START, END, dimensions=["dim_a"], order="sideways")
-    with pytest.raises(Invalid):
-        toolbox.tool.ask_metric(
-            "metric_a", START, END, dimensions=["dim_a"], compare="previous_period", time_grain="day"
-        )
+    with pytest.raises(Invalid, match="占比维度"):
+        toolbox.tool.ask_metric("metric_a", START, END, dimensions=["dim_a"], share_by=["dim_x"])
 
 
 def test_ask_metric_aligns_filters_and_surfaces_unresolved_warnings(toolbox, monkeypatch):

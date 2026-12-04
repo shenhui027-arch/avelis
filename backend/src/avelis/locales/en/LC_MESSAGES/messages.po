@@ -694,6 +694,58 @@ msgstr "Ratio"
 msgid "变化率"
 msgstr "Change rate"
 
+msgid "未知时间分组粒度 {grain}"
+msgstr "Unknown time grain {grain}"
+
+msgid "占比维度不能重复"
+msgstr "Share dimensions must be unique"
+
+msgid "占比维度 {dimension} 必须出现在分组或筛选中"
+msgstr "Include share dimension {dimension} in the grouping or filters"
+
+msgid "对比窗口须是本期窗口向过去整体平移整数个时间单位"
+msgstr "Shift the entire current window back by a whole number of time units for the comparison"
+
+msgid "占比最多支持 {limit} 个维度，请缩小范围"
+msgstr "Choose at most {limit} dimensions for the share"
+
+msgid "组成指标 {metric} 不存在"
+msgstr "Component metric {metric} does not exist"
+
+msgid "派生指标在 {metric} 处循环引用"
+msgstr "The derived metric has a circular reference at {metric}"
+
+msgid "指标 {metric} 展开后的基础版本超过 {limit} 个"
+msgstr "Metric {metric} expands to more than {limit} base versions"
+
+msgid "指标 {metric} 的派生层数超过 {limit} 层"
+msgstr "Metric {metric} exceeds the limit of {limit} derived levels"
+
+msgid "派生指标 {metric} 缺少锁定的组成版本"
+msgstr "Derived metric {metric} has no pinned component versions"
+
+msgid "组成指标 {metric} 的锁定版本不存在或不匹配"
+msgstr "The pinned version is missing or does not belong to component metric {metric}"
+
+msgid "指标“{metric}”是比率，占比没有意义；可以分别查看分子、分母的占比"
+msgstr "Metric “{metric}” is a ratio. View the shares of its numerator and denominator separately."
+
+msgid "{period}占比"
+msgstr "{period} share"
+
+msgid "占比变化"
+msgstr "Share change"
+
+msgid "占比维度 {dimension} 不在允许范围"
+msgstr "Share dimension {dimension} is outside the allowed scope"
+
+msgid "排名需要分组维度（group_by）或时间分组（time_grain）"
+msgstr "Rankings require a grouping dimension (group_by) or a time grain (time_grain)"
+
+msgid " 占比按{dimension}"
+msgstr " share by {dimension}"
+
+
 msgid "占比"
 msgstr "Share"
 
@@ -3630,6 +3682,9 @@ msgstr "Derived: {label}"
 
 msgid "沙箱计算：{label}"
 msgstr "Sandbox calculation: {label}"
+
+msgid "占比基数"
+msgstr "Share base"
 
 msgid "引用的数据在证据里找不到或对不上"
 msgstr "The cited data cannot be found in the evidence or does not match it"
