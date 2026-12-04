@@ -392,10 +392,13 @@ def _rounded(v: Decimal, places: int, *, strip: bool = False) -> str:
     return text.rstrip("0").rstrip(".") if strip and "." in text else text
 
 
-def compact(value: Decimal, precision: int = 2, *, strip: bool = False) -> str:
-    """正文与导出图轴共用缩写；两种体系都从绝对值 1 万起缩写，intl 的 K 除以 1 千。"""
+def compact(value: Decimal, precision: int = 2, *, strip: bool = False, style: str | None = None) -> str:
+    """正文与导出图轴共用缩写；两种体系都从绝对值 1 万起缩写，intl 的 K 除以 1 千。
+    style 不传时按部署配置；导出等展示层可显式指定（英文导出用 intl）。报告存档与核验不传。"""
+    if style is None:
+        style = get_settings().number_style
     scales = ((YI, "亿"), (WAN, "万"))
-    if get_settings().number_style == "intl":
+    if style == "intl":
         scales = ((Decimal(1000000000), "B"), (Decimal(1000000), "M"), (Decimal(1000), "K"))
     if abs(value) >= WAN:
         for scale, suffix in scales:
@@ -423,7 +426,13 @@ def fmt(ref: Ref, raw: Any, meta: dict) -> str:
 
 
 def display(
-    value: Decimal, meta: dict, precision: int | None = None, direction: str | None = None, raw: str = ""
+    value: Decimal,
+    meta: dict,
+    precision: int | None = None,
+    direction: str | None = None,
+    raw: str = "",
+    *,
+    style: str | None = None,
 ) -> str:
     """系统按量纲决定显示格式（ADR 0009 第 1 点“量纲与单位”）：模型不选格式，只能指定小数位。
     - level、delta、count：先按 unit_scale 换算回基本单位；cn 用亿、万，intl 用 B、M、K，
@@ -457,7 +466,7 @@ def display(
     default = 0 if kind == "count" else 4 if kind == "unknown" else 2
     return (
         sign
-        + compact(base, places(2 if abbreviated else default), strip=not fixed and not abbreviated)
+        + compact(base, places(2 if abbreviated else default), strip=not fixed and not abbreviated, style=style)
         + (unit if kind != "unknown" else "")
     )
 

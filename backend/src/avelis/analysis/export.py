@@ -30,9 +30,9 @@ from sqlalchemy.orm import Session
 from avelis.analysis.dataset_projection import dataset_meta
 from avelis.analysis.figures import category_omission_note, report_figures
 from avelis.analysis.figures import reference_counts as _reference_counts
-from avelis.analysis.grounding import _unit, compact, display, number
+from avelis.analysis.grounding import WAN, YI, _unit, compact, display, number
 from avelis.charts import category_label
-from avelis.i18n import gettext
+from avelis.i18n import current_locale, gettext
 from avelis.models import AnalysisDataset, AnalysisRun, Asset, ColumnVersion, Metric, MetricVersion, User
 
 TYPE_LABEL = {"fact": "事实", "calc": "计算", "inference": "推断", "recommendation": "建议"}
@@ -416,16 +416,32 @@ def _meta(d: dict) -> dict:
 RESTRICTED_NOTE = "你已没有该数据的访问权限"
 
 
+def _number_style() -> str | None:
+    """导出的数字体系：英文没有“万、亿”，英文导出一律按 K、M、B；中文导出按部署配置（返回 None）。"""
+    return "intl" if current_locale() == "en" else None
+
+
 def _localized_number(text: str, unit: str = "") -> str:
-    """只翻译系统数字后缀；数据集的业务单位与自由文字保留原样。"""
+    """只翻译系统数字后缀；数据集的业务单位与自由文字保留原样。
+    英文导出时，已落地的“万、亿”文字（报告存档里的数值段）按 K、M、B 重新缩写：
+    保留 2 位，原文少于 2 位小数（去过零）时照样去零，显式的 +、- 保留，例如
+    61.06万元→610.60K元、2000万→20M、+19.60万元→+196.00K元；“个百分点”仍走译文（英文为 pp）。"""
     if unit and not text.endswith(unit):
         return text
     numeric = text.removesuffix(unit) if unit else text
     match = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)(个百分点|万|亿)", numeric)
     if not match:
         return text
+    amount, suffix = match.groups()
+    if suffix in ("万", "亿") and current_locale() == "en":
+        scale = WAN if suffix == "万" else YI
+        prefix = "+" if amount.startswith("+") else ""
+        strip = len(amount.partition(".")[2]) < 2
+        with localcontext() as context:
+            context.prec = max(context.prec, len(amount) + scale.adjusted() + 2)
+            return prefix + compact(Decimal(amount) * scale, 2, strip=strip, style="intl") + unit
     suffixes = {"个百分点": gettext("个百分点"), "万": gettext("万"), "亿": gettext("亿")}
-    return match[1] + suffixes[match[2]] + unit
+    return amount + suffixes[suffix] + unit
 
 
 def _localized_report(report: dict) -> dict:
@@ -600,7 +616,7 @@ def _formatted(value: Any, meta: dict | None = None) -> str:
     unit = _unit(meta)
     with localcontext() as context:
         context.prec = max(context.prec, n.adjusted() + max(0, unit["scale"].adjusted()) + 8)
-        return _localized_number(display(n, unit), unit["unit"])
+        return _localized_number(display(n, unit, style=_number_style()), unit["unit"])
 
 
 def _table_value(value: Any, meta: dict | None = None) -> str:
@@ -1195,7 +1211,7 @@ def _ellipsis(text: str, font: str, size: float, width: float) -> str:
 
 
 def _axis(value: float) -> str:
-    return _localized_number(compact(number(value), strip=True))
+    return _localized_number(compact(number(value), strip=True, style=_number_style()))
 
 
 def _nice_ticks(lo: float, hi: float, count: int = 4) -> list[float]:
@@ -1229,10 +1245,11 @@ def _axis_label(value: float, unit: dict | None) -> str:
     with localcontext() as context:
         context.prec = max(context.prec, n.adjusted() + max(0, meta["scale"].adjusted()) + 8)
         if meta["kind"] == "delta" and meta["of_ratio"] and not meta["unit"]:
-            return _localized_number(display(n, meta)).removeprefix("+")
+            return _localized_number(display(n, meta, style=_number_style())).removeprefix("+")
         if meta["kind"] in ("rate_change", "share") or (meta["kind"] == "ratio" and not meta["unit"]):
-            return _localized_number(compact(n * 100, 1, strip=True)) + "%"
-        return _localized_number(compact(n * (meta["scale"] if meta["kind"] != "ratio" else 1), 2, strip=True))
+            return _localized_number(compact(n * 100, 1, strip=True, style=_number_style())) + "%"
+        scaled = n * (meta["scale"] if meta["kind"] != "ratio" else 1)
+        return _localized_number(compact(scaled, 2, strip=True, style=_number_style()))
 
 
 def _bar_chart(
