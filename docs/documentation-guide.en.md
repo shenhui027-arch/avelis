@@ -41,7 +41,7 @@ In this order; omit sections that have no content:
 1. **Title and badges**: `# Avelis`, a row of badges, then a line of language links.
 2. **Positioning**: one bold sentence saying what it is, then one or two sentences on the problem it solves.
 3. **Main screenshot**: the real screenshot that best represents the product.
-4. **Highlights**: a short list, each item starting with a bold keyword.
+4. **Features**: short lists grouped by theme, each item starting with a bold keyword.
 5. **Screenshots**: a two-column table, one caption per image; more screenshots link to the product tour.
 6. **Supported databases**: a table of the capabilities each engine supports.
 7. **Quick start**: prerequisites + the shortest runnable commands + which address to open and which account to use.
@@ -49,10 +49,11 @@ In this order; omit sections that have no content:
 9. **Configuration**: a table of required settings, linking to the full configuration reference.
 10. **Development**: one block of commands each for backend and frontend, linking to the development guide.
 11. **Documentation**: links grouped by reader.
-12. **Roadmap**: only directions already decided, linked to issues or milestones; no dates.
-13. **Contributing**: links to `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`.
-14. **Security**: link to `SECURITY.md`.
-15. **License**: one line, linking to `LICENSE`.
+12. **Releases**: version numbers grouped by series, each linking to its release notes, plus a link to the changelog; the README does not restate each release's changes.
+13. **Roadmap**: only directions already decided, linked to issues or milestones; no dates.
+14. **Contributing**: links to `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md`.
+15. **Security**: link to `SECURITY.md`.
+16. **License**: one line, linking to `LICENSE`.
 
 ## The docs directory
 
