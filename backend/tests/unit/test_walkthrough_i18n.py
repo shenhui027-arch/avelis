@@ -442,7 +442,11 @@ def test_english_export_joins_use_english_punctuation(monkeypatch):
     view["report"]["claims"][0]["details"] = {"premise": {"errors": ["前提出错"]}}
     view["datasets"][0]["metric_version_ids"] = ["version-1", "version-1b"]
     verification = {"status": "failed", "unverified": 1, "unverified_fields": 2}
-    fields = {"fields": [{"field": "title", "status": "unverified", "problems": ["P1", "P2"]}]}
+    fields = {
+        "fields": [
+            {"field": "title", "status": "unverified", "problems": ["P1", "P2"], "reasons": ["no_source", "unresolved"]}
+        ]
+    }
     chart = {"series": [], "highlight": ["甲", "乙"]}
     with locale_context("en"):
         check = export._data_check_note(view)
@@ -460,7 +464,12 @@ def test_english_export_joins_use_english_punctuation(monkeypatch):
         "Some facts or fields failed verification, 1 factual or calculated findings failed verification, "
         "2 report fields failed verification"
     )
-    assert bad_fields == ["Title: P1; P2"] and claim_errors == ["Premise: 前提出错"]
+    # 核验说明按原因代码用英文渲染并用英文分号连接；旧记录没有原因代码时给通用说明，不显示给模型的原文
+    assert bad_fields == [
+        "Title: No data is cited, so the source is missing; "
+        "The cited data cannot be found in the evidence or does not match it"
+    ]
+    assert claim_errors == ["Premise: Did not pass source verification"]
     assert highlight == ["Highlighted: 甲, 乙; the remaining categories are dimmed."]
     assert "**Analysis method**: 按成员拆解" in markdown
     assert "D1, D3" in markdown and "D2、" not in markdown

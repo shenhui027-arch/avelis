@@ -31,7 +31,8 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from avelis.analysis.grounding import CONCLUSIONS, Cause, decode_parts, describe_scope, render
+from avelis.analysis.grounding import CONCLUSIONS, Cause, Problem, decode_parts, describe_scope, render
+from avelis.i18n import gettext
 
 CHECKED = ("fact", "calc")
 FIELDS = ("title", "summary", "unexplained", "method")
@@ -62,6 +63,50 @@ STATUS_LABEL = {
     "no_facts": "没有可核实的事实",
     "failed": "有未通过的事实或字段",
 }
+# 给用户看的核验说明：problems / errors 是给模型的修订提示（简体，带工具名、字段名与改法），只回给模型；
+# 页面与导出只按原因代码显示这里的说明，按查看时的界面语言渲染，不出现工具名与内部字段。
+VERIFY_NOTICE = {
+    "unresolved": "引用的数据在证据里找不到或对不上",
+    "direction": "写的增减方向与数据的正负不一致",
+    "literal_number": "正文直接写了数字或数量，没有引用数据，来源无法核实",
+    "joined_numbers": "引用的数字被拼在一起或另加了单位，显示的数可能与数据不符",
+    "not_observed": "引用了建议目标值或假设计算的结果，它们不是观测数据，不能作为事实依据",
+    "no_source": "没有引用数据，缺少来源",
+    "cause_entity": "原因对应的对象没有写清，或在证据里找不到",
+    "cause_evidence": "原因引用的证据不是查询或计算得到的数据",
+    "conclusion_causes": "结论类型与列出的原因不一致",
+    "offsetting": "结论为成员变化相互抵消，但列出的不是增加最多和减少最多的两项",
+    "scope_missing": "报告没有写明分析的指标、筛选条件与时间范围，无法与自动归因的结果对照",
+    "attribution_missing": "报告所述的范围没有做过自动归因，结论类型无法确认",
+    "attribution_mismatch": "结论类型与自动归因的判定不一致",
+    "unknown": "没有通过来源核验",
+}
+
+
+def _reasons(problems: list) -> list[str]:
+    """问题列表里的原因代码（去重保序）；没带代码的问题记为 unknown。"""
+    return list(dict.fromkeys(getattr(p, "reason", "unknown") for p in problems))
+
+
+def notices(item: dict | None, key: str = "problems") -> list[str]:
+    """核验结果里一项（结论、字段、原因或报告结论，及报告里对应的记录）给用户看的说明，用当前语言渲染。
+    按 reasons 里的原因代码取模板；旧记录没有 reasons 时，有问题就给一句通用说明，不展示给模型的原文。"""
+    item = item or {}
+    codes = item.get("reasons")
+    if codes is None:
+        codes = ["unknown"] if item.get(key) else []
+    return list(dict.fromkeys(gettext(VERIFY_NOTICE.get(code, VERIFY_NOTICE["unknown"])) for code in codes))
+
+
+def with_notices(verification: dict) -> dict:
+    """接口出口：给核验结果的每一项加上 notices（界面语言的说明），页面只显示它，不显示 problems。"""
+    out = dict(verification)
+    for key in ("claims", "fields", "causes"):
+        if isinstance(out.get(key), list):
+            out[key] = [{**item, "notices": notices(item)} for item in out[key]]
+    if isinstance(out.get("conclusion"), dict):
+        out["conclusion"] = {**out["conclusion"], "notices": notices(out["conclusion"])}
+    return out
 
 
 def _concat_problems(segments: list[dict]) -> list[str]:
@@ -70,14 +115,20 @@ def _concat_problems(segments: list[dict]) -> list[str]:
         if s["kind"] in NUMERIC:
             if last is not None and JOINER.match(between):
                 problems.append(
-                    f"第 {last['part']}、{s['part']} 个片段：两个数值段之间只隔着“{between}”，会拼成新的数字"
+                    Problem(
+                        f"第 {last['part']}、{s['part']} 个片段：两个数值段之间只隔着“{between}”，会拼成新的数字",
+                        "joined_numbers",
+                    )
                 )
             last, between = s, ""
             continue
         if s["kind"] == "text" and last is not None and between == "" and SUFFIX.match(s["text"]):
             problems.append(
-                f"第 {s['part']} 个片段：数值段后面紧跟单位或数量后缀“{SUFFIX.match(s['text']).group(0).strip()}”"
-                "，单位由系统按量纲输出"
+                Problem(
+                    f"第 {s['part']} 个片段：数值段后面紧跟单位或数量后缀“{SUFFIX.match(s['text']).group(0).strip()}”"
+                    "，单位由系统按量纲输出",
+                    "joined_numbers",
+                )
             )
         between += s["text"] if s["kind"] == "text" else "\0"  # 维度文本、日期等隔开数值段
     return problems
@@ -92,13 +143,20 @@ def _text_problems(segments: list[dict]) -> list[str]:
         numeric_text = IDENTIFIER_TOKEN.sub(" ", text)
         for d in list(dict.fromkeys(DIGITS.findall(numeric_text)))[:3]:
             problems.append(
-                f"第 {s['part']} 个片段（文字）出现数字“{d}”：数字请写成引用对象（日期用 WindowRef 或数据集里的日期）"
+                Problem(
+                    f"第 {s['part']} 个片段（文字）出现数字“{d}”："
+                    "数字请写成引用对象（日期用 WindowRef 或数据集里的日期）",
+                    "literal_number",
+                )
             )
         found = [m.group(0) for pattern in (CN_QUANTITY, CN_FRACTION, CN_FINANCIAL) for m in pattern.finditer(text)]
         for q in list(dict.fromkeys(found))[:3]:
             problems.append(
-                f"第 {s['part']} 个片段（文字）出现中文数量“{q.strip()}”：数量请写成引用对象（个数用 CountRef），"
-                "或改写为不含数量的说法"
+                Problem(
+                    f"第 {s['part']} 个片段（文字）出现中文数量“{q.strip()}”：数量请写成引用对象（个数用 CountRef），"
+                    "或改写为不含数量的说法",
+                    "literal_number",
+                )
             )
     return problems
 
@@ -108,11 +166,18 @@ def _restricted_problems(segments: list[dict]) -> list[str]:
     for s in segments:
         if s.get("role") == "proposal":
             problems.append(
-                f"第 {s['part']} 个片段（{s['path']}）标为建议目标值（proposal），只能用在推断、建议类结论中"
+                Problem(
+                    f"第 {s['part']} 个片段（{s['path']}）标为建议目标值（proposal），只能用在推断、建议类结论中",
+                    "not_observed",
+                )
             )
         if s.get("assumption"):
             problems.append(
-                f"第 {s['part']} 个片段（{s['path']}）来自假设计算（公式含非白名单常量），只能被推断、建议类结论引用"
+                Problem(
+                    f"第 {s['part']} 个片段（{s['path']}）来自假设计算（公式含非白名单常量），"
+                    "只能被推断、建议类结论引用",
+                    "not_observed",
+                )
             )
     return problems
 
@@ -149,14 +214,13 @@ def language_problem(report: dict[str, Any], locale: str) -> str | None:
 
 
 def _record(parts: Any, datasets: dict[str, dict], window: dict | None, *, checked: bool) -> tuple[dict, list[str]]:
-    """一个字段的保存结果：parts、text、segments、status、errors。"""
+    """一个字段的保存结果：parts、text、segments、status、errors（给模型）、reasons（给用户的原因代码）。"""
     parts = decode_parts(parts)
     r = render(parts, datasets, window)
     problems = check(r["segments"], r["errors"]) if checked else list(r["errors"])
     status = ("unverified" if problems else "verified") if checked else "unchecked"
-    return {"parts": parts, "text": r["text"], "segments": r["segments"], "status": status, "errors": problems}, r[
-        "refs"
-    ]
+    record = {"parts": parts, "text": r["text"], "segments": r["segments"], "status": status, "errors": problems}
+    return {**record, "reasons": _reasons(problems)}, r["refs"]
 
 
 def ground_report(
@@ -192,7 +256,9 @@ def ground_report(
             continue
         record, _ = _record(report[name], datasets, window, checked=True)
         rendered["fields"][name], rendered[name] = record, record["text"]
-        field_results.append({"field": name, "status": record["status"], "problems": record["errors"]})
+        field_results.append(
+            {"field": name, "status": record["status"], "problems": record["errors"], "reasons": record["reasons"]}
+        )
     claims, results, unverified = [], [], 0
     for i, claim in enumerate(report.get("claims", [])):
         checked = claim.get("type") in CHECKED
@@ -214,12 +280,15 @@ def ground_report(
         missing = [ref for ref in out["refs"] if ref not in datasets]
         if checked:
             if missing:
-                out["errors"].append(f"引用了不存在的数据集 {'、'.join(missing)}")
+                out["errors"].append(Problem(f"引用了不存在的数据集 {'、'.join(missing)}", "unresolved"))
             if not out["refs"]:
-                out["errors"].append("没有引用数据集：事实与计算类结论必须引用（显式 refs 或引用片段）")
+                out["errors"].append(
+                    Problem("没有引用数据集：事实与计算类结论必须引用（显式 refs 或引用片段）", "no_source")
+                )
             out["status"] = "unverified" if out["errors"] else "verified"
         else:
             out["errors"] += [e for key in DETAILS for e in out["details"].get(key, {}).get("errors", [])]
+        out["reasons"] = _reasons(out["errors"])
         unverified += out["status"] == "unverified"
         claims.append(out)
         results.append(
@@ -228,6 +297,7 @@ def ground_report(
                 "type": out["type"],
                 "status": out["status"],
                 "problems": out["errors"],
+                "reasons": out["reasons"],
                 "missing_refs": missing,
             }
         )
@@ -259,7 +329,11 @@ def ground_report(
         "unverified_fields": unverified_fields,
         "causes": cause_results,
         "unverified_causes": unverified_causes,
-        "conclusion": {"value": report.get("conclusion"), "problems": conclusion_problems},
+        "conclusion": {
+            "value": report.get("conclusion"),
+            "problems": conclusion_problems,
+            "reasons": _reasons(conclusion_problems),
+        },
         "sources": _sources(rendered),
     }
     return rendered, verification
@@ -291,25 +365,40 @@ def _conclusion_matches(report: dict, explanations: dict[str, str], question_typ
     if not key:
         if explained:
             return [
-                f"本次运行做过自动归因（{'；'.join(describe_scope(k) for k in sorted(explained))}）："
-                "请在 scope 写明所问的指标、筛选与窗口"
+                Problem(
+                    f"本次运行做过自动归因（{'；'.join(describe_scope(k) for k in sorted(explained))}）："
+                    "请在 scope 写明所问的指标、筛选与窗口",
+                    "scope_missing",
+                )
             ]
         if change and not explanations:
-            return ["这是“为什么变化”类问题：请在 scope 写明所问的指标、筛选与窗口，并用这个 scope 调用 explain_change"]
+            return [
+                Problem(
+                    "这是“为什么变化”类问题：请在 scope 写明所问的指标、筛选与窗口，并用这个 scope 调用 explain_change",
+                    "scope_missing",
+                )
+            ]
         return []
     verdict = explanations.get(key)
     if verdict is None:
         return (
             [
-                f"没有与报告 scope {describe_scope(key)} 相同范围的 explain_change 判定：结论类型由它判定，"
-                "请用这个 scope（同样的 metric_code、filters 与窗口）调用 explain_change"
+                Problem(
+                    f"没有与报告 scope {describe_scope(key)} 相同范围的 explain_change 判定：结论类型由它判定，"
+                    "请用这个 scope（同样的 metric_code、filters 与窗口）调用 explain_change",
+                    "attribution_missing",
+                )
             ]
             if (change or conclusion in EXPLAIN_CONCLUSIONS)
             else []
         )
     if verdict in EXPLAIN_CONCLUSIONS and conclusion != verdict:
         return [
-            f"explain_change 对 {describe_scope(key)}的判定是 {verdict}，结论类型应为 {verdict}（不是 {conclusion}）"
+            Problem(
+                f"explain_change 对 {describe_scope(key)}的判定是 {verdict}，"
+                f"结论类型应为 {verdict}（不是 {conclusion}）",
+                "attribution_mismatch",
+            )
         ]
     return []
 
@@ -323,50 +412,67 @@ def _causes(report: dict, datasets: dict[str, dict], window: dict | None) -> tup
     )
     conclusion = report.get("conclusion")
     raw = report.get("causes") or []
-    problems: list[str] = []
+    problems: list[Problem] = []
     if conclusion not in CONCLUSIONS:
-        problems.append(f"结论类型应为 {'、'.join(CONCLUSIONS)} 之一")
+        problems.append(Problem(f"结论类型应为 {'、'.join(CONCLUSIONS)} 之一", "conclusion_causes"))
     elif conclusion == "ranked_reasons" and not raw:
-        problems.append("结论为 ranked_reasons 时必须给出至少一个原因")
+        problems.append(Problem("结论为 ranked_reasons 时必须给出至少一个原因", "conclusion_causes"))
     elif conclusion == "offsetting" and {
         c.get("direction") if isinstance(c, dict) else c.direction for c in raw[:2]
     } != {"up", "down"}:
-        problems.append("结论为 offsetting 时前两项原因应是最大的减少项与增加项（方向一减一增）")
+        problems.append(
+            Problem("结论为 offsetting 时前两项原因应是最大的减少项与增加项（方向一减一增）", "conclusion_causes")
+        )
     elif conclusion not in WITH_CAUSES and raw:
-        problems.append(f"结论为 {conclusion} 时不能给出原因排序")
+        problems.append(Problem(f"结论为 {conclusion} 时不能给出原因排序", "conclusion_causes"))
     rendered, results = [], []
     for i, item in enumerate(raw):
-        errs: list[str] = []
+        errs: list[Problem] = []
         try:
             cause = item if isinstance(item, Cause) else Cause.model_validate(item)
         except ValidationError as e:
             err = e.errors()[0]
-            errs.append(f"原因结构不合法（{'.'.join(str(x) for x in err.get('loc', ()))}：{err['msg']}）")
-            rendered.append({"index": i, "raw": item, "status": "unverified", "errors": errs})
-            results.append({"index": i, "status": "unverified", "problems": errs})
+            errs.append(
+                Problem(
+                    f"原因结构不合法（{'.'.join(str(x) for x in err.get('loc', ()))}：{err['msg']}）", "cause_entity"
+                )
+            )
+            reasons = _reasons(errs)
+            rendered.append({"index": i, "raw": item, "status": "unverified", "errors": errs, "reasons": reasons})
+            results.append({"index": i, "status": "unverified", "problems": errs, "reasons": reasons})
             continue
         groups = TYPE_FIELDS[cause.type]
         if not any(all(getattr(cause.entity, f) for f in group) for group in groups):
             errs.append(
-                f"{cause.type} 类原因的实体需要写 "
-                + " 或 ".join("、".join(f"entity.{f}" for f in group) for group in groups if group)
+                Problem(
+                    f"{cause.type} 类原因的实体需要写 "
+                    + " 或 ".join("、".join(f"entity.{f}" for f in group) for group in groups if group),
+                    "cause_entity",
+                )
             )
         evidence = list(dict.fromkeys(cause.evidence + ([cause.contribution.dataset] if cause.contribution else [])))
         for ref in evidence:
             ds = datasets.get(ref)
             if ds is None:
-                errs.append(f"证据数据集 {ref} 不存在")
+                errs.append(Problem(f"证据数据集 {ref} 不存在", "unresolved"))
             elif cause.type == "governance" and ds.get("kind") != "context":
-                errs.append(f"治理事件的证据 {ref} 必须是 changes / data_health 的上下文证据")
+                errs.append(
+                    Problem(f"治理事件的证据 {ref} 必须是 changes / data_health 的上下文证据", "cause_evidence")
+                )
             elif cause.type != "governance" and ds.get("kind") not in FACT_SOURCES:
-                errs.append(f"{ref} 是 {ds.get('kind')} 数据集，事实类原因的证据必须是受治理查询、计算或探索结果")
+                errs.append(
+                    Problem(
+                        f"{ref} 是 {ds.get('kind')} 数据集，事实类原因的证据必须是受治理查询、计算或探索结果",
+                        "cause_evidence",
+                    )
+                )
         contribution = None
         if cause.contribution is None and cause.type != "governance":
-            errs.append("成员、因子、日历类原因必须引用贡献数值（contribution）")
+            errs.append(Problem("成员、因子、日历类原因必须引用贡献数值（contribution）", "no_source"))
         elif cause.contribution is not None:
             r = render([cause.contribution], datasets, window)
             contribution = {"text": r["text"], "segments": r["segments"]}
-            errs += [e.replace("第 1 个片段", "贡献") for e in r["errors"]]
+            errs += [Problem(e.replace("第 1 个片段", "贡献"), e.reason) for e in r["errors"]]
             seg = r["segments"][0] if r["segments"] else {}
             value = _number(seg.get("raw")) if seg.get("kind") == "value" else None
             if (
@@ -375,16 +481,18 @@ def _causes(report: dict, datasets: dict[str, dict], window: dict | None) -> tup
                 and value != 0
                 and ((value > 0) != (cause.direction == "up"))
             ):
-                errs.append(f"方向与贡献的正负不一致：direction={cause.direction}，原值 {seg.get('raw')}")
+                errs.append(
+                    Problem(f"方向与贡献的正负不一致：direction={cause.direction}，原值 {seg.get('raw')}", "direction")
+                )
             if seg.get("assumption"):
-                errs.append("贡献来自假设计算，不能作为原因的证据")
+                errs.append(Problem("贡献来自假设计算，不能作为原因的证据", "not_observed"))
         label = None
         if not errs:
             entity_errors, label = _entity_problems(
                 cause, {r: datasets[r] for r in evidence if r in datasets}, report.get("metric_code")
             )
             errs += entity_errors
-        status = "unverified" if errs else "verified"
+        status, reasons = "unverified" if errs else "verified", _reasons(errs)
         rendered.append(
             {
                 "index": i,
@@ -396,15 +504,16 @@ def _causes(report: dict, datasets: dict[str, dict], window: dict | None) -> tup
                 "evidence": evidence,
                 "status": status,
                 "errors": errs,
+                "reasons": reasons,
             }
         )
-        results.append({"index": i, "status": status, "problems": errs})
+        results.append({"index": i, "status": status, "problems": errs, "reasons": reasons})
     if conclusion == "offsetting" and not problems:
         problems += _offsetting_extremes(raw[:2], rendered[:2], datasets)
     return rendered, results, problems
 
 
-def _offsetting_extremes(raw: list, rendered: list[dict], datasets: dict[str, dict]) -> list[str]:
+def _offsetting_extremes(raw: list, rendered: list[dict], datasets: dict[str, dict]) -> list[Problem]:
     """相互抵消时前两项必须分别是归因证据里最大的增加项与最大的减少项：按贡献引用所在数据集的同一列核对数值。"""
     out = []
     for item, shown in zip(raw, rendered):
@@ -418,8 +527,11 @@ def _offsetting_extremes(raw: list, rendered: list[dict], datasets: dict[str, di
         ds = datasets.get(ref.dataset) if ref is not None else None
         if ref is None or ref.column is None or ds is None or value is None:
             out.append(
-                f"原因第 {shown['index'] + 1} 项：相互抵消时贡献要引用归因证据里的贡献列，才能核对是不是最大的"
-                f"{'增加' if cause.direction == 'up' else '减少'}项"
+                Problem(
+                    f"原因第 {shown['index'] + 1} 项：相互抵消时贡献要引用归因证据里的贡献列，才能核对是不是最大的"
+                    f"{'增加' if cause.direction == 'up' else '减少'}项",
+                    "offsetting",
+                )
             )
             continue
         values = [v for v in (_number(r.get(ref.column)) for r in ds.get("rows") or []) if v is not None]
@@ -427,41 +539,53 @@ def _offsetting_extremes(raw: list, rendered: list[dict], datasets: dict[str, di
         best = (max(side) if cause.direction == "up" else min(side)) if side else None
         if best is None or value != best:
             out.append(
-                f"原因第 {shown['index'] + 1} 项：相互抵消时前两项应是最大的增加项与最大的减少项，"
-                f"{ref.dataset} 里最大的{'增加' if cause.direction == 'up' else '减少'}项贡献是 {best}，不是 {value}"
+                Problem(
+                    f"原因第 {shown['index'] + 1} 项：相互抵消时前两项应是最大的增加项与最大的减少项，"
+                    f"{ref.dataset} 里最大的{'增加' if cause.direction == 'up' else '减少'}项"
+                    f"贡献是 {best}，不是 {value}",
+                    "offsetting",
+                )
             )
     return out
 
 
-def _entity_problems(cause: Cause, evidence: dict[str, dict], asked: str | None) -> tuple[list[str], str | None]:
+def _entity(text: str) -> Problem:
+    return Problem(text, "cause_entity")
+
+
+def _entity_problems(cause: Cause, evidence: dict[str, dict], asked: str | None) -> tuple[list[Problem], str | None]:
     """实体按编码在证据里找：返回（问题，显示名称）。"""
     e = cause.entity
     if e.evidence_id:  # 证据行：所在数据集必须在证据里
         ref, row = e.evidence_id.split("#")
         if ref not in evidence:
-            return [f"证据行 {e.evidence_id} 所在的数据集 {ref} 不在证据里"], None
+            return [_entity(f"证据行 {e.evidence_id} 所在的数据集 {ref} 不在证据里")], None
         rows = evidence[ref].get("rows") or []
         if int(row) > len(rows):
-            return [f"证据行 {e.evidence_id} 不存在（{ref} 只有 {len(rows)} 行）"], None
+            return [_entity(f"证据行 {e.evidence_id} 不存在（{ref} 只有 {len(rows)} 行）")], None
         values = [v for v in rows[int(row) - 1].values() if isinstance(v, str) and v.strip() and _number(v) is None]
         return [], " · ".join(values[:4]) or e.evidence_id
     rows = [r for ds in evidence.values() for r in ds.get("rows") or []]
     if cause.type == "member":
         codes = {c for ds in evidence.values() for c in ds.get("metric_codes") or []}
         if codes and e.metric_code not in codes:
-            return [f"指标 {e.metric_code} 不在证据数据集的口径里（证据涉及：{'、'.join(sorted(codes))}）"], None
+            return [
+                _entity(f"指标 {e.metric_code} 不在证据数据集的口径里（证据涉及：{'、'.join(sorted(codes))}）")
+            ], None
         if not codes and e.metric_code != asked:
-            return [f"证据里没有口径编码：成员类原因的 metric_code 只能是所问指标 {asked or '（未写）'}"], None
+            return [_entity(f"证据里没有口径编码：成员类原因的 metric_code 只能是所问指标 {asked or '（未写）'}")], None
         found = any(
             str(r.get(e.dimension, "")).strip() == e.member
             or (str(r.get("dimension", "")).strip() == e.dimension and str(r.get("member", "")).strip() == e.member)
             for r in rows
         )
-        return ([], e.member) if found else ([f"成员 {e.dimension}={e.member} 不在证据数据集里"], None)
+        return ([], e.member) if found else ([_entity(f"成员 {e.dimension}={e.member} 不在证据数据集里")], None)
     if cause.type == "factor":
         hit = next((r for r in rows if str(r.get("factor_metric_code") or "").strip() == e.factor_metric_code), None)
         if hit is None:
-            return [f"因子指标 {e.factor_metric_code} 不在证据数据集里（因子拆解结果的 factor_metric_code 列）"], None
+            return [
+                _entity(f"因子指标 {e.factor_metric_code} 不在证据数据集里（因子拆解结果的 factor_metric_code 列）")
+            ], None
         return [], str(hit.get("factor") or e.factor_metric_code)
     return [], None
 

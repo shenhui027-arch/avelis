@@ -245,6 +245,7 @@ def _source_messages():
         "BRIEF_EXPLORE_NOTE",
         "EXPLORE_MARK",
         "RESTRICTED_NOTE",
+        "VERIFY_NOTICE",
     }
     for path in SOURCE.rglob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))

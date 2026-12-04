@@ -158,7 +158,23 @@ class Cause(_Ref):
 
 
 class RefError(ValueError):
-    """引用无法解析。消息直接反馈给模型。"""
+    """引用无法解析。消息直接反馈给模型；reason 是给用户看的原因代码（见 verify.NOTICE）。"""
+
+    def __init__(self, message: str, reason: str = "unresolved"):
+        super().__init__(message)
+        self.reason = reason
+
+
+class Problem(str):
+    """一条核验问题：字符串本身是给模型的修订提示（简体，可含工具名与字段名），只回给模型；
+    reason 是给用户看的原因代码，页面与导出按它用界面语言渲染说明（verify.notices）。保存时就是原文字符串。"""
+
+    reason: str
+
+    def __new__(cls, text: str, reason: str = "unresolved") -> Problem:
+        instance = super().__new__(cls, text)
+        instance.reason = reason
+        return instance
 
 
 def decode_parts(value: Any) -> Any:
@@ -444,9 +460,11 @@ def display(
     kind, unit, sign = meta["kind"], meta["unit"], ""
     if direction:
         if kind in LEVELS:
-            raise RefError(f"量纲为 {kind} 的水平值不能标方向（变化、差额、变化率等才写 direction）")
+            raise RefError(
+                f"量纲为 {kind} 的水平值不能标方向（变化、差额、变化率等才写 direction）", reason="direction"
+            )
         if value == 0 or (value > 0) != (direction == "up"):
-            raise RefError(f"方向与正负不一致：direction={direction}，原值 {raw or _plain(value)}")
+            raise RefError(f"方向与正负不一致：direction={direction}，原值 {raw or _plain(value)}", reason="direction")
         value = abs(value)
     elif kind in ("delta", "rate_change") and value > 0:
         sign = "+"  # 没写方向：显示带符号的值
@@ -476,21 +494,21 @@ def display(
 
 def render(parts: Any, datasets: dict[str, dict], window: dict | None) -> dict[str, Any]:
     """渲染片段列表：text（正文）、segments（文字段与引用段，每段带 part 序号）、errors（每个解析失败的片段一条，
-    写明第几个片段）、refs（引用涉及的数据集）。解析失败的引用在正文里显示为“[?]”。"""
+    写明第几个片段，带原因代码）、refs（引用涉及的数据集）。解析失败的引用在正文里显示为“[?]”。"""
     parts = decode_parts(parts)
     if parts is None:
         parts = []
     elif isinstance(parts, str):
         parts = [parts]
     segments: list[dict[str, Any]] = []
-    errors: list[str] = []
+    errors: list[Problem] = []
     refs: list[str] = []
     for index, item in enumerate(parts, start=1):
         try:
             part = as_part(item)
         except RefError as e:
-            errors.append(f"第 {index} 个片段：{e}")
-            segments.append({"kind": "error", "part": index, "text": "[?]", "error": str(e)})
+            errors.append(Problem(f"第 {index} 个片段：{e}", e.reason))
+            segments.append({"kind": "error", "part": index, "text": "[?]", "error": str(e), "reason": e.reason})
             continue
         if isinstance(part, str):
             segments.append({"kind": "text", "part": index, "text": part})
@@ -504,8 +522,17 @@ def render(parts: Any, datasets: dict[str, dict], window: dict | None) -> dict[s
             raw, meta = resolve(part, datasets, window)
             display = fmt(part, raw, meta)
         except RefError as e:
-            errors.append(f"第 {index} 个片段（{describe(part)}）：{e}")
-            segments.append({"kind": "error", "part": index, "text": "[?]", "error": str(e), "path": describe(part)})
+            errors.append(Problem(f"第 {index} 个片段（{describe(part)}）：{e}", e.reason))
+            segments.append(
+                {
+                    "kind": "error",
+                    "part": index,
+                    "text": "[?]",
+                    "error": str(e),
+                    "path": describe(part),
+                    "reason": e.reason,
+                }
+            )
             continue
         ds = datasets.get(dataset) or {}
         segment = {

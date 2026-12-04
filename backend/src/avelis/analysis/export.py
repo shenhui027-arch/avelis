@@ -33,6 +33,7 @@ from avelis.analysis.figures import reference_counts as _reference_counts
 from avelis.analysis.grounding import _unit, compact, display, number
 from avelis.analysis.locale_numbers import localized_number as _localized_number
 from avelis.analysis.locale_numbers import number_style as _number_style
+from avelis.analysis.verify import notices
 from avelis.charts import category_label
 from avelis.i18n import gettext, punct
 from avelis.models import AnalysisDataset, AnalysisRun, Asset, ColumnVersion, Metric, MetricVersion, User
@@ -469,7 +470,7 @@ def _export_view(view: dict) -> dict:
         for key, detail in (claim.get("details") or {}).items():
             if detail.get("restricted"):
                 visible.pop(key, None)
-                visible["errors"] = []  # 旧核验错误可能复述该前提中的原值。
+                visible["errors"], visible["reasons"] = [], []  # 旧核验错误可能复述该前提中的原值。
         claims.append(visible)
     projected = {
         **report,
@@ -867,13 +868,22 @@ def _source_marks(seg: dict) -> list[str]:
     ]
 
 
+# 导出只写给用户看的核验说明（verify.notices，按导出语言渲染）；problems / errors 是给模型的修订提示，不进导出。
 def _bad_fields(verification: dict) -> list[str]:
     return [
         f"{gettext(FIELD_LABEL[f['field']]) if f['field'] in FIELD_LABEL else f['field']}{punct('colon')}"
-        f"{punct('clause').join(f.get('problems') or [])}"
+        f"{punct('clause').join(notices(f))}"
         for f in verification.get("fields", [])
         if f.get("status") == "unverified"
     ]
+
+
+def _conclusion_notices(verification: dict) -> list[str]:
+    return notices(verification.get("conclusion"))
+
+
+def _cause_notices(cause: dict) -> list[str]:
+    return notices(cause, "errors")
 
 
 def _claims(view: dict) -> list[tuple[dict, dict]]:
@@ -894,13 +904,13 @@ def _context_claim(claim: dict, view: dict) -> bool:
 
 
 def _claim_errors(claim: dict, check: dict) -> list[str]:
-    errors = list(check.get("problems") or []) if check.get("status") == "unverified" else []
-    errors += claim.get("errors") or []
+    errors = notices(check) if check.get("status") == "unverified" else []
     for key, label in (("premise", "前提"), ("validation", "验证方式")):
         errors += [
-            gettext(label) + punct("colon") + e
-            for e in ((claim.get("details") or {}).get(key) or {}).get("errors") or []
+            gettext(label) + punct("colon") + e for e in notices((claim.get("details") or {}).get(key), "errors")
         ]
+    if not errors:  # 推断、建议类结论正文里的引用失败，或旧记录
+        errors = notices(claim, "errors")
     return list(dict.fromkeys(errors))
 
 
@@ -1005,17 +1015,14 @@ def to_markdown(
     lines += ["## " + gettext("结论"), "", "> " + (_field(report, "summary") or gettext("（无）")), ""]
     if not brief:
         lines += ["- ⚠ " + gettext("未通过（{error}）", error=x) for x in _bad_fields(verification)]
-        lines += [
-            "- ⚠ " + gettext("结论未通过：{error}", error=x)
-            for x in (verification.get("conclusion") or {}).get("problems") or []
-        ]
+        lines += ["- ⚠ " + gettext("结论未通过：{error}", error=x) for x in _conclusion_notices(verification)]
     if report.get("causes"):
         code = report.get("conclusion")
         tag = gettext(CONCLUSION[code]) if code in CONCLUSION else code or ""
         lines += ["", "## " + gettext("主要原因") + (f" · {tag}" if tag else ""), ""]
         for i, c in enumerate(report["causes"], 1):
             refs = _refs({"refs": c.get("evidence")})
-            bad = punct("clause").join(c.get("errors") or []) if not brief else ""
+            bad = punct("clause").join(_cause_notices(c)) if not brief else ""
             lines.append(
                 f"{i}. {_cause_text(c)}" + (f" ⚠ {bad}" if bad else "") + ("" if brief else f" <sup>{refs}</sup>")
             )
@@ -2257,10 +2264,7 @@ def to_pdf(
     story.append(box)
     if not brief:
         story += [p(gettext("未通过（{error}）", error=x), warn) for x in _bad_fields(verification)]
-        story += [
-            p(gettext("结论未通过：{error}", error=x), warn)
-            for x in (verification.get("conclusion") or {}).get("problems") or []
-        ]
+        story += [p(gettext("结论未通过：{error}", error=x), warn) for x in _conclusion_notices(verification)]
     if report.get("causes"):
         story.append(heading("主要原因", CONCLUSION.get(report.get("conclusion"), "")))
         numeric = [c for c in report["causes"] if _cause_value(c)[0] is not None]
@@ -2272,7 +2276,7 @@ def to_pdf(
         if chart is not None:
             story.append(chart)
         for c in report["causes"]:
-            bad = (c.get("errors") or []) if not brief else []
+            bad = _cause_notices(c) if not brief else []
             if _cause_value(c)[0] is None:
                 text = _cause_text(c) + (
                     " " + gettext("未通过：{error}", error=punct("clause").join(bad)) if bad else ""

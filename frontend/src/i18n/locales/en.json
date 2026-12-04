@@ -374,6 +374,7 @@
   "有 {{count}} 条事实或计算未通过来源校验，已在“结论依据”里标出_other": "{{count}} facts or calculations failed source checks and are marked under “Basis for conclusions”",
   "结论依据": "Basis for conclusions",
   "来源未通过": "Source check failed",
+  "结论类型没有通过核验：": "The conclusion did not pass verification: ",
   "推断 / 建议，未核实": "Inference / suggestion, unverified",
   "前提：": "Premise: ",
   "验证方式：": "How to verify: ",

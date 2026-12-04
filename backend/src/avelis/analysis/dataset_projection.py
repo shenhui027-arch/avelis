@@ -292,7 +292,7 @@ def restrict_verification(verification: dict, projected_report: dict) -> dict:
     fields = projected_report.get("fields") or {}
     for item in projected.get("fields") or []:
         if (fields.get(item["field"]) or {}).get("restricted"):
-            item["problems"] = []
+            item["problems"], item["reasons"] = [], []
     for key in ("claims", "causes"):
         records = projected_report.get(key) or []
         for item in projected.get(key) or []:
@@ -300,7 +300,7 @@ def restrict_verification(verification: dict, projected_report: dict) -> dict:
                 continue
             record = records[item["index"]]
             if record.get("restricted") or any(d.get("restricted") for d in (record.get("details") or {}).values()):
-                item["problems"] = []
+                item["problems"], item["reasons"] = [], []
     records = [*fields.values(), *(projected_report.get("claims") or []), *(projected_report.get("causes") or [])]
     if (projected.get("conclusion") or {}).get("problems") and (
         projected_report.get("restricted")
