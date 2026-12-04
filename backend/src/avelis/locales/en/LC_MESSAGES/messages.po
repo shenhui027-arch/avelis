@@ -3375,3 +3375,9 @@ msgstr "Cannot downgrade 0036 because the set of shard heads is incomplete"
 
 msgid "无法降级 0036，分片 0 以外的链头已离开起点"
 msgstr "Cannot downgrade 0036 because a head outside shard 0 has advanced"
+
+msgid "分析停止（{reason}）；以下列出已取得的数据集，未下结论。"
+msgstr "Analysis stopped ({reason}). The datasets obtained so far are listed below; no conclusion was drawn."
+
+msgid "预算内没有得到模型提交的报告；以下列出已取得的数据集，未下结论。"
+msgstr "The model did not submit a report within the budget. The datasets obtained so far are listed below; no conclusion was drawn."
