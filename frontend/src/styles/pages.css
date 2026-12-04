@@ -108,8 +108,9 @@
 
 /* BEGIN lineage */
 .av-lineage { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); height: 100%; min-height: 0; overflow: hidden; }
-.av-lineage__workspace { display: grid; grid-template-rows: var(--size-row) minmax(0, 1fr); min-width: 0; min-height: 0; }
-.av-lineage__toolbar { position: relative; z-index: 5; display: flex; align-items: center; gap: var(--space-2); min-width: 0; height: var(--size-row); padding: 0 var(--space-3); border-bottom: 1px solid var(--line-default); background: var(--bg-surface); }
+.av-lineage__workspace { display: grid; grid-template-rows: auto minmax(0, 1fr); min-width: 0; min-height: 0; }
+/* 放不下时换行（如聚焦资产后多出“查看全部血缘”、右侧档案栏打开），不越过工作区压到档案栏上 */
+.av-lineage__toolbar { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--size-row); padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--line-default); background: var(--bg-surface); }
 .av-lineage__toolbar .av-btn { flex-shrink: 0; }
 .av-lineage__import { margin-left: auto; min-width: calc(var(--space-8) * 2); }
 /* 业务域筛选受控弹层容器 */
@@ -699,7 +700,16 @@
 .av-evidence-hd__question { font: var(--type-body-strong); }
 .av-evidence-tabs { padding: 0 var(--space-4); }
 .av-evidence-tags { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* 用户表：业务域标签换行，不把操作列挤出可视区 */
+.av-users__domains { display: flex; flex-wrap: wrap; gap: 4px; min-width: 120px; max-width: 360px; padding-block: var(--space-2); }
+/* 四个操作按钮放得下（中文）就排一行，放不下（英文）折成两行，不把整张表撑出可视区 */
+.av-users__actions { flex-wrap: wrap; justify-content: flex-end; width: max-content; max-width: 272px; margin-left: auto; padding-block: var(--space-2); }
 .av-evidence-source__ver { margin-left: auto; }
+/* 依据栏较窄：完整表名换行显示，数据源与版本徽标不收缩 */
+.av-chain__item.av-evidence-source { height: auto; min-height: 32px; padding-block: 6px; align-items: flex-start; }
+.av-evidence-source > .av-plat, .av-evidence-source > .av-evidence-source__ver { flex-shrink: 0; }
+.av-chain__item.av-evidence-source .av-evidence-source__name { min-width: 0; overflow: visible; white-space: normal; overflow-wrap: anywhere; text-overflow: clip; }
+.av-evidence-fresh-note { display: block; margin-top: 2px; font-family: var(--font-sans); }
 @media (max-width: 900px) {
   .av-ask-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; overflow-y: auto; }
   .av-ask-page__main { height: auto; min-height: 60vh; }

@@ -29,7 +29,7 @@ from avelis.engines import engine_of
 from avelis.governance import access, derived
 from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
 from avelis.governance.metric_sql import BASE_ALIAS, column_ref, is_additive, parse_snippet
-from avelis.i18n import Msg, gettext, translate
+from avelis.i18n import Msg, dump_msg, load_msg, translate
 from avelis.lineage.grain import cardinality, effective_grains
 from avelis.models import (
     Asset,
@@ -319,11 +319,17 @@ def update_draft(session: Session, actor: User, version: MetricVersion, spec: di
                 value = get_settings().business_timezone
             setattr(version, key, value)
     if "expression" in spec and (metadata := (version.publish_check or {}).get("ossie")):
-        version.publish_check = {
-            **version.publish_check,
+        check = version.publish_check
+        warnings = check.get("warnings", [])
+        keep = [index for index, warning in enumerate(warnings) if warning not in metadata.get("warnings", [])]
+        check = {
+            **check,
             "ossie": {**metadata, "unresolved_dialect": False, "warnings": []},
-            "warnings": [w for w in version.publish_check.get("warnings", []) if w not in metadata.get("warnings", [])],
+            "warnings": [warnings[index] for index in keep],
         }
+        if "warnings" in (messages := check.get("messages", {})):
+            check["messages"] = {**messages, "warnings": [messages["warnings"][index] for index in keep]}
+        version.publish_check = check
     if version.status == "rejected":
         transition_rejected_to_draft(session, version, actor)
     resolved = validate_spec(session, version)
@@ -437,8 +443,10 @@ def derived_components(session: Session, version: MetricVersion) -> list[dict[st
         component = {"metric": metric, "version": current}
         if pin and current is None:
             component["version"] = latest_governed_version(session, metric)
-            component["warning"] = (
-                f"组成口径 {code} 锁定的本环境版本 V{pin['version_no']} 已不存在，已回退到本环境当前受治理版本"
+            component["warning"] = Msg(
+                "组成口径 {code} 锁定的本环境版本 V{version} 已不存在，已回退到本环境当前受治理版本",
+                code=code,
+                version=pin["version_no"],
             )
         out.append(component)
     return out
@@ -566,7 +574,7 @@ def validate_spec(session: Session, version: MetricVersion, *, for_publish: bool
                 "qualified": f"{asset.catalog_name}.{asset.db_name}.{asset.name}",
                 "fingerprint": fp.fingerprint if fp else None,
                 "status": fp.status if fp else "unknown",
-                "reason": fp.reason if fp else "尚未计算推导指纹",
+                "reason": fp.reason if fp else Msg("尚未计算推导指纹"),
             }
         )
     return {"aliases": aliases, "steps": steps, "dependency": dependency, "expression": expression}
@@ -637,7 +645,7 @@ def publish_check(session: Session, version: MetricVersion, viewer: User) -> dic
             version,
             {
                 "ok": False,
-                "blockers": ["导入表达式没有匹配的数据源方言，请维护者填写表达式后再提交"],
+                "blockers": [Msg("导入表达式没有匹配的数据源方言，请维护者填写表达式后再提交")],
                 "warnings": [],
                 "dependency": version.dependency or [],
                 "joins": [],
@@ -656,7 +664,13 @@ def publish_check(session: Session, version: MetricVersion, viewer: User) -> dic
     for dep in resolved["dependency"]:
         if dep["status"] != "ok":
             blockers.append(
-                f"依赖 {dep['qualified']}.{dep['column']} 证据不全（{dep['status']}）：{dep['reason'] or '原因未知'}"
+                Msg(
+                    "依赖 {qualified}.{column} 证据不全（{status}）：{reason}",
+                    qualified=dep["qualified"],
+                    column=dep["column"],
+                    status=dep["status"],
+                    reason=dep["reason"] or Msg("原因未知"),
+                )
             )
     fps = {(d["asset_id"], d["column"]): d["fingerprint"] for d in resolved["dependency"]}
     joins_report = []
@@ -666,15 +680,19 @@ def publish_check(session: Session, version: MetricVersion, viewer: User) -> dic
         outside = sorted({alias for alias, _ in resolved["expression"].columns if alias != BASE_ALIAS})
         if outside:
             fan_out.append(
-                f"可加度量 {version.expression} 引用了关联侧 {'、'.join(outside)} 的列："
-                "关联后按基础表的行重复计数。请把该表作为基础表，或改为在关联侧先聚合后再关联"
+                Msg(
+                    "可加度量 {expression} 引用了关联侧 {aliases} 的列："
+                    "关联后按基础表的行重复计数。请把该表作为基础表，或改为在关联侧先聚合后再关联",
+                    expression=version.expression,
+                    aliases="、".join(outside),
+                )
             )
     for step in resolved["steps"]:
         path: JoinPath = step["path"]
         from avelis.governance.joins import effectively_approved
 
         if not effectively_approved(session, path):
-            blockers.append(f"关联路径 {path.code} 尚未批准（{path.status}）")
+            blockers.append(Msg("关联路径 {code} 尚未批准（{status}）", code=path.code, status=path.status))
         if step["pre_aggregate"]:
             card_value, basis = "n1", {"basis": f"右侧先按 {', '.join(path.right_columns)} 聚合，粒度即关联键"}
         else:
@@ -688,7 +706,7 @@ def publish_check(session: Session, version: MetricVersion, viewer: User) -> dic
             )
             card_value, basis = card.value, card.basis
             if card.basis.get("warning"):
-                warnings.append(f"{path.code}：{card.basis['warning']}")
+                warnings.append(Msg("{code}：{warning}", code=path.code, warning=card.basis["warning"]))
         report = {
             "alias": step["alias"],
             "path": path.code,
@@ -699,9 +717,15 @@ def publish_check(session: Session, version: MetricVersion, viewer: User) -> dic
         joins_report.append(report)
         if card_value in ("1n", "nn", "unknown") and additive:
             fan_out.append(
-                f"关联 {path.code}（{step['from']} → {step['alias']}）基数为 {_card_label(card_value)}，"
-                f"会放大可加度量 {version.expression}，导致重复计数。请先把右侧按关联键聚合（pre_aggregate），"
-                f"或改用不放大的关联路径"
+                Msg(
+                    "关联 {code}（{left} → {right}）基数为 {cardinality}，会放大可加度量 {expression}，"
+                    "导致重复计数。请先把右侧按关联键聚合（pre_aggregate），或改用不放大的关联路径",
+                    code=path.code,
+                    left=step["from"],
+                    right=step["alias"],
+                    cardinality=_card_label(card_value),
+                    expression=version.expression,
+                )
             )
     blockers.extend(fan_out)
     # 字段含义以数据库列注释为准：依赖的列缺注释时提示（AVELIS_REQUIRE_COLUMN_COMMENTS=true 时阻断发布）
@@ -712,16 +736,23 @@ def publish_check(session: Session, version: MetricVersion, viewer: User) -> dic
     for alias, column, role in sorted({(d["alias"], d["column"], d["role"]) for d in resolved["dependency"]}):
         doc = column_doc(session, resolved["aliases"][alias], column, can_see=can_see)
         if doc["status"] in GAPS:
-            hint = f"（上游 {doc['source']} 有注释，可沿用）" if doc["status"] == "inherited" else ""
-            gaps.append(f"字段 {doc['asset'].split('.', 1)[1]}.{column} 缺少数据库注释{hint}")
+            hint = Msg("（上游 {source} 有注释，可沿用）", source=doc["source"]) if doc["status"] == "inherited" else ""
+            gaps.append(
+                Msg(
+                    "字段 {asset}.{column} 缺少数据库注释{hint}",
+                    asset=doc["asset"].split(".", 1)[1],
+                    column=column,
+                    hint=hint,
+                )
+            )
     (blockers if get_settings().require_column_comments else warnings).extend(gaps)
     base_grains = [
         g.to_dict() for g in effective_grains(session, version.base_asset_id, current_fingerprint_map(session))
     ]
     if not version.grain:
-        warnings.append("未填写统计粒度")
+        warnings.append(Msg("未填写统计粒度"))
     if version.joins and not version.dedupe_basis:
-        warnings.append("涉及关联但未说明避免重复计数的依据")
+        warnings.append(Msg("涉及关联但未说明避免重复计数的依据"))
     return _with_ossie(
         version,
         {
@@ -744,12 +775,20 @@ def _with_ossie(version: MetricVersion, check: dict[str, Any]) -> dict[str, Any]
     if metadata:
         check["ossie"] = metadata
         check["warnings"].extend(metadata.get("warnings", []))
+    check["messages"] = {key: [dump_msg(item) for item in check[key]] for key in ("blockers", "warnings", "fan_out")}
     return check
 
 
 def public_publish_check(check: dict[str, Any] | None) -> dict[str, Any]:
     """原交换文档只供互通服务使用，不能随口径详情暴露其未使用的跨域目录。"""
-    return {key: value for key, value in (check or {}).items() if key != "ossie"}
+    public = {key: value for key, value in (check or {}).items() if key not in {"ossie", "messages"}}
+    messages = (check or {}).get("messages", {})
+    for key in ("blockers", "warnings", "fan_out"):
+        if key in messages:
+            public[key] = [load_msg(item) for item in messages[key]]
+        elif key in public:
+            public[key] = [translate(item) for item in public[key]]
+    return public
 
 
 def _derived_check(session: Session, version: MetricVersion, resolved: dict[str, Any]) -> dict[str, Any]:
@@ -767,23 +806,27 @@ def _derived_check(session: Session, version: MetricVersion, resolved: dict[str,
         if c.get("warning"):
             warnings.append(c["warning"])
         if metric.id == version.metric_id:
-            blockers.append(gettext("派生指标不能引用自身"))
+            blockers.append(Msg("派生指标不能引用自身"))
             continue
         if cv is None or cv.status != "published":
             blockers.append(
-                f"组成指标 {metric.name}（{metric.code}）当前没有已发布版本"
-                + (f"（V{cv.version_no} 为 {cv.status}）" if cv else "")
+                Msg(
+                    "组成指标 {name}（{code}）当前没有已发布版本{detail}",
+                    name=metric.name,
+                    code=metric.code,
+                    detail=Msg("（V{version} 为 {status}）", version=cv.version_no, status=cv.status) if cv else "",
+                )
             )
             continue
         try:
             tree = derived.expand(session, cv, metric)
         except Invalid as exc:
-            blockers.append(translate(exc.message))
+            blockers.append(exc.message)
             continue
         depth = max(depth, 1 + tree.depth)
         leaves.update(v.id for _, v in tree.leaves)
         if any(m.id == version.metric_id for m, _ in (*tree.nodes, *tree.leaves)):
-            blockers.append(gettext("派生指标在 {metric} 处循环引用", metric=own_name()))
+            blockers.append(Msg("派生指标在 {metric} 处循环引用", metric=own_name()))
         pinned.append(
             {
                 "metric_code": metric.code,
@@ -796,13 +839,13 @@ def _derived_check(session: Session, version: MetricVersion, resolved: dict[str,
             }
         )
     if depth > derived.MAX_DEPTH:
-        blockers.append(gettext("指标 {metric} 的派生层数超过 {limit} 层", metric=own_name(), limit=derived.MAX_DEPTH))
+        blockers.append(Msg("指标 {metric} 的派生层数超过 {limit} 层", metric=own_name(), limit=derived.MAX_DEPTH))
     if len(leaves) > derived.MAX_LEAVES:
         blockers.append(
-            gettext("指标 {metric} 展开后的基础版本超过 {limit} 个", metric=own_name(), limit=derived.MAX_LEAVES)
+            Msg("指标 {metric} 展开后的基础版本超过 {limit} 个", metric=own_name(), limit=derived.MAX_LEAVES)
         )
     if not resolved["dimensions"]:
-        warnings.append("组成指标没有共有维度：只能按时间范围汇总，不能按维度过滤或分组")
+        warnings.append(Msg("组成指标没有共有维度：只能按时间范围汇总，不能按维度过滤或分组"))
     return {
         "ok": not blockers,
         "blockers": blockers,
@@ -823,7 +866,7 @@ def current_fingerprint_map(session: Session) -> dict[tuple[str, str], str]:
 
 
 def _card_label(value: str) -> str:
-    return {"1n": "1:N", "nn": "N:N", "unknown": "未知", "n1": "N:1", "11": "1:1"}[value]
+    return {"1n": "1:N", "nn": "N:N", "unknown": Msg("未知"), "n1": "N:1", "11": "1:1"}[value]
 
 
 # --- 状态转换 ---------------------------------------------------------------------
@@ -841,7 +884,8 @@ def submit(session: Session, actor: User, version: MetricVersion) -> MetricVersi
         audit.record(
             session, actor, "metric_version.submit_blocked", "metric_version", version.id, blockers=check["blockers"]
         )
-        raise Conflict("发布前检查未通过", blockers=check["blockers"], check=public_publish_check(check))
+        public = public_publish_check(check)
+        raise Conflict(Msg("发布前检查未通过"), blockers=public["blockers"], check=public)
     version.dependency_fingerprint = dependency_fingerprint(version, check["dependency"])
     if version.kind == "derived":
         version.components = check["components"]
@@ -885,7 +929,7 @@ def approve(session: Session, actor: User, version: MetricVersion, note: str | N
         raise Forbidden("禁止自审：提交人或创建人不能批准同一版本（AVELIS_ALLOW_SELF_REVIEW=false）")
     check = publish_check(session, version, actor)
     if not check["ok"]:
-        raise Conflict("发布前检查未通过", blockers=check["blockers"])
+        raise Conflict(Msg("发布前检查未通过"), blockers=public_publish_check(check)["blockers"])
     if dependency_fingerprint(version, check["dependency"]) != version.dependency_fingerprint:
         raise Conflict("提交后依赖已变化，请退回维护者重新提交", drift=dependency_drift(session, version))
     metric = session.get(Metric, version.metric_id)

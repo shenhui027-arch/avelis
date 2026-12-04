@@ -727,9 +727,6 @@ msgstr "Derived metric {metric} has no pinned component versions"
 msgid "组成指标 {metric} 的锁定版本不存在或不匹配"
 msgstr "The pinned version is missing or does not belong to component metric {metric}"
 
-msgid "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域"
-msgstr "Component {component} of derived metric “{metric}” is outside the domains you can access"
-
 msgid "指标“{metric}”是比率，占比没有意义；可以分别查看分子、分母的占比"
 msgstr "Metric “{metric}” is a ratio. View the shares of its numerator and denominator separately."
 
@@ -987,7 +984,7 @@ msgid "对比"
 msgstr "Comparison"
 
 msgid "生成日期 {year}年{month}月{day}日"
-msgstr "Generated on {year}-{month}-{day}"
+msgstr "Generated on {year}-{month:02d}-{day:02d}"
 
 msgid "日历因素（天数）"
 msgstr "Calendar factor (days)"
@@ -3436,3 +3433,255 @@ msgstr "Analysis stopped ({reason}). The datasets obtained so far are listed bel
 
 msgid "预算内没有得到模型提交的报告；以下列出已取得的数据集，未下结论。"
 msgstr "The model did not submit a report within the budget. The datasets obtained so far are listed below; no conclusion was drawn."
+
+msgid "DDL 审计来源的结构与连接器要求不符"
+msgstr "The DDL audit source structure does not meet the connector's requirements"
+
+msgid "SQL 校验未通过：{reasons}"
+msgstr "SQL validation failed: {reasons}"
+
+msgid "compare=custom 需要有效的 compare_start 与 compare_end"
+msgstr "compare=custom requires a valid compare_start and compare_end"
+
+msgid "{cause}，无法归因（数据库报错：{error}）"
+msgstr "{cause}; attribution is unavailable (database error: {error})"
+
+msgid "{engine} 适配器未接入 DDL 审计来源"
+msgstr "The {engine} adapter has no DDL audit source"
+
+msgid "{label}（数据库错误 {errno}）：{error}"
+msgstr "{label} (database error {errno}): {error}"
+
+msgid "。负责人已发布新口径“{metric}”V{version}，如需该口径请直接询问"
+msgstr ". The owner has published a new definition, “{metric}” V{version}; ask about it directly if you need it"
+
+msgid "一次最多比较 {n} 个指标，请缩小范围"
+msgstr "You can compare up to {n} metrics at a time; narrow the scope"
+
+msgid "依赖 {qualified}.{column} 证据不全（{status}）：{reason}"
+msgstr "Dependency {qualified}.{column} has incomplete evidence ({status}): {reason}"
+
+msgid "候选语句都来自 {user}，但有 {count} 条在快照读取期间、窗口边界附近，或无法按事务确认属于本窗口，不能确定归因"
+msgstr "All candidate statements come from {user}, but {count} of them ran during the snapshot read or near the window boundary, or cannot be confirmed by transaction to belong to this window, so attribution is uncertain"
+
+msgid "候选语句都来自 {user}，但有 {count} 条识别不出涉及哪些列，不能确定就是它改了列 {column}"
+msgstr "All candidate statements come from {user}, but the affected columns cannot be identified for {count} of them, so it cannot be confirmed that this user changed column {column}"
+
+msgid "关联 {code}（{left} → {right}）基数为 {cardinality}，会放大可加度量 {expression}，导致重复计数。请先把右侧按关联键聚合（pre_aggregate），或改用不放大的关联路径"
+msgstr "Join {code} ({left} → {right}) has cardinality {cardinality}, which fans out the additive measure {expression} and causes double counting. Aggregate the right side by the join key first (pre_aggregate), or use a join path that does not fan out"
+
+msgid "关联会放大度量，已停止执行：{reasons}"
+msgstr "The join would fan out the measure, so execution stopped: {reasons}"
+
+msgid "关联路径 {code} 尚未批准（{status}）"
+msgstr "Join path {code} is not approved yet ({status})"
+
+msgid "关联路径 {code} 当前为 {status}，不能用于问数"
+msgstr "Join path {code} is currently {status} and cannot be used for question answering"
+
+msgid "列 {column} 已删除"
+msgstr "Column {column} was dropped"
+
+msgid "列 {column} 类型 {before} → {after}"
+msgstr "Column {column} type {before} → {after}"
+
+msgid "原因未知"
+msgstr "Unknown reason"
+
+msgid "只读账号（query 凭据）"
+msgstr "Read-only account (query credentials)"
+
+msgid "可加度量 {expression} 引用了关联侧 {aliases} 的列：关联后按基础表的行重复计数。请把该表作为基础表，或改为在关联侧先聚合后再关联"
+msgstr "Additive measure {expression} references columns on the joined side {aliases}: after the join they are counted again for each base table row. Use that table as the base table, or aggregate on the joined side before joining"
+
+msgid "子查询结果超过行数上限被截断，排名可能不完整"
+msgstr "Subquery results exceeded the row limit and were truncated; the ranking may be incomplete"
+
+msgid "字段 {asset}.{column} 缺少数据库注释{hint}"
+msgstr "Field {asset}.{column} has no database comment{hint}"
+
+msgid "审计窗口内没有 {objects} 的 DDL 记录（可能是审计日志尚未落盘、改动发生在审计开启之前，或经由未审计的路径）"
+msgstr "No DDL records for {objects} in the audit window (the audit log may not be written to disk yet, the change may predate auditing, or it went through an unaudited path)"
+
+msgid "对象已不存在"
+msgstr "The object no longer exists"
+
+msgid "对象已被删除后同名重建"
+msgstr "The object was dropped and recreated with the same name"
+
+msgid "对象或列无法解析"
+msgstr "Object or column cannot be resolved"
+
+msgid "导入表达式没有匹配的数据源方言，请维护者填写表达式后再提交"
+msgstr "The imported expression has no matching data source dialect. A maintainer must fill in the expression before submitting"
+
+msgid "尚未计算推导指纹"
+msgstr "The derivation fingerprint has not been calculated"
+
+msgid "归因时出错，无法归因（{error}）"
+msgstr "Attribution failed with an error ({error})"
+
+msgid "意图引用了不可见或不存在的指标，已拒绝"
+msgstr "The intent references a metric that is not visible or does not exist, so it was rejected"
+
+msgid "指标“{metric}”V{version} 已停用：{reason}{hint}"
+msgstr "Metric “{metric}” V{version} is retired: {reason}{hint}"
+
+msgid "指标“{metric}”V{version} 已受影响：{reason}。在负责人复核前，不会把当前数据当作已确认的“{metric}”返回，也不会自动改用其他口径{task}"
+msgstr "Metric “{metric}” V{version} is affected: {reason}. Until the owner reviews it, current data will not be returned as confirmed “{metric}”, and no other definition will be used automatically{task}"
+
+msgid "指标“{metric}”V{version} 的依赖 {columns} 与发布时不一致，已停止使用该口径，等待重新采集与复核"
+msgstr "Dependencies {columns} of metric “{metric}” V{version} differ from when it was published. This definition is no longer used until recollection and review"
+
+msgid "指标“{metric}”当前没有可用的已发布版本"
+msgstr "Metric “{metric}” has no usable published version"
+
+msgid "按时间分组时不能同时与上一期或去年同期对比（两期的日期对不上）"
+msgstr "Grouping by time cannot be combined with a comparison to the previous period or the same period last year (the dates of the two periods do not line up)"
+
+msgid "排名需要一个维度，请说明按哪个维度排（候选见下）"
+msgstr "Ranking needs a dimension. Specify which dimension to rank by (candidates below)"
+
+msgid "推导出的变化，不是对该对象执行的 DDL"
+msgstr "Derived change, not DDL executed on this object"
+
+msgid "数据库执行错误"
+msgstr "Database execution error"
+
+msgid "数据库拒绝访问"
+msgstr "Database access denied"
+
+msgid "数据源实例已切换，本轮重新建立归因基线，不做归因"
+msgstr "The data source instance has changed. This run re-establishes the attribution baseline and does not attribute changes"
+
+msgid "数据源未开启 DDL 审计"
+msgstr "DDL auditing is not enabled on the data source"
+
+msgid "未发送（复用片段结果）"
+msgstr "Not sent (reused fragment result)"
+
+msgid "未发送（演示规则）"
+msgstr "Not sent (demo rules)"
+
+msgid "未发送（超过批次上限）"
+msgstr "Not sent (batch limit exceeded)"
+
+msgid "未填写统计粒度"
+msgstr "Grain is not specified"
+
+msgid "未配置有效模型，使用演示规则"
+msgstr "No valid model is configured; using demo rules"
+
+msgid "来源结构在上次采集之后已变化，未执行；已为该数据源排队重新采集，采集完成后再问：{reasons}"
+msgstr "The source schema has changed since the last collection, so nothing was executed. Recollection is queued for this data source; ask again when it finishes: {reasons}"
+
+msgid "查询超时"
+msgstr "Query timed out"
+
+msgid "模型辅助超过批次上限（200 片段、200 万字符）"
+msgstr "Model assistance exceeded the batch limit (200 fragments, 2 million characters)"
+
+msgid "模型配置未允许发送代码片段，改用演示规则"
+msgstr "The model configuration does not allow sending code snippets; using demo rules instead"
+
+msgid "没有找到与问题匹配的已发布指标，请说明要查询的指标"
+msgstr "No published metric matches the question. Specify the metric to query"
+
+msgid "没有权限读取查询涉及的来源：{sources}"
+msgstr "You do not have permission to read the sources used by the query: {sources}"
+
+msgid "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域"
+msgstr "Component metric {component} of derived metric “{metric}” is not in a domain you can access"
+
+msgid "涉及关联但未说明避免重复计数的依据"
+msgstr "Joins are used, but no basis for avoiding double counting is given"
+
+msgid "生成计划后指标版本或其依赖发生变化，已停止执行，请重试"
+msgstr "The metric version or its dependencies changed after the plan was generated, so execution stopped. Try again"
+
+msgid "窗口内有 {objects} 的 DDL，但没有一条点名列 {column} 或整体重定义（该列的改动可能经由未审计的路径）"
+msgstr "The window has DDL for {objects}, but none names column {column} or redefines the whole object (the column change may have gone through an unaudited path)"
+
+msgid "窗口内该对象的 DDL 来自多个用户（{users}），无法确定是谁"
+msgstr "DDL for this object in the window comes from several users ({users}), so the actor cannot be determined"
+
+msgid "窗口内该对象的 {count} 条 DDL 都来自 {user}，且都确定在本窗口内"
+msgstr "All {count} DDL statements for this object in the window come from {user} and are confirmed to be within this window"
+
+msgid "组成口径 {code} 锁定的本环境版本 V{version} 已不存在，已回退到本环境当前受治理版本"
+msgstr "Version V{version} pinned in this environment for component definition {code} no longer exists; using the current governed version in this environment instead"
+
+msgid "组成指标 {name} 本身是派生指标；暂不支持派生嵌套"
+msgstr "Component metric {name} is itself a derived metric; nested derived metrics are not supported yet"
+
+msgid "组成指标 {name}（{code}）当前没有已发布版本{detail}"
+msgstr "Component metric {name} ({code}) has no published version{detail}"
+
+msgid "组成指标没有共有维度：只能按时间范围汇总，不能按维度过滤或分组"
+msgstr "The component metrics share no dimensions. They can only be summarized over the time range, not filtered or grouped by dimension"
+
+msgid "维度 {dimensions} 不在指标允许的维度中"
+msgstr "Dimensions {dimensions} are not among the metric's allowed dimensions"
+
+msgid "维度 {dimensions} 不是指标“{metric}”开放的维度，不能一起过滤或分组"
+msgstr "Dimensions {dimensions} are not open on metric “{metric}”, so they cannot be used together for filtering or grouping"
+
+msgid "视图 {view} 的上游表启用了行级权限，暂不支持通过视图查询"
+msgstr "Upstream tables of view {view} have row-level security enabled; querying through the view is not supported yet"
+
+msgid "视图定义已变化"
+msgstr "The view definition has changed"
+
+msgid "请指定日期或日期范围（例如 YYYY-MM-DD）"
+msgstr "Specify a date or date range (for example YYYY-MM-DD)"
+
+msgid "请指定有效的日期或日期范围"
+msgstr "Specify a valid date or date range"
+
+msgid "读取 DDL 审计失败"
+msgstr "Failed to read the DDL audit"
+
+msgid "采集账号无权读取 DDL 审计"
+msgstr "The collection account is not allowed to read the DDL audit"
+
+msgid "问题可能指多个指标，请明确是哪一个"
+msgstr "The question may refer to several metrics. Specify which one"
+
+msgid "首次采集"
+msgstr "First collection"
+
+msgid "首次采集：对象在开始观察之前已存在，不对应本窗口内的 DDL"
+msgstr "First collection: the object existed before observation began and does not correspond to DDL in this window"
+
+msgid "（V{version} 为 {status}）"
+msgstr " (V{version} is {status})"
+
+msgid "（上游 {source} 有注释，可沿用）"
+msgstr " (upstream {source} has a comment that can be reused)"
+
+msgid "（复核任务 {id}）"
+msgstr " (review task {id})"
+
+msgid "（未归属业务域）"
+msgstr " (no domain)"
+
+msgid "可追溯 ≠ 可复现：保存了 SQL、口径与元数据版本，但不保存数据快照，历史答案不保证能按当时数据重算。"
+msgstr "Traceable ≠ reproducible: the SQL, definition, and metadata versions are saved, but no data snapshot is kept, so historical answers are not guaranteed to be recomputable from the data at that time."
+
+msgid "{code}：{warning}"
+msgstr "{code}: {warning}"
+
+msgid "{metric}（{period}）：{message}"
+msgstr "{metric} ({period}): {message}"
+
+msgid "探索：{purpose}"
+msgstr "Exploration: {purpose}"
+
+msgid "派生：{label}"
+msgstr "Derived: {label}"
+
+msgid "沙箱计算：{label}"
+msgstr "Sandbox calculation: {label}"
+
+msgid "占比基数"
+msgstr "Share base"

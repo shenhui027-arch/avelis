@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
@@ -773,7 +774,7 @@ def test_share_column_labels_translate_only_the_suffix():
     with locale_context("en"):
         for column in ("收入·占比", "收入·去年同期占比", "收入·占比变化"):
             label = system_column_label(column, "收入", "去年同期")
-            assert label.startswith("收入·") and "占比" not in label
+            assert label.startswith("收入 · ") and "占比" not in label  # 与对比列同一模板
 
 
 def test_entry_points_expose_share_by():
@@ -830,3 +831,55 @@ def test_demo_share_words_inside_metric_names_are_not_share_requests():
     assert plain.metric_codes == ["hit_ratio"] and plain.share_by == []
     share = DemoIntentModel().parse("2026-09-01 至 2026-09-30 各区域命中比例占比", cards, today=D("2026-10-29"))
     assert share.share_by == ["region"]
+
+
+def test_share_column_labels_follow_reader_language():
+    """占比列与对比列一样按查看人的语言给显示名；简体下等于列键，落库结果不改。"""
+    from avelis.api import ask as ask_api
+
+    metric = SimpleNamespace(id="m1", code="metric_a", name="指标甲")
+    version = SimpleNamespace(
+        id="v1",
+        metric_id="m1",
+        kind="base",
+        value_kind="level",
+        unit="元",
+        unit_scale=1,
+        expression="SUM(amount)",
+        polarity="up_good",
+        dimensions=[{"name": "member", "label": "成员"}],
+        time_aggregation="sum",
+    )
+    intent = Intent(
+        metric_codes=["metric_a"],
+        group_by=["member"],
+        share_by=["member"],
+        compare="previous_year",
+        start_date=D("2026-09-01"),
+        end_date=D("2026-09-30"),
+    )
+    columns = ["member", "指标甲", "指标甲·去年同期", "指标甲·变化", "指标甲·变化率"]
+    shares = ["指标甲·占比", "指标甲·去年同期占比", "指标甲·占比变化"]
+    rows = [["甲", 100, 80, 20, 0.25, 0.6, 0.5, 0.1], ["乙", 50, 80, -30, -0.375, 0.4, 0.5, -0.1]]
+    with locale_context("zh-CN"):
+        result = service._result_contract({"columns": [*columns, *shares], "rows": rows}, intent, [(metric, version)])
+    stored = json.loads(json.dumps(result, ensure_ascii=False))
+    answer = SimpleNamespace(status="answered", result=stored, intent=intent.model_dump(mode="json"), evidence={})
+
+    def labels(locale):
+        with locale_context(locale):
+            roles = ask_api.display_column_roles(answer, answer.result)
+        return {column: roles[column]["label"] for column in shares}
+
+    assert labels("zh-CN") == {column: column for column in shares}
+    assert labels("en") == {
+        "指标甲·占比": "指标甲 · Share",
+        "指标甲·去年同期占比": "指标甲 · Same period last year share",
+        "指标甲·占比变化": "指标甲 · Share change",
+    }
+    assert labels("zh-TW") == {
+        "指标甲·占比": "指标甲·佔比",
+        "指标甲·去年同期占比": "指标甲·去年同期佔比",
+        "指标甲·占比变化": "指标甲·佔比變化",
+    }
+    assert answer.result == stored

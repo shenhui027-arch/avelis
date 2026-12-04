@@ -122,8 +122,9 @@ export function AnalysisPage() {
   const run = useRun(inRun ? runId : undefined);
   useEffect(() => {
     if (!inRun || !run.data) return;
-    const reportTitle = (run.data.report as { title?: string } | null)?.title;
-    const base = reportTitle || run.data.question.slice(0, 36);
+    // 等待确认、预算内未完成时报告只有占位标题（“等待确认 / 分析未完成”），标签页改用问题本身，避免多个标签同名
+    const report = run.data.report as { title?: string; incomplete?: boolean } | null;
+    const base = (!report?.incomplete && report?.title) || run.data.question.slice(0, 36);
     if (base) document.title = `${base} · ${t("问数与分析")} · Avelis`;
   }, [inRun, run.data]);
   // 取数类回答且无数据集时不显示右侧证据空栏，让主区占满

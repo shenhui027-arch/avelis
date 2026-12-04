@@ -45,7 +45,7 @@ from avelis.governance.business_calendar import get_business_calendar
 from avelis.governance.derived import parse_formula
 from avelis.governance.errors import GovernanceError, Invalid, NotFound
 from avelis.governance.metrics import metric_ai_context
-from avelis.i18n import Msg, gettext, translate
+from avelis.i18n import Msg, gettext, punct, translate
 from avelis.models import (
     AnalysisDataset,
     AnalysisMessage,
@@ -3418,9 +3418,9 @@ class AnalysisToolbox:
             columns[-1] = names[0]
         if len(set(columns)) != len(columns):  # 列名重复会让按列取值互相覆盖：如实拒绝
             raise calc.CalcError(f"查询结果的列名重复（{'、'.join(columns)}），无法作为数据集使用")
-        title = f"{'、'.join(names)} {args.start_date}~{args.end_date}"
+        title = f"{punct('list').join(names)} {args.start_date}~{args.end_date}"
         if args.group_by:
-            title += gettext(" 按{dimension}", dimension="、".join(args.group_by))
+            title += gettext(" 按{dimension}", dimension=punct("list").join(args.group_by))
         if args.time_grain:
             grain_name = {
                 "day": gettext("日"),
@@ -3520,7 +3520,7 @@ class AnalysisToolbox:
         return self._guard(
             "query_sql",
             args.model_dump(mode="json"),
-            lambda: self._explore(args.sql, args.purpose, title=f"探索：{args.purpose}"[:255]),
+            lambda: self._explore(args.sql, args.purpose, title=gettext("探索：{purpose}", purpose=args.purpose)[:255]),
         )
 
     def sample_values(self, **kwargs) -> str:
@@ -4490,7 +4490,7 @@ class AnalysisToolbox:
             }
             # value 混合各输入的量纲，登记 unknown；只在 summary.value 登记结果量纲。
             return (
-                f"派生：{label}",
+                gettext("派生：{label}", label=label),
                 ["name", "dataset", "column", "rows", "value"],
                 rows_out,
                 summary,
@@ -4618,7 +4618,7 @@ class AnalysisToolbox:
             timeout = min(5.0, max(0.5, self.budget.remaining()))
             res = sandbox.run(code, loaded, timeout_seconds=timeout)
             return (
-                f"沙箱计算：{label}",
+                gettext("沙箱计算：{label}", label=label),
                 res.columns,
                 res.rows,
                 res.summary,

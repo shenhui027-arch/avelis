@@ -21,11 +21,11 @@ def system_column_label(column: str, metric_name: str, period_label: str | None)
     elif period_label and column == f"{metric_name}·变化率":
         suffix = gettext("变化率")
     elif column == f"{metric_name}·{SHARE_SUFFIX}":
-        return f"{metric_name}·{gettext('占比')}"
+        suffix = gettext("占比")
     elif period_label and column == f"{metric_name}·{period_label}{SHARE_SUFFIX}":
-        return f"{metric_name}·{gettext('{period}占比', period=gettext(period_label))}"
+        suffix = gettext("{period}占比", period=gettext(period_label))
     elif period_label and column == f"{metric_name}·{SHARE_CHANGE_SUFFIX}":
-        return f"{metric_name}·{gettext('占比变化')}"
+        suffix = gettext("占比变化")
     else:
         return column
     return gettext("{metric}·{period}", metric=metric_name, period=suffix)

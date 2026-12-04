@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from avelis.config import get_settings
 from avelis.governance import access
 from avelis.history.integrity import chain_head
-from avelis.i18n import Msg
+from avelis.i18n import Msg, load_msg
 from avelis.models import Asset, ChangeEvent, ChangeSet, Datasource, User
 
 
@@ -77,7 +77,20 @@ def _query(session: Session, user: User, f: EventFilter):
     return stmt
 
 
-def _view(e: ChangeEvent, cs: ChangeSet, asset: Asset | None, ds_name: str) -> dict[str, Any]:
+def attribution_view(detail: dict | None, *, localize: bool = True) -> dict | None:
+    """界面按查看人的语言显示原因，审计导出沿用原字段和落库文字。"""
+    if not detail or not localize:
+        return detail
+    view = dict(detail)
+    message = view.pop("reason_msg", None)
+    if isinstance(view.get("reason"), str):
+        view["reason"] = load_msg(message if message is not None else view["reason"])
+    return view
+
+
+def _view(
+    e: ChangeEvent, cs: ChangeSet, asset: Asset | None, ds_name: str, *, localize: bool = False
+) -> dict[str, Any]:
     return {
         "id": e.id,
         "change_set_id": cs.id,
@@ -96,7 +109,7 @@ def _view(e: ChangeEvent, cs: ChangeSet, asset: Asset | None, ds_name: str) -> d
         },
         "actor_db_user": e.actor_db_user,
         "attribution_status": e.attribution_status,
-        "attribution": e.attribution,
+        "attribution": attribution_view(e.attribution, localize=localize),
         "chain_shard": e.chain_shard,
         "chain_seq": e.chain_seq,
         "row_hash": e.row_hash,
@@ -118,7 +131,7 @@ def search(session: Session, user: User, f: EventFilter, limit: int, offset: int
         "total": total,
         "limit": limit,
         "offset": offset,
-        "items": [_view(*r) for r in rows],
+        "items": [_view(*r, localize=True) for r in rows],
         "actors": sorted(actors),
     }
 

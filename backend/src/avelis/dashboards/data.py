@@ -17,7 +17,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from avelis.api.ask import _answer_charts, _answer_contract
+from avelis.api.ask import _answer_charts, _answer_contract, display_column_roles
 from avelis.ask import service as ask
 from avelis.ask.intent import Intent, business_today, comparison_range
 from avelis.config import get_settings
@@ -193,7 +193,7 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
         "truncated": bool(result.get("truncated")),
         "units": result.get("units") or {},
         "polarity": result.get("polarity") or {},
-        "column_roles": result.get("column_roles") or {},
+        "column_roles": display_column_roles(answer, result) or {},
         "charts": _answer_charts(answer, result, card.get("preference")),
         "freshness": answer.freshness or {},
         "sources": (answer.evidence or {}).get("sources") or [],

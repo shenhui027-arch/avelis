@@ -26,7 +26,8 @@ from sqlglot import exp
 from avelis import audit, cache
 from avelis.analysis import attribution, measures
 from avelis.analysis.dataset_projection import build_column_roles
-from avelis.analysis.grounding import _unit, display, number
+from avelis.analysis.grounding import _unit, number
+from avelis.analysis.locale_numbers import localized_display
 from avelis.ask.compiler import TIME_GRAINS, ValidationFailed, compile_metric_query, distinct_values_sql, validate_sql
 from avelis.ask.insights import build as build_insights
 from avelis.ask.intent import (
@@ -471,9 +472,11 @@ def _check_version(session: Session, user: User, metric: Metric, version: Metric
         answer.status = "blocked"
         answer.error_code = "dependency_drift"
         cols = "、".join(f"{d['qualified']}.{d['column']}" for d in drift)
-        answer.message = (
-            f"指标“{metric.name}”V{version.version_no} 的依赖 {cols} 与发布时不一致，"
-            f"已停止使用该口径，等待重新采集与复核"
+        answer.message = gettext(
+            "指标“{metric}”V{version} 的依赖 {columns} 与发布时不一致，已停止使用该口径，等待重新采集与复核",
+            metric=metric.name,
+            version=version.version_no,
+            columns=cols,
         )
         answer.evidence["drift"] = drift
         return False
@@ -493,7 +496,7 @@ def _fulfil(
     answer.intent = intent.model_dump(mode="json")
     if intent.metric_code not in versions:
         answer.status = "denied"
-        answer.message = "意图引用了不可见或不存在的指标，已拒绝"
+        answer.message = gettext("意图引用了不可见或不存在的指标，已拒绝")
         answer.error_code = "invalid_intent"
         return
     metric, version = versions[intent.metric_code]
@@ -503,11 +506,11 @@ def _fulfil(
     if bad:
         answer.status = "denied"
         answer.error_code = "invalid_intent"
-        answer.message = f"维度 {'、'.join(bad)} 不在指标允许的维度中"
+        answer.message = gettext("维度 {dimensions} 不在指标允许的维度中", dimensions="、".join(bad))
         return
     if intent.start_date and intent.end_date and intent.start_date > intent.end_date:
         answer.status = "clarify"
-        answer.message = "开始日期晚于结束日期"
+        answer.message = gettext("开始日期晚于结束日期")
         return
 
     # 版本与状态：两条状态线都要满足
@@ -523,7 +526,9 @@ def _fulfil(
         if not effectively_approved(session, step["path"]):
             answer.status = "blocked"
             answer.error_code = "join_path_not_approved"
-            answer.message = f"关联路径 {step['path'].code} 当前为 {step['path'].status}，不能用于问数"
+            answer.message = gettext(
+                "关联路径 {code} 当前为 {status}，不能用于问数", code=step["path"].code, status=step["path"].status
+            )
             return
     if steps:
         # 关联基数按当前粒度重新判定：粒度被证伪、键变化后，发布时的 N:1 依据可能已不成立
@@ -531,7 +536,9 @@ def _fulfil(
         if fan_out:
             answer.status = "blocked"
             answer.error_code = "fan_out"
-            answer.message = "关联会放大度量，已停止执行：" + "；".join(fan_out)
+            answer.message = gettext(
+                "关联会放大度量，已停止执行：{reasons}", reasons="；".join(translate(item) for item in fan_out)
+            )
             return
 
     # 权限：查询会读到的全部来源（含视图背后的表）都必须可见
@@ -541,12 +548,11 @@ def _fulfil(
     if denied:
         answer.status = "denied"
         answer.error_code = "permission"
-        unassigned = [a for a in denied if a.domain_id is None]
-        answer.message = "没有权限读取查询涉及的来源：" + "、".join(
-            sorted(
-                f"{a.catalog_name}.{a.db_name}.{a.name}{'（未归属业务域）' if a in unassigned else ''}" for a in denied
-            )
+        unassigned = gettext("（未归属业务域）")
+        sources = sorted(
+            f"{a.catalog_name}.{a.db_name}.{a.name}{unassigned if a.domain_id is None else ''}" for a in denied
         )
+        answer.message = gettext("没有权限读取查询涉及的来源：{sources}", sources="、".join(sources))
         return
 
     # 视图上游 RLS 防绕过：若视图本身未配 RLS 而其上游表启用了针对当前用户的 RLS，拒绝通过视图查询
@@ -560,9 +566,9 @@ def _fulfil(
         if any(data_policy.active_rls_predicates_for_user(session, user, up.id) for up in view_up.values()):
             answer.status = "blocked"
             answer.error_code = "rls_upstream_view"
-            answer.message = (
-                f"视图 {alias_asset.catalog_name}.{alias_asset.db_name}.{alias_asset.name} "
-                "的上游表启用了行级权限，暂不支持通过视图查询"
+            answer.message = gettext(
+                "视图 {view} 的上游表启用了行级权限，暂不支持通过视图查询",
+                view=f"{alias_asset.catalog_name}.{alias_asset.db_name}.{alias_asset.name}",
             )
             return
 
@@ -645,7 +651,7 @@ def _fulfil(
     except ValidationFailed as exc:
         answer.status = "denied"
         answer.error_code = "validation"
-        answer.message = "SQL 校验未通过：" + "；".join(exc.reasons)
+        answer.message = gettext("SQL 校验未通过：{reasons}", reasons="；".join(exc.reasons))
         return
 
     if not execute:
@@ -660,8 +666,9 @@ def _fulfil(
     if stale:
         answer.status = "blocked"
         answer.error_code = "metadata_stale"
-        answer.message = "来源结构在上次采集之后已变化，未执行；已为该数据源排队重新采集，采集完成后再问：" + "；".join(
-            s["summary"] for s in stale
+        answer.message = gettext(
+            "来源结构在上次采集之后已变化，未执行；已为该数据源排队重新采集，采集完成后再问：{reasons}",
+            reasons="；".join(s["summary"] for s in stale),
         )
         answer.evidence["live_check"] = stale
         return
@@ -669,7 +676,7 @@ def _fulfil(
     freshness = {
         "tables": connector.freshness(internal),
         **{k: _iso(v) for k, v in freshness_boundary(session, ds.id).items()},
-        "note": DISCOVERY_NOTE,
+        "note": gettext(DISCOVERY_NOTE),
     }
     answer.freshness = freshness
     answer.evidence.update(
@@ -680,9 +687,9 @@ def _fulfil(
                 "query_timeout_seconds": settings.query_timeout_seconds,
                 "query_mem_limit_bytes": settings.query_mem_limit_bytes,
                 "max_rows": settings.query_max_rows,
-                "account": "只读账号（query 凭据）",
+                "account": gettext("只读账号（query 凭据）"),
             },
-            "traceability": TRACEABLE_NOTE,
+            "traceability": gettext(TRACEABLE_NOTE),
             "version_detail": {
                 k: version_info.get(k)
                 for k in (
@@ -751,7 +758,7 @@ def _fulfil(
     if version.status != "published" or dependency_drift(session, version):
         answer.status = "blocked"
         answer.error_code = "version_changed"
-        answer.message = "生成计划后指标版本或其依赖发生变化，已停止执行，请重试"
+        answer.message = gettext("生成计划后指标版本或其依赖发生变化，已停止执行，请重试")
         return
     query_started = time.perf_counter()
     try:
@@ -769,10 +776,14 @@ def _fulfil(
         )
         answer.status = "error"
         answer.error_code = f"db_{exc.code}"
-        label = {"timeout": "查询超时", "permission": "数据库拒绝访问", "invalid_object": "对象或列无法解析"}.get(
-            exc.code, "数据库执行错误"
+        label = {
+            "timeout": gettext("查询超时"),
+            "permission": gettext("数据库拒绝访问"),
+            "invalid_object": gettext("对象或列无法解析"),
+        }.get(exc.code, gettext("数据库执行错误"))
+        answer.message = gettext(
+            "{label}（数据库错误 {errno}）：{error}", label=label, errno=exc.db_errno, error=exc.message
         )
-        answer.message = f"{label}（数据库错误 {exc.db_errno}）：{exc.message}"
         answer.executed_at = utcnow()
         return
     answer.executed_at = utcnow()
@@ -920,15 +931,15 @@ def _live_check(
         ]
         problems = []
         if not now["columns"]:
-            problems.append("对象已不存在")
+            problems.append(gettext("对象已不存在"))
         elif a.physical_id and now.get("physical_id") and now["physical_id"] != a.physical_id:
-            problems.append("对象已被删除后同名重建")
+            problems.append(gettext("对象已被删除后同名重建"))
         elif now["columns"] != cols:
             before, after = {c[0]: c[1] for c in cols}, {c[0]: c[1] for c in now["columns"]}
             used = relevant.get(a.id) or set(before)
-            problems += [f"列 {n} 已删除" for n in before if n in used and n not in after]
+            problems += [gettext("列 {column} 已删除", column=n) for n in before if n in used and n not in after]
             problems += [
-                f"列 {n} 类型 {before[n]} → {after[n]}"
+                gettext("列 {column} 类型 {before} → {after}", column=n, before=before[n], after=after[n])
                 for n in before
                 if n in used and n in after and before[n] != after[n]
             ]
@@ -938,7 +949,7 @@ def _live_check(
             )
             current = canonical_hash_of(now["definition"], dialect)[1] if now["definition"] else None
             if current != stored:
-                problems.append("视图定义已变化")
+                problems.append(gettext("视图定义已变化"))
         if problems:
             stale.append(
                 {
@@ -1200,10 +1211,10 @@ def _fulfil_plan(
     unknown = [c for c in intent.metric_codes if c not in catalog.versions]
     if not intent.metric_codes or unknown:
         answer.status, answer.error_code = "denied", "invalid_intent"
-        answer.message = "意图引用了不可见或不存在的指标，已拒绝"
+        answer.message = gettext("意图引用了不可见或不存在的指标，已拒绝")
         return
     if intent.start_date is None or intent.end_date is None or intent.start_date > intent.end_date:
-        answer.status, answer.message = "clarify", "请指定有效的日期或日期范围"
+        answer.status, answer.message = "clarify", gettext("请指定有效的日期或日期范围")
         return
 
     requested = [(code, *catalog.versions[code]) for code in intent.metric_codes]
@@ -1276,7 +1287,11 @@ def _fulfil_plan(
         missing = used - {d["name"] for d in version.dimensions or []}
         if missing:
             answer.status, answer.error_code = "denied", "invalid_intent"
-            answer.message = f"维度 {'、'.join(sorted(missing))} 不是指标“{metric.name}”开放的维度，不能一起过滤或分组"
+            answer.message = gettext(
+                "维度 {dimensions} 不是指标“{metric}”开放的维度，不能一起过滤或分组",
+                dimensions="、".join(sorted(missing)),
+                metric=metric.name,
+            )
             return
 
     values: dict[tuple[str, str, str, bool], dict[tuple, Decimal | None]] = {}
@@ -1327,7 +1342,12 @@ def _fulfil_plan(
                 sqls.append(head + chr(10) + sub.sql)
             if sub.status != ("answered" if execute else "compiled"):
                 answer.status, answer.error_code = sub.status, sub.error_code
-                answer.message = f"{metric.name}（{period_name}）：{sub.message}"
+                answer.message = gettext(
+                    "{metric}（{period}）：{message}",
+                    metric=metric.name,
+                    period=gettext(PERIOD_LABEL[label]) + (f"·{gettext(SHARE_BASE_LABEL)}" if spec.share_base else ""),
+                    message=sub.message,
+                )
                 answer.sql = (chr(10) * 2).join(sqls) or None
                 answer.evidence = {**sub.evidence, "plan": plan}
                 return
@@ -1484,15 +1504,19 @@ def _fulfil_plan(
     answer.executed_at = utcnow()
     answer.cache_hit = bool(cache_hits) and all(cache_hits)
     if truncated and (intent.order or intent.limit):
-        answer.evidence["warning"] = "子查询结果超过行数上限被截断，排名可能不完整"
+        answer.evidence["warning"] = gettext("子查询结果超过行数上限被截断，排名可能不完整")
     # 模板句按量纲显示数值，先用锁定口径补齐展示契约（调用方之后再补一次是幂等的）。
     contracted = _result_contract(answer.result, intent, [(metric, version) for _, metric, version in requested])
     answer.message = _explain_plan(requested, intent, contracted)
 
 
-def _answer_text(template: str, **params) -> str:
+def _reply_locale() -> str:
     language = getattr(get_settings(), "reply_language", "auto")
-    with locale_context(current_locale() if language == "auto" else language):
+    return current_locale() if language == "auto" else language
+
+
+def _answer_text(template: str, **params) -> str:
+    with locale_context(_reply_locale()):
         return gettext(template, **params)
 
 
@@ -1501,7 +1525,8 @@ def _display_measure(value: Any, column: str | None, result: dict[str, Any]) -> 
     role = (result.get("column_roles") or {}).get(column, {}).get("role")
     parsed = number(value)
     if role not in ("time", "dimension") and meta["kind"] != "unknown" and parsed is not None:
-        return display(parsed, meta)
+        with locale_context(_reply_locale()):
+            return localized_display(parsed, meta)
     return value
 
 
@@ -1589,10 +1614,13 @@ def _blocked_message(session: Session, metric: Metric, version: MetricVersion, u
                 ReviewTask.status == "open",
             )
         )
-        return (
-            f"指标“{metric.name}”V{version.version_no} 已受影响：{version.status_reason}。"
-            f"在负责人复核前，不会把当前数据当作已确认的“{metric.name}”返回，也不会自动改用其他口径"
-            + (f"（复核任务 {task.id}）" if task else "")
+        return gettext(
+            "指标“{metric}”V{version} 已受影响：{reason}。"
+            "在负责人复核前，不会把当前数据当作已确认的“{metric}”返回，也不会自动改用其他口径{task}",
+            metric=metric.name,
+            version=version.version_no,
+            reason=version.status_reason,
+            task=gettext("（复核任务 {id}）", id=task.id) if task else "",
         )
     if version.status == "retired":
         task = session.scalar(
@@ -1607,9 +1635,19 @@ def _blocked_message(session: Session, metric: Metric, version: MetricVersion, u
             linked = session.get(MetricVersion, task.linked_metric_version_id)
             linked_metric = session.get(Metric, linked.metric_id) if linked else None
             if linked_metric and access.can_see_object(session, user, "metric", linked_metric.id):
-                hint = f"。负责人已发布新口径“{linked_metric.name}”V{linked.version_no}，如需该口径请直接询问"
-        return f"指标“{metric.name}”V{version.version_no} 已停用：{version.status_reason}{hint}"
-    return f"指标“{metric.name}”当前没有可用的已发布版本"
+                hint = gettext(
+                    "。负责人已发布新口径“{metric}”V{version}，如需该口径请直接询问",
+                    metric=linked_metric.name,
+                    version=linked.version_no,
+                )
+        return gettext(
+            "指标“{metric}”V{version} 已停用：{reason}{hint}",
+            metric=metric.name,
+            version=version.version_no,
+            reason=version.status_reason,
+            hint=hint,
+        )
+    return gettext("指标“{metric}”当前没有可用的已发布版本", metric=metric.name)
 
 
 def _version_evidence(session: Session, metric: Metric, version: MetricVersion) -> dict[str, Any]:
@@ -1673,6 +1711,8 @@ def _asset_evidence(session: Session, asset: Asset) -> dict[str, Any]:
         "qualified": f"{asset.catalog_name}.{asset.db_name}.{asset.name}",
         "kind": asset.kind,
         "datasource": ds.name,
+        "datasource_id": ds.id,
+        "engine": ds.kind,
         "is_test_adapter": ds.is_test_adapter,
         "version_id": version.id if version else None,
         "version_no": version.version_no if version else None,

@@ -492,9 +492,6 @@ msgstr "派生指標 {metric} 缺少鎖定的組成版本"
 msgid "组成指标 {metric} 的锁定版本不存在或不匹配"
 msgstr "組成指標 {metric} 的鎖定版本不存在或不符"
 
-msgid "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域"
-msgstr "派生指標「{metric}」的組成指標 {component} 不在你可存取的業務域"
-
 msgid "指标“{metric}”是比率，占比没有意义；可以分别查看分子、分母的占比"
 msgstr "指標「{metric}」是比率，佔比沒有意義；可以分別查看分子、分母的佔比"
 
@@ -3441,3 +3438,249 @@ msgstr "分析停止（{reason}）；以下列出已取得的資料集，未下�
 
 msgid "预算内没有得到模型提交的报告；以下列出已取得的数据集，未下结论。"
 msgstr "預算內沒有得到模型提交的報告；以下列出已取得的資料集，未下結論。"
+
+msgid "DDL 审计来源的结构与连接器要求不符"
+msgstr "DDL 稽核來源的結構與連接器要求不符"
+
+msgid "SQL 校验未通过：{reasons}"
+msgstr "SQL 校驗未通過：{reasons}"
+
+msgid "compare=custom 需要有效的 compare_start 与 compare_end"
+msgstr "compare=custom 需要有效的 compare_start 與 compare_end"
+
+msgid "{cause}，无法归因（数据库报错：{error}）"
+msgstr "{cause}，無法歸因（資料庫報錯：{error}）"
+
+msgid "{engine} 适配器未接入 DDL 审计来源"
+msgstr "{engine} 配接器未接入 DDL 稽核來源"
+
+msgid "{label}（数据库错误 {errno}）：{error}"
+msgstr "{label}（資料庫錯誤 {errno}）：{error}"
+
+msgid "。负责人已发布新口径“{metric}”V{version}，如需该口径请直接询问"
+msgstr "。負責人已發布新定義「{metric}」V{version}，如需該定義請直接詢問"
+
+msgid "一次最多比较 {n} 个指标，请缩小范围"
+msgstr "一次最多比較 {n} 個指標，請縮小範圍"
+
+msgid "依赖 {qualified}.{column} 证据不全（{status}）：{reason}"
+msgstr "依賴 {qualified}.{column} 證據不全（{status}）：{reason}"
+
+msgid "候选语句都来自 {user}，但有 {count} 条在快照读取期间、窗口边界附近，或无法按事务确认属于本窗口，不能确定归因"
+msgstr "候選語句都來自 {user}，但有 {count} 條在快照讀取期間、視窗邊界附近，或無法按交易確認屬於本視窗，不能確定歸因"
+
+msgid "候选语句都来自 {user}，但有 {count} 条识别不出涉及哪些列，不能确定就是它改了列 {column}"
+msgstr "候選語句都來自 {user}，但有 {count} 條辨識不出涉及哪些欄位，不能確定就是它改了欄位 {column}"
+
+msgid "关联 {code}（{left} → {right}）基数为 {cardinality}，会放大可加度量 {expression}，导致重复计数。请先把右侧按关联键聚合（pre_aggregate），或改用不放大的关联路径"
+msgstr "關聯 {code}（{left} → {right}）基數為 {cardinality}，會放大可加度量 {expression}，導致重複計數。請先把右側按關聯鍵聚合（pre_aggregate），或改用不會放大的關聯路徑"
+
+msgid "关联会放大度量，已停止执行：{reasons}"
+msgstr "關聯會放大度量，已停止執行：{reasons}"
+
+msgid "关联路径 {code} 尚未批准（{status}）"
+msgstr "關聯路徑 {code} 尚未核準（{status}）"
+
+msgid "关联路径 {code} 当前为 {status}，不能用于问数"
+msgstr "關聯路徑 {code} 目前為 {status}，不能用於問數"
+
+msgid "列 {column} 已删除"
+msgstr "欄位 {column} 已刪除"
+
+msgid "列 {column} 类型 {before} → {after}"
+msgstr "欄位 {column} 類型 {before} → {after}"
+
+msgid "原因未知"
+msgstr "原因不明"
+
+msgid "只读账号（query 凭据）"
+msgstr "唯讀帳號（query 憑證）"
+
+msgid "可加度量 {expression} 引用了关联侧 {aliases} 的列：关联后按基础表的行重复计数。请把该表作为基础表，或改为在关联侧先聚合后再关联"
+msgstr "可加度量 {expression} 引用了關聯側 {aliases} 的欄位：關聯後按基礎表的資料列重複計數。請把該表作為基礎表，或改為在關聯側先聚合後再關聯"
+
+msgid "子查询结果超过行数上限被截断，排名可能不完整"
+msgstr "子查詢結果超過列數上限被截斷，排名可能不完整"
+
+msgid "字段 {asset}.{column} 缺少数据库注释{hint}"
+msgstr "欄位 {asset}.{column} 缺少資料庫註解{hint}"
+
+msgid "审计窗口内没有 {objects} 的 DDL 记录（可能是审计日志尚未落盘、改动发生在审计开启之前，或经由未审计的路径）"
+msgstr "稽核視窗內沒有 {objects} 的 DDL 紀錄（可能是稽核日誌尚未寫入磁碟、變更發生在稽核開啟之前，或經由未稽核的路徑）"
+
+msgid "对象已不存在"
+msgstr "物件已不存在"
+
+msgid "对象已被删除后同名重建"
+msgstr "物件已刪除後以同名重建"
+
+msgid "对象或列无法解析"
+msgstr "物件或欄位無法解析"
+
+msgid "导入表达式没有匹配的数据源方言，请维护者填写表达式后再提交"
+msgstr "匯入的運算式沒有相符的資料來源方言，請維護者填寫運算式後再送出"
+
+msgid "尚未计算推导指纹"
+msgstr "尚未計算推導指紋"
+
+msgid "归因时出错，无法归因（{error}）"
+msgstr "歸因時出錯，無法歸因（{error}）"
+
+msgid "意图引用了不可见或不存在的指标，已拒绝"
+msgstr "意圖引用了不可見或不存在的指標，已拒絕"
+
+msgid "指标“{metric}”V{version} 已停用：{reason}{hint}"
+msgstr "指標「{metric}」V{version} 已停用：{reason}{hint}"
+
+msgid "指标“{metric}”V{version} 已受影响：{reason}。在负责人复核前，不会把当前数据当作已确认的“{metric}”返回，也不会自动改用其他口径{task}"
+msgstr "指標「{metric}」V{version} 已受影響：{reason}。在負責人複核前，不會把目前資料當作已確認的「{metric}」傳回，也不會自動改用其他定義{task}"
+
+msgid "指标“{metric}”V{version} 的依赖 {columns} 与发布时不一致，已停止使用该口径，等待重新采集与复核"
+msgstr "指標「{metric}」V{version} 的依賴 {columns} 與發布時不一致，已停止使用該定義，等待重新採集與複核"
+
+msgid "指标“{metric}”当前没有可用的已发布版本"
+msgstr "指標「{metric}」目前沒有可用的已發布版本"
+
+msgid "按时间分组时不能同时与上一期或去年同期对比（两期的日期对不上）"
+msgstr "按時間分組時不能同時與上一期或去年同期比較（兩期的日期對不上）"
+
+msgid "排名需要一个维度，请说明按哪个维度排（候选见下）"
+msgstr "排名需要一個維度，請說明按哪個維度排（候選見下）"
+
+msgid "推导出的变化，不是对该对象执行的 DDL"
+msgstr "推導出的變化，不是對該物件執行的 DDL"
+
+msgid "数据库执行错误"
+msgstr "資料庫執行錯誤"
+
+msgid "数据库拒绝访问"
+msgstr "資料庫拒絕存取"
+
+msgid "数据源实例已切换，本轮重新建立归因基线，不做归因"
+msgstr "資料來源執行個體已切換，本輪重新建立歸因基準，不做歸因"
+
+msgid "数据源未开启 DDL 审计"
+msgstr "資料來源未開啟 DDL 稽核"
+
+msgid "未发送（复用片段结果）"
+msgstr "未傳送（重複使用片段結果）"
+
+msgid "未发送（演示规则）"
+msgstr "未傳送（演示規則）"
+
+msgid "未发送（超过批次上限）"
+msgstr "未傳送（超過批次上限）"
+
+msgid "未填写统计粒度"
+msgstr "未填寫統計粒度"
+
+msgid "未配置有效模型，使用演示规则"
+msgstr "未設定有效模型，使用演示規則"
+
+msgid "来源结构在上次采集之后已变化，未执行；已为该数据源排队重新采集，采集完成后再问：{reasons}"
+msgstr "來源結構在上次採集之後已變化，未執行；已為該資料來源排入佇列重新採集，採集完成後再問：{reasons}"
+
+msgid "查询超时"
+msgstr "查詢逾時"
+
+msgid "模型辅助超过批次上限（200 片段、200 万字符）"
+msgstr "模型輔助超過批次上限（200 個片段、200 萬字元）"
+
+msgid "模型配置未允许发送代码片段，改用演示规则"
+msgstr "模型設定未允許傳送程式碼片段，改用演示規則"
+
+msgid "没有找到与问题匹配的已发布指标，请说明要查询的指标"
+msgstr "沒有找到與問題相符的已發布指標，請說明要查詢的指標"
+
+msgid "没有权限读取查询涉及的来源：{sources}"
+msgstr "沒有權限讀取查詢涉及的來源：{sources}"
+
+msgid "派生指标“{metric}”的组成指标 {component} 不在你可访问的业务域"
+msgstr "衍生指標「{metric}」的組成指標 {component} 不在你可存取的業務域"
+
+msgid "涉及关联但未说明避免重复计数的依据"
+msgstr "涉及關聯但未說明避免重複計數的依據"
+
+msgid "生成计划后指标版本或其依赖发生变化，已停止执行，请重试"
+msgstr "產生計畫後指標版本或其依賴發生變化，已停止執行，請重試"
+
+msgid "窗口内有 {objects} 的 DDL，但没有一条点名列 {column} 或整体重定义（该列的改动可能经由未审计的路径）"
+msgstr "視窗內有 {objects} 的 DDL，但沒有一條指名欄位 {column} 或整體重新定義（該欄位的變更可能經由未稽核的路徑）"
+
+msgid "窗口内该对象的 DDL 来自多个用户（{users}），无法确定是谁"
+msgstr "視窗內該物件的 DDL 來自多個使用者（{users}），無法確定是誰"
+
+msgid "窗口内该对象的 {count} 条 DDL 都来自 {user}，且都确定在本窗口内"
+msgstr "視窗內該物件的 {count} 條 DDL 都來自 {user}，且都確定在本視窗內"
+
+msgid "组成口径 {code} 锁定的本环境版本 V{version} 已不存在，已回退到本环境当前受治理版本"
+msgstr "組成定義 {code} 鎖定的本環境版本 V{version} 已不存在，已改用本環境目前的受治理版本"
+
+msgid "组成指标 {name} 本身是派生指标；暂不支持派生嵌套"
+msgstr "組成指標 {name} 本身是衍生指標；暫不支援巢狀衍生"
+
+msgid "组成指标 {name}（{code}）当前没有已发布版本{detail}"
+msgstr "組成指標 {name}（{code}）目前沒有已發布版本{detail}"
+
+msgid "组成指标没有共有维度：只能按时间范围汇总，不能按维度过滤或分组"
+msgstr "組成指標沒有共同維度：只能按時間範圍彙總，不能按維度篩選或分組"
+
+msgid "维度 {dimensions} 不在指标允许的维度中"
+msgstr "維度 {dimensions} 不在指標允許的維度中"
+
+msgid "维度 {dimensions} 不是指标“{metric}”开放的维度，不能一起过滤或分组"
+msgstr "維度 {dimensions} 不是指標「{metric}」開放的維度，不能一起篩選或分組"
+
+msgid "视图 {view} 的上游表启用了行级权限，暂不支持通过视图查询"
+msgstr "檢視表 {view} 的上游表啟用了資料列層級權限，暫不支援透過檢視表查詢"
+
+msgid "视图定义已变化"
+msgstr "檢視表定義已變化"
+
+msgid "请指定日期或日期范围（例如 YYYY-MM-DD）"
+msgstr "請指定日期或日期範圍（例如 YYYY-MM-DD）"
+
+msgid "请指定有效的日期或日期范围"
+msgstr "請指定有效的日期或日期範圍"
+
+msgid "读取 DDL 审计失败"
+msgstr "讀取 DDL 稽核失敗"
+
+msgid "采集账号无权读取 DDL 审计"
+msgstr "採集帳號無權讀取 DDL 稽核"
+
+msgid "问题可能指多个指标，请明确是哪一个"
+msgstr "問題可能指多個指標，請明確是哪一個"
+
+msgid "首次采集"
+msgstr "首次採集"
+
+msgid "首次采集：对象在开始观察之前已存在，不对应本窗口内的 DDL"
+msgstr "首次採集：物件在開始觀察之前已存在，不對應本視窗內的 DDL"
+
+msgid "（V{version} 为 {status}）"
+msgstr "（V{version} 為 {status}）"
+
+msgid "（上游 {source} 有注释，可沿用）"
+msgstr "（上游 {source} 有註解，可沿用）"
+
+msgid "（复核任务 {id}）"
+msgstr "（複核任務 {id}）"
+
+msgid "（未归属业务域）"
+msgstr "（未歸屬業務域）"
+
+msgid "可追溯 ≠ 可复现：保存了 SQL、口径与元数据版本，但不保存数据快照，历史答案不保证能按当时数据重算。"
+msgstr "可追溯 ≠ 可復現：保存了 SQL、定義與中繼資料版本，但不儲存資料快照，歷史答案不保證能按當時資料重新計算。"
+
+msgid "探索：{purpose}"
+msgstr "探索：{purpose}"
+
+msgid "派生：{label}"
+msgstr "衍生：{label}"
+
+msgid "沙箱计算：{label}"
+msgstr "沙箱計算：{label}"
+
+msgid "占比基数"
+msgstr "佔比基數"

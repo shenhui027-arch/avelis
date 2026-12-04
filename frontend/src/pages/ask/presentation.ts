@@ -25,10 +25,15 @@ export function columnRole(result: AskResult, column: string): ColumnRole["role"
   if (result.column_roles) return result.column_roles[column]?.role;
   return column.endsWith("·变化率") ? "rate" : column.endsWith("·变化") ? "change" : undefined;
 }
-/** 列标题：时间、维度用契约里的显示名；单指标的值列（value）用指标名；其余度量列名本身已可读（如“<指标>·上一期”）。 */
+/** 列标题：时间、维度与单指标的值列（value）用契约里的显示名；其余度量列的显示名唯一时也用它
+ * （对比列“<指标>·上一期 / ·变化 / ·变化率”的后缀由后端按界面语言给出）。
+ * 多列同名（如未能核对的对比列都登记成指标名）或没有契约时用列名本身区分；值列没有显示名时显示“值”。 */
 export function columnLabel(result: AskResult, column: string): string {
-  const role = result.column_roles?.[column];
+  const roles = result.column_roles;
+  const role = roles?.[column];
   if (role?.label && (role.role === "time" || role.role === "dimension" || column === "value")) return role.label;
+  const unique = !(result.columns ?? []).some((other) => other !== column && roles?.[other]?.label === role?.label);
+  if (role?.label && unique) return role.label;
   return column === "value" ? t("值") : column;
 }
 

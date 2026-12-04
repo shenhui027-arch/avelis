@@ -713,14 +713,15 @@ function Files({ b, stats }: { b: Batch; stats: Stats }) {
   </div>;
 }
 
-type PayloadItem = { file_id?: string; filename?: string; lines?: number[]; kind?: string; text?: string; redactions?: number; sent_to?: string;
+type PayloadItem = { file_id?: string; filename?: string; lines?: number[]; kind?: string; text?: string; redactions?: number; sent_to?: string; sent?: boolean;
   note?: string; error?: string; reused?: boolean; skipped?: string | boolean; comparisons?: { lines: number[]; note: string }[]; dropped?: string[] };
 
 function Payload({ b, version, onLocate }: { b: Batch; version: string; onLocate: (c: { file_id?: string | null; lines?: number[] | null }) => void }) {
   const payload = useImportPayload(b.id, version);
   return <QueryState query={payload} isEmpty={(d) => !d.length} emptyText={t("没有发给模型的内容")} compact>
     {(d) => <div className="av-stack">{(d as PayloadItem[]).map((p, i) => {
-      const sent = !!p.sent_to && !String(p.sent_to).startsWith("未发送");
+      // sent 由后端给出（sent_to 已按界面语言翻译，不能再靠原文前缀判断）；旧批次没有 sent 时按简体前缀兜底
+      const sent = p.sent ?? (!!p.sent_to && !String(p.sent_to).startsWith("未发送"));
       return <section key={i} className="av-panel">
         <div className="av-panel__hd"><h2 className="av-panel__title">
           {b.files.length > 1 && p.filename ? `${p.filename} · ` : ""}{t("第 {{lines}} 行", { lines: (p.lines ?? []).join("–") })}</h2>

@@ -72,7 +72,7 @@ class Intent(BaseModel):
         if self.compare == "custom" and not (
             self.compare_start and self.compare_end and self.compare_start <= self.compare_end
         ):
-            raise ValueError("compare=custom 需要有效的 compare_start 与 compare_end")
+            raise ValueError(gettext("compare=custom 需要有效的 compare_start 与 compare_end"))
         if len(set(self.share_by)) != len(self.share_by):
             raise ValueError(gettext("占比维度不能重复"))
         dimensions = {*self.group_by, *(f.dimension for f in self.filters)}
@@ -325,7 +325,7 @@ class DemoIntentModel:
         ambiguous = [cards for cards in by_position.values() if len(cards) > 1]
         if ambiguous:  # 同一段文字对应多个指标（同名或同别名）：追问
             return Intent(
-                clarification="问题可能指多个指标，请明确是哪一个",
+                clarification=gettext("问题可能指多个指标，请明确是哪一个"),
                 candidates=[candidate(c) for c in ambiguous[0].values()],
             )
         ordered: list[MetricCard] = []
@@ -349,25 +349,25 @@ class DemoIntentModel:
             ]
             if len(candidates) > 1:
                 return Intent(
-                    clarification="问题可能指多个指标，请明确是哪一个",
+                    clarification=gettext("问题可能指多个指标，请明确是哪一个"),
                     candidates=[candidate(c) for c in sorted(candidates, key=lambda c: c.code)],
                 )
             ordered.extend(candidates)
         if not ordered:
             return Intent(
-                clarification="没有找到与问题匹配的已发布指标，请说明要查询的指标",
+                clarification=gettext("没有找到与问题匹配的已发布指标，请说明要查询的指标"),
                 candidates=[candidate(m) for m in metrics],
             )
         if len(ordered) > MAX_METRICS:
             return Intent(
-                clarification=f"一次最多比较 {MAX_METRICS} 个指标，请缩小范围",
+                clarification=gettext("一次最多比较 {n} 个指标，请缩小范围", n=MAX_METRICS),
                 candidates=[candidate(c) for c in ordered],
             )
         card = ordered[0]
 
         days = self._dates(text, today)
         if not days:
-            return Intent(metric_code=card.code, clarification="请指定日期或日期范围（例如 YYYY-MM-DD）")
+            return Intent(metric_code=card.code, clarification=gettext("请指定日期或日期范围（例如 YYYY-MM-DD）"))
         start, end = min(days), max(days)
 
         filters, group_by = [], []
@@ -416,7 +416,7 @@ class DemoIntentModel:
         if order and not group_by and not time_grain:
             return Intent(
                 metric_codes=[c.code for c in ordered],
-                clarification="排名需要一个维度，请说明按哪个维度排（候选见下）",
+                clarification=gettext("排名需要一个维度，请说明按哪个维度排（候选见下）"),
                 candidates=[d.get("label") or d["name"] for d in shared],
             )
         return Intent(

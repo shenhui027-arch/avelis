@@ -16,7 +16,7 @@ from avelis.connectors.ddl import DdlEvent
 from avelis.connectors.mysql_audit import audit_source, ddl_events
 from avelis.connectors.starrocks import _checked, _in_list, _set_timezone
 from avelis.connectors.tls import parse_tls_options, pymysql_ssl_kwargs
-from avelis.i18n import gettext
+from avelis.i18n import Msg, gettext
 
 
 class MySQLMetaConnector:
@@ -54,7 +54,7 @@ class MySQLMetaConnector:
     def ddl_audit_unbound_reason(self) -> str | None:
         value = self.options.get("ddl_audit_table")
         if value is None or isinstance(value, str) and not value.strip():
-            return gettext("未绑定审计表：请在数据源选项 ddl_audit_table 中绑定 MySQL DDL 审计表")
+            return Msg("未绑定审计表：请在数据源选项 ddl_audit_table 中绑定 MySQL DDL 审计表")
         return None
 
     def ddl_events(self, since: datetime, until: datetime, cursors=None) -> list[DdlEvent]:

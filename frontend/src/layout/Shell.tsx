@@ -308,9 +308,9 @@ function routeTitle(pathname: string, search: string): string {
   if (pathname.startsWith("/lineage")) return t("血缘图");
   if (pathname.startsWith("/catalog/metrics")) return t("指标口径");
   if (pathname.startsWith("/catalog/assets")) return t("数据资产");
-  if (pathname.startsWith("/catalog/domains")) return t("业务域");
+  if (pathname.startsWith("/catalog/domains")) return t("业务域", { context: "list" });
   if (pathname.startsWith("/catalog/joins")) return t("关联路径");
-  if (pathname.startsWith("/catalog/queries")) return t("标准查询");
+  if (pathname.startsWith("/catalog/queries")) return t("标准查询", { context: "list" });
   if (pathname.startsWith("/catalog")) return t("目录");
   if (pathname.startsWith("/changes")) {
     return new URLSearchParams(search).get("view") === "records" ? t("变更记录") : t("变更集");

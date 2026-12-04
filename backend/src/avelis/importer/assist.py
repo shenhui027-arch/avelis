@@ -17,6 +17,7 @@ from sqlglot import exp
 from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
 
 from avelis import modelcfg
+from avelis.i18n import Msg
 from avelis.importer.candidates import (
     Candidate,
     ModelOperations,
@@ -461,7 +462,8 @@ def run_assistance(
             "redactions": redactions,
             "fragment_hash": digest,
             "adapter": adapter,
-            "sent_to": adapter if model else "未发送（演示规则）",
+            "sent": False,
+            "sent_to": adapter if model else Msg("未发送（演示规则）"),
             "is_demo": model is None,
             "model_id": execution["model_id"],
             "default_db": fragment_db,
@@ -493,7 +495,7 @@ def run_assistance(
                     edge["evidence_lines"] = [n + offset for n in edge.get("evidence_lines", [])]
             payload.update(
                 reused=True,
-                sent_to="未发送（复用片段结果）",
+                sent_to=Msg("未发送（复用片段结果）"),
                 adapter=entry.get("adapter", adapter),
                 is_demo=entry.get("is_demo", True),
             )
@@ -502,16 +504,19 @@ def run_assistance(
                 payload.pop("text", None)
                 payload.pop("prompt", None)
                 payload.update(
-                    sent_to="未发送（超过批次上限）", skipped=True, note="模型辅助超过批次上限（200 片段、200 万字符）"
+                    sent_to=Msg("未发送（超过批次上限）"),
+                    skipped=True,
+                    note=Msg("模型辅助超过批次上限（200 片段、200 万字符）"),
                 )
                 result.notes.append(f"第 {block.line_start} 至 {block.line_end} 行：{payload['note']}")
                 continue
             if model is None:
                 payload["note"] = (
-                    "模型配置未允许发送代码片段，改用演示规则"
+                    Msg("模型配置未允许发送代码片段，改用演示规则")
                     if not policy.get("send_code")
-                    else "未配置有效模型，使用演示规则"
+                    else Msg("未配置有效模型，使用演示规则")
                 )
+            payload["sent"] = model is not None
             try:
                 if mode == "code":
                     operations = (

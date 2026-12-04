@@ -30,9 +30,11 @@ from sqlalchemy.orm import Session
 from avelis.analysis.dataset_projection import dataset_meta
 from avelis.analysis.figures import category_omission_note, report_figures
 from avelis.analysis.figures import reference_counts as _reference_counts
-from avelis.analysis.grounding import WAN, YI, _unit, compact, display, number
+from avelis.analysis.grounding import _unit, compact, display, number
+from avelis.analysis.locale_numbers import localized_number as _localized_number
+from avelis.analysis.locale_numbers import number_style as _number_style
 from avelis.charts import category_label
-from avelis.i18n import current_locale, gettext
+from avelis.i18n import gettext, punct
 from avelis.models import AnalysisDataset, AnalysisRun, Asset, ColumnVersion, Metric, MetricVersion, User
 
 TYPE_LABEL = {"fact": "事实", "calc": "计算", "inference": "推断", "recommendation": "建议"}
@@ -354,7 +356,13 @@ def _refs(claim: dict) -> str:
     refs = [str(r) for r in claim.get("refs") or []]
     good = [r for r in refs if REF.match(r)]
     bad = len(refs) - len(good)
-    return ("、".join(good) or "—") + (gettext("（另有 {bad} 个无效引用）", bad=bad) if bad else "")
+    return (punct("list").join(good) or "—") + (gettext("（另有 {bad} 个无效引用）", bad=bad) if bad else "")
+
+
+def _nowrap_refs(refs: str) -> str:
+    """引用编号之间的分隔空白换成不换行空格，整组引用不拆行。"""
+    separator = punct("list")
+    return refs.replace(separator, separator.rstrip() + "\u00a0")
 
 
 def _verdict(verification: dict) -> str:
@@ -364,7 +372,7 @@ def _verdict(verification: dict) -> str:
         parts.append(gettext("{count} 条事实 / 计算类结论未通过", count=verification["unverified"]))
     if verification.get("unverified_fields"):
         parts.append(gettext("{count} 处报告字段未通过", count=verification["unverified_fields"]))
-    return "，".join(parts)
+    return punct("comma").join(parts)
 
 
 def _segments(report: dict) -> list[tuple[str, str, dict]]:
@@ -414,34 +422,6 @@ def _meta(d: dict) -> dict:
 
 
 RESTRICTED_NOTE = "你已没有该数据的访问权限"
-
-
-def _number_style() -> str | None:
-    """导出的数字体系：英文没有“万、亿”，英文导出一律按 K、M、B；中文导出按部署配置（返回 None）。"""
-    return "intl" if current_locale() == "en" else None
-
-
-def _localized_number(text: str, unit: str = "") -> str:
-    """只翻译系统数字后缀；数据集的业务单位与自由文字保留原样。
-    英文导出时，已落地的“万、亿”文字（报告存档里的数值段）按 K、M、B 重新缩写：
-    保留 2 位，原文少于 2 位小数（去过零）时照样去零，显式的 +、- 保留，例如
-    61.06万元→610.60K元、2000万→20M、+19.60万元→+196.00K元；“个百分点”仍走译文（英文为 pp）。"""
-    if unit and not text.endswith(unit):
-        return text
-    numeric = text.removesuffix(unit) if unit else text
-    match = re.fullmatch(r"([+-]?\d+(?:\.\d+)?)(个百分点|万|亿)", numeric)
-    if not match:
-        return text
-    amount, suffix = match.groups()
-    if suffix in ("万", "亿") and current_locale() == "en":
-        scale = WAN if suffix == "万" else YI
-        prefix = "+" if amount.startswith("+") else ""
-        strip = len(amount.partition(".")[2]) < 2
-        with localcontext() as context:
-            context.prec = max(context.prec, len(amount) + scale.adjusted() + 2)
-            return prefix + compact(Decimal(amount) * scale, 2, strip=strip, style="intl") + unit
-    suffixes = {"个百分点": gettext("个百分点"), "万": gettext("万"), "亿": gettext("亿")}
-    return amount + suffixes[suffix] + unit
 
 
 def _localized_report(report: dict) -> dict:
@@ -597,9 +577,9 @@ def _dataset_title(d: dict) -> str:
         or args.get("keys")
         or ([args["segment"]] if args.get("segment") else [])
     )
-    title = "、".join(names) or gettext("指标明细")
+    title = punct("list").join(names) or gettext("指标明细")
     return title + (
-        gettext(" · 按{dimensions}", dimensions="、".join(_column_label(d, k) for k in keys)) if keys else ""
+        gettext(" · 按{dimensions}", dimensions=punct("list").join(_column_label(d, k) for k in keys)) if keys else ""
     )
 
 
@@ -897,8 +877,8 @@ def _source_marks(seg: dict) -> list[str]:
 
 def _bad_fields(verification: dict) -> list[str]:
     return [
-        f"{gettext(FIELD_LABEL[f['field']]) if f['field'] in FIELD_LABEL else f['field']}："
-        f"{'；'.join(f.get('problems') or [])}"
+        f"{gettext(FIELD_LABEL[f['field']]) if f['field'] in FIELD_LABEL else f['field']}{punct('colon')}"
+        f"{punct('clause').join(f.get('problems') or [])}"
         for f in verification.get("fields", [])
         if f.get("status") == "unverified"
     ]
@@ -925,7 +905,10 @@ def _claim_errors(claim: dict, check: dict) -> list[str]:
     errors = list(check.get("problems") or []) if check.get("status") == "unverified" else []
     errors += claim.get("errors") or []
     for key, label in (("premise", "前提"), ("validation", "验证方式")):
-        errors += [gettext(label) + "：" + e for e in ((claim.get("details") or {}).get(key) or {}).get("errors") or []]
+        errors += [
+            gettext(label) + punct("colon") + e
+            for e in ((claim.get("details") or {}).get(key) or {}).get("errors") or []
+        ]
     return list(dict.fromkeys(errors))
 
 
@@ -934,13 +917,13 @@ def _data_check_note(view: dict) -> str:
         [
             _verdict(view.get("verification") or {}),
             *(
-                _context_note(d).rstrip("。")
+                _context_note(d).rstrip("。" + punct("period"))
                 for d in view.get("datasets") or []
                 if d.get("kind") == "context" and not d.get("restricted")
             ),
         ]
     )
-    return "；".join(notes) + "。"
+    return punct("clause").join(notes) + punct("period")
 
 
 def _appendix_datasets(view: dict, selected: list[dict]) -> list[dict]:
@@ -994,10 +977,10 @@ def _markdown_table(rows: list[list[str]]) -> list[str]:
 def _markdown_claim(claim: dict, check: dict, *, brief: bool = False) -> list[str]:
     text = claim.get("text") or _rendered(claim)
     if not brief and (bad := _claim_errors(claim, check)):
-        text += " ⚠ " + "；".join(bad)
+        text += " ⚠ " + punct("clause").join(bad)
     if claim.get("type") in ("inference", "recommendation"):
         text += " <small>" + gettext("待验证" if brief else "推断，未核实") + "</small>"
-    refs = _refs(claim).replace("、", "、\u00a0")
+    refs = _nowrap_refs(_refs(claim))
     lines = [f"- {text}" + ("" if brief else f'\u00a0<sup style="color: {GRAY}; white-space: nowrap">{refs}</sup>')]
     for key, label in (
         ("premise", "依据" if brief else "前提"),
@@ -1040,7 +1023,7 @@ def to_markdown(
         lines += ["", "## " + gettext("主要原因") + (f" · {tag}" if tag else ""), ""]
         for i, c in enumerate(report["causes"], 1):
             refs = _refs({"refs": c.get("evidence")})
-            bad = "；".join(c.get("errors") or []) if not brief else ""
+            bad = punct("clause").join(c.get("errors") or []) if not brief else ""
             lines.append(
                 f"{i}. {_cause_text(c)}" + (f" ⚠ {bad}" if bad else "") + ("" if brief else f" <sup>{refs}</sup>")
             )
@@ -1078,7 +1061,7 @@ def to_markdown(
         used = _appendix_datasets(view, selected)
         lines += ["", "## " + gettext("附录"), ""]
         if method := _field(report, "method"):
-            lines += [f"**{gettext('分析方法')}**：{method}", ""]
+            lines += [f"**{gettext('分析方法')}**{punct('colon')}{method}", ""]
         lines += ["### " + gettext("数据检查"), "", _data_check_note(view), "", "### " + gettext("用到的数据"), ""]
         lines += _markdown_table(_dataset_listing(used))
         lines += ["", "### " + gettext("查询明细"), ""]
@@ -1089,7 +1072,7 @@ def to_markdown(
             lines += [
                 f"#### {d['ref']} {_dataset_title(d)}",
                 "",
-                gettext("口径版本：{versions}", versions="、".join(versions) or gettext("未登记")),
+                gettext("口径版本：{versions}", versions=punct("list").join(versions) or gettext("未登记")),
                 "",
                 "```sql",
                 d.get("sql") or _meta(d).get("sql") or gettext("（未保存 SQL）"),
@@ -1155,7 +1138,7 @@ def sources_csv(view: dict) -> bytes:
                 s.get("unit") or "",
                 "" if s.get("precision") is None else s.get("precision"),
                 gettext({"up": "上升", "down": "下降"}.get(s.get("direction"), "")),
-                "；".join(marks),
+                punct("clause").join(marks),
                 " ~ ".join(raw) if isinstance(raw, list) else raw,
             ]
         )
@@ -1360,7 +1343,9 @@ def _chart_annotation_notes(spec: dict, *, include_marks: bool = True) -> list[s
     if any(mark["type"] == "average" for mark in spec.get("marks") or []):
         notes.append(gettext("平均标注表示各系列所示非空值的算术平均，不是加权平均。"))
     if spec.get("highlight"):
-        notes.append(gettext("突出显示：{categories}；其余类目已弱化。", categories="、".join(spec["highlight"])))
+        notes.append(
+            gettext("突出显示：{categories}；其余类目已弱化。", categories=punct("list").join(spec["highlight"]))
+        )
     return notes
 
 
@@ -2146,7 +2131,7 @@ def to_pdf(
         return Paragraph(esc(value).replace("\n", "<br/>"), style)
 
     def refs(value):
-        value = value.replace("、", "、\u00a0")
+        value = _nowrap_refs(value)
         return f'<nobr><super><font size="7" color="{GRAY}">{esc(value)}</font></super></nobr>'
 
     def claim_block(claim, check):
@@ -2157,14 +2142,14 @@ def to_pdf(
             else ""
         )
         text = (claim.get("text") or _rendered(claim)) + (
-            " " + gettext("未通过：{error}", error="；".join(bad)) if bad else ""
+            " " + gettext("未通过：{error}", error=punct("clause").join(bad)) if bad else ""
         )
         style = claim_warn if bad else claim_style
         body = Paragraph(esc(text) + tag, style, bulletText="•")
         if brief:
             block = [body, Spacer(1, 3)]
         else:
-            reference = _refs(claim).replace("、", "、\u00a0")
+            reference = _nowrap_refs(_refs(claim))
             ref_width = stringWidth(reference, font, reference_style.fontSize) + 2
             body.wrap(width - ref_width, 10000)
             last = body.blPara.lines[-1] if body.blPara.lines else None
@@ -2297,11 +2282,15 @@ def to_pdf(
         for c in report["causes"]:
             bad = (c.get("errors") or []) if not brief else []
             if _cause_value(c)[0] is None:
-                text = _cause_text(c) + (" " + gettext("未通过：{error}", error="；".join(bad)) if bad else "")
+                text = _cause_text(c) + (
+                    " " + gettext("未通过：{error}", error=punct("clause").join(bad)) if bad else ""
+                )
                 citation = "" if brief else "\u00a0" + refs(_refs({"refs": c.get("evidence")}))
                 story.append(Paragraph(esc(text) + citation, claim_warn if bad else claim_style, bulletText="•"))
             elif bad:
-                story.append(p(_cause_label(c) + " " + gettext("未通过：{error}", error="；".join(bad)), warn))
+                story.append(
+                    p(_cause_label(c) + " " + gettext("未通过：{error}", error=punct("clause").join(bad)), warn)
+                )
     for section, types in (("关键发现", ("fact", "calc")), ("判断与建议", ("inference", "recommendation"))):
         claims = [(c, check) for c, check in _claims(view) if c.get("type") in types and not _context_claim(c, view)]
         if not claims:
@@ -2374,7 +2363,7 @@ def to_pdf(
             story.append(
                 p(
                     f"{d['ref']} {_dataset_title(d)} · "
-                    + gettext("口径版本：{versions}", versions="、".join(versions) or gettext("未登记")),
+                    + gettext("口径版本：{versions}", versions=punct("list").join(versions) or gettext("未登记")),
                     small,
                 )
             )

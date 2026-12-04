@@ -16,6 +16,7 @@ const SCOPE_LABEL: Record<string, string> = {
   "context:read": t("查看资产、标准查询与业务经验"),
   "query:execute": t("在治理校验下执行只读探索查询"),
   "analysis:run": t("以你的名义发起和跟进分析（费用计入你的用量）"),
+  "dashboard:write": t("以你的名义新建看板、添加卡片和修改看板"),
 };
 
 export function OAuthConsent() {

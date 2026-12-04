@@ -73,7 +73,7 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
       {explore ? <div className="av-banner av-banner--warn" role="note">{t("探索查询没有经过口径审核。固定的是这条 SQL，不是此刻的数字；每位读者打开看板时按自己的权限重新校验和执行，看不到的表或行不会显示。")}</div>
         : <p className="av-caption">{t("固定的是这次取数的口径、维度、筛选和时间窗口，不是此刻的数字。看板上的卡片每次都按读者自己的权限重新取数。卡片放在看板底部，之后可以在看板上拖动、调整大小。")}</p>}
-      <div className="av-field"><span className="av-label">{t("看板")}</span>
+      <div className="av-field"><span className="av-label">{t("看板", { context: "field" })}</span>
         {chosen === null ? <span className="av-caption">{t("加载中…")}</span>
           : <Select label={t("看板")} value={chosen} onChange={setTarget}>
             {editable.map((b) => <option key={b.id} value={b.id}>{b.title}</option>)}
