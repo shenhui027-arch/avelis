@@ -40,17 +40,16 @@ type Run = Schemas["AnalysisRunOut"];
 type Task = Schemas["AnalysisTaskOut"];
 type Segment = { kind: "text" | "value" | "count" | "label" | "window" | "error"; text: string; ref?: string;
   path?: string; label?: string; precision?: number | null; raw?: string | string[]; measure?: string; unit?: string;
-  direction?: string; role?: string; source?: string; explore?: boolean; assumption?: boolean;
-  error?: string };
-type FieldRecord = { parts?: unknown; text: string; segments?: Segment[]; status?: string; errors?: string[] };
+  direction?: string; role?: string; source?: string; explore?: boolean; assumption?: boolean };
+type FieldRecord = { parts?: unknown; text: string; segments?: Segment[]; status?: string };
 type Claim = { type: string; text: string; segments?: Segment[]; refs?: string[]; premise?: string | null;
   validation?: string | null; details?: Record<string, FieldRecord> };
-type Check = { index: number; status: string; problems?: string[]; missing_refs?: string[] };
-type FieldCheck = { field: string; status: string; problems?: string[] };
+// 核验结果只显示 notices（后端按界面语言渲染的说明）；problems 是给模型的修订提示，不在页面上显示
+type Check = { index: number; status: string; notices?: string[]; missing_refs?: string[] };
+type FieldCheck = { field: string; status: string; notices?: string[] };
 type CauseView = { index: number; type?: string; label?: string | null;
   entity?: { metric_code?: string; dimension?: string; dimension_label?: string; member?: string; factor_metric_code?: string; evidence_id?: string };
-  direction?: string; contribution?: { text: string; segments?: Segment[] } | null; evidence?: string[]; status: string;
-  errors?: string[] };
+  direction?: string; contribution?: { text: string; segments?: Segment[] } | null; evidence?: string[]; status: string };
 type WindowKind = "none" | "last_month" | "fixed";
 
 const CAUSE_TYPE: Record<string, string> = { member: t("成员"), factor: t("因子"), calendar: t("日历"), governance: t("治理事件") };
@@ -490,7 +489,7 @@ function Segments({ segments, text }: { segments?: Segment[]; text?: string | nu
   if (!segments?.length) return <>{text}</>;
   return <>{segments.map((s, i) => {
     if (s.kind === "text") return <span key={i}>{s.text}</span>;
-    if (s.kind === "error") return <span key={i} className="av-num is-error" title={s.error}>{s.text}</span>;
+    if (s.kind === "error") return <span key={i} className="av-num is-error" title={t("来源未通过")}>{s.text}</span>;
     const raw = Array.isArray(s.raw) ? s.raw.join(" ~ ") : s.raw;
     const title = [s.label ?? s.path, t("原值 {{raw}}", { raw }),
       s.measure ? `${MEASURE_LABEL[s.measure] ?? s.measure}${s.unit ? `（${s.unit}）` : ""}` : "",
@@ -559,10 +558,13 @@ function NextSteps({ text, unverified, onPick }: { text?: string; unverified: nu
   );
 }
 
-function Causes({ runId, causes, conclusion }: { runId: string; causes?: CauseView[]; conclusion?: string }) {
-  if (!conclusion && !causes?.length) return null;
+function Causes({ runId, causes, conclusion, checks, notices }: { runId: string; causes?: CauseView[]; conclusion?: string;
+  checks?: Map<number, Check>; notices?: string[] }) {
+  if (!conclusion && !causes?.length && !notices?.length) return null;
   return <section className="av-doc__section" aria-label={t("原因排序")}>
     <h2>{t("原因排序")} {conclusion && conclusion !== "ranked_reasons" ? <Pill tone="warn">{CONCLUSION[conclusion] ?? conclusion}</Pill> : null}</h2>
+    {notices?.length ? <div className="av-banner av-banner--warn" role="status">
+      <Icon name="info" />{t("结论类型没有通过核验：")}{notices.join(t("；"))}</div> : null}
     {causes?.length ? <ol className="av-causes">
       {causes.map((c, n) => {
         const e = c.entity ?? {};
@@ -573,7 +575,7 @@ function Causes({ runId, causes, conclusion }: { runId: string; causes?: CauseVi
           <span className="av-cause__main">
             <span className="av-cause__entity">{entity}</span>
             <span className="av-cause__type">{CAUSE_TYPE[c.type ?? ""] ?? c.type ?? t("原因")}{n === 0 ? t(" · 首要原因") : ""}</span>
-            {(c.errors ?? []).map((p, j) => <span key={j} className="av-claim__bad">{p}</span>)}
+            {c.status === "unverified" ? (checks?.get(c.index)?.notices ?? []).map((p, j) => <span key={j} className="av-claim__bad">{p}</span>) : null}
           </span>
           <span className={`av-cause__dir is-${c.direction}`}>{c.direction === "up" ? "↑" : c.direction === "down" ? "↓" : ""}</span>
           <span className="av-cause__value">{c.contribution ? <Segments segments={c.contribution.segments} text={c.contribution.text} /> : null}</span>
@@ -875,7 +877,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
     pending?: { kind?: string; question?: string; options?: string[]; dimension?: string; items?: ClarifyItem[] } | null;
     experience_candidates?: Parameters<typeof CandidatesPanel>[0]["candidates"] };
   const verification = (r.verification ?? {}) as { ok?: boolean; status?: string; unverified?: number; claims?: Check[];
-    fields?: FieldCheck[]; sources?: { direct?: Record<string, number>; with_explore?: number; assumption?: number;
+    fields?: FieldCheck[]; causes?: Check[]; conclusion?: { notices?: string[] }; sources?: { direct?: Record<string, number>; with_explore?: number; assumption?: number;
       windows?: number; labels?: number; failed?: number } };
   const reportStatus = verification.status ? REPORT_STATUS[verification.status] : undefined;
   const sources = verification.sources ?? {};
@@ -886,6 +888,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
   ].join(" · ");
   const badFields = (verification.fields ?? []).filter((f) => f.status === "unverified");
   const checks = new Map((verification.claims ?? []).map((c) => [c.index, c]));
+  const causeChecks = new Map((verification.causes ?? []).map((c) => [c.index, c]));
   const budget = (r.budget ?? {}) as { limits?: Record<string, number>; used?: Record<string, number> };
   const running = r.status === "queued" || r.status === "running";
   const done = r.status === "succeeded";
@@ -1042,10 +1045,11 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
         {verification.ok === false && verification.unverified ? <div className="av-banner av-banner--danger" role="alert">{t("有 {{count}} 条事实或计算未通过来源校验，已在“结论依据”里标出", { count: verification.unverified })}</div> : null}
         {badFields.map((f) => <details key={f.field} className="av-banner av-banner--warn av-disclosure av-fieldcheck">
           <summary>{t("“{{field}}”里有内容没能核实来源（例如直接写了数字），这部分不算核验通过", { field: FIELD_LABEL[f.field] ?? f.field })}<span className="av-fieldcheck__more">{t("查看原因")}</span></summary>
-          <ul>{(f.problems ?? []).map((p, i) => <li key={i}>{p}</li>)}</ul>
+          <ul>{(f.notices ?? []).map((p, i) => <li key={i}>{p}</li>)}</ul>
         </details>)}
         <Figures runId={r.id} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
-        <Causes runId={r.id} causes={report.causes} conclusion={report.conclusion} />
+        <Causes runId={r.id} causes={report.causes} conclusion={report.conclusion} checks={causeChecks}
+          notices={verification.ok === false ? verification.conclusion?.notices : undefined} />
         <NextSteps text={report.unexplained} unverified={verification.ok === false ? verification.unverified ?? 0 : 0}
           onPick={onContinue ? (text) => onContinue(text) : undefined} />
         <details className="av-fold" open={!!(verification.ok === false && verification.unverified)}>
@@ -1063,7 +1067,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
                     <span><Segments segments={c.segments} text={c.text} /></span>
                     {c.premise ? <span className="av-caption">{t("前提：")}<Segments segments={c.details?.premise?.segments} text={c.premise} /></span> : null}
                     {c.validation ? <span className="av-caption">{t("验证方式：")}<Segments segments={c.details?.validation?.segments} text={c.validation} /></span> : null}
-                    {bad ? (check?.problems ?? []).map((p, j) => <span key={j} className="av-claim__bad">{p}</span>) : null}
+                    {bad ? (check?.notices ?? []).map((p, j) => <span key={j} className="av-claim__bad">{p}</span>) : null}
                   </div>
                   <span className="av-claim__refs">{(c.refs ?? []).map((ref) => (
                     <EvidenceLink key={ref} runId={r.id} refId={ref} />))}</span>

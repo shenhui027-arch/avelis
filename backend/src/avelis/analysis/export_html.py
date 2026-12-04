@@ -191,7 +191,7 @@ def to_html(
         ]
         parts += [
             '<p class="warning">' + _text(gettext("结论未通过：{error}", error=value)) + "</p>"
-            for value in (verification.get("conclusion") or {}).get("problems") or []
+            for value in content._conclusion_notices(verification)
         ]
     parts += ["</section>"]
     if report.get("causes"):
@@ -216,7 +216,7 @@ def to_html(
         )
         fallback = []
         for cause in report["causes"]:
-            bad = (cause.get("errors") or []) if not brief else []
+            bad = content._cause_notices(cause) if not brief else []
             if content._cause_value(cause)[0] is None:
                 text = content._cause_text(cause) + (
                     " " + gettext("未通过：{error}", error=punct("clause").join(bad)) if bad else ""

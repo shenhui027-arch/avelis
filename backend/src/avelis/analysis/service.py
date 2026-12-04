@@ -1485,6 +1485,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         restrict_verification,
     )
     from avelis.analysis.figures import report_chart_preference
+    from avelis.analysis.verify import with_notices
     from avelis.charts import recommend
     from avelis.models import AnalysisDataset, AnalysisStep, Answer
 
@@ -1736,7 +1737,8 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         plan=run.plan,
         report=report,
         title=_run_title(report),
-        verification=restrict_verification(run.verification or {}, report),
+        # 核验问题原文是给模型的修订提示；页面只显示按界面语言渲染的 notices
+        verification=with_notices(restrict_verification(run.verification or {}, report)),
         messages=[] if candidates_restricted else [message_view(message) for message in messages],
         proposal=checkpoint.get("proposal"),
         experience_candidates=checkpoint.get("candidates") or [],

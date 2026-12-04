@@ -3685,3 +3685,48 @@ msgstr "Sandbox calculation: {label}"
 
 msgid "占比基数"
 msgstr "Share base"
+
+msgid "引用的数据在证据里找不到或对不上"
+msgstr "The cited data cannot be found in the evidence or does not match it"
+
+msgid "写的增减方向与数据的正负不一致"
+msgstr "The stated direction of change does not match the sign of the data"
+
+msgid "正文直接写了数字或数量，没有引用数据，来源无法核实"
+msgstr "A number or quantity is written as plain text instead of being cited from the data, so its source cannot be verified"
+
+msgid "引用的数字被拼在一起或另加了单位，显示的数可能与数据不符"
+msgstr "Cited numbers run together or have a unit added by hand, so the number shown may not match the data"
+
+msgid "引用了建议目标值或假设计算的结果，它们不是观测数据，不能作为事实依据"
+msgstr "It cites a proposed target or a hypothetical calculation, which is not observed data and cannot support a fact"
+
+msgid "没有引用数据，缺少来源"
+msgstr "No data is cited, so the source is missing"
+
+msgid "原因对应的对象没有写清，或在证据里找不到"
+msgstr "The item behind this cause is not specified or cannot be found in the evidence"
+
+msgid "原因引用的证据不是查询或计算得到的数据"
+msgstr "The evidence cited for this cause is not data from a query or calculation"
+
+msgid "治理事件类原因引用的证据不是变更记录或数据健康检查结果"
+msgstr "The evidence cited for this governance-event cause is not a change record or a data-health check result"
+
+msgid "结论类型与列出的原因不一致"
+msgstr "The conclusion type does not match the causes listed"
+
+msgid "结论为成员变化相互抵消，但列出的不是增加最多和减少最多的两项"
+msgstr "The conclusion says member changes offset each other, but the causes listed are not the largest increase and the largest decrease"
+
+msgid "报告没有写明分析的指标、筛选条件与时间范围，无法与自动归因的结果对照"
+msgstr "The report does not state the metric, filters and time range it analyzed, so it cannot be checked against the automatic attribution"
+
+msgid "报告所述的范围没有做过自动归因，结论类型无法确认"
+msgstr "Automatic attribution was not run for the metric, filters and time range the report describes, so the conclusion type cannot be confirmed"
+
+msgid "结论类型与自动归因的判定不一致"
+msgstr "The conclusion type differs from the result of the automatic attribution"
+
+msgid "没有通过来源核验"
+msgstr "Did not pass source verification"
