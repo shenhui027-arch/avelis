@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [1.8.2] - 2026-12-04
+
+本版本修复英文界面与英文导出的数字缩写。
+
 ### 修复
 
 - **英文界面的数字缩写**：此前部署按中式体系（`business.number_style = "cn"`）缩写时，英文界面和英文导出把“万”直译成“×10,000”，金额显示成 `61.06×10,000元`，看起来像没算完的算式。现在英文界面与英文导出一律按 K、M、B 缩写（如 `610.60K元`），不受部署配置影响；分析报告里已落地的“万、亿”数值在英文界面中按同一规则改写。中文界面与中文导出不变，报告存档与核验仍使用部署配置的原值。
@@ -672,7 +676,8 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.8.1...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.8.2...HEAD
+[1.8.2]: https://github.com/shenhui027-arch/avelis/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/shenhui027-arch/avelis/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/shenhui027-arch/avelis/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/shenhui027-arch/avelis/compare/v1.6.0...v1.7.0

@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.zh-TW.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8F%B4%E7%9A%84%E8%B3%87%E6%96%99%E5%BA%AB)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.zh-TW.md)
-[![version](https://img.shields.io/badge/version-v1.8.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1)
+[![version](https://img.shields.io/badge/version-v1.8.2-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2)
 
 [功能](#功能) · [截圖](#截圖) · [支援的資料庫](#支援的資料庫) · [快速開始](#快速開始) · [文件](#文件) · [版本](#版本) · [路線圖](#路線圖) · [參與貢獻](CONTRIBUTING.md) · [安全](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis 用自然語言回答關於業務資料的問題，並說清每個數從�
 ![分析會話：結論優先的報告、原因排序、證據欄與模型欄](docs/images/zh-TW/analysis.png)
 
 > [!NOTE]
-> 最新版本 **v1.8.1**（2026-12-04）：修正採集接管遇鎖、MCP 委派重試、業務域經驗整組生效、看板重新整理與樹圖匯出等問題，見[發布說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1)；歷次版本見[版本](#版本)。介面與文件都提供簡體中文、繁體中文與英文。
+> 最新版本 **v1.8.2**（2026-12-04）：英文介面與英文匯出的數字縮寫改用 K、M、B，不再顯示「×10,000」，見[發布說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2)；歷次版本見[版本](#版本)。介面與文件都提供簡體中文、繁體中文與英文。
 
 ## 寫在前面
 
@@ -211,7 +211,7 @@ pnpm dev
 
 | 系列 | 主題 | 版本 |
 |---|---|---|
-| 1.8 | 萬表規模與多副本高可用 | [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
+| 1.8 | 萬表規模與多副本高可用 | [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | 圖表、表格與看板升級 | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | 共享看板 | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
 | 1.5 | 經驗裁決與報告投遞 | [v1.5.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.5.0) |
