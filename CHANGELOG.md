@@ -4,6 +4,10 @@
 
 ## [未发布]
 
+## [1.8.3] - 2026-12-04
+
+本版本修复英文提问的深度分析报告语言。
+
 ### 修复
 
 - **英文提问的深度分析报告语言**：界面语言为英文时，深度分析有时整篇报告（标题、摘要、结论、未解释）用中文写成，指标名与维度取值是中文的数据上更明显。现在报告语言跟随界面语言（或部署配置的 `agent.reply_language`）：推理过程中后来追加的提示（预算告急、催促提交、核验修订）都会再次给出回答语言；核验时如发现报告整体用错了语言，会让模型按要求的语言修订一次。指标名称、维度成员、字段名称与数据取值仍保持原文，不翻译。预算内没有得到报告时，“分析未完成”报告的摘要也按界面语言显示。
@@ -680,7 +684,8 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.8.2...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.8.3...HEAD
+[1.8.3]: https://github.com/shenhui027-arch/avelis/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/shenhui027-arch/avelis/compare/v1.8.1...v1.8.2
 [1.8.1]: https://github.com/shenhui027-arch/avelis/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/shenhui027-arch/avelis/compare/v1.7.0...v1.8.0
