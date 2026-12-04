@@ -193,7 +193,7 @@ The `v1.0.11` baseline used a single global `history_chain_head` row lock, `LOCK
 Alongside the five sequential phases above, the following published directions remain active without target dates:
 
 - **External catalogs and materialized views for more engines**: Continue expanding metadata collection and lineage parsing across engines.
-- **Richer Ask expressions (done, unreleased)**: Day, week, month, quarter and year grouping can be combined with period-over-period and year-over-year comparison, period by period. Shares show a member's share of the whole or of its parent group; the denominator is a separate governed query, and shares work together with comparisons. Derived metrics can be nested (up to 3 levels and 8 base metrics). Encoded date keys can be grouped by week, quarter and year. See [ADR 0032](decisions/0032-ask-period-share-nested-derived.md) (Simplified Chinese).
+- **Richer Ask expressions (shipped in v1.9.0)**: Day, week, month, quarter and year grouping can be combined with period-over-period and year-over-year comparison, period by period. Shares show a member's share of the whole or of its parent group; the denominator is a separate governed query, and shares work together with comparisons. Derived metrics can be nested (up to 3 levels and 8 base metrics). Encoded date keys can be grouped by week, quarter and year. See [ADR 0032](decisions/0032-ask-period-share-nested-derived.md) (Simplified Chinese).
 
 ## Verification and references
 
