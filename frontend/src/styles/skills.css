@@ -574,7 +574,7 @@
   .av-skills__boxed { flex: none; }
   .av-skills__boxed > .av-scroll { flex: none; overflow: visible; }
 }
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .av-skills .av-pagehd { flex-wrap: wrap; }
   .av-skills .av-pagehd__title { max-width: 100%; }
   .av-skills .av-pagehd > .av-actions { flex-wrap: wrap; width: 100%; }

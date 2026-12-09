@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-09T17:03:53.080Z",
+  "generatedAt": "2026-12-09T17:22:09.548Z",
   "title": "Design System: Avelis",
   "extensions": {
     "colorMeta": {
@@ -630,15 +630,15 @@
     ],
     "breakpoints": [
       {
-        "name": "inspector-collapse",
+        "name": "desktop",
         "value": "1280px"
       },
       {
-        "name": "single-column",
+        "name": "tablet",
         "value": "1024px"
       },
       {
-        "name": "drawer-nav",
+        "name": "mobile",
         "value": "768px"
       }
     ]

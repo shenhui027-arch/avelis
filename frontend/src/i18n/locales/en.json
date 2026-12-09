@@ -2822,5 +2822,6 @@
   "已完成，用时 {{duration}}": "Done in {{duration}}",
   "思考中": "Thinking",
   "正在思考下一步": "Thinking about the next step",
-  "正在分析请求": "Analyzing the request"
+  "正在分析请求": "Analyzing the request",
+  "打开导航": "Open navigation"
 }

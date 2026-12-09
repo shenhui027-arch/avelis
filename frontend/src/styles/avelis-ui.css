@@ -91,6 +91,10 @@
 /* Segmented and tabs */
 /* 分段控件：中性面阶；选中块由 Motion 共享布局滑动（components/ui.tsx Seg、layout/Shell.tsx SettingsTabs） */
 .av-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--bg-active); }
+/* 页头里的分段导航（如设置分区）放不下时横向滑动，不撑出屏幕 */
+.av-pagehd .av-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.av-pagehd .av-seg::-webkit-scrollbar { display: none; }
+.av-pagehd .av-seg > * { flex: none; }
 .av-seg button, .av-seg a { position: relative; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px; border: none; border-radius: 6px; background: transparent; color: var(--text-secondary); font: var(--type-body-compact-strong); cursor: pointer; white-space: nowrap; }
 .av-seg__label { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; }
 .av-seg button:hover, .av-seg a:hover { color: var(--text-primary); }
@@ -157,6 +161,11 @@ html:lang(en) .av-kv dt { min-width: 88px; }
 /* 数字列只有单元格用等宽字体，表头与其他列标题保持一致 */
 .av-table th.num { font-family: var(--font-sans); }
 .av-table .end { width: 1%; text-align: right; }
+/* 平板及以下表格横向滚动时，末尾的操作列贴住右边，不用滑到最右才能操作 */
+@media (max-width: 1023px) {
+  .av-table th.end:last-child, .av-table td.end:last-child { position: sticky; right: 0; z-index: 1; background: var(--bg-surface); box-shadow: -1px 0 0 var(--line-subtle); }
+  .av-table tbody tr:hover td.end:last-child { background: var(--bg-raised); }
+}
 
 /* App shell: 248px 侧边栏（可收起到 72px）+ 主区；背景是主题渐变图，面板为玻璃 */
 .av-app { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 100dvh; background: var(--bg-base); }
@@ -222,8 +231,29 @@ html:lang(en) .av-kv dt { min-width: 88px; }
 .av-menu__item[aria-checked="true"] { color: var(--text-primary); }
 .av-menu__item[aria-checked="true"] .av-icon { color: var(--accent-text); }
 .av-dot--flow { background: var(--flow); }
-@media (prefers-reduced-motion: reduce) { .av-sb, .av-btn, .av-stage { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .av-sb, .av-sb.is-drawer, .av-sb.is-drawer.is-overlay, .av-btn, .av-stage { transition: none; } }
 .av-main { min-width: 0; min-height: 100dvh; background: transparent; }
+/* 手机宽度：顶栏 + 抽屉。侧栏移出屏幕（inert），菜单按钮拉出完整侧栏；主区独占整行 */
+.av-mtop { display: none; }
+@media (max-width: 767px) {
+  .av-root { --size-topbar: 52px; }
+  .av-app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .av-main { min-height: calc(100dvh - var(--size-topbar)); }
+  .av-mtop { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: var(--space-2); height: var(--size-topbar);
+    padding: 0 var(--space-2); padding-left: max(var(--space-2), env(safe-area-inset-left)); padding-right: max(var(--space-2), env(safe-area-inset-right));
+    border-bottom: 1px solid var(--line-subtle); background: var(--bg-canvas); }
+  .av-mtop__btn { display: grid; place-items: center; width: 40px; height: 40px; flex: none; padding: 0; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-secondary); cursor: pointer; }
+  .av-mtop__btn:hover { background: var(--bg-raised); color: var(--text-primary); }
+  .av-mtop__btn--primary { width: 36px; height: 36px; border-radius: var(--radius-full); background: var(--brand-gradient); color: var(--text-on-primary); box-shadow: var(--shadow-brand); }
+  .av-mtop__btn--primary:hover { background: var(--brand-gradient); color: var(--text-on-primary); }
+  .av-mtop__logo { display: inline-flex; flex: none; border-radius: var(--radius-sm); }
+  .av-mtop__title { flex: 1; min-width: 0; overflow: hidden; color: var(--text-primary); font: var(--type-title); white-space: nowrap; text-overflow: ellipsis; }
+  .av-sb.is-drawer { position: fixed; top: 0; bottom: 0; left: 0; width: min(300px, 86vw); height: 100dvh; margin: 0;
+    padding-bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-100%); visibility: hidden;
+    transition: transform var(--dur-base) var(--ease-standard), visibility 0s linear var(--dur-base); }
+  .av-sb.is-drawer.is-overlay { transform: none; visibility: visible; transition: transform var(--dur-base) var(--ease-standard); }
+  .av-sb.is-drawer .av-sb__nv, .av-sb.is-drawer .av-sb__rc { height: 44px; }
+}
 .av-page { display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-5) var(--space-6); }
 .av-pagehd { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); min-height: 40px; }
 .av-pagehd__title { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-width: 0; }
@@ -231,7 +261,7 @@ html:lang(en) .av-kv dt { min-width: 88px; }
 .av-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: var(--space-4); }
 .av-split { display: grid; grid-template-columns: minmax(0, 1fr) var(--size-inspector); grid-template-rows: minmax(0, 1fr); min-height: 0; }
 /* 窄屏分栏改为上下单列堆叠，右侧检查器落到下方并改用上边框 */
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .av-split { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(60vh, 1fr) auto; overflow-y: auto; }
   .av-split > .av-inspector { border-left: none; border-top: 1px solid var(--line-subtle); }
 }
@@ -239,6 +269,8 @@ html:lang(en) .av-kv dt { min-width: 88px; }
 /* Fill-the-viewport layouts: panes scroll inside, the page never leaves empty space below */
 .av-fill { height: calc(100dvh - var(--size-topbar)); display: flex; flex-direction: column; gap: var(--space-4); padding: var(--space-6); overflow: hidden; }
 .av-fill > .av-workspace { flex: 1; min-height: 0; }
+/* 页头等其余子项不参与收缩：内容换行变高时把工作区往下推，而不是叠在工作区底下 */
+.av-fill > :not(.av-workspace) { flex-shrink: 0; }
 @media (max-width: 767px) { .av-fill, .av-page { padding: var(--space-3); } }
 .av-workspace { display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; background: var(--bg-surface); border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-glass); }
 .av-catalog { height: calc(100dvh - var(--size-topbar)); display: grid; grid-template-columns: 280px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
@@ -259,6 +291,9 @@ html:lang(en) .av-kv dt { min-width: 88px; }
 .av-stage__hd { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font: var(--type-body-compact); }
 .av-stage__val { display: flex; align-items: baseline; gap: 6px; margin-top: var(--space-1); font: var(--type-figure); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--text-primary); }
 .av-stage__val small { font: var(--type-body-compact); letter-spacing: 0; color: var(--text-tertiary); }
+/* 卡片窄时单位整体换到读数下一行，读数本身不拆行 */
+.av-stage__val { flex-wrap: wrap; row-gap: 0; }
+.av-stage__val > :first-child { white-space: nowrap; }
 .av-stage .av-status { align-items: flex-start; color: var(--text-tertiary); font-weight: 400; white-space: normal; }
 .av-stage .av-status::before { margin-top: 5px; } /* 概况说明较长时换行（英文），圆点对齐首行 */
 

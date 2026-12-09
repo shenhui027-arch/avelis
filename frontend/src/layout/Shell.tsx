@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { api, logout, unwrap } from "../api/client";
@@ -14,6 +14,7 @@ import { RecentConversations } from "./Conversations";
 import { Plat, Skeleton } from "../components/ui";
 import { formatTime } from "../format";
 import { t } from "../i18n";
+import { MEDIA } from "./breakpoints";
 import { LanguageMenuGroup } from "../i18n/LanguageMenu";
 import { setThemePref, useThemePref, type ThemePref } from "../theme";
 
@@ -171,9 +172,9 @@ function NotificationBell() {
 }
 
 
-// 768px 及以下强制收起侧栏；其余宽度在未保存偏好时按 1100px 阈值自动收起或展开
-const COMPACT = "(max-width: 768px)";
-const NARROW = "(max-width: 1100px)";
+// 手机宽度（<768）侧栏移出屏幕，由顶栏的菜单按钮拉出抽屉；平板宽度（<1024）在未保存偏好时自动收起为图标栏
+const COMPACT = MEDIA.mobile;
+const NARROW = MEDIA.tablet;
 
 function savedCollapsed(): boolean | null {
   try {
@@ -245,7 +246,20 @@ function Sidebar({ onOpenCommand }: { onOpenCommand: () => void }) {
   return (
     <>
     {compact && overlay ? <div className="av-sb__scrim" aria-hidden="true" onClick={() => setOverlay(false)} /> : null}
-    <nav className={`av-sb${collapsed ? " is-collapsed" : ""}${compact && overlay ? " is-overlay" : ""}`} aria-label={t("主导航")}>
+    {compact ? (
+      <header className="av-mtop">
+        <button type="button" className="av-mtop__btn" onClick={() => setOverlay(true)} aria-label={t("打开导航")} aria-expanded={overlay}>
+          <Icon name="menu" />
+        </button>
+        <Link to="/" className="av-mtop__logo" aria-label={t("Avelis 工作台")}><LogoMark size={24} /></Link>
+        <span className="av-mtop__title">{routeTitle(location.pathname, location.search)}</span>
+        <button type="button" className="av-mtop__btn av-mtop__btn--primary" onClick={() => navigate("/analysis")} aria-label={t("新建提问")}>
+          <Icon name="plus" />
+        </button>
+      </header>
+    ) : null}
+    <nav className={`av-sb${collapsed ? " is-collapsed" : ""}${compact ? " is-drawer" : ""}${compact && overlay ? " is-overlay" : ""}`} aria-label={t("主导航")}
+      inert={compact && !overlay ? true : undefined}>
       <div className="av-sb__brand">
         <Link to="/" aria-label={t("Avelis 工作台")}>{collapsed ? <LogoMark size={28} /> : <Logo size={28} />}</Link>
         <button type="button" className="av-sb__icon av-sb__toggle" onClick={toggle}
@@ -402,9 +416,14 @@ export function SettingsTabs({ current }: { current: SettingsTabKey }) {
     ["audit", t("审计与验真"), isAdmin],
     ["system", t("系统状态"), isAdmin],
   ] as const).filter(([key, , allowed]) => allowed || (!me.data && key === current));
+  // 窄屏下分区横向滑动：把当前分区滚进可视范围
+  const navRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    navRef.current?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [current]);
   // 设置分区是路由导航：用链接与 aria-current，而不是按钮组
   return (
-    <nav className="av-seg" aria-label={t("设置分区")}>
+    <nav ref={navRef} className="av-seg" aria-label={t("设置分区")}>
       {items.map(([key, label]) => (
         <Link key={key} to={`/settings/${key}`} aria-current={key === current ? "page" : undefined}>
           {key === current ? <motion.span layoutId="av-settings-pill" className="av-seg__pill" aria-hidden /> : null}
