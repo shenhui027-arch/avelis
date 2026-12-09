@@ -224,19 +224,20 @@ function useReveal(text: string, streaming = false) {
 }
 
 type Mark = "run" | "ok" | "bad" | "skip" | "think";
-const MARK_ICON: Record<Exclude<Mark, "run">, string> = { ok: "check", bad: "close", skip: "more", think: "chip" };
+// 完成的工具调用显示它自己的图标（查口径、查表、取数…），失败与跳过用状态图标，推理用火花
+const MARK_ICON: Record<Exclude<Mark, "run" | "ok">, string> = { bad: "close", skip: "more", think: "sparkle" };
 
-/** 一行可折叠条目：状态标记、标题、摘要、数据集角标、耗时；展开看详情。 */
-function Item({ mark, title, detail, time, extra, body, open: initial = false, live }: {
-  mark: Mark; title: string; detail?: string; time?: string; extra?: ReactNode; body?: ReactNode; open?: boolean; live?: boolean;
+/** 时间线上的一行：左侧图标落在竖线上，标题与摘要是小字；有详情时末尾带折叠箭头。 */
+function Item({ mark, icon = "check", title, detail, time, extra, body, open: initial = false, live }: {
+  mark: Mark; icon?: string; title: string; detail?: string; time?: string; extra?: ReactNode; body?: ReactNode; open?: boolean; live?: boolean;
 }) {
   const [open, setOpen] = useState(initial);
   const head = <>
-    {body ? <Icon name="chevron" small /> : <span className="av-runlog__nochev" />}
-    {mark === "run" ? <span className="av-spinner" aria-hidden />
-      : <span className={`av-runlog__mark is-${mark}`} aria-hidden><Icon name={MARK_ICON[mark]} small /></span>}
+    {mark === "run" ? <span className="av-runlog__mark is-run" aria-hidden><span className="av-spinner" /></span>
+      : <span className={`av-runlog__mark is-${mark}`} aria-hidden><Icon name={mark === "ok" ? icon : MARK_ICON[mark]} small /></span>}
     <span className={`av-runlog__title${live ? " av-shimmer" : ""}`}>{title}</span>
     {detail ? <span className="av-runlog__detail">{detail}</span> : null}
+    {body ? <Icon name="chevron" small /> : null}
   </>;
   return (
     <li className={`av-runlog__item is-${mark}`}>
@@ -275,7 +276,7 @@ function StepRow({ s, runId, datasets }: { s: Step; runId: string; datasets: Dat
       detail={firstLine(thinking) || firstLine(text) || d.detail} time={time} body={body} />;
   }
   if (s.tool === "context_pack") {
-    return <Item mark={bad ? "bad" : "ok"} title={d.title} detail={d.detail} time={time} body={<><PackBody o={o} />{error}</>} />;
+    return <Item mark={bad ? "bad" : "ok"} icon={d.icon} title={d.title} detail={d.detail} time={time} body={<><PackBody o={o} />{error}</>} />;
   }
   const dataset = s.dataset ? datasets.find((x) => x.ref === s.dataset) : undefined;
   // 折叠行就能看到返回了多少行；没有数据集记录时不显示行数
@@ -293,7 +294,7 @@ function StepRow({ s, runId, datasets }: { s: Step; runId: string; datasets: Dat
     <Fields label={t("结果")} rows={result} />
     {error}
   </>;
-  return <Item mark={bad ? "bad" : s.status === "skipped" ? "skip" : "ok"} title={d.title}
+  return <Item mark={bad ? "bad" : s.status === "skipped" ? "skip" : "ok"} icon={d.icon} title={d.title}
     detail={join(d.detail ?? s.reason ?? "", rowsNote) || undefined}
     time={time} body={body} extra={s.dataset ? <EvidenceLink runId={runId} refId={s.dataset} /> : null} />;
 }
@@ -377,14 +378,14 @@ export function RunTranscript({ run, live, streaming = false, footer, autoFollow
   return (
     <section className={`av-runlog${live ? " is-live" : ""}`} aria-label={t("思考与过程")}>
       <button type="button" className="av-think__hd" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <Icon name="chevron" small />
-        {running ? <span className="av-spinner" aria-hidden /> : live ? <span className="av-dot av-dot--flow" /> : <Icon name="clock" small />}
+        {running ? <span className="av-spinner" aria-hidden /> : live ? <span className="av-dot av-dot--flow" /> : <Icon name="sparkle" small />}
         <span className={running ? "av-shimmer" : undefined}>
           {live ? (run.status === "waiting" ? t("思考暂停，等你确认") : t("思考中…"))
             : t("已思考（用时 {{seconds}} 秒）", { seconds: Math.round(spent / 1000) })}</span>
         <span className="av-caption">
           {live ? t("第 {{count}} 步 · 已用 {{seconds}} 秒", { count: steps.length + 1, seconds: Math.round((spent + liveMs) / 1000) }) : summary}
         </span>
+        <Icon name="chevron" small />
       </button>
       <span className="av-sr" aria-live="polite">{live ? last : ""}</span>
       {open ? <>
@@ -395,8 +396,8 @@ export function RunTranscript({ run, live, streaming = false, footer, autoFollow
             <Pill tone="warn">{t("待生效")}</Pill></li>))}
         {current ? <LiveRow key={`${current.phase}-${current.after_seq}`} live={current} polledAt={polledAt} streaming={streaming} />
           : live && run.status !== "waiting" ? <li className="av-runlog__item is-run"><div className="av-runlog__row">
-            <span className="av-runlog__toggle"><span className="av-runlog__nochev" /><span className="av-spinner" aria-hidden />
-              {run.status === "queued" ? <Queued /> : <span className="av-caption">{t("正在进行下一步…")}</span>}</span></div></li> : null}
+            <span className="av-runlog__toggle"><span className="av-runlog__mark is-run" aria-hidden><span className="av-spinner" /></span>
+              {run.status === "queued" ? <Queued /> : <span className="av-runlog__title av-shimmer">{t("正在进行下一步…")}</span>}</span></div></li> : null}
       </ol>
       {footer && !live ? <div className="av-think__ft">{footer}</div> : null}
       </> : null}

@@ -44,7 +44,7 @@
   .av-spinner { animation: none; }
   .av-shimmer { animation: none; background: none; color: var(--text-secondary); }
   .av-caret { animation: none; }
-  .av-think__hd > .av-icon:first-child, .av-runlog__toggle > .av-icon:first-child,
+  .av-think__hd > .av-icon:last-child, .av-runlog__toggle > .av-icon:last-child,
   .av-btn, .av-sb__new, .av-compose__send, .av-entry, .av-login__submit,
   .av-sb__nv, .av-tree__item, .av-row, .av-table tbody tr, .av-menu__item, .av-tab, .av-seg button, .av-seg a, .av-provider, .av-hint { transition: none; }
   .av-btn:active:not([disabled]), .av-sb__new:active, .av-compose__send:active:not(:disabled), .av-login__submit:active:not(:disabled) { transform: none; }
