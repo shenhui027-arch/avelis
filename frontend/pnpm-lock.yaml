@@ -11,12 +11,12 @@ importers:
       '@dagrejs/dagre':
         specifier: 3.1.1
         version: 3.1.1
-      '@fontsource-variable/geist':
-        specifier: 5.3.0
-        version: 5.3.0
-      '@fontsource-variable/geist-mono':
-        specifier: 5.3.0
-        version: 5.3.0
+      '@fontsource-variable/ibm-plex-sans':
+        specifier: 5.3.1
+        version: 5.3.1
+      '@fontsource-variable/jetbrains-mono':
+        specifier: 5.3.1
+        version: 5.3.1
       '@fontsource-variable/noto-sans-sc':
         specifier: 5.3.1
         version: 5.3.1
@@ -117,11 +117,11 @@ packages:
   '@dagrejs/graphlib@4.0.5':
     resolution: {integrity: sha512-7xrBTqIts3o+PMUZX97wSc+7TUbW+/rULzGNCTP6yooNVDXbzw4Wutg/H/xOutTB/c/k0YqOAavgPh4/Zk9PFA==}
 
-  '@fontsource-variable/geist-mono@5.3.0':
-    resolution: {integrity: sha512-vBbuwDEo9AkrqADMXOrlAR3DFcJi4/JxeuU43FoiQERnNwsfXNnvxvReZG02cQKmyk4DZkZdBZX3oTDvy2zBAw==}
+  '@fontsource-variable/ibm-plex-sans@5.3.1':
+    resolution: {integrity: sha512-q1+RXYULMId4Bi579nef8g5v1frmpfniMguOQrVzENha/xDrXlwP2WNl6hkZuNm0lLfHKHIaxVpZX85TKnaoyw==}
 
-  '@fontsource-variable/geist@5.3.0':
-    resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
+  '@fontsource-variable/jetbrains-mono@5.3.1':
+    resolution: {integrity: sha512-vMT6GZLekHGSS+WxmiIcIiA7rStudDPKVMNezDVonS/8cVB12vyF0bhGAHWWBJuTq4c8VYf36/N+eMLhlPsQBg==}
 
   '@fontsource-variable/noto-sans-sc@5.3.1':
     resolution: {integrity: sha512-UB96JJ17HyD5ehEU7Em0hDdh7fvTMB4B4Hzmq5c4QaNwwSLqTrdM2S+coySeBqCkXwh0DxqXT0b0wMrmzorFpQ==}
@@ -1250,9 +1250,9 @@ snapshots:
 
   '@dagrejs/graphlib@4.0.5': {}
 
-  '@fontsource-variable/geist-mono@5.3.0': {}
+  '@fontsource-variable/ibm-plex-sans@5.3.1': {}
 
-  '@fontsource-variable/geist@5.3.0': {}
+  '@fontsource-variable/jetbrains-mono@5.3.1': {}
 
   '@fontsource-variable/noto-sans-sc@5.3.1': {}
 

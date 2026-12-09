@@ -5,7 +5,8 @@ html, body, #root { height: 100%; margin: 0; }
 /* 应用背景：实色（设计系统 v3 去掉了背景图与毛玻璃，颜色只表达操作、状态与数据流动） */
 body { background: var(--bg-canvas); }
 .av-panel, .av-workspace, .av-stages, .av-answer, .av-composer { box-shadow: var(--shadow-glass); }
-body { font-family: var(--font-sans); }
+/* 关掉等宽字的编程连字（JetBrains Mono 的 calt 会把 SQL 里的 <=、-> 合成一个字形）；IBM Plex Sans 数字天生等宽 */
+body { font-family: var(--font-sans); font-variant-ligatures: no-contextual; }
 .av-app { height: 100dvh; min-height: 0; }
 .av-main { position: relative; min-height: 0; overflow: hidden; }
 

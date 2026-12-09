@@ -37,47 +37,47 @@ colors:
   night-ink-secondary: "#a3acb5"
 typography:
   display:
-    fontFamily: "Geist Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "32px"
     fontWeight: 500
     lineHeight: "40px"
   headline:
-    fontFamily: "Geist Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "24px"
     fontWeight: 500
     lineHeight: "32px"
   title:
-    fontFamily: "Geist Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "14px"
     fontWeight: 500
     lineHeight: "20px"
   body:
-    fontFamily: "Geist Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: "22px"
   body-compact:
-    fontFamily: "Geist Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: "20px"
   caption:
-    fontFamily: "Geist Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: "18px"
   label:
-    fontFamily: "Geist Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "11px"
     fontWeight: 500
     lineHeight: "14px"
   mono:
-    fontFamily: "Geist Mono Variable, ui-monospace, Menlo, Consolas, monospace"
+    fontFamily: "JetBrains Mono Variable, ui-monospace, Menlo, Consolas, monospace"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: "18px"
   numeral:
-    fontFamily: "Geist Mono Variable, ui-monospace, Menlo, Consolas, monospace"
+    fontFamily: "JetBrains Mono Variable, ui-monospace, Menlo, Consolas, monospace"
     fontSize: "13px"
     fontWeight: 500
     lineHeight: "20px"
@@ -231,12 +231,12 @@ Avelis 的界面是一块仪表台：治理团队在上面长时间、高密度�
 
 ## Typography
 
-**Body Font:** Geist Variable（西文与数字）+ Noto Sans SC Variable（中文），回退 system-ui、PingFang SC、Microsoft YaHei
-**Label/Mono Font:** Geist Mono Variable（代码、编码、数值），回退 ui-monospace、Menlo、Consolas
+**Body Font:** IBM Plex Sans Variable（西文与数字）+ Noto Sans SC Variable（中文），回退 system-ui、PingFang SC、Microsoft YaHei
+**Label/Mono Font:** JetBrains Mono Variable（代码、表名与字段编码），回退 ui-monospace、Menlo、Consolas
 
-字体全部自托管（`@fontsource-variable`），随镜像发布，内网离线可用。**字体家族正在重选**（2026-12-10 决定中西文都重新选），选定前以上为现行值；重选只换家族，不改下面的字号阶梯与规则。
+字体全部为 OFL 许可、自托管（`@fontsource-variable`，按 unicode-range 分片），随镜像发布，内网离线可用。2026-12-10 在真实界面上对比四套组合后选定：IBM Plex Sans 的数字天生等宽、x 高偏紧，读数稳，契合仪表台；中文保留 Noto Sans SC，因为另一款开源候选 IBM Plex Sans SC 缺繁体常用字（門頁長齊見），鸿蒙、MiSans、阿里普惠体的许可不允许拆分或修改文件，不能打包。JetBrains Mono 的编程连字在全局关闭（`font-variant-ligatures: no-contextual`），SQL 里的 <=、-> 保持原样。
 
-**Character:** 中性、紧凑、读数优先。一套无衬线承担全部层级，靠字重（400/500）和字号拉开层次；等宽字只给数值、代码与编码。
+**Character:** 工程感、紧凑、读数优先。Plex 的字形带一点机械刻度感，和 Noto 中文的中性笔画搭配不抢戏；一套无衬线承担全部层级，靠字重（400/500/600）和字号拉开层次；等宽字只给代码与编码。
 
 ### Hierarchy
 - **Display**（500，32px，40px）：页面级大数字与主视觉卡读数，一屏至多一处。
@@ -249,7 +249,7 @@ Avelis 的界面是一块仪表台：治理团队在上面长时间、高密度�
 - **Mono / Numeral**（400–500，12–13px，等宽、tabular-nums）：SQL、表名与字段编码、对齐的数值列。
 
 ### Named Rules
-**The Tabular Reading Rule.** 所有会被比较或对齐的数字（表格数值列、统计读数、耗时、行数）一律等宽数字（`font-variant-numeric: tabular-nums`）。
+**The Tabular Reading Rule.** 所有会被比较或对齐的数字（表格数值列、统计读数、耗时、行数）一律等宽数字。IBM Plex Sans 的数字本身等宽，回退到系统字体时仍要靠 `font-variant-numeric: tabular-nums` 保证，所以数值列照样声明。
 
 **The Token-Only Size Rule.** 字号与行高只取上面的阶梯（`--type-*` 令牌）；不在组件里写死 `font-size`。
 

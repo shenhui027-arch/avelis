@@ -2,8 +2,8 @@
 
 :root {
   color-scheme: dark;
-  --font-sans: "Geist Variable", "Noto Sans SC Variable", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, Menlo, Consolas, monospace;
+  --font-sans: "IBM Plex Sans Variable", "Noto Sans SC Variable", system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, Menlo, Consolas, monospace;
   --type-display: 500 32px/40px var(--font-sans);
   --type-title-lg: 500 24px/32px var(--font-sans);
   --type-title: 500 14px/20px var(--font-sans);
