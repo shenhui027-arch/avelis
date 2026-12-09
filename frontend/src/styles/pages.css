@@ -971,7 +971,7 @@
 .av-datasources__switch { display: flex; align-items: center; gap: var(--space-2); }
 
 /* 分析过程流（像对话一样实时展开每一步；运行中可插话、可停止） */
-.av-runlog { display: flex; flex-direction: column; gap: var(--space-3); }
+.av-runlog { display: flex; flex-direction: column; min-width: 0; }
 /* 还没查清：报告里最显眼的下一步，每条可以让模型继续查 */
 .av-next { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-glass), 0 0 0 3px var(--warn-subtle); }
 .av-next h2 { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--warn); font: 500 14px/20px var(--font-sans); }
@@ -980,38 +980,77 @@
 .av-next li:first-child { border-top: none; padding-top: 2px; }
 /* 经验候选折叠卡去掉内边距与行距（基础折叠容器见 kit.css .av-fold） */
 .av-fold.av-analysis__candidates { padding: 0; gap: 0; }
-/* 思考与过程（逐条时间线）：顶部一行小字摘要可折叠；每段推理、每次工具调用是竖线上的一行小字，图标落在竖线上；
-   运行中那一行转圈，推理文字以灰色正文紧贴竖线展开（参照对话式智能体的“思考中 / 工具调用”写法，不用卡片） */
-.av-think__hd { display: inline-flex; align-self: flex-start; align-items: center; gap: 6px; max-width: 100%; min-height: 28px; padding: 2px 6px 2px 0; border: none; border-radius: var(--radius-sm); background: none; color: var(--text-secondary); font: 500 13px/20px var(--font-sans); cursor: pointer; }
-.av-think__hd:hover { color: var(--text-primary); }
-.av-think__hd > .av-icon:first-child { color: var(--domain-violet); }
-.av-think__hd .av-caption { overflow: hidden; color: var(--text-tertiary); text-overflow: ellipsis; white-space: nowrap; }
-.av-think__hd > .av-icon:last-child, .av-runlog__toggle > .av-icon:last-child { flex: none; color: var(--text-tertiary); transform: rotate(-90deg); transition: transform var(--dur-fast) var(--ease-standard); }
-.av-think__hd[aria-expanded=true] > .av-icon:last-child, .av-runlog__toggle[aria-expanded=true] > .av-icon:last-child { transform: none; }
-.av-think__ft { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0 0 26px; }
+/* 思考与过程：照 DeepSeek Harness 的对话轮次（出处与 MIT 许可见 components/TextShimmer.tsx）。
+   顶部轮次行 + 分隔线；过程行 24px 高、13px 三级灰字，悬停变二级灰，图标位悬停换成箭头；进行中的行光扫 */
+.av-turn__hd { box-sizing: border-box; display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; height: 33px; padding: 0 0 8px; border: none; border-bottom: 1px solid var(--line-subtle); background: none; color: var(--text-tertiary); font: 400 14px/24px var(--font-sans); text-align: left; cursor: pointer; transition: color 100ms ease; }
+.av-turn__hd:hover { color: var(--text-secondary); }
+.av-turn__hd:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-xs); }
+.av-turn__hd > .av-icon { flex: none; width: 14px; height: 14px; transition: transform 100ms ease; }
+.av-turn__hd[data-open] > .av-icon { transform: rotate(180deg); }
+.av-turn__hd .av-spinner { flex: none; width: 13px; height: 13px; border-width: 1.5px; }
+.av-turn__hd[data-live] { color: var(--accent-text); --av-shimmer: color-mix(in srgb, var(--accent-text) 30%, var(--bg-base)); }
+.av-turn__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* 运行中轮次行钉在对话区顶部：过程再长，“思考中，用时 N 秒”也始终在视野里 */
+.av-runlog.is-live > .av-turn__hd { position: sticky; top: var(--av-turn-top, 0px); z-index: 2; height: auto; padding: 6px 0 8px; background: var(--bg-base); }
+.av-turn__flow { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-top: 12px; }
+.av-turn__item, .av-turn__group { min-width: 0; }
+.av-turn__group > .av-drow > .av-drow__header .av-drow__title { font-size: 14px; }
+.av-turn__groupbody { display: flex; flex-direction: column; gap: 4px; max-height: min(400px, 50vh); padding: 4px 0 8px; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.av-turn__groupbody[data-fade-top] { mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 100%); }
+.av-turn__groupbody[data-fade-bottom] { mask-image: linear-gradient(to bottom, #000 0, #000 calc(100% - 24px), transparent 100%); }
+.av-turn__groupbody[data-fade-top][data-fade-bottom] { mask-image: linear-gradient(to bottom, transparent 0, #000 24px, #000 calc(100% - 24px), transparent 100%); }
+.av-turn__think { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 4px 0 4px 22px; }
+.av-turn__think .av-thought__text { font: 400 13px/20px var(--font-sans); }
+.av-turn__detail { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; margin: 4px 0 6px 22px; padding: 12px 16px; border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); }
+.av-turn__detail .av-code, .av-turn__detail pre { max-height: 150px; overflow: auto; }
+.av-turn__time { color: var(--text-tertiary); font: var(--type-caption); font-variant-numeric: tabular-nums; }
+.av-turn__queued { display: flex; align-items: center; gap: 6px; min-height: 24px; color: var(--text-tertiary); }
+.av-turn__queued .av-spinner { flex: none; width: 12px; height: 12px; border-width: 1.5px; }
+/* 光扫文字（TextShimmer）：真实文字不动，一份 inert 副本带遮罩从左扫到右 */
+.av-tshimmer { position: relative; display: inline-grid; width: max-content; max-width: 100%; min-width: 0; vertical-align: top; color: inherit; }
+.av-tshimmer__content { display: flex; align-items: center; min-width: 0; }
+.av-tshimmer__text { color: inherit; }
+.av-tshimmer__text[data-shimmer-text]::after { content: attr(data-shimmer-text); }
+.av-tshimmer__decoration { position: absolute; inset: 0; overflow: clip; pointer-events: none; user-select: none; }
+.av-tshimmer__sweep { position: absolute; inset: 0; overflow: hidden; color: var(--av-shimmer, var(--text-primary)); mask-image: linear-gradient(105deg, transparent 0%, #000 40% 60%, transparent 100%); transform: translateX(-100%); animation-name: av-tshimmer-sweep; }
+.av-tshimmer__sweep * { color: inherit !important; }
+.av-tshimmer__sweep [data-shimmer-decoration] { background: currentColor; }
+.av-tshimmer__highlight { width: 100%; height: 100%; transform: translateX(100%); animation-name: av-tshimmer-highlight; }
+.av-tshimmer__sweep, .av-tshimmer__highlight { animation-duration: 1.5s; animation-delay: .3s; animation-timing-function: steps(48, end); animation-iteration-count: infinite; }
+@keyframes av-tshimmer-sweep { 0% { transform: translateX(-100%); } 66.6667%, 100% { transform: translateX(100%); } }
+@keyframes av-tshimmer-highlight { 0% { transform: translateX(100%); } 66.6667%, 100% { transform: translateX(-100%); } }
+/* 过程行（DisclosureRow）：[16px 图标位] 间距 6 [标题 13/24] · 摘要 */
+.av-drow { display: flex; flex-direction: column; width: 100%; min-width: 0; }
+.av-drow__header { display: flex; align-items: center; min-width: 0; }
+.av-drow__header[data-has-accessory] { gap: 8px; }
+.av-drow__header > .av-cite { flex: none; white-space: nowrap; }
+.av-drow__header[data-has-accessory] .av-drow__row { flex: 0 1 auto; }
+.av-drow__row { position: relative; flex: 1 1 auto; display: flex; align-items: center; height: 24px; min-width: 0; overflow: hidden; border-radius: var(--radius-xs); color: var(--text-tertiary); transition: color 100ms ease; }
+.av-drow__row[data-expandable] { cursor: pointer; }
+.av-drow__row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.av-drow__leading { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-right: 6px; color: inherit; }
+.av-drow__leading .av-icon { width: 14px; height: 14px; }
+.av-drow__leading .av-spinner { width: 12px; height: 12px; border-width: 1.5px; }
+.av-drow[data-open] > .av-drow__header .av-drow__leading > .av-icon { transform: rotate(180deg); }
+.av-drow__idle { display: inline-flex; transition: opacity 100ms ease; }
+.av-drow__hover { position: absolute; inset: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0; transition: opacity 100ms ease; }
+.av-drow__row:focus-visible .av-drow__idle { opacity: 0; }
+.av-drow__row:focus-visible .av-drow__hover { opacity: 1; }
+@media (hover: hover) {
+  .av-drow__row:hover { color: var(--text-secondary); }
+  .av-drow__row[data-expandable]:hover .av-drow__idle { opacity: 0; }
+  .av-drow__row[data-expandable]:hover .av-drow__hover { opacity: 1; }
+}
+.av-drow__title { flex: none; color: inherit; font: 400 13px/24px var(--font-sans); white-space: nowrap; }
+.av-drow__dot { flex: none; width: 2px; height: 2px; margin: 0 8px; border-radius: 1px; background: var(--text-disabled); }
+.av-drow__summary { flex: 1 1 auto; min-width: 0; overflow: hidden; font: 400 13px/20px var(--font-sans); white-space: nowrap; }
+.av-drow__summary-text { display: block; overflow: hidden; text-overflow: ellipsis; }
+.av-drow__summary[data-streaming] { mask-image: linear-gradient(to right, #000 calc(100% - 48px), transparent); }
+.av-drow__summary[data-streaming] .av-drow__summary-text { overflow: visible; text-overflow: clip; }
+.av-drow__summary[data-tone="bad"], .av-drow[data-tone="bad"] .av-drow__leading { color: var(--danger); }
+.av-drow[data-tone="skip"] .av-drow__row { color: var(--text-disabled); }
+.av-think__ft { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3) 0 0; }
 .av-thought__text { margin: 0; color: var(--text-tertiary); font: 400 13px/22px var(--font-sans); white-space: pre-wrap; overflow-wrap: anywhere; }
-.av-runlog__steps { display: flex; flex-direction: column; gap: 0; margin: 0; padding: 0 0 0 2px; list-style: none; }
-.av-runlog__item { position: relative; min-width: 0; }
-/* 竖线：从本行图标下沿连到下一行图标上沿，最后一行不画 */
-.av-runlog__item:not(:last-child)::before { content: ""; position: absolute; top: 27px; bottom: -5px; left: 11px; width: 1px; background: var(--line-strong); }
-.av-runlog__row { display: flex; align-items: center; gap: var(--space-2); min-height: 32px; }
-.av-runlog__toggle { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0 4px 0 0; border: none; border-radius: var(--radius-sm); background: none; color: inherit; font: inherit; text-align: left; }
-button.av-runlog__toggle { cursor: pointer; }
-button.av-runlog__toggle:hover .av-runlog__title { color: var(--text-primary); }
-button.av-runlog__toggle:focus-visible { outline-offset: 2px; }
-.av-runlog__mark { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 20px; height: 20px; color: var(--text-tertiary); }
-.av-runlog__mark .av-icon { width: 15px; height: 15px; }
-.av-runlog__mark.is-bad { color: var(--danger); }
-.av-runlog__mark.is-skip { color: var(--text-disabled); }
-.av-runlog__mark.is-think { color: var(--domain-violet); }
-.av-runlog__mark .av-spinner { width: 13px; height: 13px; border-width: 1.5px; }
-.av-runlog__title { flex: none; color: var(--text-secondary); font: 500 13px/20px var(--font-sans); }
-.av-runlog__item.is-bad .av-runlog__title { color: var(--danger); }
-.av-runlog__item.is-run .av-runlog__title { color: var(--text-primary); }
-.av-runlog__detail { min-width: 0; overflow: hidden; color: var(--text-tertiary); font: var(--type-caption); text-overflow: ellipsis; white-space: nowrap; }
-.av-runlog__time { flex: none; margin-left: auto; color: var(--text-tertiary); font: 400 11px/16px var(--font-mono); font-variant-numeric: tabular-nums; }
-.av-runlog__body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: 0 var(--space-2) var(--space-3) 28px; }
-.av-runlog__body .av-code, .av-runlog__body pre { max-height: 220px; overflow: auto; }
 .av-runlog__desc { color: var(--text-secondary); font: var(--type-caption); overflow-wrap: anywhere; }
 .av-runlog__desc.is-reason { color: var(--text-tertiary); }
 .av-runlog__pack { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -1024,7 +1063,6 @@ button.av-runlog__toggle:focus-visible { outline-offset: 2px; }
 .av-evidence__row:last-child { border-bottom: 0; }
 .av-evidence__name { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; overflow-wrap: anywhere; }
 .av-runlog__said { padding: 2px 0 2px var(--space-3); border-left: 2px solid var(--accent-subtle); color: var(--text-primary); font: var(--type-body-compact); white-space: pre-wrap; overflow-wrap: anywhere; }
-.av-runlog__stream { display: flex; flex-direction: column; gap: var(--space-2); max-height: 320px; overflow: auto; overscroll-behavior: contain; }
 .av-runlog__fields { display: flex; flex-direction: column; gap: 4px; }
 .av-runlog__label { color: var(--text-tertiary); font: var(--type-micro); }
 .av-runlog__fields dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--space-3); margin: 0; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--bg-raised); font: 400 11px/17px var(--font-mono); }
@@ -1037,12 +1075,8 @@ button.av-runlog__toggle:focus-visible { outline-offset: 2px; }
 .av-runlog__user.is-question .av-runlog__bubble { font-size: 15px; line-height: 24px; }
 .av-runlog__composer { display: flex; flex-direction: column; gap: var(--space-2); }
 .av-compose--inline textarea { min-height: 56px; font-size: 14px; }
-/* 进行中的文字：柔和呼吸闪烁；流式文字末尾一个闪烁的光标（减少动态效果时都静止，见 motion.css） */
-.av-shimmer { color: var(--text-primary); animation: av-text-shimmer 2s ease-in-out infinite; }
-@keyframes av-text-shimmer { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 .av-caret { display: inline-block; width: 7px; height: 14px; margin-left: 2px; border-radius: 1px; background: var(--accent); vertical-align: -2px; animation: av-caret 1s steps(2) infinite; }
 @keyframes av-caret { 50% { opacity: 0; } }
-@media (max-width: 640px) { .av-runlog__body { padding-left: 28px; } .av-runlog__detail { display: none; } }
 .av-lookup__value { display: flex; align-items: baseline; gap: var(--space-3); padding: var(--space-5); border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-glass); }
 .av-lookup__value > span:first-child { color: var(--text-primary); font: 500 32px/40px var(--font-mono); }
 .av-doc__lead { margin: 0; color: var(--text-primary); font: 400 15px/26px var(--font-sans); white-space: pre-wrap; }

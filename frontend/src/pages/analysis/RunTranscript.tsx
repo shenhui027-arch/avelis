@@ -7,9 +7,10 @@ import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction } from "../../api/hooks";
 import { Code, Icon, Pill, shortName } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
+import { DisclosureRow, TextShimmer } from "../../components/TextShimmer";
 import { EvidenceLink } from "./DatasetView";
 import { ContextMeter } from "./ModelPicker";
-import { t } from "../../i18n";
+import { currentLanguage, t } from "../../i18n";
 import { TIME_GRAIN_LABEL } from "../ask/presentation";
 
 type Run = Schemas["AnalysisRunOut"];
@@ -223,114 +224,220 @@ function useReveal(text: string, streaming = false) {
   return streaming || reducedMotion() ? text : text.slice(0, shown);
 }
 
-type Mark = "run" | "ok" | "bad" | "skip" | "think";
-// 完成的工具调用显示它自己的图标（查口径、查表、取数…），失败与跳过用状态图标，推理用火花
-const MARK_ICON: Record<Exclude<Mark, "run" | "ok">, string> = { bad: "close", skip: "more", think: "sparkle" };
+// —— 对话轮次的呈现照 DeepSeek Harness 的结构（ui-chat：TurnProcessNodeView / ChatGroupSeat / ReasoningRow / ToolRow）：
+// 顶部一行“已完成，用时 N 秒”（运行中是“思考中，用时 N 秒”加转圈），下面一条分隔线；
+// 过程按“一段连续的推理与工具调用”分组，完成后每组折成一行“已查阅元数据，已查询数据等”；运行中平铺，进行中的那一行光扫。
 
-/** 时间线上的一行：左侧图标落在竖线上，标题与摘要是小字；有详情时末尾带折叠箭头。 */
-function Item({ mark, icon = "check", title, detail, time, extra, body, open: initial = false, live }: {
-  mark: Mark; icon?: string; title: string; detail?: string; time?: string; extra?: ReactNode; body?: ReactNode; open?: boolean; live?: boolean;
+/** 工具归到哪类工作：分组标题取出现最多的前三类。 */
+type Work = "scope" | "context" | "metadata" | "skill" | "query" | "compute" | "proposal" | "report";
+const WORK_OF: Record<string, Work> = {
+  understand: "scope", submit_scope: "scope", context_pack: "context", compact: "context",
+  describe_metric: "metadata", search_metrics: "metadata", search_assets: "metadata", describe_asset: "metadata",
+  lineage: "metadata", changes: "metadata", data_health: "metadata", load_skill: "skill", read_skill_file: "skill",
+  query_metric: "query", query_sql: "query", submit_proposal: "proposal", assumptions: "proposal", submit_report: "report",
+};
+const workOf = (tool?: string | null): Work => WORK_OF[tool ?? ""] ?? "compute";
+const WORK_DONE: Record<Work, string> = {
+  scope: t("已理解问题"), context: t("已装配上下文"), metadata: t("已查阅元数据"), skill: t("已加载技能"),
+  query: t("已查询数据"), compute: t("已完成计算"), proposal: t("已提出分析依据"), report: t("已提交报告"),
+};
+const WORK_ICON: Record<Work, string> = {
+  scope: "search", context: "fit", metadata: "catalog", skill: "skill", query: "db", compute: "analysis", proposal: "check", report: "check",
+};
+
+/** 组标题：前三类工作，不带次数（DeepSeek Harness 的 processTitle）；两类时共用“已”前缀，超过三类加“等”。 */
+function processTitle(works: Work[]): string {
+  const counts = new Map<Work, number>();
+  for (const w of works) counts.set(w, (counts.get(w) ?? 0) + 1);
+  const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([w]) => WORK_DONE[w]);
+  if (!ranked.length) return t("已完成分析");
+  if (ranked.length === 1) return ranked[0];
+  const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+  if (ranked.length === 2) {
+    const prefix = currentLanguage() === "en" ? "" : "已";
+    const second = prefix && ranked[0].startsWith(prefix) && ranked[1].startsWith(prefix) ? ranked[1].slice(prefix.length) : ranked[1];
+    return t("{{first}}并{{second}}", { first: ranked[0], second: lower(second) });
+  }
+  const title = [ranked[0], ...ranked.slice(1, 3).map(lower)].join(t("，"));
+  return ranked.length > 3 ? t("{{title}}等", { title }) : title;
+}
+
+/** 时长：不足一分钟“N 秒”，否则“N 分 N 秒”。 */
+function duration(ms: number): string {
+  const total = Math.max(1, Math.round(ms / 1000));
+  return total < 60 ? t("{{s}} 秒", { s: total }) : t("{{m}} 分 {{s}} 秒", { m: Math.floor(total / 60), s: total % 60 });
+}
+
+/** 流式推理的预览：最近一个已写完段落的首行（DeepSeek Harness 的 latestCompletedParagraphFirstLine）。 */
+function latestParagraphFirstLine(text: string): string {
+  let summary = "";
+  let start = 0;
+  const separator = /\r?\n(?:[\t ]*\r?\n)+/g;
+  for (;;) {
+    const next = separator.exec(text);
+    const end = next === null ? text.length : next.index + next[0].indexOf("\n");
+    const newline = text.indexOf("\n", start);
+    if (newline !== -1 && newline <= end) {
+      const candidate = text.slice(start, newline).trim();
+      if (candidate) summary = candidate;
+    }
+    if (next === null) return summary;
+    start = next.index + next[0].length;
+  }
+}
+
+const Dot = () => <span className="av-drow__dot" data-shimmer-decoration aria-hidden />;
+const Spin = () => <span className="av-spinner" aria-hidden />;
+
+/** 收起时跟在标题后的摘要：小圆点 + 截断的一行字。 */
+function Summary({ text, streaming, tone }: { text?: string; streaming?: boolean; tone?: "bad" }) {
+  if (!text) return null;
+  return <><Dot /><span className="av-drow__summary" data-streaming={streaming || undefined} data-tone={tone}>
+    <span className="av-drow__summary-text"><TextShimmer>{text}</TextShimmer></span></span></>;
+}
+
+/** 一段推理：标题“思考”，收起时预览首行；展开是灰色小字全文。 */
+function ReasoningRow({ thinking, text, decided, error, running = false, note, tone }: {
+  thinking: string; text?: string; decided?: string; error?: ReactNode; running?: boolean; note?: string; tone?: "bad" | "skip";
 }) {
-  const [open, setOpen] = useState(initial);
-  const head = <>
-    {mark === "run" ? <span className="av-runlog__mark is-run" aria-hidden><span className="av-spinner" /></span>
-      : <span className={`av-runlog__mark is-${mark}`} aria-hidden><Icon name={mark === "ok" ? icon : MARK_ICON[mark]} small /></span>}
-    <span className={`av-runlog__title${live ? " av-shimmer" : ""}`}>{title}</span>
-    {detail ? <span className="av-runlog__detail">{detail}</span> : null}
-    {body ? <Icon name="chevron" small /> : null}
-  </>;
+  const [open, setOpen] = useState(false);
+  const preview = (running ? latestParagraphFirstLine(thinking) : firstLine(thinking)).replaceAll("**", "") || firstLine(text ?? "") || note;
+  const expandable = !!(thinking || text || error);
   return (
-    <li className={`av-runlog__item is-${mark}`}>
-      <div className="av-runlog__row">
-        {body
-          ? <button type="button" className="av-runlog__toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{head}</button>
-          : <span className="av-runlog__toggle">{head}</span>}
-        {extra}
-        {time ? <span className="av-runlog__time">{time}</span> : null}
-      </div>
-      {body && open ? <div className="av-runlog__body">{body}</div> : null}
-    </li>
+    <div className="av-turn__item">
+      {running ? <span className="av-sr">{t("运行中")}</span> : null}
+      <DisclosureRow icon={running ? <Spin /> : <Icon name="sparkle" small />} title={t("思考")} running={running} tone={tone}
+        open={open} expandable={expandable} onToggle={() => setOpen(!open)}
+        collapsedContent={<Summary text={preview} streaming={running} />}>
+        <div className="av-turn__think">
+          {thinking ? <p className="av-thought__text">{thinking}</p> : null}
+          {text ? <div className="av-runlog__said">{text}</div> : null}
+          {decided ? <span className="av-caption">{decided}</span> : null}
+          {error}
+        </div>
+      </DisclosureRow>
+    </div>
+  );
+}
+
+/** 一次工具调用：自己的图标、标题、摘要；有数据集时右侧是证据角标；展开看参数与结果。失败时摘要换成错误首行。 */
+function ToolRow({ icon, title, summary, body, running = false, tone, accessory }: {
+  icon: string; title: string; summary?: string; body?: ReactNode; running?: boolean; tone?: "bad" | "skip"; accessory?: ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="av-turn__item">
+      {running ? <span className="av-sr">{t("运行中")}</span> : tone === "bad" ? <span className="av-sr">{t("失败")}</span> : null}
+      <DisclosureRow icon={running ? <Spin /> : <Icon name={tone === "bad" ? "close" : icon} small />} title={title} running={running}
+        tone={tone} open={open} expandable={!!body} onToggle={() => setOpen(!open)} accessory={accessory}
+        collapsedContent={<Summary text={summary} tone={tone === "bad" ? "bad" : undefined} />}>
+        <div className="av-turn__detail">{body}</div>
+      </DisclosureRow>
+    </div>
   );
 }
 
 function StepRow({ s, runId, datasets }: { s: Step; runId: string; datasets: Dataset[] }) {
   const d = describe(s);
   const bad = s.status !== "ok" && s.status !== "skipped";
+  const tone = bad ? "bad" as const : s.status === "skipped" ? "skip" as const : undefined;
   const o = (s.output ?? {}) as Record<string, unknown>;
-  const time = s.duration_ms ? `${secs(s.duration_ms)}s` : undefined;
-  if (d.user !== undefined) return (
-    <li className="av-runlog__user"><span className="av-runlog__bubble">{d.user}</span><span className="av-caption">{t("已生效")}</span></li>);
-  const error = bad ? <div className="av-runlog__err">{String(o.error ?? o.message ?? s.status)}</div> : null;
+  const errorText = bad ? String(o.error ?? o.message ?? s.status) : "";
+  const error = bad ? <div className="av-runlog__err">{errorText}</div> : null;
+  const time = s.duration_ms ? <span className="av-turn__time">{t("耗时 {{seconds}} 秒", { seconds: secs(s.duration_ms) })}</span> : null;
   if (s.kind === "model") {
     const thinking = typeof o.thinking === "string" ? o.thinking : "";
     const text = typeof o.text === "string" ? o.text : "";
     const tools = (o.tools as string[] | undefined) ?? [];
     const decided = tools.length ? t("决定：{{v1}}", { v1: tools.map((tool) => TOOL_NAME[tool] ?? tool).join(t("、")) }) : "";
-    const body = thinking || text || bad ? <>
-      {thinking ? <p className="av-thought__text">{thinking}</p> : null}
-      {text ? <div className="av-runlog__said">{text}</div> : null}
-      {decided ? <span className="av-caption">{decided}</span> : null}
-      {error}
-    </> : undefined;
-    return <Item mark={bad ? "bad" : s.status === "skipped" ? "skip" : "think"} title={thinking ? t("已思考") : t("推理")}
-      detail={firstLine(thinking) || firstLine(text) || d.detail} time={time} body={body} />;
+    if (!thinking && !text && !tone) return null;
+    return <ReasoningRow thinking={thinking} text={text} decided={decided} error={error} tone={tone}
+      note={tone === "skip" ? d.detail : bad ? firstLine(errorText) : undefined} />;
   }
   if (s.tool === "context_pack") {
-    return <Item mark={bad ? "bad" : "ok"} icon={d.icon} title={d.title} detail={d.detail} time={time} body={<><PackBody o={o} />{error}</>} />;
+    return <ToolRow icon={d.icon} title={d.title} summary={bad ? firstLine(errorText) : d.detail} tone={tone}
+      body={<><PackBody o={o} />{time}{error}</>} />;
   }
   const dataset = s.dataset ? datasets.find((x) => x.ref === s.dataset) : undefined;
-  // 折叠行就能看到返回了多少行；没有数据集记录时不显示行数
   const rowsNote = dataset
-    ? join(t("{{ref}} · {{count}} 行", { ref: dataset.ref, count: dataset.row_count }), dataset.truncated ? t("已截断") : "")
+    ? join(t("{{count}} 行", { count: dataset.row_count }), dataset.truncated ? t("已截断") : "")
     : "";
   const result: [string, string][] = dataset
     ? [[t("数据集"), `${dataset.ref} · ${dataset.title}`], [t("行数"), String(dataset.row_count)]]
     : fields(o, ["error", "message", "dataset"]);
   const body = <>
-    {d.detail ? <div className="av-runlog__desc">{d.detail}</div> : null}
     {s.reason ? <div className="av-runlog__desc is-reason">{s.reason}</div> : null}
     {d.code ? <Code sql={d.code} /> : null}
     <Fields label={t("参数")} rows={fields(s.args, ["sql", "purpose"])} />
     <Fields label={t("结果")} rows={result} />
+    {time}
     {error}
   </>;
-  return <Item mark={bad ? "bad" : s.status === "skipped" ? "skip" : "ok"} icon={d.icon} title={d.title}
-    detail={join(d.detail ?? s.reason ?? "", rowsNote) || undefined}
-    time={time} body={body} extra={s.dataset ? <EvidenceLink runId={runId} refId={s.dataset} /> : null} />;
+  return <ToolRow icon={d.icon} title={d.title} tone={tone} body={body}
+    summary={bad ? firstLine(errorText) : join(d.detail ?? s.reason ?? "", rowsNote) || undefined}
+    accessory={s.dataset ? <EvidenceLink runId={runId} refId={s.dataset} /> : null} />;
 }
 
-/** 正在进行的一步：流式到达的推理文字，或正在执行的工具。 */
-function LiveRow({ live, polledAt, streaming = false }: { live: Live; polledAt: number; streaming?: boolean }) {
-  const time = `${secs(Number(live.elapsed_ms ?? 0) + Math.max(0, Date.now() - polledAt))}s`;
+/** 正在进行的一步：流式到达的推理，或正在执行的工具。 */
+function LiveRow({ live, streaming = false }: { live: Live; streaming?: boolean }) {
   const thinking = useReveal(live.thinking ?? "", streaming);
   const text = useReveal(live.text ?? "", streaming);
-  const box = useRef<HTMLDivElement>(null);
-  const prevLen = useRef(0);
-  useEffect(() => {
-    const len = thinking.length + text.length;
-    const el = box.current;
-    if (!el || len === prevLen.current) return;
-    prevLen.current = len;
-    const id = requestAnimationFrame(() => { el.scrollTop = el.scrollHeight; });
-    return () => cancelAnimationFrame(id);
-  }, [thinking, text]);
   if (live.phase === "tool") {
     const d = describe({ seq: live.after_seq + 1, kind: "tool", tool: live.tool, status: "running", args: live.args ?? {}, output: {} } as Step);
     const args = fields(live.args, ["sql", "purpose"]);
-    return <Item mark="run" live title={d.title} detail={d.detail} time={time}
+    return <ToolRow running icon={d.icon} title={d.title} summary={d.detail}
       body={args.length || d.code ? <>{d.code ? <Code sql={d.code} /> : null}<Fields label={t("参数")} rows={args} /></> : undefined} />;
   }
-  return <Item mark="run" live open title={t("思考中")} time={time}
-    body={<div className="av-runlog__stream" ref={box}>
-      {thinking ? <p className="av-thought__text">{thinking}<span className="av-caret" aria-hidden /></p>
-        : <span className="av-caption">{live.restricted ? t("推理内容可能涉及你当前无权查看的数据，运行中不显示") : t("等待模型返回…")}</span>}
-      {text ? <div className="av-runlog__said">{text}</div> : null}
-    </div>} />;
+  return <ReasoningRow running thinking={thinking} text={text}
+    note={live.restricted ? t("推理内容可能涉及你当前无权查看的数据，运行中不显示") : undefined} />;
 }
 
-/** 思考与过程（逐条时间线）：每段推理、每次工具调用各是一行可折叠条目；运行中那一行带转圈，推理文字准实时显示。
- *  运行中整体展开并跟到最新一步（用户往上翻时不打扰）；完成后折叠为“已思考（用时 N 秒）”一行。
- *  插话与停止在页面底部的固定输入框里。 */
+/** 一组连续的推理与工具调用：完成后折成一行，标题是做了哪几类工作；组体过高时内部滚动，上下边缘渐隐。 */
+function ProcessGroup({ steps, runId, datasets }: { steps: Step[]; runId: string; datasets: Dataset[] }) {
+  const [open, setOpen] = useState(false);
+  const works = steps.filter((s) => s.kind === "tool").map((s) => workOf(s.tool));
+  const failed = steps.filter((s) => s.kind === "tool" && s.status !== "ok" && s.status !== "skipped").length;
+  const top = works.length ? [...works].sort((a, b) => works.filter((w) => w === b).length - works.filter((w) => w === a).length)[0] : null;
+  const body = useRef<HTMLDivElement>(null);
+  const [fade, setFade] = useState({ top: false, bottom: false });
+  useEffect(() => {
+    const el = body.current;
+    if (!open || !el) return;
+    const update = () => setFade({ top: el.scrollTop > 1, bottom: el.scrollHeight - el.scrollTop - el.clientHeight > 1 });
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    return () => el.removeEventListener("scroll", update);
+  }, [open]);
+  return (
+    <div className="av-turn__group">
+      <DisclosureRow icon={<Icon name={top ? WORK_ICON[top] : "sparkle"} small />} title={processTitle(works)} open={open} expandable
+        onToggle={() => setOpen(!open)}
+        collapsedContent={failed ? <Summary text={t("{{count}} 次失败", { count: failed })} tone="bad" /> : null}>
+        <div ref={body} className="av-turn__groupbody" data-fade-top={fade.top || undefined} data-fade-bottom={fade.bottom || undefined}>
+          {steps.map((s) => <StepRow key={s.seq} s={s} runId={runId} datasets={datasets} />)}
+        </div>
+      </DisclosureRow>
+    </div>
+  );
+}
+
+/** 把步骤切成段：插话单独成段；有可见文字的推理之后另起一组（DeepSeek Harness 的 step run）。 */
+type Segment = { kind: "group"; steps: Step[] } | { kind: "user"; step: Step };
+function segments(steps: Step[]): Segment[] {
+  const out: Segment[] = [];
+  let group: Step[] = [];
+  const flush = () => { if (group.length) out.push({ kind: "group", steps: group }); group = []; };
+  for (const s of steps) {
+    if (describe(s).user !== undefined) { flush(); out.push({ kind: "user", step: s }); continue; }
+    group.push(s);
+    if (s.kind === "model" && typeof (s.output as { text?: unknown } | null)?.text === "string" && (s.output as { text: string }).text.trim()) flush();
+  }
+  flush();
+  return out;
+}
+
+/** 思考与过程：顶部一行轮次状态（运行中“思考中，用时 N 秒”并钉在对话区顶部；完成后“已完成，用时 N 秒”，点开看过程）。
+ *  运行中过程平铺、跟到最新一步（用户往上翻时不打扰）；完成后按组折叠。插话与停止在页面底部的固定输入框里。 */
 export function RunTranscript({ run, live, streaming = false, footer, autoFollow = true }: {
   run: Run; live?: boolean; streaming?: boolean; footer?: ReactNode; autoFollow?: boolean;
 }) {
@@ -358,6 +465,18 @@ export function RunTranscript({ run, live, streaming = false, footer, autoFollow
     scroller.addEventListener("scroll", onScroll, { passive: true });
     return () => scroller.removeEventListener("scroll", onScroll);
   }, [live]);
+  // 运行中轮次行吸在报告标题栏（同样吸顶、高度随标题换行变化）的下沿
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = section.current;
+    const head = el?.closest(".av-analysis__scroll")?.querySelector<HTMLElement>(".av-doc__hd");
+    if (!live || !el || !head) return;
+    const sync = () => el.style.setProperty("--av-turn-top", `${head.offsetHeight}px`);
+    sync();
+    const ro = new ResizeObserver(sync);
+    ro.observe(head);
+    return () => ro.disconnect();
+  }, [live]);
   // 跟到对话区最底部（等待确认时确认面板在过程流下方，也要露出来；推理文字增长时也跟）
   const streamed = (current?.thinking?.length ?? 0) + (current?.text?.length ?? 0);
   useEffect(() => {
@@ -368,38 +487,46 @@ export function RunTranscript({ run, live, streaming = false, footer, autoFollow
     return () => cancelAnimationFrame(id);
   }, [live, follow, steps.length, messages.length, run.status, streamed, current?.phase]);
   const spent = steps.reduce((sum, s) => sum + Number(s.duration_ms ?? 0), 0);
-  const thoughts = steps.filter((s) => s.kind === "model" && (s.output as { thinking?: string } | null)?.thinking).length;
-  const calls = steps.filter((s) => s.kind === "tool").length;
-  const failed = steps.filter((s) => s.kind === "tool" && s.status !== "ok" && s.status !== "skipped").length;
   const liveMs = current ? Number(current.elapsed_ms ?? 0) + Math.max(0, Date.now() - polledAt) : 0;
-  const summary = [thoughts ? t("{{count}} 段推理", { count: thoughts }) : "", calls ? t("{{count}} 次工具调用", { count: calls }) : "",
-    failed ? t("{{count}} 次失败", { count: failed }) : ""].filter(Boolean).join(" · ");
-  const last = steps.length ? describe(steps[steps.length - 1]).title : "";
+  const datasets = run.datasets ?? [];
+  const status = run.status;
+  const label = live
+    ? status === "waiting" ? t("已暂停，等你确认分析依据")
+      : status === "queued" ? t("排队中")
+        : t("思考中，用时 {{duration}}", { duration: duration(spent + liveMs) })
+    : status === "failed" ? t("处理失败")
+      : status === "stopped" ? t("已停止")
+        : t("已完成，用时 {{duration}}", { duration: duration(spent) });
+  const announce = live ? (status === "waiting" ? t("已暂停，等你确认分析依据") : t("思考中"))
+    : status === "failed" ? t("处理失败") : status === "stopped" ? t("已停止") : t("已完成");
+  const rows = (s: Step) => <StepRow key={s.seq} s={s} runId={run.id} datasets={datasets} />;
   return (
-    <section className={`av-runlog${live ? " is-live" : ""}`} aria-label={t("思考与过程")}>
-      <button type="button" className="av-think__hd" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {running ? <span className="av-spinner" aria-hidden /> : live ? <span className="av-dot av-dot--flow" /> : <Icon name="sparkle" small />}
-        <span className={running ? "av-shimmer" : undefined}>
-          {live ? (run.status === "waiting" ? t("思考暂停，等你确认") : t("思考中…"))
-            : t("已思考（用时 {{seconds}} 秒）", { seconds: Math.round(spent / 1000) })}</span>
-        <span className="av-caption">
-          {live ? t("第 {{count}} 步 · 已用 {{seconds}} 秒", { count: steps.length + 1, seconds: Math.round((spent + liveMs) / 1000) }) : summary}
-        </span>
+    <section ref={section} className={`av-runlog${live ? " is-live" : ""}`} aria-label={t("思考与过程")}>
+      <span className="av-sr" role="status" aria-live="polite" aria-atomic="true">{announce}</span>
+      <button type="button" className="av-turn__hd" data-live={live || undefined} data-open={open || undefined}
+        aria-expanded={open} onClick={() => setOpen(!open)}>
+        {running ? <Spin /> : null}
+        <TextShimmer active={running} className="av-turn__label">{label}</TextShimmer>
         <Icon name="chevron" small />
       </button>
-      <span className="av-sr" aria-live="polite">{live ? last : ""}</span>
       {open ? <>
-      <ol className="av-runlog__steps">
-        {steps.map((s) => <StepRow key={s.seq} s={s} runId={run.id} datasets={run.datasets ?? []} />)}
-        {messages.map((m) => (
-          <li key={m.id} className="av-runlog__user"><span className="av-runlog__bubble">{m.text}</span>
-            <Pill tone="warn">{t("待生效")}</Pill></li>))}
-        {current ? <LiveRow key={`${current.phase}-${current.after_seq}`} live={current} polledAt={polledAt} streaming={streaming} />
-          : live && run.status !== "waiting" ? <li className="av-runlog__item is-run"><div className="av-runlog__row">
-            <span className="av-runlog__toggle"><span className="av-runlog__mark is-run" aria-hidden><span className="av-spinner" /></span>
-              {run.status === "queued" ? <Queued /> : <span className="av-runlog__title av-shimmer">{t("正在进行下一步…")}</span>}</span></div></li> : null}
-      </ol>
-      {footer && !live ? <div className="av-think__ft">{footer}</div> : null}
+        <div className="av-turn__flow">
+          {live
+            ? steps.map((s) => describe(s).user !== undefined
+              ? <div key={s.seq} className="av-runlog__user"><span className="av-runlog__bubble">{describe(s).user}</span><span className="av-caption">{t("已生效")}</span></div>
+              : rows(s))
+            : segments(steps).map((seg) => seg.kind === "user"
+              ? <div key={seg.step.seq} className="av-runlog__user"><span className="av-runlog__bubble">{describe(seg.step).user}</span><span className="av-caption">{t("已生效")}</span></div>
+              : <ProcessGroup key={seg.steps[0].seq} steps={seg.steps} runId={run.id} datasets={datasets} />)}
+          {messages.map((m) => (
+            <div key={m.id} className="av-runlog__user"><span className="av-runlog__bubble">{m.text}</span>
+              <Pill tone="warn">{t("待生效")}</Pill></div>))}
+          {current ? <LiveRow key={`${current.phase}-${current.after_seq}`} live={current} streaming={streaming} />
+            : live && status === "queued" ? <div className="av-turn__item av-turn__queued"><Spin /><Queued /></div>
+              : live && status !== "waiting" ? <div className="av-turn__item"><DisclosureRow icon={<Spin />} running open={false} expandable={false}
+                onToggle={() => {}} title={steps.length ? t("正在思考下一步") : t("正在分析请求")} /></div> : null}
+        </div>
+        {footer && !live ? <div className="av-think__ft">{footer}</div> : null}
       </> : null}
       <div ref={end} />
     </section>
