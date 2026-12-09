@@ -6,11 +6,11 @@ import { useEffect, useState } from "react";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import {
-  Banner, ConfirmDialog, Count, Crumbs, Drawer, Empty, Hint, Pager, PaneHeader, Pill, QueryState, Select, Switch, useMessage,
+  Banner, ConfirmDialog, Count, Drawer, Empty, Hint, Pager, PaneHeader, Pill, QueryState, Select, Switch, useMessage,
 } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
-import { SettingsTabs, useMe } from "../../layout/Shell";
+import { SettingsHeader, useMe } from "../../layout/Shell";
 
 type Subscription = Schemas["SubscriptionOut"];
 type EventType = Schemas["EventType"];
@@ -58,13 +58,11 @@ export function WebhooksPage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("通知订阅")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("设置")}</h1><SettingsTabs current="webhooks" /></div>
+      <SettingsHeader current="webhooks">
         {isAdmin ? <div className="av-actions">
           <button type="button" className="av-btn av-btn--primary" onClick={() => setEditing("new")}>{t("添加订阅")}</button>
         </div> : null}
-      </div>
+      </SettingsHeader>
       {/* 身份未取到时显示骨架或报错重试；已有身份数据时后台刷新失败不影响工作区 */}
       {me.data === undefined ? <QueryState query={me} rows={6}>{() => null}</QueryState> : !isAdmin ? <Empty text={t("只有管理员可以配置通知订阅")} /> : <div className="av-workspace av-webhooks">
         <section className="av-pane av-webhooks__list">
@@ -161,9 +159,9 @@ function SubscriptionDetail({ sub, onEdit, onSecret, onMessage }: {
       <QueryState query={outbox} isEmpty={(d) => !d.items.length} emptyText={t("暂无投递记录")}>
         {(page) => <>
           <table className="av-table">
-            <thead><tr><th style={{ paddingLeft: 16 }}>{t("事件")}</th><th>{t("状态")}</th><th>{t("尝试")}</th><th>{t("时间")}</th><th className="end" /></tr></thead>
+            <thead><tr><th>{t("事件")}</th><th>{t("状态")}</th><th>{t("尝试")}</th><th>{t("时间")}</th><th className="end" /></tr></thead>
             <tbody>{page.items.map((d) => <tr key={d.id}>
-              <td style={{ paddingLeft: 16 }}>{EVENT_TYPE_LABEL[d.payload.type as keyof typeof EVENT_TYPE_LABEL] ?? d.payload.type}
+              <td>{EVENT_TYPE_LABEL[d.payload.type as keyof typeof EVENT_TYPE_LABEL] ?? d.payload.type}
                 {d.payload.outcome === "failure" ? <> <Pill tone="danger">{t("失败事件")}</Pill></> : null}
                 <div className="av-caption av-mono">{d.payload.object.name ?? `${d.payload.object.type} ${(d.payload.object.id ?? "").slice(0, 8)}`}</div></td>
               <td><Pill tone={d.status === "delivered" ? "ok" : d.status === "dead" ? "danger" : "warn"}>{STATUS_LABEL[d.status] ?? d.status}</Pill>

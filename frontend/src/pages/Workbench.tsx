@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 import { CountUp, MotionLink, RevealGroup, revealItem } from "../components/Motion";
 
 import { useTimeZone, useWorkbench } from "../api/hooks";
-import { Empty, Icon, Parts, Plat, QueryState, Seg, Status, statusOf, Tile, type KitTone } from "../components/ui";
+import { Empty, Icon, PageHeader, Parts, Plat, QueryState, Seg, Status, statusOf, Tile, type KitTone } from "../components/ui";
 import { statusParts } from "./statusParts";
 import { RunStrip } from "../components/RunStrip";
 import { formatClock } from "../format";
@@ -33,14 +33,13 @@ export function Workbench() {
   };
   return (
     <div className="av-fill av-workbench">
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("工作台")}</h1></div>
+      <PageHeader title={t("工作台")}>
         <div className="av-actions">
           <Link to="/lineage/import" className="av-btn av-btn--secondary">{t("导入血缘")}</Link>
           {canCreate ? <Link to="/catalog/metrics?create=1" className="av-btn av-btn--primary">{t("新建指标")}</Link>
             : <Link to="/analysis" className="av-btn av-btn--primary">{t("问数")}</Link>}
         </div>
-      </div>
+      </PageHeader>
 
       <QueryState query={wb}>{(d) => { const maxRuns = Math.max(1, ...d.cadence.map((c) => Number(c.runs) || 0));
         const todayRuns = d.cadence.reduce((sum, c) => sum + (Number(c.runs) || 0), 0);
@@ -89,7 +88,7 @@ export function Workbench() {
         {d.stages.map((s) => {
           const [tone] = statusOf(s.status);
           return (
-            <MotionLink key={s.key} to={STAGE_LINK[s.key]} className={`av-stage tone-${STAGE_MOD[s.key] ?? "collect"}`} variants={revealItem}>
+            <MotionLink key={s.key} to={STAGE_LINK[s.key]} className={`av-panel av-modbar av-stage tone-${STAGE_MOD[s.key] ?? "collect"}`} variants={revealItem}>
               <span className="av-stage__hd"><Tile icon={STAGE_ICON[s.key] ?? "chart"} tone={STAGE_MOD[s.key] ?? "collect"} size="sm" />{s.label}</span>
               <span className="av-stage__val"><CountUp value={s.value} /><small>{s.unit}</small></span>
               <span className={`av-status${tone ? ` av-status--${tone}` : ""}`}>{s.note}</span>
@@ -101,7 +100,7 @@ export function Workbench() {
       <section aria-label={t("工作区")} className="av-workspace av-workbench__workspace">
         <div className="av-workbench__col">
           <div className="av-workbench__row">
-          <div className="av-pane av-workbench__card av-workbench__card--todo">
+          <div className="av-pane av-panel av-workbench__card av-workbench__card--todo">
               <div className="av-pane-hd">
                 <h2>{scope === "todo" ? t("待办") : t("被拦截的提问")} <span className="av-count">{scope === "todo" ? d.todos.length : d.blocked_answers.length}</span></h2>
                 <Seg value={scope} onChange={setScope} label={t("范围")} options={[{ value: "todo", label: t("待我处理") }, { value: "blocked", label: t("被拦截的提问") }]} />
@@ -134,7 +133,7 @@ export function Workbench() {
               )}
               </div>
           </div>
-            <div className="av-pane av-workbench__card av-workbench__card--changes">
+            <div className="av-pane av-panel av-workbench__card av-workbench__card--changes">
                 <div className="av-pane-hd"><h2>{t("最近变更")}</h2><Link to="/changes" className="av-btn av-btn--ghost av-btn--sm">{t("全部")}</Link></div>
                 <div className="av-pane__body">
                 <ol className="av-steps av-workbench__changes">
@@ -153,7 +152,7 @@ export function Workbench() {
                 </div>
             </div>
           </div>
-          <div className="av-pane av-workbench__card av-workbench__card--metrics">
+          <div className="av-pane av-panel av-workbench__card av-workbench__card--metrics">
               <div className="av-pane-hd"><h2>{t("我负责的指标")} <span className="av-count">{d.my_metrics.length}</span></h2>
                 <Link to="/catalog/metrics" className="av-btn av-btn--ghost av-btn--sm">{t("全部")}</Link></div>
               {d.my_metrics.length ? <div className="av-workbench__parts"><Parts label={t("口径状态构成")}
@@ -175,7 +174,7 @@ export function Workbench() {
           </div>
         </div>
 
-        <div className="av-pane av-pane--rail av-workbench__rail">
+        <div className="av-pane av-panel av-pane--rail av-workbench__rail">
           <div className="av-pane-hd"><h2>{t("数据源")} <span className="av-count">{d.datasources.length}</span></h2></div>
           <div className={`av-pane__body av-workbench__rail-body${!d.datasources.length ? " is-empty" : ""}`}>
             <div className="av-list">

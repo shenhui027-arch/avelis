@@ -128,7 +128,7 @@ export function DatasetView({ runId, refId, onClose, onOpen, onDownload, canReru
           {d.source ? <> {t("· 由")} <button type="button" className="av-dsview__link" onClick={() => onOpen(d.source!.ref)}>{d.source.ref}</button> {t("换时间重跑")}</> : null}
         </p>
         {d.purpose ? <p className="av-dsview__purpose">{d.purpose}</p> : null}
-        {shown === 0 && d.charts?.length ? <div className="av-dsview__chart"><ChartPanel charts={d.charts as ChartSpec[]} title={d.title} /></div> : null}
+        {shown === 0 && d.charts?.length ? <div className="av-panel av-panel--flat av-dsview__chart"><ChartPanel charts={d.charts as ChartSpec[]} title={d.title} /></div> : null}
         <div className="av-table-wrap av-dsview__table" aria-busy={paging}><table className="av-table">
           <thead><tr>{d.columns.map((c, j) => <th key={c} className={numCols[j] ? "num" : undefined}>{datasetLabel(d, c)}</th>)}</tr></thead>
           <tbody>{d.rows.map((row, i) => <tr key={shown + i}>{row.map((v, j) => <td key={j} className={numCols[j] ? "av-mono num" : "av-mono"}>{datasetCell(d, d.columns[j], v, style)}</td>)}</tr>)}</tbody>

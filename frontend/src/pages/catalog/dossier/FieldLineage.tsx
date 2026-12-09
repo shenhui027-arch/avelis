@@ -50,7 +50,7 @@ export function FieldLineage({ assetId, d }: { assetId: string; d: AssetDossier 
   });
 
   return (
-    <section className="av-panel av-stage tone-lineage av-dossier-card av-dossier-lineage" aria-label={t("字段来源")}>
+    <section className="av-panel av-modbar tone-lineage av-dossier-card av-dossier-lineage" aria-label={t("字段来源")}>
       <div className="av-dossier-card__hd">
         <h2><Tile icon="lineage" tone="lineage" size="sm" />{t("字段来源")}</h2>
         <span className="av-dossier-card__aside">

@@ -4,10 +4,10 @@ import { useState } from "react";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useTimeZone } from "../../api/hooks";
-import { Banner, Crumbs, Empty, Hint, PaneHeader, QueryState, Status } from "../../components/ui";
+import { Banner, Empty, Hint, PaneHeader, QueryState, Status } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
-import { SettingsTabs, useMe } from "../../layout/Shell";
+import { SettingsHeader, useMe } from "../../layout/Shell";
 
 type AuditRow = Schemas["AuditOut"];
 type VerifyOut = Schemas["HistoryVerifyOut"];
@@ -62,12 +62,7 @@ export function AuditCompliancePage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("审计与验真")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("设置")}</h1>
-          <SettingsTabs current="audit" />
-        </div>
+      <SettingsHeader current="audit">
         <div className="av-actions">
           <button
             type="button"
@@ -78,7 +73,7 @@ export function AuditCompliancePage() {
             {verifyMutation.isPending ? t("验真中…") : t("立即全链验真")}
           </button>
         </div>
-      </div>
+      </SettingsHeader>
 
       <div className="av-workspace">
         <section className="av-pane">
@@ -167,20 +162,20 @@ export function AuditCompliancePage() {
                 <table className="av-table">
                   <thead>
                     <tr>
-                      <th style={{ paddingLeft: 16 }}>{t("时间")}</th>
+                      <th>{t("时间")}</th>
                       <th>{t("操作人")}</th>
                       <th>{t("动作")}</th>
                       <th>{t("对象")}</th>
                       <th>{t("来源 IP")}</th>
                       <th>{t("请求追踪号")}</th>
                       <th>{t("结果")}</th>
-                      <th style={{ paddingRight: 16 }}>{t("详情摘要")}</th>
+                      <th>{t("详情摘要")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((row) => (
                       <tr key={row.id}>
-                        <td className="av-mono" style={{ paddingLeft: 16 }}>{formatTime(row.at, tz)}</td>
+                        <td className="av-mono">{formatTime(row.at, tz)}</td>
                         <td className="av-mono">{row.actor}</td>
                         <td><span className="av-tag av-mono">{row.action}</span></td>
                         <td className="av-mono av-muted">
@@ -193,7 +188,7 @@ export function AuditCompliancePage() {
                         <td>
                           <Status value={row.outcome === "failure" ? "failed" : "active"} label={row.outcome === "failure" ? t("失败") : t("成功")} />
                         </td>
-                        <td className="av-caption av-mono" style={{ paddingRight: 16 }}>
+                        <td className="av-caption av-mono">
                           {summarizeDetail(row.detail)}
                         </td>
                       </tr>

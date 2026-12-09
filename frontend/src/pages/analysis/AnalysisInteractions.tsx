@@ -149,7 +149,7 @@ export function ConfirmPanel({ runId, items }: { runId: string; items: ProposalI
       </header>
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
       {!items.length ? <p className="av-caption">{t("没有需要确认的依据，可以直接继续，或补充你知道的规则。")}</p> : null}
-      <ol className="av-proposals" hidden={!items.length}>
+      <ol className="av-panel av-panel--flat av-proposals" hidden={!items.length}>
         {items.map((i) => (
           <li key={i.id} className={`av-proposal${decisions[i.id] === "rejected" ? " is-rejected" : ""}`}>
             <Pill tone="">{ITEM_KIND[i.kind] ?? i.kind}</Pill>
@@ -261,7 +261,7 @@ export function SourcesPanel({ items, experiences, skills }: {
       <summary>{t("分析依据")}{items !== undefined ? <> <span className="av-caption">{t("{{count}} 项", { count: items.length })}{pending ? t(" · {{pending}} 项未确认", { pending }) : ""}</span></> : null}
         {experiences?.length ? <Link className="av-caption" to="/analysis/experiences">{t("用到经验 {{count}} 条", { count: experiences.length })}</Link> : null}</summary>
       {items?.length ? (
-        <ol className="av-proposals av-proposals--compact">
+        <ol className="av-panel av-panel--flat av-proposals av-proposals--compact">
           {items.map((i, n) => (
             <li key={`${i.id ?? "u"}-${n}`} className={`av-proposal${i.status === "rejected" ? " is-rejected" : ""}`}>
               <Pill tone="">{ITEM_KIND[i.kind] ?? i.kind}</Pill>
@@ -375,7 +375,7 @@ export function CandidatesPanel({ candidates }: { candidates?: Candidate[] }) {
   return (
     <details className="av-fold av-analysis__candidates" aria-label={t("保存为经验")}>
       <summary>{t("保存为经验")} <span className="av-count">{candidates.length}</span></summary>
-      <ol className="av-proposals">
+      <ol className="av-panel av-panel--flat av-proposals">
         {candidates.map((c, i) => <CandidateRow key={`${i}-${candidateKey(c)}`} candidate={c} saved={saved.has(candidateKey(c))} />)}
       </ol>
     </details>
@@ -476,7 +476,7 @@ export function ExperienceList({
       <QueryState query={list} isEmpty={(data) => !data.some(matchesRow)}
         emptyText={emptyText} compact rows={3}>
         {(data) => (
-          <div className="av-analysis__list">
+          <div className="av-panel av-analysis__list">
             {data.filter(matchesRow).map((e) => {
               const isOwner = me.data?.id === e.owner_id;
               const isMaintainer = canMaintainDomain(e.domain_id);

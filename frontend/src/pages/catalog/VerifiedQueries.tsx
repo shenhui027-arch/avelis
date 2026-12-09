@@ -7,9 +7,7 @@ import {
   errorText, useAction, useDomains, useVerifiedQueries, type VerifiedQuery,
 } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import {
-  Banner, Code, ConfirmDialog, Hint, Icon, QueryState, Seg, Select, Status, useMessage,
-} from "../../components/ui";
+import { Banner, Code, ConfirmDialog, Hint, Icon, PageHeader, QueryState, Seg, Select, Status, useMessage } from "../../components/ui";
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
 import { VqrEditorDrawer, VqrReviewDrawer } from "./VqrDrawer";
@@ -91,13 +89,9 @@ export function VerifiedQueries() {
   return (
     <div className="av-pane__body av-join-root">
       <div className="av-page av-vqr-page">
-        <div className="av-pagehd">
-          <div className="av-pagehd__title">
-            <h1>{t("标准查询", { context: "list" })}</h1>
-            <Hint text={t("经审核的只读 SQL 模板；问数与分析会按问题召回作口径参考，仍经由受治理引擎执行")} />
-          </div>
+        <PageHeader title={<>{t("标准查询", { context: "list" })}</>} meta={<><Hint text={t("经审核的只读 SQL 模板；问数与分析会按问题召回作口径参考，仍经由受治理引擎执行")} /></>}>
           <div className="av-actions">{importButton}{addButton}</div>
-        </div>
+        </PageHeader>
 
         <div className="av-vqr-toolbar">
           <div className="av-search av-vqr-toolbar__search" role="search">

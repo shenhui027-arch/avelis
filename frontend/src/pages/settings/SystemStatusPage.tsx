@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { useTimeZone } from "../../api/hooks";
-import { Banner, Crumbs, Empty, Hint, Icon, PaneHeader, Pill, QueryState } from "../../components/ui";
+import { Banner, Empty, Hint, Icon, PaneHeader, Pill, QueryState } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
-import { SettingsTabs, useMe } from "../../layout/Shell";
+import { SettingsHeader, useMe } from "../../layout/Shell";
 
 type SystemStatus = Schemas["SystemStatusOut"];
 type Worker = SystemStatus["workers"][number];
@@ -82,19 +82,14 @@ export function SystemStatusPage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("系统状态")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("设置")}</h1>
-          <SettingsTabs current="system" />
-        </div>
+      <SettingsHeader current="system">
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--secondary" disabled={!isAdmin || status.isFetching}
             aria-busy={status.isFetching} onClick={() => void status.refetch()}>
             <Icon name="refresh" small />{t("刷新")}
           </button>
         </div>
-      </div>
+      </SettingsHeader>
       <div className="av-scroll">
         <div className="av-system">
           <QueryState query={status} rows={4}>

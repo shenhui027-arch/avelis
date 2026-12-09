@@ -7,7 +7,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from "reac
 import { api, apiFetch, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useAnalysisTasks, useDomains, useExampleQuestions, useMetrics, useMetricVersion, useNumberStyle, useTimeZone, type Answer } from "../../api/hooks";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { Code, ConfirmDialog, Crumbs, DateInput, Drawer, Empty, formatSql, Hint, Icon, Pill, QueryState, Seg, Status } from "../../components/ui";
+import { Code, ConfirmDialog, Crumbs, DateInput, Drawer, Empty, formatSql, Hint, Icon, PageHeader, Pill, QueryState, Seg, Status } from "../../components/ui";
 import { usePopover } from "../../components/overlay";
 import { copyToClipboard, submitOnEnter } from "../../components/shortcuts";
 import { downloadText, toCsv } from "../../csv";
@@ -155,8 +155,8 @@ export function AnalysisPage() {
 }
 
 function PageHead({ title, hint, children }: { title: string; hint?: string; children?: ReactNode }) {
-  // 页头复用 .av-pagehd 结构，右侧可放分段控件或操作项
-  return <header className="av-pagehd av-analysis__pagehd"><h1>{title}{hint ? <Hint text={hint} /> : null}</h1>{children}</header>;
+  // 右侧可放分段控件或操作项
+  return <PageHeader as="header" className="av-analysis__pagehd" title={title} meta={hint ? <Hint text={hint} /> : null}>{children}</PageHeader>;
 }
 
 function ExperiencesPage() {
@@ -565,7 +565,7 @@ function Causes({ runId, causes, conclusion, checks, notices }: { runId: string;
     <h2>{t("原因排序")} {conclusion && conclusion !== "ranked_reasons" ? <Pill tone="warn">{CONCLUSION[conclusion] ?? conclusion}</Pill> : null}</h2>
     {notices?.length ? <div className="av-banner av-banner--warn" role="status">
       <Icon name="info" />{t("结论类型没有通过核验：")}{notices.join(t("；"))}</div> : null}
-    {causes?.length ? <ol className="av-causes">
+    {causes?.length ? <ol className="av-panel av-panel--flat av-causes">
       {causes.map((c, n) => {
         const e = c.entity ?? {};
         const entity = e.member ? `${e.dimension_label ?? e.dimension ?? ""} · ${c.label ?? e.member}`
@@ -689,7 +689,7 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
         </div>
       ) : null}
       <AnswerIntentMeta a={a} />
-      {single ? <div className="av-lookup__value"><span>{cellText(result, result.columns![0], result.rows![0][0], false, style)}</span>
+      {single ? <div className="av-panel av-lookup__value"><span>{cellText(result, result.columns![0], result.rows![0][0], false, style)}</span>
         <span className="av-caption">{a.message}</span></div>
         : <p className="av-doc__lead">{a.message}</p>}
       <div className="av-actions av-lookup__actions">
@@ -1035,7 +1035,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       </> : null}
       {done && dashboardRun && r.dashboard ? <GeneratedDashboardResult result={r.dashboard as GeneratedDashboard} /> : null}
       {(done || stopped) && !lookup && !chartEdit && !dashboardRun ? <>
-        <section className="av-doc__summary" aria-label={t("摘要")}>
+        <section className="av-panel av-doc__summary" aria-label={t("摘要")}>
           <p><Segments segments={report.fields?.summary?.segments} text={report.summary} /></p>
           <div className="av-doc__verdict">
             {reportStatus ? <Pill tone={reportStatus[1]}>{reportStatus[0]}</Pill> : null}
@@ -1192,7 +1192,7 @@ function TaskRunsDrawer({ task, onClose }: { task: Task; onClose: () => void }) 
     <Drawer title={t("运行历史 · {{title}}", { title: task.title })} width={560} onClose={onClose}>
       <QueryState query={runs} rows={3} isEmpty={(list) => !list.length} emptyText={t("暂无运行记录")} compact>
         {(list) => (
-          <div className="av-analysis__list">
+          <div className="av-panel av-analysis__list">
             {list.map((r) => (
               <Link key={r.id} to={`/analysis/runs/${r.id}`} className="av-row av-taskrun" onClick={onClose}>
                 <RunState run={r} />
@@ -1243,7 +1243,7 @@ function TaskList() {
   };
 
   return (
-    <section className="av-analysis__table">
+    <section className="av-panel av-analysis__table">
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
       {/* 定时任务列表接入 QueryState 处理骨架加载与失败重试 */}
       <QueryState query={tasks} isEmpty={(list) => !list.length} emptyText={t("暂无定时任务：新建分析时点“定时”保存")} compact rows={3}>

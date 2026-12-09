@@ -130,7 +130,9 @@
 .av-plat { display: inline-flex; align-items: center; justify-content: center; height: 16px; min-width: 22px; max-width: 120px; padding: 0 6px; border-radius: 3px; background: var(--bg-active); color: var(--text-secondary); font: var(--type-micro); line-height: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 
 /* Panel, key-value, list rows */
+/* 卡片基类：所有浮在页面上的卡片都用 .av-panel；嵌在另一张卡片里的子面板加 --flat（不投影、圆角小一档） */
 .av-panel { min-width: 0; background: var(--bg-surface); border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); box-shadow: var(--shadow-glass); }
+.av-panel--flat { border-radius: var(--radius-md); box-shadow: none; }
 .av-panel__hd { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); height: 48px; padding: 0 var(--space-4); border-bottom: 1px solid var(--line-subtle); }
 .av-panel__title { display: flex; align-items: center; gap: var(--space-2); margin: 0; font: var(--type-title); color: var(--text-primary); }
 .av-panel__bd { padding: var(--space-4); }
@@ -285,7 +287,7 @@ html:lang(en) .av-kv dt { min-width: 88px; }
 /* Stage strip: the governance loop as one bar */
 /* 数字条：一组独立的统计卡（标签、数字、对比或现状），不放图标与迷你图 */
 .av-stages { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-3); flex: none; }
-.av-stage { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-4) var(--space-5); border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-glass); color: inherit; text-decoration: none; transition: border-color var(--dur-fast) var(--ease-out); }
+.av-stage { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; padding: var(--space-4) var(--space-5); color: inherit; text-decoration: none; transition: border-color var(--dur-fast) var(--ease-out); }
 .av-stage:hover { border-color: var(--line-strong); }
 .av-stage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .av-stage__hd { display: flex; align-items: center; gap: var(--space-2); color: var(--text-secondary); font: var(--type-body-compact); }
@@ -410,7 +412,7 @@ html:lang(en) .av-kv dt { min-width: 88px; }
 /* Chat */
 .av-thread { display: flex; flex-direction: column; gap: var(--space-4); }
 .av-ask { align-self: flex-end; max-width: 72%; padding: 8px 12px; border: 1px solid var(--line-default); border-radius: 12px 12px 4px 12px; background: var(--accent-subtle); color: var(--text-primary); }
-.av-answer { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); }
+.av-answer { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); }
 .av-answer.is-blocked { border-color: color-mix(in srgb, var(--danger) 40%, var(--line-subtle)); }
 .av-answer__hd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .av-trace { display: flex; flex-wrap: wrap; gap: 6px; }

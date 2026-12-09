@@ -4,10 +4,10 @@ import { useEffect, useState } from "react";
 
 import { api, ApiError, apiFetch, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import { Banner, ConfirmDialog, Crumbs, Empty, Hint, Pager, PaneHeader, Pill, QueryState, Switch, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, Empty, Hint, Pager, PaneHeader, Pill, QueryState, Switch, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
-import { SettingsTabs, useRoles } from "../../layout/Shell";
+import { SettingsHeader, useRoles } from "../../layout/Shell";
 
 const CLIENT_PAGE = 50;
 const SOURCE_LABEL: Record<string, string> ={ cimd: t("元数据文档"), dynamic: t("动态注册"), pre_registered: t("预登记") };
@@ -65,10 +65,7 @@ export function McpPage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("MCP 接入")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("设置")}</h1><SettingsTabs current="mcp" /></div>
-      </div>
+      <SettingsHeader current="mcp" />
       <div className="av-workspace av-mcp">
         <section className="av-pane">
           <PaneHeader title={<>{t("连接地址")} <Hint text={`${t("在支持 MCP 的 AI 工具里添加远程服务器，填入这个地址；首次连接会跳到这里登录并确认授权")}
@@ -95,7 +92,7 @@ ${t("外部工具按授权用户的权限读取上下文、查询数据或委派
               {(data) => <div className="av-mcp__modes">{MODES.map(({ mode, tone, title, text }) => {
                 const on = data.modes[mode];
                 const tools = data.tools.filter((tool) => tool.mode === mode);
-                return <div key={mode} className={`av-mcp__mode ${tone}`} data-on={on || undefined}>
+                return <div key={mode} className={`av-modbar av-mcp__mode ${tone}`} data-on={on || undefined}>
                   <div className="av-mcp__mode-hd">
                     <h3>{title}</h3>
                     {data.can_edit
@@ -128,9 +125,9 @@ ${t("外部工具按授权用户的权限读取上下文、查询数据或委派
           <div className="av-pane__body">
             {disabled ? <Empty compact text={t("服务已关闭")} /> : <QueryState query={mine} isEmpty={(d) => !d.length} emptyText={t("暂无已授权的应用")}>
               {(items) => <table className="av-table">
-                <thead><tr><th style={{ paddingLeft: 16 }}>{t("应用")}</th><th>{t("权限")}</th><th>{t("授权时间")}</th><th>{t("最近使用")}</th><th className="end" /></tr></thead>
+                <thead><tr><th>{t("应用")}</th><th>{t("权限")}</th><th>{t("授权时间")}</th><th>{t("最近使用")}</th><th className="end" /></tr></thead>
                 <tbody>{items.map((a) => <tr key={a.id}>
-                  <td style={{ paddingLeft: 16 }}>{a.client_name}<div className="av-caption av-mono av-mcp__id" title={a.client_id}>{a.client_id}</div></td>
+                  <td>{a.client_name}<div className="av-caption av-mono av-mcp__id" title={a.client_id}>{a.client_id}</div></td>
                   <td>{a.scopes.map((s) => <span key={s} className="av-tag">{s}</span>)}</td>
                   <td className="av-mono">{formatTime(a.created_at, tz)}</td>
                   <td className="av-mono">{a.last_used_at ? formatTime(a.last_used_at, tz) : "—"}</td>
@@ -148,9 +145,9 @@ ${t("外部工具按授权用户的权限读取上下文、查询数据或委派
           <div className="av-pane__body">
             <QueryState query={clients} isEmpty={(d) => !d.length} emptyText={t("暂无客户端连接")}>
               {(page) => { const items = page.slice(0, CLIENT_PAGE); return <><table className="av-table">
-                <thead><tr><th style={{ paddingLeft: 16 }}>{t("客户端")}</th><th>{t("注册方式")}</th><th>{t("授权人数")}</th><th>{t("最近使用")}</th><th>{t("状态")}</th><th className="end" /></tr></thead>
+                <thead><tr><th>{t("客户端")}</th><th>{t("注册方式")}</th><th>{t("授权人数")}</th><th>{t("最近使用")}</th><th>{t("状态")}</th><th className="end" /></tr></thead>
                 <tbody>{items.map((c) => <tr key={c.id}>
-                  <td style={{ paddingLeft: 16 }}>{c.client_name}<div className="av-caption av-mono av-mcp__id" title={c.client_id}>{c.client_id}</div></td>
+                  <td>{c.client_name}<div className="av-caption av-mono av-mcp__id" title={c.client_id}>{c.client_id}</div></td>
                   <td>{SOURCE_LABEL[c.source] ?? c.source}</td>
                   <td className="av-mono">{c.authorization_count}</td>
                   <td className="av-mono">{c.last_used_at ? formatTime(c.last_used_at, tz) : "—"}</td>

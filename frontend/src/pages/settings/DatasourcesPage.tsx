@@ -7,9 +7,9 @@ import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useDatasources, useEngines, useTimeZone } from "../../api/hooks";
 import { ACTIVE_JOB_STATUSES, useJob, useTrackedJob } from "../../api/jobs";
 import { formatTime } from "../../format";
-import { SettingsTabs, useMe, useRoles } from "../../layout/Shell";
+import { SettingsHeader, useMe, useRoles } from "../../layout/Shell";
 import {
-  Banner, ConfirmDialog, Crumbs, Drawer, Empty, Hint, Icon, PaneHeader, Pill, Plat, QueryState, Select, Status, Switch, useMessage,
+  Banner, ConfirmDialog, Drawer, Empty, Hint, Icon, PaneHeader, Pill, Plat, QueryState, Select, Status, Switch, useMessage,
 } from "../../components/ui";
 import { RunStrip, useRuns } from "../../components/RunStrip";
 import { t } from "../../i18n";
@@ -95,11 +95,9 @@ export function DatasourcesPage() {
 
   return (
     <div className="av-fill av-datasources">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("数据源")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("设置")}</h1><SettingsTabs current="datasources" /></div>
+      <SettingsHeader current="datasources">
         <div className="av-actions">{addButton}</div>
-      </div>
+      </SettingsHeader>
       <div className="av-workspace av-datasources__workspace">
         <section className="av-pane" aria-label={t("数据源列表")}>
           <PaneHeader title={t("数据源")} count={sources.isSuccess ? sources.data.length : undefined} />

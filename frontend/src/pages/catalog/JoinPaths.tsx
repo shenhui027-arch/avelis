@@ -6,7 +6,7 @@ import { api, unwrap } from "../../api/client";
 import {
   errorText, useAction, useAsset, useAssetSearch, useDomains, useJoinPaths, type JoinPath,
 } from "../../api/hooks";
-import { Banner, CARD_LABEL, Drawer, Empty, Hint, Icon, QueryState, Select, Status, useMessage } from "../../components/ui";
+import { Banner, CARD_LABEL, Drawer, Empty, Hint, Icon, PageHeader, QueryState, Select, Status, useMessage } from "../../components/ui";
 import { AssetPicker } from "../../components/AssetPicker";
 import { useMe, useRoles } from "../../layout/Shell";
 import { t } from "../../i18n";
@@ -45,9 +45,9 @@ export function JoinPaths() {
   return (
     <div className="av-pane__body av-join-root">
       <div className="av-page av-join-page">
-        <div className="av-pagehd"><div className="av-pagehd__title"><h1>{t("关联路径")}</h1>
-          <Hint text={t("问数和指标只能使用已批准的关联路径；跨域路径需要各域负责人批准")} /></div>
-          <div className="av-actions">{add}</div></div>
+        <PageHeader title={t("关联路径")} meta={<><Hint text={t("问数和指标只能使用已批准的关联路径；跨域路径需要各域负责人批准")} /></>}>
+          <div className="av-actions">{add}</div>
+        </PageHeader>
         <Banner message={message} />
         <QueryState query={paths} isEmpty={(rows) => !rows.length} emptyText={t("暂无关联路径")} emptyAction={add}>
           {(rows) => <section className="av-panel av-table-wrap av-join-list">

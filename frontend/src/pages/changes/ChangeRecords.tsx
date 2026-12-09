@@ -5,7 +5,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { api, apiFetch, unwrap, type Schemas } from "../../api/client";
 import { errorText, useDatasources, useTimeZone } from "../../api/hooks";
-import { Banner, Count, Crumbs, DateInput, Hint, Icon, Pager, Pill, QueryState, Select, Status, shortName, useMessage, Tile, type KitTone } from "../../components/ui";
+import { Banner, Count, DateInput, Hint, Icon, PageHeader, Pager, Pill, QueryState, Select, shortName, Status, Tile, type KitTone, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { useMe } from "../../layout/Shell";
 import { recordQuery, type RecordFilters } from "./recordFilters";
@@ -144,15 +144,13 @@ export function ChangeRecords() {
     <section className="av-pane" aria-label={t("变更记录")} style={{ gridColumn: "2 / -1" }}>
       <div className="av-pane__body">
         <div className="av-page">
-          <Crumbs back={{ label: t("变更集"), to: "/changes" }} items={[t("变更记录")]} />
-          <div className="av-pagehd">
-            <div className="av-pagehd__title"><h1>{t("变更记录")} <Hint text={t("数据库结构与定义的每一次变化都留底：只追加、哈希链防篡改，默认保留 3 年。数据库用户来自数据库自己的 DDL 审计，匹配不上时如实写“未知”")} /></h1></div>
+          <PageHeader crumbs={{ back: { label: t("变更集"), to: "/changes" }, items: [t("变更记录")] }} title={<>{t("变更记录")} <Hint text={t("数据库结构与定义的每一次变化都留底：只追加、哈希链防篡改，默认保留 3 年。数据库用户来自数据库自己的 DDL 审计，匹配不上时如实写“未知”")} /></>}>
             <div className="av-actions">
               <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={busy} onClick={() => download("csv")}><Icon name="download" />CSV</button>
               <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={busy} onClick={() => download("json")}><Icon name="download" />JSON</button>
               {isAdmin ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={busy} onClick={runVerify}>{t("核验")}</button> : null}
             </div>
-          </div>
+          </PageHeader>
           <Banner message={message} />
           {invalid.length ? <Banner message={{ ok: false, text: t("所选日期在业务时区 {{tz}} 中不存在（整天被跳过），该日期条件未生效，请换一天", { tz }) }} /> : null}
           {verify ? <VerifyResult v={verify} tz={tz} /> : null}
@@ -256,10 +254,10 @@ function VerifyResult({ v, tz }: { v: Verify; tz: string }) {
       </div>
       {v.issues.length ? (
         <table className="av-table">
-          <thead><tr><th style={{ paddingLeft: 16 }}>{t("序号")}</th><th>{t("表")}</th><th>{t("行")}</th><th>{t("问题")}</th><th>{t("说明")}</th></tr></thead>
+          <thead><tr><th>{t("序号")}</th><th>{t("表")}</th><th>{t("行")}</th><th>{t("问题")}</th><th>{t("说明")}</th></tr></thead>
           <tbody>{v.issues.map((i, n) => (
             <tr key={n}>
-              <td className="av-mono" style={{ paddingLeft: 16 }}>{i.seq ?? "—"}</td>
+              <td className="av-mono">{i.seq ?? "—"}</td>
               <td className="av-mono">{i.table}</td>
               <td className="av-mono">{i.row_id?.slice(0, 12) ?? "—"}</td>
               <td><Status value="failed" label={ISSUE[i.kind] ?? i.kind} /></td>

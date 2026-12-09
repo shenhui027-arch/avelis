@@ -11,7 +11,7 @@ import { Logo, LogoMark } from "../components/Logo";
 import { useOverlay, usePopover } from "../components/overlay";
 import { isImeComposing } from "../components/shortcuts";
 import { RecentConversations } from "./Conversations";
-import { Plat, Skeleton } from "../components/ui";
+import { PageHeader, Plat, Skeleton } from "../components/ui";
 import { formatTime } from "../format";
 import { t } from "../i18n";
 import { MEDIA } from "./breakpoints";
@@ -398,6 +398,23 @@ export function Shell() {
 }
 
 export type SettingsTabKey = "datasources" | "models" | "users" | "calendar" | "webhooks" | "mcp" | "auth" | "audit" | "system";
+
+function settingsLabel(key: SettingsTabKey): string {
+  return {
+    datasources: t("数据源"), models: t("模型配置"), users: t("用户"), calendar: t("业务日历"), webhooks: t("通知订阅"),
+    mcp: t("MCP 接入"), auth: t("认证与品牌"), audit: t("审计与验真"), system: t("系统状态"),
+  }[key];
+}
+
+/** 设置各分区的统一页头：层级“工作台 / 设置 / 分区”、标题“设置”、分区切换；meta 跟在分区切换后，children 是右侧操作。 */
+export function SettingsHeader({ current, meta, children }: { current: SettingsTabKey; meta?: ReactNode; children?: ReactNode }) {
+  return (
+    <PageHeader crumbs={{ back: { label: t("工作台"), to: "/" }, items: [t("设置"), settingsLabel(current)] }}
+      title={t("设置")} meta={<><SettingsTabs current={current} />{meta}</>}>
+      {children}
+    </PageHeader>
+  );
+}
 
 export function SettingsTabs({ current }: { current: SettingsTabKey }) {
   const me = useMe();

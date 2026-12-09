@@ -203,8 +203,11 @@
 .av-mbar__ctx .av-meter { margin-top: 8px; }
 
 /* --- 晴蓝 v5：统计卡下划线、主视觉卡、侧栏、胶囊按钮 ------------------------------------------------- */
-.av-stage { position: relative; overflow: hidden; }
-.av-stage::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--tone-solid, var(--accent)); }
+/* 模块色条：卡片下沿 3px，颜色取 tone-* 给的 --tone-solid。全站只有这一种写法（统计卡、档案卡、看板卡、MCP 模式卡）。
+   position 用零特异性，宿主自己是 sticky 等定位时以宿主为准 */
+:where(.av-modbar) { position: relative; }
+.av-modbar { overflow: hidden; }
+.av-modbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--tone-solid, var(--accent)); pointer-events: none; }
 /* 主视觉卡渐变令牌默认值 --hero-from: #0868b0; --hero-to: #064a85（contrast.test.mjs 校验） */
 .av-hero-card { margin: var(--space-3) var(--space-4); padding: var(--space-4); border-radius: var(--radius-lg);
   background: linear-gradient(135deg, var(--hero-from), var(--hero-to)); color: var(--text-on-accent); }

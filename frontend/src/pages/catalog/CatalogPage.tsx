@@ -138,7 +138,7 @@ export function CatalogPage() {
           </div>
         </> : null}
       </section>
-      <section className="av-pane av-catalog-page__main" aria-label={id ? t("对象详情") : t("对象列表")}>
+      <section className="av-pane av-panel av-catalog-page__main" aria-label={id ? t("对象详情") : t("对象列表")}>
         {excluded ? <div className="av-catalog-page__filter-note" role="status"><Icon name="info" /><span>{t("当前对象不在搜索结果中")}</span>{clearSearch}</div> : null}
         {current && section !== "joins" && section !== "queries" && !id ? <>
           <header className="av-catalog-page__list-header"><h1>{current.label}</h1>

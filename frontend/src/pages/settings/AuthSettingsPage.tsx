@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction } from "../../api/hooks";
-import { Banner, Crumbs, Empty, Hint, PaneHeader, QueryState, Select, Switch, useMessage } from "../../components/ui";
+import { Banner, Empty, Hint, PaneHeader, QueryState, Select, Switch, useMessage } from "../../components/ui";
 import { t } from "../../i18n";
-import { SettingsTabs, useMe, useRoles } from "../../layout/Shell";
+import { SettingsHeader, useMe, useRoles } from "../../layout/Shell";
 
 export function AuthSettingsPage() {
   const me = useMe();
@@ -103,9 +103,7 @@ export function AuthSettingsPage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("认证与品牌")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("设置")}</h1><SettingsTabs current="auth" /></div>
+      <SettingsHeader current="auth">
         {isAdmin ? (
           <div className="av-actions">
             <button
@@ -126,7 +124,7 @@ export function AuthSettingsPage() {
             </button>
           </div>
         ) : null}
-      </div>
+      </SettingsHeader>
 
       {me.data === undefined ? (
         <QueryState query={me} rows={6}>{() => null}</QueryState>

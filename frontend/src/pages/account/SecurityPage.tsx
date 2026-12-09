@@ -5,9 +5,7 @@ import { useMemo, useState } from "react";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import {
-  Banner, ConfirmDialog, Drawer, Hint, Icon, PaneHeader, Pill, QueryState, Select, useMessage,
-} from "../../components/ui";
+import { Banner, ConfirmDialog, Drawer, Hint, Icon, PageHeader, PaneHeader, Pill, QueryState, Select, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
 import { useMe } from "../../layout/Shell";
@@ -83,9 +81,7 @@ export function SecurityPage() {
 
   return (
     <div className="av-fill">
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("账号安全")}</h1></div>
-      </div>
+      <PageHeader title={t("账号安全")} />
       <div className="av-workspace av-security">
         <section className="av-pane">
           <PaneHeader title={<>{t("双因素认证（TOTP）")} <Hint text={t("启用后，本地登录除账号密码外还需输入验证器应用生成的 6 位动态验证码")} /></>}>
@@ -222,25 +218,25 @@ export function SecurityPage() {
                 <table className="av-table">
                   <thead>
                     <tr>
-                      <th style={{ paddingLeft: 16 }}>{t("名称")}</th>
+                      <th>{t("名称")}</th>
                       <th>{t("前缀")}</th>
                       <th>{t("权限范围")}</th>
                       <th>{t("到期时间")}</th>
                       <th>{t("最近使用")}</th>
                       <th>{t("状态")}</th>
-                      <th className="end" style={{ paddingRight: 16 }}>{t("操作")}</th>
+                      <th className="end">{t("操作")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {list.map((item) => (
                       <tr key={item.id}>
-                        <td style={{ paddingLeft: 16 }}><b>{item.name}</b></td>
+                        <td><b>{item.name}</b></td>
                         <td className="av-mono">{item.prefix}…</td>
                         <td>{item.scopes.map((s) => <span key={s} className="av-tag" style={{ marginRight: 4 }}>{s}</span>)}</td>
                         <td className="av-mono">{item.expires_at ? formatTime(item.expires_at, tz) : t("永不过期")}</td>
                         <td className="av-mono">{item.last_used_at ? formatTime(item.last_used_at, tz) : "—"}</td>
                         <td>{item.revoked_at ? <Pill>{t("已吊销")}</Pill> : <Pill tone="ok">{t("有效")}</Pill>}</td>
-                        <td className="end" style={{ paddingRight: 16 }}>
+                        <td className="end">
                           {!item.revoked_at ? (
                             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setRevoking(item)}>
                               {t("吊销")}

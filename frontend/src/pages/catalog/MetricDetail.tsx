@@ -8,9 +8,7 @@ import {
   errorText, useAction, useAsset, useAssetSearch, useAssetsByIds, useDomains, useJoinPaths, useMetrics, useMetricVersion,
   useTimeZone, useUsers, type Metric, type MetricVersion,
 } from "../../api/hooks";
-import {
-  Banner, CARD_LABEL, Code, Crumbs, Drawer, Empty, Hint, Icon, Pill, QueryState, Select, Status, SuggestInput, Switch, shortName, useMessage,
-} from "../../components/ui";
+import { Banner, CARD_LABEL, Code, Crumbs, Drawer, Empty, Hint, Icon, PageHeader, Pill, QueryState, Select, shortName, Status, SuggestInput, Switch, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { AssetPicker } from "../../components/AssetPicker";
 import { useMe, useRoles } from "../../layout/Shell";
@@ -80,18 +78,15 @@ function MetricContent({ metric }: { metric: Metric }) {
     <header className="av-metric-detail__header">
       <Crumbs back={{ label: t("指标", { context: "list" }), to: "/catalog/metrics" }}
         items={[<span className="av-mono">{metric.code}</span>, <>{t("负责人")} {metric.owner.display_name}</>]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{metric.name}</h1>
-          {version.isSuccess ? <Status value={version.data.status} /> : null}
-          {metric.aliases.map((a) => <span key={a} className="av-tag">{a}</span>)}
-        </div>
+      <PageHeader title={metric.name} meta={<>{version.isSuccess ? <Status value={version.data.status} /> : null}
+          {metric.aliases.map((a) => <span key={a} className="av-tag">{a}</span>)}</>}>
         <div className="av-actions av-metric-detail__actions">
           <Link className="av-btn av-btn--secondary av-btn--sm"
             to={`/analysis?${new URLSearchParams({ metric_id: metric.id, ...(current ? { version_id: current } : {}) })}`}>{t("问数")}</Link>
           {canEdit ? <button type="button" className="av-btn av-btn--primary av-btn--sm"
             disabled={!!current && !version.isSuccess} onClick={() => setEditing("new")}><Icon name="plus" small />{t("新建版本")}</button> : null}
         </div>
-      </div>
+      </PageHeader>
       {versions.length ? <div className="av-vtrack av-metric-detail__versions" aria-label={t("版本")}>
         {versions.map((v, i) => <Fragment key={v.id}>
           {i > 0 ? <span className="av-vtrack__line" /> : null}

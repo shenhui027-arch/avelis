@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useAssetSearch, useDomains, useExperiences, useMetrics, useUsers } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Banner, ConfirmDialog, Crumbs, Drawer, Empty, Hint, Icon, Pager, QueryState, Seg, Select, Status, Tile, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, Crumbs, Drawer, Empty, Hint, Icon, PageHeader, Pager, QueryState, Seg, Select, Status, Tile, useMessage } from "../../components/ui";
 import { ExperienceList } from "../analysis/AnalysisInteractions";
 import { useMe } from "../../layout/Shell";
 import { t } from "../../i18n";
@@ -97,13 +97,12 @@ export function DomainDetail({ domainId }: { domainId: string }) {
         <div className="av-domain-detail">
           <header className="av-domain-detail__header">
             <Crumbs back={{ label: t("业务域", { context: "list" }), to: "/catalog/domains" }} items={[<span className="av-mono">{d.code}</span>]} />
-            <div className="av-pagehd">
-              <div className="av-pagehd__title"><h1>{d.name}</h1><span className="av-tag av-mono">{d.code}</span></div>
+            <PageHeader title={d.name} meta={<><span className="av-tag av-mono">{d.code}</span></>}>
               <div className="av-actions">
                 {canMaintain ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditingExamples(true)}>{t("示例问题")}</button> : null}
                 <OssieExportButton domainId={d.id} />
                 <Link className="av-btn av-btn--secondary av-btn--sm" to={`/lineage?domains=${d.id}`}><Icon name="lineage" small />{t("域血缘")}</Link></div>
-            </div>
+            </PageHeader>
             <dl className="av-domain-detail__summary">
               <div><dt>{t("负责人")}</dt><dd>{d.members.find((m) => m.user_id === d.owner_id)?.display_name ?? users.data?.find((u) => u.id === d.owner_id)?.display_name ?? (users.isError ? t("加载失败") : users.isPending ? t("加载中…") : t("未提供"))}</dd></div>
               {TABS.map((item) => <div key={item.value}><dt>{item.label}</dt><dd>{counts[item.value]}</dd></div>)}

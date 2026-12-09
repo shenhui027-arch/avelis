@@ -13,9 +13,9 @@ import {
   type PricingCatalog,
 } from "../../api/hooks";
 import { Hint, Icon } from "../../components/Icon";
-import { Banner, ConfirmDialog, Crumbs, Drawer, Empty, QueryState, Switch, Tabs } from "../../components/ui";
+import { Banner, ConfirmDialog, Drawer, Empty, QueryState, Switch, Tabs } from "../../components/ui";
 import { formatTime } from "../../format";
-import { SettingsTabs, useMe } from "../../layout/Shell";
+import { SettingsHeader, useMe } from "../../layout/Shell";
 import { t } from "../../i18n";
 import { formatContextWindow, parseContextWindow } from "./contextWindow";
 import { ModelQuotasPanel } from "./ModelQuotasPanel";
@@ -108,25 +108,19 @@ export function ModelSettings() {
 
   return (
     <div className="av-fill av-models">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("模型配置")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("设置")}</h1>
-          <SettingsTabs current="models" />
-          {settings.isSuccess ? (
+      <SettingsHeader current="models" meta={<>{settings.isSuccess ? (
             settings.data.mode === "configured" ? (
               <span className="av-pill av-pill--ok">{t("已配置")}</span>
             ) : (
               <span className="av-pill av-pill--warn" title={settings.data.note ?? ""}>{t("演示模型")}</span>
             )
-          ) : null}
-        </div>
+          ) : null}</>}>
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--primary" disabled={!isAdmin} onClick={() => setAdding(true)}>
             <Icon name="plus" />{t("添加提供方")}
           </button>
         </div>
-      </div>
+      </SettingsHeader>
 
       <div className="av-models__subtabs">
         <Tabs

@@ -6,7 +6,7 @@ import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, unwrap } from "../../api/client";
 import { errorText, useAction, useExampleQuestions, useNumberStyle, useThread, useThreads, useTimeZone, type Answer, type ThreadDetail } from "../../api/hooks";
 import { consumeSse } from "../../api/sse";
-import { Code, CommentDoc, Empty, Hint, Icon, Pill, Status, Tabs } from "../../components/ui";
+import { Code, CommentDoc, Empty, Hint, Icon, PageHeader, Pill, Status, Tabs } from "../../components/ui";
 import { Banner, useMessage } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatClock, formatShortTime, formatTime } from "../../format";
@@ -206,10 +206,9 @@ export function AskPage() {
   return (
     <div className="av-split av-ask-page">
       <div className="av-ask-page__main">
-        <div className="av-pagehd av-ask-page__hd">
-          <div className="av-pagehd__title"><h1>{t("问数")}</h1>
+        <PageHeader className="av-ask-page__hd" title={t("问数")} meta={<>
             {model ? (model.is_demo ? <Pill tone="warn" title={t("意图解析使用演示规则")}>{t("演示模型")}</Pill> : <Pill tone="info">{model.adapter}</Pill>) : null}
-            <Hint text={t("只按已发布口径回答；口径受影响时拦截，不会悄悄改用其他口径")} /></div>
+            <Hint text={t("只按已发布口径回答；口径受影响时拦截，不会悄悄改用其他口径")} /></>}>
           <div className="av-actions">
             {threadId && answers.length >= 2 ? (
               <button
@@ -237,7 +236,7 @@ export function AskPage() {
             <button type="button" className="av-btn av-btn--ghost" onClick={() => setShowHistory(!showHistory)}><Icon name="audit" />{t("会话")}</button>
             <button type="button" className="av-btn av-btn--secondary" onClick={() => { setSelected(null); navigate("/analysis"); }}><Icon name="plus" />{t("新建会话")}</button>
           </div>
-        </div>
+        </PageHeader>
         <Banner message={compactMsg} />
         {showHistory ? (
           <div className="av-ask-page__history">
@@ -315,7 +314,7 @@ function PendingAnswerCard({ question, pending }: { question: string; pending: P
   return (
     <>
       <div className="av-ask">{question}</div>
-      <article className="av-answer is-streaming" aria-live="polite">
+      <article className="av-panel av-answer is-streaming" aria-live="polite">
         <div className="av-answer__hd">
           <span className="av-status av-status--info">
             <span className="av-spinner" aria-hidden />
@@ -397,7 +396,7 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
   const { grounding } = parseAnswerEvidence(a);
   const showModelNarrative = !!(a.explanation && a.explanation_source === "model");
   return (
-    <article className={`av-answer${blocked ? " is-blocked" : ""}${active ? " is-active" : ""}`} onClick={onSelect}>
+    <article className={`av-panel av-answer${blocked ? " is-blocked" : ""}${active ? " is-active" : ""}`} onClick={onSelect}>
       <div className="av-answer__hd">
         <Status value={a.status} />
         {mv ? <span className="av-tag">{mv.metric_name} V{mv.version_no}</span> : null}

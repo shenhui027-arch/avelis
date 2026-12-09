@@ -4,9 +4,9 @@ import { useEffect, useState } from "react";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction } from "../../api/hooks";
-import { Banner, Crumbs, Hint, PaneHeader, Pill, QueryState, useMessage } from "../../components/ui";
+import { Banner, Hint, PaneHeader, Pill, QueryState, useMessage } from "../../components/ui";
 import { t } from "../../i18n";
-import { SettingsTabs, useRoles } from "../../layout/Shell";
+import { SettingsHeader, useRoles } from "../../layout/Shell";
 
 const WEEKDAYS = [t("周一"), t("周二"), t("周三"), t("周四"), t("周五"), t("周六"), t("周日")]; // Python weekday：周一为 0
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -45,16 +45,14 @@ export function CalendarPage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("业务日历")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("设置")}</h1><SettingsTabs current="calendar" /></div>
+      <SettingsHeader current="calendar">
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--primary" disabled={!isAdmin || !loaded || !valid || save.isPending}
             aria-busy={save.isPending} onClick={() => save.mutate(undefined, {
               onSuccess: () => setMessage({ ok: true, text: t("已保存业务日历") }),
               onError: (e) => setMessage({ ok: false, text: errorText(e) }) })}>{save.isPending ? t("保存中…") : t("保存")}</button>
         </div>
-      </div>
+      </SettingsHeader>
       <div className="av-workspace">
         <section className="av-pane">
           <PaneHeader title={<>{t("业务日历")} <Hint text={t("分析里的日历折算按它计算节假日与工作日；未配置时只按自然日折算，节假日记为未知")} /></>}>

@@ -4,10 +4,10 @@ import { useState } from "react";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useTimeZone, useUsers } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Banner, ConfirmDialog, Crumbs, Drawer, Icon, PaneHeader, Pill, QueryState, Switch, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, Drawer, Icon, PaneHeader, Pill, QueryState, Switch, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
-import { SettingsTabs, useMe, useRoles } from "../../layout/Shell";
+import { SettingsHeader, useMe, useRoles } from "../../layout/Shell";
 
 type User = Schemas["UserOut"];
 
@@ -47,15 +47,13 @@ export function UsersPage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("用户")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("设置")}</h1><SettingsTabs current="users" /></div>
+      <SettingsHeader current="users">
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--primary" disabled={!roles.has("admin")} onClick={() => setAdding(true)}>
             <Icon name="plus" />{t("新建用户")}
           </button>
         </div>
-      </div>
+      </SettingsHeader>
       <div className="av-workspace">
         <section className="av-pane">
           {/* 加载完成后再显示计数，加载中与错误态统一接入 QueryState */}
@@ -87,13 +85,13 @@ export function UsersPage() {
                 <table className="av-table">
                   <thead>
                     <tr>
-                      <th style={{ paddingLeft: 16 }}>{t("用户", { context: "column" })}</th>
+                      <th>{t("用户", { context: "column" })}</th>
                       <th>{t("账号")}</th>
                       <th>{t("角色")}</th>
                       <th>{t("业务域", { context: "list" })}</th>
                       <th>{t("最近登录")}</th>
                       <th>{t("状态")}</th>
-                      <th className="end" style={{ paddingRight: 16 }}>{t("操作")}</th>
+                      <th className="end">{t("操作")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -102,7 +100,7 @@ export function UsersPage() {
                       const isSelf = me.data?.id === u.id;
                       return (
                         <tr key={u.id}>
-                          <td style={{ paddingLeft: 16 }}>
+                          <td>
                             <span className="av-crumb">
                               <span className="av-avatar">{u.display_name.slice(0, 1)}</span>
                               <b>{u.display_name}</b>
@@ -113,7 +111,7 @@ export function UsersPage() {
                           <td className="wrap"><span className="av-users__domains">{u.domains.map((d) => <span key={d.id} className="av-tag">{d.name} · {DOMAIN_ROLE[d.role] ?? d.role}</span>)}</span></td>
                           <td className="av-mono">{u.last_login_at ? formatTime(u.last_login_at, tz) : "—"}</td>
                           <td>{!u.is_active ? <Pill>{t("停用")}</Pill> : u.must_change_password ? <Pill tone="warn">{t("待改密码")}</Pill> : <Pill tone="ok">{t("启用")}</Pill>}</td>
-                          <td className="end" style={{ paddingRight: 16 }}>
+                          <td className="end">
                             {isAdmin ? (
                               <span className="av-actions av-users__actions">
                                 <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditing(u)}>{t("编辑")}</button>

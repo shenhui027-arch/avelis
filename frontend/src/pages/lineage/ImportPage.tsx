@@ -8,10 +8,7 @@ import {
   errorText, useAction, useDatasources, useImport, useImportCandidates, useImportContent, useImportPayload, useImports,
   useImportStatements, useSqlFunctions, useTimeZone, type ImportBatch, type ImportCandidate, type ImportStatement,
 } from "../../api/hooks";
-import {
-  Banner, Count, Crumbs, Empty, Hint, Icon, PaneHeader, QueryState, RELATION_LABEL, Seg, Select, Status, Switch, Tabs, highlight,
-  shortName, useMessage,
-} from "../../components/ui";
+import { Banner, Count, Empty, highlight, Hint, Icon, PageHeader, PaneHeader, QueryState, RELATION_LABEL, Seg, Select, shortName, Status, Switch, Tabs, useMessage } from "../../components/ui";
 import { useOverlay } from "../../components/overlay";
 import { formatShortTime, formatTime } from "../../format";
 import { t } from "../../i18n";
@@ -36,16 +33,14 @@ export function ImportPage() {
   useOverlay(historyOpen, () => setHistoryOpen(false));
   return (
     <div className="av-fill av-import-page">
-      <Crumbs back={{ label: t("血缘图"), to: "/lineage" }} items={[t("导入血缘")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("导入血缘")}</h1><Hint text={t("按语法树解析；中间表自动折叠；模型候选需人工确认")} /></div>
+      <PageHeader crumbs={{ back: { label: t("血缘图"), to: "/lineage" }, items: [t("导入血缘")] }} title={t("导入血缘")} meta={<><Hint text={t("按语法树解析；中间表自动折叠；模型候选需人工确认")} /></>}>
         <div className="av-actions av-import-actions">
           <button type="button" className="av-btn av-btn--secondary av-import-history-toggle" aria-expanded={historyOpen}
             aria-controls="import-history" onClick={() => setHistoryOpen(!historyOpen)}>{t("导入记录")}</button>
           <Link className="av-btn av-btn--secondary" to="/lineage"><Icon name="lineage" />{t("血缘")}</Link>
           <Link className="av-btn av-btn--primary" to="/lineage/import"><Icon name="plus" />{t("新建导入")}</Link>
         </div>
-      </div>
+      </PageHeader>
       <div className="av-workspace av-import-workspace" data-history-open={historyOpen}>
         <section id="import-history" className="av-pane av-pane--rail av-import-history" aria-label={t("导入记录")}>
           <PaneHeader title={t("导入记录")} count={imports.isSuccess ? imports.data.length : undefined}>

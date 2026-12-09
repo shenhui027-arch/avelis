@@ -489,7 +489,7 @@ function CardSettings({ d, card, onChange, onRemove }: {
   d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void;
 }) {
   if (!card) return (
-    <aside className="av-dash-panel" aria-label={t("卡片设置")}>
+    <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
       <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
       <p className="av-caption">{t("点选画布上的卡片，在这里修改标题、呈现方式和时间窗口。")}</p>
     </aside>
@@ -499,7 +499,7 @@ function CardSettings({ d, card, onChange, onRemove }: {
   // 改宽度时把卡片收回画布内，保证 x + 宽度 ≤ 12
   const resize = (width: number) => onChange({ width, x: Math.min(card.x ?? 0, COLS - width) });
   return (
-    <aside className="av-dash-panel" aria-label={t("卡片设置")}>
+    <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
       <div className="av-dash-panel__hd">
         <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
         <span className="av-tag">{kindLabel}</span>

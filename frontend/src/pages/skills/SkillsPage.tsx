@@ -6,9 +6,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { api, token, unwrap, type Schemas } from "../../api/client";
 import { errorText, useTimeZone } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import {
-  Banner, ConfirmDialog, Crumbs, Icon, PaneHeader, QueryState, Skeleton, Status, Switch, Tile, useMessage,
-} from "../../components/ui";
+import { Banner, ConfirmDialog, Icon, PageHeader, PaneHeader, QueryState, Skeleton, Status, Switch, Tile, useMessage } from "../../components/ui";
 import { formatShortTime } from "../../format";
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
@@ -205,11 +203,7 @@ export function SkillsPage() {
 
   return (
     <div className="av-fill av-skills">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("技能")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("技能")}</h1>
-          <nav className="av-seg" aria-label={t("技能分区")}>
+      <PageHeader crumbs={{ back: { label: t("工作台"), to: "/" }, items: [t("技能")] }} title={t("技能")} meta={<><nav className="av-seg" aria-label={t("技能分区")}>
             {navItems.map((item) => (
               <Link key={item.key} to={`/skills/${item.key}`} aria-current={item.key === section ? "page" : undefined}>
                 {item.key === section ? <motion.span layoutId="av-skills-pill" className="av-seg__pill" aria-hidden /> : null}
@@ -219,8 +213,7 @@ export function SkillsPage() {
                 </span>
               </Link>
             ))}
-          </nav>
-        </div>
+          </nav></>}>
         <div className="av-actions">
           <label className="av-search av-skills__search">
             <Icon name="search" />
@@ -239,7 +232,7 @@ export function SkillsPage() {
             <Icon name="upload" />{t("上传技能")}
           </button>
         </div>
-      </div>
+      </PageHeader>
 
       <Banner message={message} />
 
