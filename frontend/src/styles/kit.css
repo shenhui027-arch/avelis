@@ -27,13 +27,15 @@
 
 /* --- 标签与胶囊：方角中性标签 .av-tag 与全圆角语气胶囊 .av-pill ------------------------------------- */
 .av-tag { display: inline-flex; flex: none; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-xs); background: var(--bg-raised); color: var(--text-secondary); font: 500 11px/18px var(--font-mono); white-space: nowrap; }
+  border-radius: var(--radius-xs); background: var(--bg-raised); color: var(--text-secondary); font: var(--type-micro); white-space: nowrap; }
+/* 标签默认无衬线；内容是编码、表名、版本号这类标识符时加 .av-mono 用等宽 */
+.av-tag.av-mono { font: var(--type-mono-micro); }
 /* 风险基数标签（置于 .av-tag 之后，避免同特异性覆盖丢失警告色） */
 .av-tag.av-edge-tag--warn, .av-edge-tag--warn { border-color: color-mix(in srgb, var(--warn) 60%, transparent); color: var(--warn); }
 /* 树节点内的重名编码标签限制最大宽度并允许省略，避免挤没左侧名称 */
 .av-tree__item > .av-tag { display: block; flex: 0 1 auto; min-width: 0; max-width: 45%; overflow: hidden; text-overflow: ellipsis; }
 .av-pill { display: inline-flex; flex: none; align-items: center; gap: 6px; height: 22px; padding: 0 8px; border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-full); background: var(--bg-raised); color: var(--text-secondary); font: 500 12px/20px var(--font-sans); white-space: nowrap; }
+  border-radius: var(--radius-full); background: var(--bg-raised); color: var(--text-secondary); font: var(--type-caption-strong); white-space: nowrap; }
 /* 语气胶囊：在中性基础定义之后覆盖底色与文字色 */
 .av-pill--ok { border-color: transparent; background: var(--ok-subtle); color: var(--ok); }
 .av-pill--warn { border-color: transparent; background: var(--warn-subtle); color: var(--warn); }
@@ -48,10 +50,10 @@
 .av-parts > i { min-width: 2px; height: 100%; background: var(--tone, var(--text-tertiary)); }
 .av-parts > i:first-child { border-radius: 4px 0 0 4px; } .av-parts > i:last-child { border-radius: 0 4px 4px 0; }
 .av-parts > i:only-child { border-radius: 4px; }
-.av-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-secondary); font: 400 12px/18px var(--font-sans); }
+.av-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-secondary); font: var(--type-caption); }
 .av-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .av-legend span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--tone, var(--text-tertiary)); }
-.av-legend b { color: var(--text-primary); font: 500 12px/18px var(--font-mono); }
+.av-legend b { color: var(--text-primary); font: var(--type-mono); }
 
 /* --- 采集状态条：最近 N 次运行，一根一次（成功 / 失败 / 进行中 / 空） -------------------------------- */
 .av-strip { display: flex; align-items: stretch; gap: 2px; height: 14px; }
@@ -73,7 +75,7 @@
 
 /* --- 提示条：信息 / 成功 / 注意 / 错误，左侧图标随语气（图标用遮罩画，所有 .av-banner 自动带上） -------- */
 .av-banner { display: flex; position: relative; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 36px; border: 1px solid color-mix(in srgb, var(--tone, var(--accent)) 22%, transparent);
-  border-radius: 10px; background: var(--tone-bg, var(--accent-subtle)); color: var(--text-primary); font: 400 13px/20px var(--font-sans); }
+  border-radius: 10px; background: var(--tone-bg, var(--accent-subtle)); color: var(--text-primary); font: var(--type-body-compact); }
 .av-banner::before { content: ""; position: absolute; left: 12px; top: 12px; width: 16px; height: 16px; background: var(--tone, var(--accent-text));
   -webkit-mask: var(--banner-icon) center / contain no-repeat; mask: var(--banner-icon) center / contain no-repeat; }
 .av-banner > .av-icon:first-child { display: none; }
@@ -88,7 +90,7 @@
 
 /* --- 空态：三块叠放的图标块 + 一句话 + 一个主操作 ------------------------------------------------- */
 .av-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); min-height: 200px; height: 100%;
-  padding: var(--space-6); color: var(--text-secondary); text-align: center; font: 400 13px/20px var(--font-sans); }
+  padding: var(--space-6); color: var(--text-secondary); text-align: center; font: var(--type-body-compact); }
 .av-empty--compact { height: auto; min-height: 140px; padding: var(--space-5); }
 .av-empty__art { position: relative; display: flex; justify-content: center; width: 120px; height: 48px; margin-bottom: var(--space-2); }
 .av-empty__art .av-tile { position: absolute; top: 4px; width: 36px; height: 36px; border: 1px solid var(--line-subtle); border-radius: 10px;
@@ -105,30 +107,30 @@
 
 /* --- 来源角标：正文里的依据做成小药丸，编号 + 名称，点开看数据集 ------------------------------------- */
 .av-cite { display: inline-flex; align-items: center; gap: 5px; height: 22px; margin: 0 2px; padding: 0 8px 0 3px; border-radius: 6px;
-  background: var(--accent-subtle); color: var(--accent-text); font: 500 12px/1 var(--font-sans); text-decoration: none; vertical-align: 1px;
+  background: var(--accent-subtle); color: var(--accent-text); font: var(--type-caption-strong); line-height: 1; text-decoration: none; vertical-align: 1px;
   transition: background-color var(--dur-fast) var(--ease-out); }
 /* 引用角标实底蓝块使用主按钮前景色保证深浅主题对比度 */
 .av-cite b { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
-  background: var(--accent); color: var(--text-on-primary); font: 500 10px/1 var(--font-mono); }
+  background: var(--accent); color: var(--text-on-primary); font: var(--type-mono-micro); line-height: 1; }
 .av-cite:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .av-cite:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* 正文数字上的依据编号：与 .av-cite 的编号块同一种样式 */
 .av-num sup { display: inline-grid; place-items: center; min-width: 16px; height: 15px; margin-left: 2px; padding: 0 3px; border-radius: 4px; vertical-align: 6px;
-  background: var(--accent-subtle); color: var(--accent-text); font: 500 9.5px/1 var(--font-mono); }
+  background: var(--accent-subtle); color: var(--accent-text); font: var(--type-mono-micro); line-height: 1; }
 
 /* --- 表格：统一的表头、行高、悬停与数字列；外层卡片里不再画重复边框 ------------------------------------ */
-.av-table th { height: 40px; padding: 0 var(--space-4); background: transparent; color: var(--text-tertiary); font: 400 12px/16px var(--font-sans); }
+.av-table th { height: 40px; padding: 0 var(--space-4); background: transparent; color: var(--text-tertiary); font: var(--type-caption); }
 .av-table td { height: 48px; padding: 0 var(--space-4); }
 .av-table tbody tr { transition: background-color var(--dur-fast) var(--ease-out); }
 .av-table tfoot td { height: 44px; border-top: 1px solid var(--line-default); border-bottom: none; color: var(--text-primary); font-weight: 500; }
 /* 富行：行首图标块 + 两行文字（名称 / 编码或说明） */
 .av-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .av-cell__text { display: flex; flex-direction: column; min-width: 0; }
-.av-cell__text > :first-child { overflow: hidden; color: var(--text-primary); font: 500 13px/18px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
-.av-cell__text > :last-child:not(:first-child) { overflow: hidden; color: var(--text-tertiary); font: 400 12px/16px var(--font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.av-cell__text > :first-child { overflow: hidden; color: var(--text-primary); font: var(--type-body-compact-strong); text-overflow: ellipsis; white-space: nowrap; }
+.av-cell__text > :last-child:not(:first-child) { overflow: hidden; color: var(--text-tertiary); font: var(--type-mono); text-overflow: ellipsis; white-space: nowrap; }
 /* 分组展开行 */
 .av-table tr.av-group-row td { height: 40px; background: var(--bg-raised); cursor: pointer; }
-.av-group-row__toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: none; background: none; color: var(--text-primary); font: 500 13px/18px var(--font-sans); cursor: pointer; }
+.av-group-row__toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: none; background: none; color: var(--text-primary); font: var(--type-body-compact-strong); cursor: pointer; }
 .av-group-row__toggle .av-icon { color: var(--text-tertiary); transform: rotate(-90deg); transition: transform var(--dur-base) var(--ease-out); }
 .av-group-row__toggle[aria-expanded="true"] .av-icon { transform: none; }
 .av-group-row__toggle:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
@@ -153,11 +155,11 @@
 .av-fold > summary:focus-visible, .av-disclosure > summary:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-xs); }
 .av-fold { border: 1px solid var(--line-subtle); border-radius: var(--radius-lg); background: var(--bg-raised); }
 /* 折叠卡标题字号与正文二级标题（13px）保持同一层级，推右信息仅由 .av-fold__aside 显式启用 */
-.av-fold > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4); color: var(--text-primary); font: 500 13px/20px var(--font-sans); }
+.av-fold > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 44px; padding: 0 var(--space-4); color: var(--text-primary); font: var(--type-body-compact-strong); }
 .av-fold > summary > .av-caption { font-weight: 400; }
 .av-fold__aside { margin-left: auto; }
 .av-fold > :not(summary) { margin: 0 var(--space-4) var(--space-4); }
-.av-disclosure > summary { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-secondary); font: 500 12px/20px var(--font-sans); transition: color var(--dur-fast) var(--ease-out); }
+.av-disclosure > summary { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--text-secondary); font: var(--type-caption-strong); transition: color var(--dur-fast) var(--ease-out); }
 .av-disclosure > summary:hover { color: var(--text-primary); }
 .av-disclosure > :not(summary) { margin-top: var(--space-2); }
 /* 横幅内折叠：复用横幅左侧语气图标，隐藏重复展开箭头并清零额外外边距 */
@@ -172,19 +174,19 @@
 .av-audit > li { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 4px 14px; padding: 12px var(--space-5); }
 .av-audit > li:not(:last-child)::after { content: ""; position: absolute; left: calc(var(--space-5) + 15.5px); top: 48px; bottom: -8px; width: 1px; background: var(--line-default); }
 .av-audit__body { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 5px; }
-.av-audit__title { color: var(--text-primary); font: 500 13px/20px var(--font-sans); overflow-wrap: anywhere; }
+.av-audit__title { color: var(--text-primary); font: var(--type-body-compact-strong); overflow-wrap: anywhere; }
 .av-audit__title.av-mono { font-family: var(--font-mono); }
-.av-audit__desc { color: var(--text-secondary); font: 400 12px/18px var(--font-sans); overflow-wrap: anywhere; }
+.av-audit__desc { color: var(--text-secondary); font: var(--type-caption); overflow-wrap: anywhere; }
 .av-audit__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .av-audit__tags a.av-tag { text-decoration: none; }
 .av-audit__tags a.av-tag:hover { border-color: var(--line-strong); color: var(--text-primary); }
-.av-audit__time { padding-top: 5px; color: var(--text-tertiary); font: 400 12px/20px var(--font-mono); white-space: nowrap; }
+.av-audit__time { padding-top: 5px; color: var(--text-tertiary); font: var(--type-mono); white-space: nowrap; }
 
 /* --- 确认卡（人在回路）：图标块 + 问题与说明，操作靠右；整张卡与其他卡同一套圆角与阴影 ------------------- */
 .av-approve { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--line-default);
   border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-glass); }
 .av-approve__hd { display: flex; align-items: flex-start; gap: 12px; }
-.av-approve__hd h3 { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; margin: 5px 0 0; color: var(--text-primary); font: 500 14px/22px var(--font-sans); }
+.av-approve__hd h3 { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; margin: 5px 0 0; color: var(--text-primary); font: var(--type-body-strong); }
 .av-approve__hd > .av-btn { margin-top: 2px; }
 /* 等待确认的卡片：边框与一圈淡强调色，提示“这里需要你” */
 .av-approve.av-analysis__confirm { border-color: color-mix(in srgb, var(--accent) 35%, var(--line-default)); box-shadow: var(--shadow-glass), 0 0 0 3px var(--accent-subtle); }
@@ -197,7 +199,7 @@
 [aria-expanded="false"] > .av-tree__caret { transform: rotate(-90deg); }
 
 /* 上下文用量弹出层间距与余量说明 */
-.av-mbar__remain { margin-top: 6px; color: var(--text-tertiary); font: 400 12px/16px var(--font-sans); }
+.av-mbar__remain { margin-top: 6px; color: var(--text-tertiary); font: var(--type-caption); }
 .av-mbar__ctx .av-meter { margin-top: 8px; }
 
 /* --- 晴蓝 v5：统计卡下划线、主视觉卡、侧栏、胶囊按钮 ------------------------------------------------- */
@@ -206,11 +208,11 @@
 /* 主视觉卡渐变令牌默认值 --hero-from: #0868b0; --hero-to: #064a85（contrast.test.mjs 校验） */
 .av-hero-card { margin: var(--space-3) var(--space-4); padding: var(--space-4); border-radius: var(--radius-lg);
   background: linear-gradient(135deg, var(--hero-from), var(--hero-to)); color: var(--text-on-accent); }
-.av-hero-card__hd { display: flex; align-items: center; justify-content: space-between; color: rgba(255, 255, 255, .9); font: 500 13px/20px var(--font-sans); }
+.av-hero-card__hd { display: flex; align-items: center; justify-content: space-between; color: rgba(255, 255, 255, .9); font: var(--type-body-compact-strong); }
 .av-hero-card__hd .av-tag { border-color: transparent; background: rgba(6, 26, 52, .35); color: var(--text-on-accent); }
-.av-hero-card__val { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 2px; font: 500 32px/1 var(--font-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.av-hero-card__val small { color: rgba(255, 255, 255, .9); font: 400 13px/16px var(--font-sans); letter-spacing: 0; }
-.av-hero-card__meta { color: rgba(255, 255, 255, .9); font: 400 12px/18px var(--font-sans); }
+.av-hero-card__val { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 2px; font: var(--type-display); line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.av-hero-card__val small { color: rgba(255, 255, 255, .9); font: var(--type-body-compact); letter-spacing: 0; }
+.av-hero-card__meta { color: rgba(255, 255, 255, .9); font: var(--type-caption); }
 .av-hero-card .av-heat { margin-top: var(--space-3); }
 .av-hero-card .av-heat > i { background: rgba(255, 255, 255, .14); }
 .av-hero-card .av-heat > i[data-level="1"] { background: rgba(255, 255, 255, .35); }

@@ -62,7 +62,7 @@ export function OAuthConsent() {
               <dt>{t("应用")}</dt><dd><span className="av-consent__client">{r.client_name}</span>
                 <span className="av-caption av-mono av-consent__id" title={r.client_id}>{r.client_id}</span></dd>
               <dt>{t("权限")}</dt><dd><ul className="av-consent__scopes">
-                {r.scopes.map((s) => <li key={s.scope}><span className="av-tag">{s.scope}</span> {SCOPE_LABEL[s.scope] ?? s.description}</li>)}</ul></dd>
+                {r.scopes.map((s) => <li key={s.scope}><span className="av-tag av-mono">{s.scope}</span> {SCOPE_LABEL[s.scope] ?? s.description}</li>)}</ul></dd>
               <dt>{t("业务域")}</dt><dd className="av-consent__domains">{r.domains.length
                 ? r.domains.map((d) => <span key={d.id} className="av-tag">{d.name}</span>) : t("（你目前没有可访问的业务域）")}</dd>
             </dl>

@@ -121,7 +121,7 @@ export function CatalogPage() {
                   <Icon name="chart" small />
                   {domainSwatch ? <span className={`av-swatch av-swatch--${domainSwatch}`} aria-hidden /> : null}
                   <span>{m.name}</span>
-                  {dupNames.has(m.name) ? <span className="av-tag">{m.code}</span> : null}
+                  {dupNames.has(m.name) ? <span className="av-tag av-mono">{m.code}</span> : null}
                 </Link>;
               })}</nav>}
             </QueryState> : null}

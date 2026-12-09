@@ -17,7 +17,7 @@
 .av-dash-tile:hover { border-color: var(--line-strong); transform: translateY(-1px); }
 .av-dash-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .av-dash-tile__hd { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.av-dash-tile__title { flex: 1; min-width: 0; overflow: hidden; color: var(--text-primary); font: 600 14.5px/20px var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }
+.av-dash-tile__title { flex: 1; min-width: 0; overflow: hidden; color: var(--text-primary); font: var(--type-title); text-overflow: ellipsis; white-space: nowrap; }
 .av-dash-tile__desc {
   display: -webkit-box; min-height: calc(var(--space-5) * 2); overflow: hidden; color: var(--text-secondary);
   font: var(--type-body-compact); overflow-wrap: anywhere; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
@@ -68,8 +68,8 @@
 .av-dash-text li + li { margin-top: 2px; }
 .av-dash-text strong { color: var(--text-primary); font-weight: 600; }
 .av-dash-heading { margin: 0; color: var(--text-primary); }
-.av-dash-heading--1 { font: 600 20px/28px var(--font-sans); }
-.av-dash-heading--2 { font: 600 16px/24px var(--font-sans); }
+.av-dash-heading--1 { font: var(--type-title-md); }
+.av-dash-heading--2 { font: var(--type-heading); }
 .av-dash-heading--3 { font: var(--type-body-strong); }
 .av-dash-rule { flex: 1; width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line-strong); }
 /* 版面元素（只有一个标题或一条分隔线）：不画卡片框，标题左侧带模块色短条 */

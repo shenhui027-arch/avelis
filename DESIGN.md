@@ -41,32 +41,67 @@ typography:
     fontSize: "32px"
     fontWeight: 500
     lineHeight: "40px"
-  headline:
+  figure:
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontSize: "28px"
+    fontWeight: 500
+    lineHeight: "36px"
+  title-lg:
     fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "24px"
     fontWeight: 500
     lineHeight: "32px"
+  title-md:
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontSize: "20px"
+    fontWeight: 500
+    lineHeight: "28px"
+  heading:
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontSize: "16px"
+    fontWeight: 500
+    lineHeight: "24px"
   title:
     fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "14px"
     fontWeight: 500
     lineHeight: "20px"
+  reading:
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: "26px"
   body:
     fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "14px"
     fontWeight: 400
+    lineHeight: "22px"
+  body-strong:
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontSize: "14px"
+    fontWeight: 500
     lineHeight: "22px"
   body-compact:
     fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "13px"
     fontWeight: 400
     lineHeight: "20px"
+  body-compact-strong:
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontSize: "13px"
+    fontWeight: 500
+    lineHeight: "20px"
   caption:
     fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: "18px"
-  label:
+  caption-strong:
+    fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
+    fontSize: "12px"
+    fontWeight: 500
+    lineHeight: "18px"
+  micro:
     fontFamily: "IBM Plex Sans Variable, Noto Sans SC Variable, system-ui, PingFang SC, Microsoft YaHei, sans-serif"
     fontSize: "11px"
     fontWeight: 500
@@ -76,12 +111,22 @@ typography:
     fontSize: "12px"
     fontWeight: 400
     lineHeight: "18px"
-  numeral:
+  mono-strong:
+    fontFamily: "JetBrains Mono Variable, ui-monospace, Menlo, Consolas, monospace"
+    fontSize: "13px"
+    fontWeight: 500
+    lineHeight: "18px"
+  num:
     fontFamily: "JetBrains Mono Variable, ui-monospace, Menlo, Consolas, monospace"
     fontSize: "13px"
     fontWeight: 500
     lineHeight: "20px"
     fontFeature: "tnum"
+  mono-micro:
+    fontFamily: "JetBrains Mono Variable, ui-monospace, Menlo, Consolas, monospace"
+    fontSize: "11px"
+    fontWeight: 500
+    lineHeight: "16px"
 rounded:
   xs: "6px"
   sm: "10px"
@@ -148,21 +193,21 @@ components:
   pill:
     backgroundColor: "{colors.raised}"
     textColor: "{colors.ink-secondary}"
-    typography: "{typography.caption}"
+    typography: "{typography.caption-strong}"
     rounded: "{rounded.full}"
     padding: "0 8px"
     height: "22px"
   tag:
     backgroundColor: "{colors.raised}"
     textColor: "{colors.ink-secondary}"
-    typography: "{typography.label}"
+    typography: "{typography.micro}"
     rounded: "{rounded.xs}"
     padding: "0 6px"
     height: "20px"
   citation:
     backgroundColor: "{colors.instrument-blue-subtle}"
     textColor: "{colors.instrument-blue}"
-    typography: "{typography.caption}"
+    typography: "{typography.caption-strong}"
     rounded: "{rounded.xs}"
     padding: "0 8px 0 3px"
     height: "22px"
@@ -236,24 +281,33 @@ Avelis 的界面是一块仪表台：治理团队在上面长时间、高密度�
 
 字体全部为 OFL 许可、自托管（`@fontsource-variable`，按 unicode-range 分片），随镜像发布，内网离线可用。2026-12-10 在真实界面上对比四套组合后选定：IBM Plex Sans 的数字天生等宽、x 高偏紧，读数稳，契合仪表台；中文保留 Noto Sans SC，因为另一款开源候选 IBM Plex Sans SC 缺繁体常用字（門頁長齊見），鸿蒙、MiSans、阿里普惠体的许可不允许拆分或修改文件，不能打包。JetBrains Mono 的编程连字在全局关闭（`font-variant-ligatures: no-contextual`），SQL 里的 <=、-> 保持原样。
 
-**Character:** 工程感、紧凑、读数优先。Plex 的字形带一点机械刻度感，和 Noto 中文的中性笔画搭配不抢戏；一套无衬线承担全部层级，靠字重（400/500/600）和字号拉开层次；等宽字只给代码与编码。
+**Character:** 工程感、紧凑、读数优先。Plex 的字形带一点机械刻度感，和 Noto 中文的中性笔画搭配不抢戏；一套无衬线承担全部层级，靠字重（400/500）和字号拉开层次；等宽字只给代码与编码。
 
 ### Hierarchy
-- **Display**（500，32px，40px）：页面级大数字与主视觉卡读数，一屏至多一处。
-- **Headline**（500，24px，32px）：页面标题、报告标题。
-- **Title**（500，14px，20px）：卡片标题、分组标题、按钮文字。
-- **Body**（400，14px，22px）：正文、表格正文、导航项。报告正文行宽控制在 65–75 个西文字符（约 36–40 个汉字）以内。
-- **Body Compact**（400，13px，20px）：输入框、密集列表、分析过程的行。
-- **Caption**（400，12px，18px）：说明、时间、表头、胶囊文字。
-- **Label**（500，11px，14px）：标签、徽标、角标内的小字。
-- **Mono / Numeral**（400–500，12–13px，等宽、tabular-nums）：SQL、表名与字段编码、对齐的数值列。
+令牌名即角色名：样式里写 `font: var(--type-<角色>)`；只改字号、沿用继承的字重与字族时写 `font-size: var(--fs-<角色>)`。字重只用 400 与 500。
+
+- **display**（500，32px / 40px）：主视觉卡读数等页面级大数字，一屏至多一处。
+- **figure**（500，28px / 36px）：统计卡、指标卡的读数。
+- **title-lg**（500，24px / 32px）：页面标题、报告标题，每页一个。
+- **title-md**（500，20px / 28px）：对话框标题、区块读数、次级大标题。
+- **heading**（500，16px / 24px）：卡片内分节标题、报告小节、详情头。
+- **title**（500，14px / 20px）：卡片标题、面板标题、按钮文字。
+- **reading**（400，15px / 26px）：报告导语、提问原文、输入区这类需要从容阅读的文字；报告行宽控制在约 36–40 个汉字（65–75 个西文字符）。
+- **body / body-strong**（400 / 500，14px / 22px）：常规正文、表单、列表主文字。
+- **body-compact / body-compact-strong**（400 / 500，13px / 20px）：紧凑列表、表格、检查器、分析过程的行、标签页。
+- **caption / caption-strong**（400 / 500，12px / 18px）：说明、时间、表头；strong 用于胶囊、徽标、小按钮。
+- **micro**（500，11px / 14px）：普通标签、平台标记、计数徽标。11px 是界面最小字号。
+- **mono / mono-strong / mono-micro**（12px / 13px / 11px，等宽）：SQL、表名、字段编码、编码标签。
+- **num**（500，13px / 20px，等宽、tnum）：需要严格对齐的数值列。
+
+登录页与侧栏品牌字标属于品牌表达，保留自己的字号，不受上面阶梯约束。
 
 ### Named Rules
 **The Tabular Reading Rule.** 所有会被比较或对齐的数字（表格数值列、统计读数、耗时、行数）一律等宽数字。IBM Plex Sans 的数字本身等宽，回退到系统字体时仍要靠 `font-variant-numeric: tabular-nums` 保证，所以数值列照样声明。
 
-**The Token-Only Size Rule.** 字号与行高只取上面的阶梯（`--type-*` 令牌）；不在组件里写死 `font-size`。
+**The Token-Only Size Rule.** 字号与行高只取上面的阶梯（`--type-*` / `--fs-*`）；不在组件里写死 px 字号，也不出现 11.5、13.5 这类阶梯外的值。新角色先进 `frontend/design/tokens.json`。
 
-**The Mono-For-Data Rule.** 等宽字只给代码、表名、字段编码与数值；普通标签、胶囊、按钮一律用无衬线。
+**The Mono-For-Data Rule.** 等宽字只给代码、表名、字段编码与数值；普通标签、胶囊、按钮一律用无衬线。标签默认无衬线，内容是标识符时加 `.av-mono`。
 
 ## Layout
 

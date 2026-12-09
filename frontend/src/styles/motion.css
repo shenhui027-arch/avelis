@@ -27,7 +27,7 @@
 
 /* 提示 */
 .av-tooltip { position: fixed; z-index: 120; max-width: 280px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--text-primary);
-  color: var(--bg-base); font: 400 12px/18px var(--font-sans); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none;
+  color: var(--bg-base); font: var(--type-caption); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none;
   box-shadow: 0 6px 18px -6px rgba(0, 0, 0, .45); }
 
 /* 按压反馈：按钮与可点卡片按下时略微收紧 */
