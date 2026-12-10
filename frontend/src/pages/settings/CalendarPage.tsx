@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction } from "../../api/hooks";
-import { Banner, Hint, PaneHeader, Pill, QueryState, useMessage } from "../../components/ui";
+import { Banner, DateInput, Hint, Icon, PaneHeader, Pill, QueryState, useMessage } from "../../components/ui";
 import { t } from "../../i18n";
 import { SettingsHeader, useRoles } from "../../layout/Shell";
 
@@ -17,6 +17,34 @@ function parseDates(text: string): { dates: string[]; bad: string[] } {
   const ok = (s: string) => DATE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
     && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
   return { dates: [...new Set(items.filter(ok))].sort(), bad: items.filter((s) => !ok(s)) };
+}
+
+function CalendarDates({ label, addLabel, text, onChange, editable, dates, bad, conflict }: {
+  label: string; addLabel: string; text: string; onChange: (value: string) => void;
+  editable: boolean; dates: string[]; bad: string[]; conflict?: string;
+}) {
+  const writeDates = (next: string[]) => onChange([...next, ...bad].join("\n"));
+  return <fieldset className="av-calendar__group">
+    <legend className="av-label">{label} <span className="av-caption">{t("{{count}} 天", { count: dates.length })}</span></legend>
+    {dates.length > 0 && <div className="av-calendar__days">
+      {dates.map((date) => editable
+        ? <button key={date} type="button" className="av-btn av-btn--secondary av-btn--sm av-num" aria-label={t("移除 {{date}}", { date })}
+          onClick={() => writeDates(dates.filter((day) => day !== date))}>{date}<Icon name="close" small /></button>
+        : <span className="av-num" key={date}>{date}</span>)}
+    </div>}
+    {editable && <>
+      <DateInput label={addLabel} placeholder={addLabel} value="" clearable={false}
+        onChange={(day) => { if (day && !dates.includes(day)) writeDates([...dates, day]); }} />
+      <details className="av-disclosure">
+        <summary>{t("批量编辑日期")}</summary>
+        <textarea className="av-textarea av-mono" aria-label={t("批量编辑：{{label}}", { label })} rows={4}
+          placeholder={t("YYYY-MM-DD，每行一个")} aria-invalid={bad.length > 0 || !!conflict}
+          value={text} onChange={(e) => onChange(e.target.value)} />
+      </details>
+    </>}
+    {bad.length > 0 && <span className="av-help av-help--danger">{t("无法识别：{{items}}", { items: bad.slice(0, 5).join(t("、")) })}</span>}
+    {conflict && <span className="av-help av-help--danger">{conflict}</span>}
+  </fieldset>;
 }
 
 export function CalendarPage() {
@@ -62,22 +90,17 @@ export function CalendarPage() {
             <fieldset className="av-calendar__group" disabled={!isAdmin}>
               <legend className="av-label">{t("周末")}</legend>
               <div className="av-calendar__days">
-                {WEEKDAYS.map((label, day) => <label key={day} className="av-calendar__day">
-                  <input type="checkbox" checked={weekend.includes(day)}
-                    onChange={(e) => setWeekend(e.target.checked ? [...weekend, day] : weekend.filter((d) => d !== day))} />
-                  <span>{label}</span></label>)}
+                {WEEKDAYS.map((label, day) => <button type="button" key={day} className="av-calendar__day"
+                  aria-pressed={weekend.includes(day)} onClick={() => setWeekend(weekend.includes(day)
+                    ? weekend.filter((d) => d !== day) : [...weekend, day])}>{label}</button>)}
               </div>
             </fieldset>
             <div className="av-calendar__lists">
-              <label className="av-field"><span className="av-label">{t("节假日")} <span className="av-caption">{t("{{count}} 天", { count: h.dates.length })}</span></span>
-                <textarea className="av-textarea av-mono" rows={12} readOnly={!isAdmin} value={holidays} placeholder={t("YYYY-MM-DD，每行一个")}
-                  aria-invalid={h.bad.length > 0} onChange={(e) => setHolidays(e.target.value)} />
-                {h.bad.length ? <span className="av-help av-help--danger">{t("无法识别：{{items}}", { items: h.bad.slice(0, 5).join(t("、")) })}</span> : null}</label>
-              <label className="av-field"><span className="av-label">{t("调休上班日")} <span className="av-caption">{t("{{count}} 天", { count: w.dates.length })}</span></span>
-                <textarea className="av-textarea av-mono" rows={12} readOnly={!isAdmin} value={workdays} placeholder={t("落在周末、但要上班的日期")}
-                  aria-invalid={w.bad.length > 0 || both.length > 0} onChange={(e) => setWorkdays(e.target.value)} />
-                {w.bad.length ? <span className="av-help av-help--danger">{t("无法识别：{{items}}", { items: w.bad.slice(0, 5).join(t("、")) })}</span> : null}
-                {both.length ? <span className="av-help av-help--danger">{t("同一天不能既是节假日又是上班日：{{items}}", { items: both.slice(0, 5).join(t("、")) })}</span> : null}</label>
+              <CalendarDates label={t("节假日")} addLabel={t("添加节假日")} text={holidays} onChange={setHolidays}
+                editable={isAdmin} dates={h.dates} bad={h.bad} />
+              <CalendarDates label={t("调休上班日")} addLabel={t("添加调休上班日")} text={workdays} onChange={setWorkdays}
+                editable={isAdmin} dates={w.dates} bad={w.bad}
+                conflict={both.length ? t("同一天不能既是节假日又是上班日：{{items}}", { items: both.slice(0, 5).join(t("、")) }) : undefined} />
             </div>
             <Banner message={message} />
           </div>}</QueryState>

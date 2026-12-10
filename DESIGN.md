@@ -367,7 +367,7 @@ Avelis 的界面是一块仪表台：治理团队在上面长时间、高密度�
 - **Module bar:** 需要标出所属模块的卡片（统计卡、资产档案卡、看板卡、MCP 模式卡）加 `.av-modbar` 和 `tone-<模块>`，在下沿画 3px 分区色条；这是唯一的写法，不用上沿条、粗上描边或侧边竖条。
 
 ### Page Header
-每页顶部用 `frontend/src/components/ui.tsx` 的 `PageHeader`：可选层级导航（返回上一级 + 所在位置），下面一行是标题、紧跟标题的 meta（说明图标、状态、分区切换），最右是本页操作。设置的各分区用 `SettingsHeader`（层级、标题“设置”、分区切换固定）。看板详情与资产档案的标题区下面还带状态行或血缘带，保留各自结构，但标题行沿用 `.av-pagehd__title`。
+每页顶部用 `frontend/src/components/ui.tsx` 的 `PageHeader`。可选层级导航下方是标题行，说明或状态紧随标题，本页操作靠右。设置的各分区用 `SettingsHeader`，以当前分区名作标题；标题下依次显示用户有权访问的组和组内分区。看板详情与资产档案的标题区下面还带状态行或血缘带，标题行沿用 `.av-pagehd__title`。
 
 ### Inputs / Fields
 - **Style:** 浮起底、1px 常规描边、10px 圆角，高 32px，13px 字。

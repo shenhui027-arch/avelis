@@ -89,9 +89,18 @@
 .av-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-subtle); }
 
 /* Segmented and tabs */
-/* 分段控件：中性面阶；选中块由 Motion 共享布局滑动（components/ui.tsx Seg、layout/Shell.tsx SettingsTabs） */
+/* 设置分区按任务分组，组内链接直接打开对应页面。 */
+.av-settings-nav, .av-settings-nav__groups { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
+.av-audit-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: var(--space-2); }
+.av-settings-heading > .av-actions { margin-inline-start: auto; }
+.av-settings-nav { gap: var(--space-2) var(--space-4); }
+.av-settings-nav__groups a { padding: var(--space-1); color: var(--text-secondary); font: var(--type-body-compact); text-decoration: none; }
+.av-settings-nav__groups a:hover, .av-settings-nav__groups a[aria-current] { color: var(--accent); text-decoration: underline; text-underline-offset: var(--space-1); }
+.av-settings-nav .av-seg { max-width: 100%; flex-wrap: wrap; }
+
+/* 分段控件：中性面阶；选中块由 Motion 共享布局滑动（components/ui.tsx Seg） */
 .av-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--radius-sm); background: var(--bg-active); }
-/* 页头里的分段导航（如设置分区）放不下时横向滑动，不撑出屏幕 */
+/* 页头里的分段导航放不下时横向滑动，不撑出屏幕 */
 .av-pagehd .av-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
 .av-pagehd .av-seg::-webkit-scrollbar { display: none; }
 .av-pagehd .av-seg > * { flex: none; }

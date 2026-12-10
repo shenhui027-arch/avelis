@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { api, logout, unwrap } from "../api/client";
@@ -27,12 +27,12 @@ const CommandPalette = lazy(() =>
 
 const NAV: { to: string; label: string; icon: string; mod: string; end?: boolean }[] = [
   { to: "/", label: t("工作台"), icon: "home", mod: "collect", end: true },
-  { to: "/analysis", label: t("问数"), icon: "ask", mod: "ask" },
+  { to: "/analysis", label: t("问数与分析"), icon: "ask", mod: "ask" },
   { to: "/dashboards", label: t("看板"), icon: "chart", mod: "ask" },
-  { to: "/lineage", label: t("血缘"), icon: "lineage", mod: "lineage" },
+  { to: "/lineage", label: t("血缘图"), icon: "lineage", mod: "lineage" },
   { to: "/catalog", label: t("目录"), icon: "catalog", mod: "catalog" },
-  { to: "/changes", label: t("变更"), icon: "change", mod: "change" },
-  { to: "/skills", label: t("技能"), icon: "skill", mod: "ask" },
+  { to: "/changes", label: t("变更集"), icon: "change", mod: "change" },
+  { to: "/skills", label: t("技能市场"), icon: "skill", mod: "ask" },
 ];
 
 export function useMe() {
@@ -216,7 +216,7 @@ function Sidebar({ onOpenCommand }: { onOpenCommand: () => void }) {
   // 窄屏默认收起，可临时展开为浮层（保留最近对话入口）；切换页面、点外部或按 Esc 收回
   const [overlay, setOverlay] = useState(false);
   const collapsed = compact ? !overlay : wideCollapsed;
-  useEffect(() => { setOverlay(false); }, [location.pathname, compact]);
+  useEffect(() => { setOverlay(false); }, [location.key, compact]);
   useOverlay(compact && overlay, () => setOverlay(false));
   const allSources = sources.data ?? [];
   const failedSources = allSources.filter((d) => d.last_run?.status === "failed");
@@ -281,7 +281,7 @@ function Sidebar({ onOpenCommand }: { onOpenCommand: () => void }) {
       <button type="button" className="av-sb__cmd" onClick={onOpenCommand} title={t("命令面板")}>
         <Icon name="search" small />
         <span className="av-sb__label">{t("快速跳转")}</span>
-        <kbd className="av-kbd av-sb__label">⌘K</kbd>
+        <kbd className="av-kbd av-sb__label">{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘K" : "Ctrl+K"}</kbd>
       </button>
       {NAV.map((n) => n.to === "/analysis" ? (
         // 问数下的经验与定时任务归“我的”，这里只在对话相关页面高亮
@@ -296,8 +296,8 @@ function Sidebar({ onOpenCommand }: { onOpenCommand: () => void }) {
         </NavLink>
       ))}
       <div className="av-sb__sec av-sb__label">{t("我的")}</div>
-      <NavLink to="/analysis/experiences" className="av-sb__nv tone-ask" data-mod="ask" title={t("个人经验")}>
-        {({ isActive }) => <><NavPill active={isActive} /><Icon name="chip" /><span className="av-sb__label">{t("个人经验")}</span></>}
+      <NavLink to="/analysis/experiences" className="av-sb__nv tone-ask" data-mod="ask" title={t("经验库")}>
+        {({ isActive }) => <><NavPill active={isActive} /><Icon name="chip" /><span className="av-sb__label">{t("经验库")}</span></>}
       </NavLink>
       <NavLink to="/analysis/tasks" className="av-sb__nv tone-ask" data-mod="ask" title={t("定时任务")}>
         {({ isActive }) => <><NavPill active={isActive} /><Icon name="refresh" /><span className="av-sb__label">{t("定时任务")}</span>{tasks.data?.length ? <i className="av-sb__label">{tasks.data.length}</i> : null}</>}
@@ -329,23 +329,20 @@ function routeTitle(pathname: string, search: string): string {
   if (pathname.startsWith("/changes")) {
     return new URLSearchParams(search).get("view") === "records" ? t("变更记录") : t("变更集");
   }
-  if (pathname.startsWith("/skills/mine")) return t("我的技能");
-  if (pathname.startsWith("/skills/review")) return t("技能审核");
+  if (pathname.startsWith("/skills/enabled")) return t("我启用的");
+  if (pathname.startsWith("/skills/mine")) return t("我上传的");
+  if (pathname.startsWith("/skills/review")) return t("待审核");
   if (pathname.startsWith("/skills")) return t("技能市场");
-  if (pathname.startsWith("/analysis/experiences")) return t("个人经验");
+  if (pathname.startsWith("/analysis/experiences")) return t("经验库");
   if (pathname.startsWith("/analysis/tasks")) return t("定时任务");
   if (pathname.startsWith("/analysis/archived")) return t("已归档对话");
   if (pathname.startsWith("/analysis") || pathname.startsWith("/ask")) return t("问数与分析");
   if (pathname.startsWith("/dashboards")) return t("看板");
-  if (pathname.startsWith("/settings/datasources")) return t("数据源");
-  if (pathname.startsWith("/settings/models")) return t("模型配置");
-  if (pathname.startsWith("/settings/users")) return t("用户");
-  if (pathname.startsWith("/settings/calendar")) return t("业务日历");
-  if (pathname.startsWith("/settings/webhooks")) return t("通知订阅");
-  if (pathname.startsWith("/settings/mcp")) return t("MCP 接入");
-  if (pathname.startsWith("/settings/auth")) return t("认证与品牌");
-  if (pathname.startsWith("/settings/audit")) return t("审计与验真");
-  if (pathname.startsWith("/settings/system")) return t("系统状态");
+  const [, root, section] = pathname.split("/");
+  if (root === "settings") {
+    const key = SETTINGS_GROUPS.flatMap((group) => group.keys).find((item) => item === section);
+    return key ? settingsLabel(key) : t("设置");
+  }
   if (pathname.startsWith("/account/security")) return t("账号安全");
   return "Avelis";
 }
@@ -406,46 +403,50 @@ function settingsLabel(key: SettingsTabKey): string {
   }[key];
 }
 
-/** 设置各分区的统一页头：层级“工作台 / 设置 / 分区”、标题“设置”、分区切换；meta 跟在分区切换后，children 是右侧操作。 */
+const SETTINGS_GROUPS: { label: string; keys: SettingsTabKey[] }[] = [
+  { label: t("数据与模型"), keys: ["datasources", "models", "calendar"] },
+  { label: t("账号与安全"), keys: ["users", "auth", "audit"] },
+  { label: t("集成与运维"), keys: ["webhooks", "mcp", "system"] },
+];
+
 export function SettingsHeader({ current, meta, children }: { current: SettingsTabKey; meta?: ReactNode; children?: ReactNode }) {
+  const title = settingsLabel(current);
   return (
-    <PageHeader crumbs={{ back: { label: t("工作台"), to: "/" }, items: [t("设置"), settingsLabel(current)] }}
-      title={t("设置")} meta={<><SettingsTabs current={current} />{meta}</>}>
-      {children}
-    </PageHeader>
+    <>
+      <PageHeader className="av-settings-heading" crumbs={{ back: { label: t("工作台"), to: "/" }, items: [t("设置"), title] }}
+        title={title} meta={meta}>{children}</PageHeader>
+      <SettingsTabs current={current} />
+    </>
   );
 }
 
-export function SettingsTabs({ current }: { current: SettingsTabKey }) {
-  const me = useMe();
+function SettingsTabs({ current }: { current: SettingsTabKey }) {
   const roles = useRoles();
   const isAdmin = roles.has("admin");
-  const isSteward = isAdmin || roles.has("steward");
-  const canViewUsers = isAdmin || roles.has("steward") || roles.has("reviewer");
-  const items = ([
-    ["datasources", t("数据源"), true],
-    ["models", t("模型配置"), isSteward],
-    ["users", t("用户"), canViewUsers],
-    ["calendar", t("业务日历"), true],
-    ["webhooks", t("通知订阅"), isAdmin],
-    ["mcp", t("MCP 接入"), true],
-    ["auth", t("认证与品牌"), isAdmin],
-    ["audit", t("审计与验真"), isAdmin],
-    ["system", t("系统状态"), isAdmin],
-  ] as const).filter(([key, , allowed]) => allowed || (!me.data && key === current));
-  // 窄屏下分区横向滑动：把当前分区滚进可视范围
-  const navRef = useRef<HTMLElement>(null);
-  useEffect(() => {
-    navRef.current?.querySelector<HTMLElement>("[aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [current]);
-  // 设置分区是路由导航：用链接与 aria-current，而不是按钮组
+  const canManage = isAdmin || roles.has("steward");
+  const allowed: Record<SettingsTabKey, boolean> = {
+    datasources: true, models: canManage, calendar: true, users: canManage || roles.has("reviewer"),
+    auth: isAdmin, audit: isAdmin, webhooks: isAdmin, mcp: true, system: isAdmin,
+  };
+  const groups = SETTINGS_GROUPS.map((group) => ({
+    label: group.label, keys: group.keys.filter((key) => allowed[key]),
+  })).filter((group) => group.keys.length);
+  const active = groups.find((group) => group.keys.includes(current));
   return (
-    <nav ref={navRef} className="av-seg" aria-label={t("设置分区")}>
-      {items.map(([key, label]) => (
-        <Link key={key} to={`/settings/${key}`} aria-current={key === current ? "page" : undefined}>
-          {key === current ? <motion.span layoutId="av-settings-pill" className="av-seg__pill" aria-hidden /> : null}
-          <span className="av-seg__label">{label}</span></Link>
-      ))}
+    <nav className="av-settings-nav" aria-label={t("设置分区")}>
+      <div className="av-settings-nav__groups">
+        {groups.map((group) => (
+          <Link key={group.label} to={`/settings/${group === active ? current : group.keys[0]}`}
+            aria-current={group === active ? "true" : undefined}>{group.label}</Link>
+        ))}
+      </div>
+      {active && <div className="av-seg" role="group" aria-label={active.label}>
+        {active.keys.map((key) => (
+          <Link key={key} to={`/settings/${key}`} aria-current={key === current ? "page" : undefined}>
+            {settingsLabel(key)}
+          </Link>
+        ))}
+      </div>}
     </nav>
   );
 }
