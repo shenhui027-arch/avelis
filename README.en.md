@@ -17,16 +17,16 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
 [![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
 
-[Features](#features) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Releases](#releases) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+[Quick start](#quick-start) · [Features](#features) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Architecture](#architecture) · [Development](#development) · [Docs](#documentation) · [Releases](#releases) · [Roadmap](#roadmap)
 
 </div>
 
-Avelis answers business questions about your databases and shows where every number comes from. Each answer carries its source tables, metric definition, version and the permission it was checked against. When an upstream table or view changes, Avelis knows which metrics and answers are affected and blocks the affected metrics in the backend until someone reviews them.
+Avelis answers business questions in natural language. Governed answers link to the source tables, SQL, metric version and access checks behind the query. The analysis assistant uses Google A2UI to display interactive results that can be pinned to a shared dashboard. When an upstream schema changes, Avelis traces the affected metrics and flags them for review.
 
-![In-depth analysis in dark mode with a report, chart and evidence panel](docs/images/v1.9.1/en/analysis.png)
+![A live model uses Google A2UI to show regional sales shares, a pie chart and a ranking in the Simplified Chinese interface](docs/images/show-ui-composition.jpg)
 
 > [!NOTE]
-> The latest release, **v1.9.1** (2026-12-10), integrates Google A2UI. The analysis assistant can use `show_ui` to present query results as charts, rankings and comparison cards. Ask and analysis answers link to the SQL, metric definition and access checks behind a result. The interface and documentation are available in English, Simplified Chinese and Traditional Chinese. [Release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [Past releases](#releases)
+> The latest stable release, **v1.9.1** (2026-12-10), adds `show_ui` and independently configurable A2UI dashboard cards. The current `main` branch unifies the dashboard API and includes migration `0042_dashboard_presentation`. The interface and documentation are available in English, Simplified Chinese and Traditional Chinese. [Stable release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [Unreleased changes](CHANGELOG.md#未发布)
 
 ## A note from the author
 
@@ -48,13 +48,14 @@ AI has let developers like us be among the first to taste the rewards of this wa
 ### Q&A and analysis
 
 - **Grounded Q&A.** A LangGraph agent understands the question and asks follow-ups. The model only submits a structured intent; SQL is generated deterministically from published metrics, validated, and run with a read-only account after checking that the source schema still matches. Each answer includes model-independent highlights, the model's reading and a choice of charts suited to the result. Avelis supports 29 chart and KPI views, including pie, donut and histogram charts. Answers also include a result table with conditional formatting and a totals row; “why” questions in the same box turn into a multi-step analysis.
-- **Analysis agent.** Multi-step analysis of "why did this change, what is related, what should we do". Data is fetched only through governed queries, every number in the report is verified, and conclusions are labelled as fact, calculation, inference or recommendation; every piece of evidence shows where it came from and how it was found. The process is shown as a timeline of reasoning passages and tool calls; reports export to PDF, HTML or Markdown, and analyses can be scheduled.
+- **Analysis agent.** Investigate why a metric changed and how it relates to other data. The agent prioritizes governed metrics and labels exploratory queries, which run with the current user’s permissions. Reports verify figures, link to evidence and record tool calls. Export a report as PDF, HTML or Markdown, or schedule the analysis.
+- **Generative UI.** With `show_ui`, the model can select charts, rankings, row comparisons, tables or KPIs for an existing dataset. The official Google A2UI React renderer supports switching charts, sorting, comparing rows and inspecting evidence.
 - **Experience and arbitration.** Questions the model raises are confirmed with the user and stored as governed experience that later questions and analyses reuse. Experiences that repeat each other or disagree are merged, kept both with stated conditions, or reduced to one by a person; business-domain experience takes effect after another maintainer approves.
 - **Skill marketplace.** Upload skill packages in the open [Agent Skills](https://agentskills.io) format; an admin reviews them before they are listed, and each user decides which ones to enable. Q&A and analysis pick relevant enabled skills automatically, or you can reference them explicitly with “+” or “/” in the input box. Scripts in a package are stored, never executed.
 
 ### Collaboration and integration
 
-- **Shared dashboards.** Pin governed datasets from answers or analyses as chart, key-figure or table cards and arrange them freely on a 12-column canvas with version history. Share with users or business domains; every reader queries under their own permissions. Dashboards refresh on a schedule, and AI can build a whole dashboard from a goal.
+- **Shared dashboards.** Pin query results that can be fetched again. Each component of a `show_ui` result becomes its own card, with independent settings, position and size. Mix cards from multiple queries, restore earlier versions, schedule refreshes or generate a dashboard with AI. Readers query shared data using their own permissions.
 - **MCP dual mode.** After OAuth authorization, AI tools such as Claude and Cursor can search assets, metrics and experience and run governed read-only queries, or delegate a whole analysis to Avelis, follow its progress, answer confirmations and retrieve the report.
 - **Events and delivery.** Governance events such as metric publishing, collection failures, schema changes, dashboard refreshes and scheduled reports are pushed to webhook subscriptions, delivered concurrently per subscription with retries.
 - **Pluggable models.** Configure DeepSeek, OpenAI, Anthropic, Qwen or any OpenAI-compatible endpoint in the UI and assign models per purpose, with cost tracking and quotas. Without a model, a rule-based demo model is used and labelled as such.
@@ -68,11 +69,7 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 These screenshots use demo data.
 
-The analysis assistant can call `show_ui` to compose charts, rankings, row comparisons, tables and KPI cards from an authorized dataset. Try asking “What share does each channel contribute? Show a pie chart and rank the channels.” You can change the chart, sort the ranking and select which rows to compare in the answer. If the source can be queried again, choose **Pin to dashboard** once to add each chart, ranking or table as its own card. Drag and resize each card or place it next to a card from another query. When you share the dashboard, each reader sees results allowed by their own permissions.
-
-![Pie chart and ranking generated by show_ui in the analysis assistant (Simplified Chinese interface)](docs/images/show-ui-composition.jpg)
-
-[Mobile view](docs/images/show-ui-mobile.jpg) · [Live model tool call](docs/images/show-ui-tool-call.jpg) · [Answer with query evidence](docs/images/v1.9.1/en/ask-answer.png)
+The cover shows a live model responding to “What share of sales came from each region from December 1 to 3?” The model called `show_ui` and selected a pie chart, a ranking and a table. [Mobile view](docs/images/show-ui-mobile.jpg) · [Tool arguments](docs/images/show-ui-tool-call.jpg) · [Answer with query evidence](docs/images/v1.9.1/en/ask-answer.png)
 
 ### Shared dashboard
 
@@ -94,7 +91,7 @@ More pages (Q&A home, analysis process, referencing skills, export, column linea
 
 ## Supported databases
 
-Each database is an engine adapter. Versions are the ones Avelis has been tested against in the local demo environment.
+The table lists source engine versions verified in the local demo environment. Avelis uses PostgreSQL for its own metadata database.
 
 | Database | Tested version | Metadata | View lineage | Q&A queries | Pre-query schema check | DDL attribution |
 |---|---|:---:|:---:|:---:|:---:|:---:|
@@ -125,7 +122,7 @@ TiDB borrows the MySQL dialect; its read-only transactions are a no-op, so read-
 
 ## Quick start
 
-Requirements: Docker Engine 24+ with Compose v2.24+ (or Docker Desktop).
+Use Docker Engine 24+ with Compose v2.24+, or Docker Desktop. These commands use the default `main` branch. To install the latest stable release, run `git checkout v1.9.1` before copying the configuration.
 
 ```bash
 git clone https://github.com/shenhui027-arch/avelis.git
@@ -133,14 +130,14 @@ cd avelis/deploy/docker
 cp avelis.example.toml avelis.toml
 ```
 
-Edit `avelis.toml` and fill in the three required values: `[security] secret`, `[database] password` and `[redis] password`. The initial administrator password can be left empty. Then start the stack:
+Set `[security] secret`, `[database] password` and `[redis] password` in `avelis.toml`. For a deployment, set `[bootstrap] initial_admin_password`, then start the stack.
 
 ```bash
 docker compose up -d --build
 docker compose ps
 ```
 
-When `app` shows `healthy`, open `http://<server-ip>:8080`. If the initial password is unset or empty, sign in with the default `admin` / `123456`. A password change is not forced; change it in the UI after signing in. If an initial password was explicitly configured, sign in with it and change it when prompted.
+When `app` shows `healthy`, open `http://localhost:8080` or substitute your server address. Sign in as `admin` with the initial password you chose and change it when prompted. For a local demo with a blank initial password, sign in as `admin` with `123456`, then change it in the UI.
 
 The stack runs the app (API + web UI), a worker, PostgreSQL and Redis (Valkey), with data in Docker volumes. Next steps: add a data source under **设置 → 数据源** (Settings → Data sources) and configure a model under **设置 → 模型配置** (Settings → Models). For external databases, reverse proxy and HTTPS, running without Docker, upgrades and backups, see the [deployment guide](docs/deployment.en.md); for a multi-replica deployment on Kubernetes, see the [Helm chart guide](docs/deploy-kubernetes.md) (Simplified Chinese).
 
@@ -148,7 +145,7 @@ The stack runs the app (API + web UI), a worker, PostgreSQL and Redis (Valkey), 
 
 ```mermaid
 flowchart LR
-  UI[Browser] -->|one port| APP
+  UI[Browser · React and A2UI] -->|one port| APP
   MCP[AI tools] -->|MCP · OAuth| APP
   subgraph Avelis
     APP[app × N: FastAPI /api and MCP<br/>+ React SPA]
@@ -165,7 +162,8 @@ flowchart LR
 ```
 
 - **Backend** (`backend/`): Python 3.12, FastAPI, SQLAlchemy + Alembic, SQLGlot, LangGraph.
-- **Frontend** (`frontend/`): React, Vite and TypeScript. It talks to the backend only through `/api`, with types generated from OpenAPI.
+- **Frontend** (`frontend/`) uses React, Vite and TypeScript. It calls `/api` with types generated from OpenAPI. Google A2UI renders the results in the browser. Avelis handles queries, refreshes and permissions.
+- **Dashboard contract.** On `main`, each card stores its component and settings in `presentation`. Migrations `0040` and `0041` convert saved layouts and split grouped cards. Migration `0042` fills in historical grid coordinates and converts saved AI dashboard drafts. [Shared dashboard architecture, in Simplified Chinese](docs/decisions/0025-shared-dashboards.md)
 - **Storage**: PostgreSQL is the only supported metadata database. Redis is used for job wake-ups, caching, locks and token revocation. Skill packages are stored on a local volume by default, or in S3-compatible object storage.
 - **Deployment**: in production the backend also serves the built frontend, so a single port is enough. The worker is a separate process from the same image, and both the app and the worker can run as multiple replicas.
 
@@ -189,17 +187,22 @@ Precedence: `AVELIS_*` environment variables > `.env` file > configuration file 
 
 ## Development
 
+Install uv, Python 3.12, Node.js 24 and pnpm 11, then configure PostgreSQL and Valkey as described in the development guide. Open three terminals from the repository root.
+
 ```bash
-# Backend: http://127.0.0.1:8000, API docs at /api/docs
+# Terminal 1: backend API on port 8000
 cd backend
-uv sync
+uv sync --frozen
 uv run python -m avelis.bootstrap migrate
 uv run uvicorn avelis.api.app:app --port 8000
-uv run python -m avelis.jobs          # worker, in another terminal
 
-# Frontend: http://127.0.0.1:5173, proxies /api to port 8000
+# Terminal 2: background worker
+cd backend
+uv run python -m avelis.jobs
+
+# Terminal 3: frontend on port 5173, proxies /api to port 8000
 cd frontend
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
@@ -211,7 +214,7 @@ The [development guide](docs/development.en.md) covers the local demo environmen
 |---|---|
 | Users | [Product tour](docs/product-tour.en.md) |
 | Operators | [Deployment guide](docs/deployment.en.md) · [Kubernetes deployment](docs/deploy-kubernetes.md) (Simplified Chinese) · [Configuration reference](docs/configuration.en.md) · [Observability](docs/observability.en.md) |
-| Integrators | [Governance events and webhooks](docs/events.en.md) · MCP access in the [product tour](docs/product-tour.en.md#mcp-access) |
+| Integrators | [Governance events and webhooks](docs/events.en.md) · [MCP access](docs/product-tour.en.md#mcp-access) · [Shared dashboards, in Simplified Chinese](docs/decisions/0025-shared-dashboards.md) |
 | Developers | [Development guide](docs/development.en.md) · [Architecture overview](docs/architecture.en.md) · [Development roadmap](docs/roadmap.en.md) · [Documentation guide](docs/documentation-guide.en.md) |
 | Design decisions | [Architecture decision records](docs/decisions/) |
 
@@ -219,11 +222,11 @@ The full index is in [docs/README.en.md](docs/README.en.md). Design decision rec
 
 ## Releases
 
-Select a version to read its release notes; every change is recorded in the [changelog](CHANGELOG.md).
+Version links open the stable release notes. Builds from `main` also include unreleased changes listed in the [changelog](CHANGELOG.md).
 
 | Series | Theme | Versions |
 |---|---|---|
-| 1.9 | Interactive analysis cards, answer evidence and mobile improvements | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) |
+| 1.9 | Richer queries, Google A2UI, independent dashboard cards and mobile improvements | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 10k-table scale and multi-replica HA | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | Chart, table and dashboard upgrade | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | Shared dashboards | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
@@ -236,7 +239,7 @@ Select a version to read its release notes; every change is recorded in the [cha
 
 ## Roadmap
 
-All five phases, M1–M5, are complete: authentication security, interface and accessibility, agent capabilities, and data compliance and observability shipped in v1.1.0; the analysis basis, MCP dual mode, experience arbitration and report delivery, shared dashboards and the chart upgrade shipped in v1.3–v1.7; 10k-table scale and multi-replica high availability shipped in v1.8.0. Richer Ask expressions (nested derived metrics, period-by-period comparisons by week, month and other grains, shares) shipped in v1.9.0. Planned next (without dates); see the [development roadmap](docs/roadmap.en.md) for scope and boundaries:
+Phases M1–M5 covered authentication, accessibility, agent capabilities, data compliance and high availability. v1.9.0 expanded time grouping, shares and derived metrics. v1.9.1 added Google A2UI and independently editable dashboard cards. [Development roadmap](docs/roadmap.en.md)
 
 - **External catalogs and materialized views for more engines**: broader metadata collection and lineage for cross-engine external tables and materialized views.
 
