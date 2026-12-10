@@ -95,7 +95,11 @@ def test_chart_tool_denies_unreadable_dataset_and_empty_report_has_no_figures(mo
 def test_figures_resolve_preference_and_skip_restricted_or_unavailable():
     data = dataset(rows=[[f"成员{i}", i] for i in range(25)])
     source = view(data, [choice(kind="donut", title="构成")])
-    assert report_figures(source) == []  # 此数据没有 donut 候选，不能静默换成默认图。
+    [figure] = report_figures(source)
+    donut = ReportFigure.model_validate(figure).chart
+    assert donut.kind == "donut" and donut.others.count == 18 and donut.total == sum(range(25))
+    data["rows"][0][1] = -1  # 即便负值会落进“其他”，也不能绘制占比或静默换成默认图。
+    assert report_figures(source) == []
     source["report"]["figures"] = [choice(top_n=2)]
     original = deepcopy(source)
     figure = report_figures(source)[0]
