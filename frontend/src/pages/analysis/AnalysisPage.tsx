@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { api, apiFetch, unwrap, type Schemas } from "../../api/client";
+import { api, apiFetch, isMissingResource, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useAnalysisTasks, useDomains, useExampleQuestions, useMetrics, useMetricVersion, useNumberStyle, useTimeZone, type Answer } from "../../api/hooks";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { Code, ConfirmDialog, Crumbs, DateInput, Drawer, Empty, formatSql, Hint, Icon, PageHeader, Pill, QueryState, Seg, Status } from "../../components/ui";
@@ -24,7 +24,7 @@ import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboa
 import { GeneratedDashboardResult, type GeneratedDashboard } from "../dashboards/GenerateDashboard";
 import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
-import { ArchivedConversations } from "../../layout/Conversations";
+import { ArchivedConversations, UnavailableConversation } from "../../layout/Conversations";
 import { datasetCell, datasetLabel, datasetNumeric, DatasetView, EvidenceLink, useOpenDataset } from "./DatasetView";
 import { ChipMenu, SkillPickerTrigger, SkillTags, useSkillPicker } from "./ComposeOptions";
 import { motion } from "motion/react";
@@ -73,11 +73,12 @@ const useRun = (id?: string) => {
   const sseState = useRunStreamState(id);
   const query = useQuery({
     queryKey: ["analysis-run", id], enabled: !!id,
+    retry: (failures, error) => failures < 1 && !isMissingResource(error),
     // 接口类型里的元组（热力图单元格）经请求库的类型推导会被放宽成普通数组，这里按响应模型标回去
     queryFn: async ({ signal }) => (await unwrap(api.GET("/api/analysis/runs/{run_id}", { params: { path: { run_id: id! } }, signal }))) as Run,
-    refetchInterval: (q) => (q.state.data && ["queued", "running"].includes(q.state.data.status) && sseState !== "connected" ? 2000 : false),
+    refetchInterval: (q) => (q.state.data && !isMissingResource(q.state.error) && ["queued", "running"].includes(q.state.data.status) && sseState !== "connected" ? 2000 : false),
   });
-  const active = !!id && !!query.data && ["queued", "running"].includes(query.data.status);
+  const active = !!id && !!query.data && !isMissingResource(query.error) && ["queued", "running"].includes(query.data.status);
   useRunStream(id, active, qc);
   return query;
 };
@@ -126,6 +127,7 @@ export function AnalysisPage() {
     const base = (!report?.incomplete && report?.title) || run.data.question.slice(0, 36);
     if (base) document.title = `${base} · ${t("问数与分析")} · Avelis`;
   }, [inRun, run.data]);
+  if (inRun && isMissingResource(run.error)) return <UnavailableConversation />;
   // 取数类回答且无数据集时不显示右侧证据空栏，让主区占满
   const lookupEmpty = (run.data?.report as { kind?: string } | null)?.kind === "lookup" && !run.data?.datasets?.length;
   const evidence = inRun && !!run.data && !lookupEmpty;

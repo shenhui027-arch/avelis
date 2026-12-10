@@ -162,14 +162,14 @@ export function CatalogPage() {
           <div className="av-pane__body">
             {section === "metrics" ? <QueryState query={metrics} isEmpty={() => metricList.length === 0}
               emptyText={term ? t("没有匹配指标") : t("暂无指标")} emptyAction={term ? clearSearch : createMetric}>
-              {() => <div className="av-table-wrap"><table className="av-table av-catalog-table"><thead><tr><th>{t("指标")}</th><th>{t("业务域")}</th><th>{t("状态")}</th><th>{t("负责人")}</th></tr></thead>
+              {() => <div className="av-table-wrap"><table className="av-table av-catalog-table av-metric-list"><thead><tr><th>{t("指标")}</th><th>{t("业务域")}</th><th>{t("状态")}</th><th>{t("负责人")}</th></tr></thead>
                 <tbody>{metricList.map((m) => <tr key={m.id} className="is-link" onClick={rowLink(`/catalog/metrics/${m.id}`)}><td><span className="av-cell"><Tile icon="chart" tone="catalog" />
                   <span className="av-cell__text"><span><Link to={`/catalog/metrics/${m.id}`}>{m.name}</Link>
                   {m.versions[0] && !m.versions[0].unit ? <> <Pill tone="warn" title={t("口径没有单位：报告里的数字不带单位，请在新版本中补上")}>{t("单位待补")}</Pill></> : null}</span><span>{m.code}</span></span></span></td>
                   <td>{m.domain_id && domainNames.has(m.domain_id)
                     ? <Link className="av-tag" to={`/catalog/domains/${m.domain_id}`}><DomainDot id={m.domain_id} /> {domainNames.get(m.domain_id)}</Link>
                     : "—"}</td>
-                  <td><Status value={m.versions[0]?.status} /></td><td>{m.owner.display_name}</td></tr>)}</tbody></table></div>}
+                  <td className="av-metric-list__status"><Status value={m.versions[0]?.status} /></td><td><span className="av-metric-list__owner-label" aria-hidden="true">{t("负责人")} </span>{m.owner.display_name}</td></tr>)}</tbody></table></div>}
             </QueryState> : null}
             {section === "assets" ? <QueryState query={assets} isEmpty={() => assetList.length === 0}
               emptyText={term ? t("没有匹配资产") : t("暂无资产")} emptyAction={term ? clearSearch : <Link className="av-btn av-btn--secondary" to="/settings/datasources">{t("查看数据源")}</Link>}>

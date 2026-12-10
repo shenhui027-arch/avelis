@@ -13,7 +13,7 @@ import {
 } from "../../components/ui";
 import { RunStrip, useRuns } from "../../components/RunStrip";
 import { t } from "../../i18n";
-import { bannerText, errorParts, shortRaw } from "./collectError";
+import { bannerText, errorParts } from "./collectError";
 
 type Datasource = Schemas["DatasourceOut"];
 type CredentialPurpose = "collect" | "query";
@@ -80,6 +80,19 @@ function validPort(value: string): boolean {
 }
 
 const withRaw = (text: string, raw: string) => t("{{text}}（原文：{{raw}}）", { text, raw });
+
+function RunNote({ run }: { run: Schemas["RunOut"] }) {
+  const message = run.error_message?.trim();
+  const raw = run.error?.trim();
+  if (raw && raw !== message) {
+    return <details className="av-disclosure">
+      <summary>{message || t("采集失败")}</summary>
+      <pre aria-label={t("数据库返回的原文")}>{raw}</pre>
+    </details>;
+  }
+  if (message || run.status === "failed") return message || t("采集失败");
+  return Array.isArray(run.stats?.warnings) && run.stats.warnings.length ? run.stats.warnings.join(t("；")) : "—";
+}
 
 export function DatasourcesPage() {
   const { id } = useParams();
@@ -313,15 +326,12 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
                 <thead><tr><th>{t("状态")}</th><th>{t("开始")}</th><th>{t("触发")}</th><th className="num">{t("观察")}</th><th className="num">{t("新版本")}</th><th className="num">{t("变更")}</th><th>{t("说明")}</th></tr></thead>
                 <tbody>{history.map((r) => {
                   const stats = r.stats ?? {};
-                  const { text, raw } = errorParts(r, "");
                   return <tr key={r.id}>
                     <td><Status value={r.status} /></td><td className="av-mono">{formatTime(r.started_at, tz)}</td>
                     <td>{({ manual: t("手动"), schedule: t("定时"), test: t("测试") } as Record<string, string>)[r.trigger] ?? r.trigger}</td>
                     <td className="num">{String(stats.assets_observed ?? "—")}</td><td className="num">{String(stats.new_versions ?? "—")}</td>
                     <td className="num">{r.status === "succeeded" || Object.keys(stats).length ? eventCount(stats) : "—"}</td>
-                    <td className="av-muted av-datasources__run-note">{text
-                      ? <>{text}{raw ? <div className="av-caption av-mono" title={r.error ?? undefined}>{shortRaw(raw)}</div> : null}</>
-                      : (Array.isArray(stats.warnings) ? stats.warnings.join(t("；")) : "—")}</td>
+                    <td className="av-muted av-datasources__run-note"><RunNote run={r} /></td>
                   </tr>;
                 })}</tbody>
               </table></div>}

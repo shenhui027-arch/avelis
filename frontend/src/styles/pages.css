@@ -368,6 +368,7 @@
 .av-catalog-table td { height: var(--size-list-row); white-space: normal; overflow-wrap: anywhere; }
 .av-catalog-table .end { white-space: nowrap; }
 .av-catalog-table .av-btn { min-width: calc(var(--space-8) * 2); }
+.av-metric-list__owner-label { display: none; }
 .av-table tr.is-link { cursor: pointer; }
 .av-table tr.is-link:hover td { background: var(--bg-raised); }
 .av-table tr.is-link a { color: var(--text-primary); text-decoration: none; font-weight: 500; }
@@ -392,6 +393,16 @@
   .av-catalog-page__search { padding: var(--space-2); }
   .av-catalog-page > .av-pane + .av-pane { border-left: 0; border-top: 1px solid var(--line-subtle); }
   .av-catalog-page__list-header { padding: var(--space-4); }
+  .av-metric-list { table-layout: fixed; }
+  .av-metric-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .av-metric-list tbody tr { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: center; gap: var(--space-1) var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line-subtle); }
+  .av-table.av-metric-list td { min-width: 0; height: auto; padding: 0; border: 0; }
+  .av-metric-list__status { grid-area: 1 / 2; }
+  .av-metric-list tbody td:last-child, .av-metric-list__status { text-align: right; }
+  .av-metric-list .av-status, .av-metric-list .av-tag, .av-metric-list .av-cell__text > :first-child { height: auto; white-space: normal; }
+  .av-metric-list .av-tile { display: none; }
+  .av-metric-list tbody td:last-child { font: var(--type-caption); }
+  .av-metric-list__owner-label { display: inline; color: var(--text-tertiary); }
 }
 .av-domain-detail { display: flex; flex: 1; flex-direction: column; height: 100%; min-height: 0; }
 .av-domain-detail__header { flex: none; padding: var(--space-5) var(--space-6) 0; border-bottom: 1px solid var(--line-subtle); }
@@ -564,6 +575,7 @@
 .av-alias-form .av-btn { height: var(--size-control-md); }
 .av-datasources__runs td { height: var(--size-row); }
 .av-datasources__runs td.av-datasources__run-note { min-width: 160px; max-width: 360px; white-space: normal; overflow-wrap: anywhere; }
+.av-datasources__run-note pre { margin-bottom: 0; font: var(--type-mono); white-space: pre-wrap; }
 .av-datasources__form, .av-datasources__form-fields { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
 .av-datasources__form-fields { margin: 0; padding: 0; border: 0; }
 .av-datasources__form-context { margin: 0; color: var(--text-secondary); overflow-wrap: anywhere; }
@@ -1195,7 +1207,6 @@
 .av-compose__send:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .av-compose__spin { width: 14px; height: 14px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: 50%; animation: av-spin .8s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .av-compose__send, .av-compose__send:hover:not(:disabled) { transform: none; transition: none; } .av-compose__spin { animation: none; } }
-@media (max-width: 639px) { .av-chip__btn .av-chip__value { max-width: 7em; overflow: hidden; text-overflow: ellipsis; } }
 .av-compose__bar .av-mbar__btn.av-mbar__ring { padding: 0 6px; border-color: transparent; }
 /* 选项带一行说明：行高随内容，不用基础菜单项的固定 32px（app.css 后加载，需更高优先级） */
 .av-menu .av-menu__item.av-chip__item { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: var(--space-2);

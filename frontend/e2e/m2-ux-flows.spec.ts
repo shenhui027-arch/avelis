@@ -11,6 +11,24 @@ import {
 } from "./m2-helpers";
 
 test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
+  test("The mobile composer displays the full selected time range in English", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setThemeAndLang(page, "light", "en");
+    await stubShellDefaults(page);
+    await fastLogin(page);
+    await page.goto("/analysis");
+
+    const trigger = page.getByRole("button", { name: "From the question" });
+    const value = page.getByTitle("Time range", { exact: true }).locator(".av-chip__value");
+    const labelFits = () => value.evaluate((el) => el.scrollWidth <= el.clientWidth);
+    await expect(trigger).toBeVisible();
+    await expect.poll(labelFits).toBe(true);
+    await trigger.click();
+    await page.getByRole("menuitemradio", { name: /Last month vs\. prior month/ }).click();
+    await expect(value).toHaveText("Last month vs. prior month");
+    await expect.poll(labelFits).toBe(true);
+  });
+
   test("B1: MetricDetail -> /analysis & /ask redirect preserve metric_id/version_id and preset Composer", async ({
     page,
   }) => {
@@ -89,7 +107,13 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await expect(page).toHaveURL(/\/analysis\?metric_id=m-gmv&version_id=mv-2/);
 
     // 2. MetricDetail "问数" link preserves query params and presets Composer
-    await page.goto("/catalog/metrics/m-gmv");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/catalog/metrics");
+    const metricRow = page.getByRole("row").filter({ has: page.getByRole("link", { name: "GMV", exact: true }) });
+    await expect(metricRow.getByText("已发布")).toBeInViewport({ ratio: 1 });
+    await expect(metricRow.getByRole("cell", { name: /Admin/ })).toBeInViewport({ ratio: 1 });
+    await metricRow.getByRole("link", { name: "GMV", exact: true }).click();
+    await page.setViewportSize({ width: 1280, height: 720 });
     await page.locator(".av-metric-detail").getByRole("link", { name: "问数" }).click();
     await expect(page).toHaveURL(/\/analysis\?metric_id=m-gmv&version_id=mv-2/);
 
@@ -598,6 +622,13 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     ];
 
     let testShouldSucceed = true;
+    const driverError = "Connection refused\n" + "driver diagnostic ".repeat(12) + "end of log";
+    const failedRun = { status: "failed", trigger: "manual", started_at: "2026-01-05T00:00:00Z", stats: {}, error: driverError };
+    await page.route("**/api/datasources/ds-1/runs", (route) => jsonOk(route, [
+      { ...failedRun, id: "run-1", error_message: "无法连接到数据库" },
+      { ...failedRun, id: "run-2" },
+      { ...failedRun, id: "run-3", error: null },
+    ]));
     await page.route("**/api/datasources/ds-1/test", (route) => {
       if (testShouldSucceed) {
         return jsonOk(route, { ok: true, latency_ms: 12, server_identity: { version: "3.2" } });
@@ -626,6 +657,19 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
 
     await fastLogin(page);
     await page.goto("/settings/datasources/ds-1");
+
+    const notes = page.locator(".av-datasources__run-note");
+    await expect(notes.locator("details")).toHaveCount(2);
+    await expect(notes.locator("details[open]")).toHaveCount(0);
+    await expect(notes.nth(2)).toHaveText("采集失败");
+    const reason = notes.first().locator("summary");
+    await expect(reason).toHaveText("无法连接到数据库");
+    await reason.focus();
+    await page.keyboard.press("Enter");
+    await expect(notes.first().locator("pre")).toHaveText(driverError, { useInnerText: true });
+    await expect(notes.nth(1).locator("pre")).toBeHidden();
+    await reason.click();
+    await expect(notes.first().locator("pre")).toBeHidden();
 
     // 1. Test connection success then failure
     await page.getByRole("button", { name: "测试连接" }).click();

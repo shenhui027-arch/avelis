@@ -18,6 +18,12 @@ type Conversation = Schemas["AnalysisConversationOut"] & { archived_at?: string 
 const RUN_TONE: Record<string, Tone> = { running: "info", queued: "info", waiting: "warn", failed: "danger", stopped: "" };
 const LIVE = new Set(["queued", "running", "waiting"]);
 
+export function UnavailableConversation() {
+  return <Empty icon="ask" text={t("无法打开这段对话")} action={
+    <Link className="av-btn av-btn--primary" to="/analysis">{t("新建提问")}</Link>
+  } />;
+}
+
 export const useConversations = (archived = false) => useQuery({
   queryKey: ["analysis-conversations", archived], refetchInterval: archived ? false : 15_000,
   queryFn: ({ signal }) => unwrap(api.GET("/api/analysis/conversations", { params: { query: { archived } }, signal })) as Promise<Conversation[]>,

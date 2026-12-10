@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { api, ApiError, unwrap } from "../../api/client";
+import { api, ApiError, isMissingResource, unwrap } from "../../api/client";
 import { errorText, useAction, useExampleQuestions, useNumberStyle, useThread, useThreads, useTimeZone, type Answer, type ThreadDetail } from "../../api/hooks";
 import { consumeSse } from "../../api/sse";
-import { Code, CommentDoc, Empty, Hint, Icon, PageHeader, Pill, Status, Tabs } from "../../components/ui";
+import { Code, CommentDoc, Empty, Hint, Icon, PageHeader, Pill, QueryState, Status, Tabs } from "../../components/ui";
+import { UnavailableConversation } from "../../layout/Conversations";
 import { Banner, useMessage } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatClock, formatShortTime, formatTime } from "../../format";
@@ -202,6 +203,8 @@ export function AskPage() {
   }
   const pendingQuestion = isBusy ? (pending?.question ?? ask.variables ?? null) : null;
   const model = current?.evidence?.model as { adapter?: string; is_demo?: boolean } | undefined;
+  if (isMissingResource(thread.error)) return <UnavailableConversation />;
+  if (threadId && !thread.data) return <QueryState query={thread}>{() => null}</QueryState>;
 
   // 高度与窄屏单列堆叠移入 pages.css，内联间距与列宽统一提取为语义类名
   return (
