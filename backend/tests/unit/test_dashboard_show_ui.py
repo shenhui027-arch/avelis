@@ -11,7 +11,7 @@ from tests.unit.test_dashboards import METRIC, VERSION, board_db, saved_answer, 
 from tests.unit.test_report_delivery import db  # noqa: F401
 
 
-def test_show_ui_pins_the_selected_dataset_and_replays_for_each_reader(board_db, governed_query):
+def test_show_ui_pins_the_selected_dataset_and_replays_for_each_reader(board_db, governed_query, monkeypatch):
     s, owner, reader = board_db.session, board_db.owner, board_db.reader
     answer = saved_answer(s, owner)
     run = AnalysisRun(user_id=owner.id, question="Groups", trigger="manual", status="succeeded")
@@ -32,7 +32,7 @@ def test_show_ui_pins_the_selected_dataset_and_replays_for_each_reader(board_db,
     ]
     s.add_all(datasets)
     s.flush()
-    args = {"dataset": "D1", "components": ["chart", "table"], "chart_kind": "bar"}
+    args = {"dataset": "D1", "components": ["chart", "ranking", "table"], "chart_kind": "bar"}
     for seq, status in [(1, "denied"), (2, "ok")]:
         s.add(
             AnalysisStep(
@@ -48,26 +48,42 @@ def test_show_ui_pins_the_selected_dataset_and_replays_for_each_reader(board_db,
     for step_seq, dataset_seq in [(1, 1), (2, 2), (3, 1)]:
         with pytest.raises(Invalid):
             service.pin_card(s, owner, board.id, source={**source, "dataset_seq": dataset_seq}, show_ui_step=step_seq)
+    with monkeypatch.context() as patch:
+        patch.setattr(service, "MAX_CARDS", 2)
+        with pytest.raises(Invalid):
+            service.pin_card(s, owner, board.id, source=source, show_ui_step=2)
+        assert board.current_version == 1 and service._current(s, board).cards == []
     service.pin_card(s, owner, board.id, source=source, show_ui_step=2)
     service.replace_shares(s, owner, board.id, [share("user", reader.id, "viewer")])
-    [card] = service._current(s, board).cards
-    assert card["presentation"] == {"components": ["chart", "table"], "chart_kind": "bar"}
-    assert card["pinned_versions"] == {METRIC: VERSION}
-    assert "kind" not in card and "preference" not in card and "rows" not in card
-    [public] = service.dashboard_view(s, reader, board, "viewer")["cards"]
-    queried = data.card_data(s, reader, board.id, card["id"], force=True)
-    assert queried["rows"] == [["Group A", 7]]
-    assert queried["a2ui"] == public["a2ui"]
-    surface = queried["a2ui"][0]["createSurface"]
-    assert surface["surfaceId"] == f"dashboard-{card['id']}"
-    assert surface["components"][1:] == [
-        {"id": "chart", "component": "DatasetChart", "kind": "bar"},
-        {"id": "table", "component": "DatasetTable"},
+    cards = service._current(s, board).cards
+    assert board.current_version == 2 and len({card["id"] for card in cards}) == 3
+    assert [card["presentation"] for card in cards] == [
+        {"components": ["chart"], "chart_kind": "bar"},
+        {"components": ["ranking"]},
+        {"components": ["table"]},
     ]
+    assert [(c["x"], c["y"], c["width"], c["height"]) for c in cards] == [(0, 0, 7, 6), (7, 0, 5, 6), (0, 6, 12, 6)]
+    assert len({c["title"] for c in cards}) == 3
+    public = service.dashboard_view(s, reader, board, "viewer")["cards"]
+    for card, projected in zip(cards, public, strict=True):
+        assert card["pinned_versions"] == {METRIC: VERSION} and card["source"] == source
+        assert "kind" not in card and "preference" not in card and "rows" not in card
+        queried = data.card_data(s, reader, board.id, card["id"], force=True)
+        assert queried["rows"] == [["Group A", 7]]
+        assert queried["a2ui"] == projected["a2ui"]
+        surface = queried["a2ui"][0]["createSurface"]
+        assert surface["surfaceId"] == f"dashboard-{card['id']}"
+        assert [node["id"] for node in surface["components"]] == ["root", *card["presentation"]["components"]]
+    assert public[0]["a2ui"][0]["createSurface"]["components"][1]["kind"] == "bar"
+    other = saved_answer(s, owner, question="Second source")
+    service.pin_card(s, owner, board.id, source={"type": "answer", "answer_id": other.id}, kind="kpi")
+    assert service._current(s, board).cards[:3] == cards
+    assert service._current(s, board).cards[3]["y"] == 12
     s.get(Asset, "asset").domain_id = "private"
     s.flush()
-    assert service.dashboard_view(s, reader, board, "viewer")["cards"][0]["access"] == "forbidden"
-    assert data.card_data(s, reader, board.id, card["id"]) == {"card_id": card["id"], "status": "forbidden"}
+    assert all(c["access"] == "forbidden" for c in service.dashboard_view(s, reader, board, "viewer")["cards"])
+    for card in cards:
+        assert data.card_data(s, reader, board.id, card["id"]) == {"card_id": card["id"], "status": "forbidden"}
     with pytest.raises(Forbidden):
         service.pin_card(s, owner, board.id, source={"type": "answer", "answer_id": answer.id})
     with pytest.raises(Forbidden):

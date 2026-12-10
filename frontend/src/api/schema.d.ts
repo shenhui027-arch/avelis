@@ -5861,6 +5861,13 @@ export interface components {
             /** Lag Days */
             lag_days?: number | null;
         };
+        /** DashboardCompareSettings */
+        DashboardCompareSettings: {
+            /** Measure */
+            measure?: string | null;
+            /** Order */
+            order?: ("first_two" | "highest_lowest") | null;
+        };
         /** DashboardCopyOut */
         DashboardCopyOut: {
             dashboard: components["schemas"]["DashboardOut"];
@@ -5980,6 +5987,17 @@ export interface components {
             preference?: {
                 [key: string]: unknown;
             } | null;
+            ranking?: components["schemas"]["DashboardRankingSettings"] | null;
+            compare?: components["schemas"]["DashboardCompareSettings"] | null;
+        };
+        /** DashboardRankingSettings */
+        DashboardRankingSettings: {
+            /** Measure */
+            measure?: string | null;
+            /** Order */
+            order?: ("desc" | "asc") | null;
+            /** Limit */
+            limit?: (5 | 10 | 20) | null;
         };
         /** DashboardRefreshJobOut */
         DashboardRefreshJobOut: {

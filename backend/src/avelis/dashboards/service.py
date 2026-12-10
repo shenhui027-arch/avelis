@@ -31,6 +31,9 @@ from avelis.ask import service as ask
 from avelis.ask.intent import Intent, business_today, comparison_window
 from avelis.config import get_settings
 from avelis.dashboards.presentation import card_kind, card_preference, presentation_for
+from avelis.dashboards.widget_layout import GRID_COLUMNS as _GRID_COLUMNS
+from avelis.dashboards.widget_layout import flow_layout as _flow_layout
+from avelis.dashboards.widget_layout import split_card, widget_size
 from avelis.db import new_id, utcnow
 from avelis.governance import access
 from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
@@ -52,7 +55,6 @@ from avelis.models import (
 )
 
 MAX_CARDS = 30
-_GRID_COLUMNS = 12
 _MAX_CARD_Y = 999
 _DEFAULT_CARD_SIZE = {"chart": (6, 6), "table": (6, 6), "kpi": (4, 4), "text": (12, 2)}
 _LAYOUT_FIELDS = ("x", "y", "width", "height")
@@ -260,19 +262,6 @@ def _visible_versions(session: Session, user: User, cards: list[dict[str, Any]])
     return _visible_catalog(session, user).versions
 
 
-def _flow_layout(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """按卡片顺序填充各行，换行时前进本行最高卡片的高度。"""
-    x = y = row_height = 0
-    positioned = []
-    for card in cards:
-        if x + card["width"] > _GRID_COLUMNS:
-            x, y, row_height = 0, y + row_height, 0
-        positioned.append({**card, "x": x, "y": y})
-        x += card["width"]
-        row_height = max(row_height, card["height"])
-    return positioned
-
-
 def _cards_with_layout(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if all("x" in card and "y" in card for card in cards):
         return cards
@@ -402,8 +391,8 @@ def _check_base(dashboard: Dashboard, base_version: int) -> None:
         raise Conflict("看板已被他人修改，请刷新后再保存")
 
 
-def _check_card_count(count: int) -> None:
-    if count > MAX_CARDS:
+def _check_card_count(count: int, *, previous: int = 0) -> None:
+    if count > max(MAX_CARDS, previous):
         raise Invalid(Msg("每张看板最多包含 {limit} 张卡片", limit=MAX_CARDS))
 
 
@@ -445,11 +434,11 @@ def update_dashboard(
         requested_order = current_order if card_ids is None else card_ids
         reorder = requested_order != current_order
         cards = [{"id": card_id} for card_id in requested_order]
-    _check_card_count(len(cards))
     if len({card["id"] for card in cards}) != len(cards):
         raise Invalid("看板卡片编号不能重复")
     visible = _visible_versions(session, user, original)
     merged = []
+    additional = []
     for patch in cards:
         card = existing.get(patch["id"])
         presentation = patch.get("presentation")
@@ -495,7 +484,13 @@ def update_dashboard(
                 if mode == "rolling" and window.get("span_days") is None:
                     raise Invalid("滚动窗口需要有效的日期范围，结束日期不得晚于今天")
                 card["window"] = {**window, "mode": mode}
-        merged.append(card)
+        if len(card["presentation"]["components"]) > 1:
+            first, *siblings = split_card(card, translate=gettext, new_child_id=lambda _: new_id())
+            merged.append({**first, **{key: card[key] for key in _LAYOUT_FIELDS}})
+            additional.extend(siblings)
+        else:
+            merged.append(card)
+    _check_card_count(len(merged) + len(additional), previous=len(original))
     bottom = _layout_bottom(merged)
     for card in merged:
         if "y" not in card:
@@ -503,6 +498,10 @@ def update_dashboard(
             bottom += card["height"]
     if reorder:
         merged = _flow_layout(merged)
+        bottom = _layout_bottom(merged)
+    for card in additional:
+        merged.append({**card, "x": 0, "y": bottom})
+        bottom += card["height"]
     version = base_version + 1
     title = dashboard.title if title is None else title
     _append_version(session, user, dashboard, version=version, title=title, description=description, cards=merged)
@@ -692,9 +691,11 @@ def build_data_card(
             if saved_preference is not None:
                 presentation["preference"] = saved_preference
     source_keys = ("type", "answer_id") if source["type"] == "answer" else ("type", "run_id", "dataset_seq")
-    default_width, default_height = _DEFAULT_CARD_SIZE[card_kind({"presentation": presentation})]
-    if len(presentation["components"]) > 1:
-        default_width, default_height = 12, min(24, 6 * len(presentation["components"]))
+    first = presentation["components"][0]
+    if show_ui_step is not None or first not in _DEFAULT_CARD_SIZE:
+        default_width, default_height = widget_size(first)
+    else:
+        default_width, default_height = _DEFAULT_CARD_SIZE[first]
     return {
         "id": new_id(),
         "presentation": presentation,
@@ -713,10 +714,15 @@ def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> 
     """校验调用者的来源，并将卡片追加到画布底部左侧。"""
     dashboard = _locked(session, user, dashboard_id, "editor")
     current = _current(session, dashboard)
-    _check_card_count(len(current.cards) + 1)
     cards = _cards_with_layout(current.cards)
-    card = build_data_card(session, user, **fields)
-    card["y"] = _layout_bottom(cards)
+    additions = split_card(build_data_card(session, user, **fields), translate=gettext)
+    _check_card_count(len(cards) + len(additions))
+    if len(additions) > 1 and (fields.get("width") is not None or fields.get("height") is not None):
+        additions[0].update({key: fields[key] for key in ("width", "height") if fields.get(key) is not None})
+        additions = _flow_layout(additions)
+    bottom = _layout_bottom(cards)
+    for card in additions:
+        card["y"] += bottom
     version = current.version + 1
     _append_version(
         session,
@@ -725,9 +731,12 @@ def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> 
         version=version,
         title=current.title,
         description=current.description,
-        cards=[*cards, card],
+        cards=[*cards, *additions],
     )
-    audit.record(session, user, "dashboard.pin", "dashboard", dashboard.id, version=version, card_id=card["id"])
+    ids = [card["id"] for card in additions]
+    audit.record(
+        session, user, "dashboard.pin", "dashboard", dashboard.id, version=version, card_id=ids[0], card_ids=ids
+    )
     return dashboard
 
 

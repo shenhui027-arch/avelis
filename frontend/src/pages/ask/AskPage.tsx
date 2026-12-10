@@ -1,6 +1,6 @@
 // 问数：对话模式 —— 会话线程 | 依据栏（口径、来源、SQL、步骤）。追问以候选按钮回答，同一会话保留上下文。
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api, ApiError, isMissingResource, unwrap } from "../../api/client";
@@ -18,7 +18,7 @@ import { ChartPanel } from "../../components/charts/ChartPanel";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { headlineInsight, Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
-import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
+import { pinnableAnswer, PinToDashboardButton, PinToDashboardScope } from "../dashboards/PinToDashboard";
 import AnswerResultSurface from "./AnswerResultSurface";
 import "./answer-readout.css";
 
@@ -209,7 +209,7 @@ export function AskPage() {
 
   // 高度与窄屏单列堆叠移入 pages.css，内联间距与列宽统一提取为语义类名
   return (
-    <div className="av-split av-ask-page">
+    <PinToDashboardScope key={threadId}><div className="av-split av-ask-page">
       <div className="av-ask-page__main">
         <PageHeader className="av-ask-page__hd" title={t("问数")} meta={<>
             {model ? (model.is_demo ? <Pill tone="warn" title={t("意图解析使用演示规则")}>{t("演示模型")}</Pill> : <Pill tone="info">{model.adapter}</Pill>) : null}
@@ -303,7 +303,7 @@ export function AskPage() {
       <aside className="av-inspector av-ask-page__inspector" aria-label={t("依据")}>
         {current ? <Evidence a={current} /> : <Empty text={t("回答的依据显示在这里")} />}
       </aside>
-    </div>
+    </div></PinToDashboardScope>
   );
 }
 
@@ -542,11 +542,12 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
   const columns = result.columns ?? [];
   const [sort, setSort] = useState<{ index: number; desc: boolean } | null>(null);
   const rows = sortedRows(result.rows ?? [], sort);
-  // 条件格式：非负的量画单元格内条形（按本列最大值），可加列给合计行；与排序无关，按全部返回行计算
+  // 条件格式按返回行和量纲计算，排序不改变比例尺或合计。
   const format = useMemo(() => {
     const input = {
       columns, rows: result.rows ?? [], dimensions: dimensions.length, truncated: result.truncated,
       roles: Object.fromEntries(columns.map((c) => [c, columnRole(result, c)])),
+      units: result.units,
       additive: Object.fromEntries(columns.map((c) => [c, result.units?.[c]?.additive === true])),
       timeAggregations: result.time_aggregations,
     };
@@ -560,7 +561,7 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
           const dimension = isDimensionColumn(columnRole(result, column), index, dimensions.length);
           const order = sort?.index === index ? (sort.desc ? "descending" : "ascending") : "none";
           return <th key={`${column}-${index}`} scope="col" aria-sort={order}
-            className={dimension ? "av-answer-table__dimension" : "av-answer-table__number"}>
+            className={dimension ? "av-answer-table__dimension" : `av-answer-table__number${format.bars[index] != null ? " has-scale" : ""}`}>
             <button type="button" className="av-answer-table__sort" title={t("按此列排序")}
               onClick={() => setSort(nextSort(sort, index, !dimension))}>
               <span className="av-answer-table__head">{columnLabel(result, column)}</span>
@@ -577,17 +578,22 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
           const ratio = barRatio(value, format.bars[columnIndex]);
           // 变化列在数字前加方向箭头（方向是事实，总是显示）；颜色只按期望方向，未知时不着色
           const sign = changing ? (Number(value) > 0 ? "▲" : Number(value) < 0 ? "▼" : "") : "";
-          return <td key={columnIndex} className={`${dimension ? "av-answer-table__dimension" : "av-answer-table__number"}${tone ? ` av-answer-change--${tone}` : ""}${ratio != null ? " has-bar" : ""}`}>
-            {ratio != null ? <span className="av-answer-table__bar" style={{ "--bar": ratio } as CSSProperties} aria-hidden="true" /> : null}
-            {sign ? <span className="av-answer-table__sign" aria-hidden="true">{sign}</span> : null}
-            {cellText(result, column, value, dimension, style)}
+          const label = cellText(result, column, value, dimension, style);
+          return <td key={columnIndex} className={`${dimension ? "av-answer-table__dimension" : "av-answer-table__number"}${tone ? ` av-answer-change--${tone}` : ""}`}>
+            {format.bars[columnIndex] != null ? <span className="av-answer-table__measure">
+              <span className="av-answer-table__value">{label}</span>
+              {ratio != null ? <span className="av-answer-table__track" aria-hidden="true">
+                <span className="av-answer-table__bar" style={{ width: `${ratio * 100}%` }} />
+              </span> : null}
+            </span> : <>{sign ? <span className="av-answer-table__sign" aria-hidden="true">{sign}</span> : null}{label}</>}
           </td>;
         })}</tr>)}</tbody>
         {format.totals ? <tfoot><tr>{columns.map((column, index) => {
           const total = format.totals!.values[index];
           const label = index === format.totals!.label;
           return <td key={index} className={label || isDimensionColumn(columnRole(result, column), index, dimensions.length) ? "av-answer-table__dimension" : "av-answer-table__number"}>
-            {label ? t("合计") : total != null ? cellText(result, column, total, false, style) : ""}</td>;
+            {label ? t("合计") : total != null ? <span className={format.bars[index] != null ? "av-answer-table__measure" : undefined}>
+              <span className="av-answer-table__value">{cellText(result, column, total, false, style)}</span></span> : ""}</td>;
         })}</tr></tfoot> : null}
       </table>
     </div>

@@ -2,6 +2,7 @@
 
 /* 看板列表与看板页直接挂在路由下：页面自己纵向滚动（外层 .av-main 会裁切溢出）；编辑面板的吸顶也以此为滚动容器 */
 .av-dash, .av-dash-list { height: 100%; min-height: 0; overflow-y: auto; }
+.av-dash { container: dashboard-page / inline-size; }
 .av-dash > *, .av-dash-list > * { flex-shrink: 0; }
 
 /* --- 列表 --------------------------------------------------------------------------------------- */
@@ -56,7 +57,36 @@
 .av-chartpanel__pick { width: 128px; }
 .av-dash-card__note { margin: 0; color: var(--text-tertiary); font: var(--type-caption); }
 .av-dash-card__bd { flex: 1; min-height: 0; overflow: auto; }
-.av-dash-card__bd .av-answer-result { box-shadow: none; }
+/* 单卡的边框、滚动区和标题属于看板，数据表直接排在卡体里。 */
+.av-dash-card__bd .av-answer-result { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+.av-dash-card__single .av-answer-result { max-height: none; overflow: visible; }
+.av-dash-card__single .av-answer-table :is(th, td) {
+  height: var(--size-control-md); padding: 0 var(--space-2); vertical-align: middle;
+}
+.av-dash-card__single .av-answer-table th { color: var(--text-secondary); }
+.av-dash-card__single .av-answer-table th.av-answer-table__number { font-family: var(--font-sans); }
+.av-dash-card:has(.av-dash-card__single [data-a2ui-component="DatasetTable"]) {
+  gap: var(--space-1); padding-block: var(--space-2);
+}
+.av-dash-card__single:has([data-a2ui-component="DatasetTable"]) { container: dashboard-table / size; }
+@container dashboard-table (max-height: 165px) {
+  .av-dash-card__single .av-answer-table :is(th, td) { height: var(--space-6); }
+}
+.av-dash-card__bd .av-result-card { border: 0; }
+.av-dash-card__bd .av-result-card__body { gap: var(--space-2); }
+.av-dash-card__bd .av-result-controls { align-items: center; gap: var(--space-1) var(--space-2); }
+.av-dash-card__bd .av-result-controls > .av-select-wrap { width: auto; max-width: 100%; }
+.av-dash-card__bd .av-result-controls .av-select { height: var(--size-control-sm); }
+.av-dash-card__bd .av-result-ranking li {
+  grid-template-columns: 2.5ch minmax(0, 1fr) auto; align-items: center;
+  min-height: var(--size-control-lg); font: var(--type-body); font-variant-numeric: tabular-nums;
+}
+.av-dash-card__bd .av-result-ranking strong { font: var(--type-heading); font-variant-numeric: tabular-nums; }
+.av-dash-card__bd .av-result-ranking li:last-child { border-bottom: 0; }
+.av-dash-card__single:has([data-a2ui-component="DatasetRanking"]) { container: dashboard-ranking / size; }
+@container dashboard-ranking (max-height: 165px) {
+  .av-dash-card__bd .av-result-ranking li { min-height: var(--size-control-sm); padding-block: 0; }
+}
 .av-dash-card__text { margin: 0; color: var(--text-secondary); font: var(--type-body); white-space: pre-wrap; overflow-wrap: anywhere; }
 /* 文字卡片的轻量格式 */
 .av-dash-text { display: flex; flex-direction: column; gap: var(--space-2); color: var(--text-secondary); font: var(--type-body); overflow-wrap: anywhere; }
@@ -72,7 +102,8 @@
 /* 版面元素（只有一个标题或一条分隔线）：不画卡片框，标题左侧带模块色短条 */
 .av-dash-card--bare { justify-content: center; padding: 0 var(--space-1); border-color: transparent; background: none; box-shadow: none; }
 .av-dash-card--bare .av-dash-card__hd { min-height: 100%; }
-.av-dash-card--bare .av-dash-card__hd > :has([data-a2ui-component="DatasetText"]) { min-width: 0; flex: 1; }
+/* A2UI 的宿主 display:contents，真正参与标题栏 flex 布局的是内部 surface。 */
+.av-dash-card--bare .av-dash-card__hd .av-surface { min-width: 0; flex: 1 1 0; }
 .av-dash-card--bare .av-dash-heading { flex: 1; min-width: 0; overflow: hidden; padding-left: var(--space-2); border-left: 3px solid var(--mod-ask);
   text-overflow: ellipsis; white-space: nowrap; }
 /* 带说明的小节标题：只显示标题，说明收进标题旁的提示图标 */
@@ -160,14 +191,17 @@
 .av-dash-stack .av-dash-card { flex: 1; }
 .av-dash-stack .av-dash-card--text { height: auto; }
 .av-dash-stack .av-dash-card--bare { min-height: 36px; }
+.av-dash-stack .av-dash-card__single:has([data-a2ui-component="DatasetRanking"], [data-a2ui-component="DatasetCompare"]) {
+  container-type: normal; flex: 0 1 auto; max-height: min(60dvh, 32rem);
+}
 
 /* 编辑时的添加组件条 */
 .av-dash-add { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: 2px; border: 1px solid var(--line-subtle);
   border-radius: 999px; background: var(--bg-surface); }
 .av-dash-add__label { display: inline-flex; align-items: center; gap: 4px; padding: 0 var(--space-2); color: var(--text-tertiary); font: var(--type-caption); }
 
-/* 编辑布局：画布 + 右侧卡片设置面板；较窄时面板移到画布上方 */
-.av-dash-edit { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: var(--space-4); align-items: start; }
+/* 依据工作区可用宽度保留 12 栏画布；侧栏展开或收起时编辑器也跟随调整。 */
+.av-dash-edit { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 24%, 300px); gap: var(--space-4); align-items: start; }
 .av-dash-edit__canvas { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .av-dash-panel {
   position: sticky; top: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); overflow: hidden;
@@ -177,10 +211,28 @@
 .av-dash-panel__title { margin: 0; color: var(--text-primary); font: var(--type-body-strong); }
 .av-dash-panel .av-field { margin: 0; }
 .av-dash-panel__remove { align-self: flex-start; }
-@media (max-width: 1279px) {
+@container dashboard-page (max-width: 977px) {
   .av-dash-edit { grid-template-columns: minmax(0, 1fr); }
-  .av-dash-panel { position: static; order: -1; }
+  .av-dash-panel {
+    position: static; order: -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-4); max-height: 42dvh; overflow-y: auto;
+  }
+  .av-dash-panel__hd, .av-dash-panel > .av-caption { grid-column: 1 / -1; }
+  .av-dash-panel__remove { justify-self: start; }
 }
+@container dashboard-page (max-width: 719px) {
+  .av-dash-edit__instructions { display: none; }
+  .av-dash__hd--edit .av-dash__actions { justify-content: flex-start; margin-inline-start: 0; }
+  .av-dash__hd--edit .av-dash-add { flex-wrap: nowrap; }
+}
+@container dashboard-page (max-width: 480px) {
+  .av-dash-panel { grid-template-columns: minmax(0, 1fr); }
+}
+.av-drawer__bd .av-dash-panel {
+  position: static; display: flex; max-height: none; overflow: visible; padding: 0; border: 0;
+  border-radius: 0; background: transparent; box-shadow: none;
+}
+.av-drawer__bd .av-dash-panel::after { display: none; }
 
 /* --- AI 生成看板：抽屉里的校验提示与分析页里的生成结果 ---------------------------------------------- */
 .av-dash-generate__error { color: var(--danger); font: var(--type-caption); }

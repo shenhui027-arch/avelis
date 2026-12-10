@@ -15,18 +15,33 @@ const base = {
   rows: [["A", 120, 0.4, 12, 3.5], ["B", "60", 0.2, -8, 2], ["C", 120, 0.4, null, 4]],
   dimensions: 1,
   roles: { member: "dimension", amount: "measure", share: "measure", "amount·变化": "change", avg: "measure" },
+  units: { amount: { kind: "level", unit: "元" }, share: { kind: "share" } },
   additive: { amount: true, share: false, "amount·变化": true, avg: false },
 };
 
 // 条形：维度与变化列没有；量列按本列最大值；字符串数字也算
-assert.deepEqual(barScales(base), [null, 120, 0.4, null, 4]);
+assert.deepEqual(barScales(base), [null, 120, 1, null, 4]);
 assert.equal(barRatio("60", 120), 0.5);
 assert.equal(barRatio(null, 120), null);
 assert.equal(barRatio(5, null), null);
 
 // 有负值的列不画条形；少于两个数值不画
-assert.deepEqual(barScales({ ...base, rows: [["A", -1, 0.1, 1, 1], ["B", 2, 0.2, 1, 1]] }).slice(1, 3), [null, 0.2]);
+assert.deepEqual(barScales({ ...base, rows: [["A", -1, 0.1, 1, 1], ["B", 2, 0.2, 1, 1]] }).slice(1, 3), [null, 1]);
 assert.deepEqual(barScales({ ...base, rows: [["A", 1, null, 1, 1], ["B", null, null, 1, 1]] }).slice(1, 3), [null, null]);
+
+// 仅由契约决定 100% 的尺度，不能把行中最高的 41.1% 或一般增长率当作整体。
+const one = { ...base, columns: ["x"], dimensions: 0, roles: { x: "measure" }, rows: [[0.411], ["0.329"], [null]] };
+assert.deepEqual(barScales({ ...one, units: { x: { kind: "share" } } }), [1]);
+assert.deepEqual(barScales({ ...one, roles: { x: "share" } }), [1]);
+assert.deepEqual(barScales(one), [0.411]);
+for (const kind of ["ratio", "delta", "rate_change"]) {
+  assert.deepEqual(barScales({ ...one, units: { x: { kind } } }), [null]);
+}
+assert.deepEqual(barScales({ ...one, units: { x: { kind: "ratio", unit: "元/人" } } }), [0.411]);
+for (const outside of [1.2, -0.01]) {
+  assert.deepEqual(barScales({ ...one, rows: [[outside], [0.5]], units: { x: { kind: "share" } } }), [null]);
+}
+assert.deepEqual(barScales({ ...one, rows: [[0], [0]], units: { x: { kind: "share" } } }), [1]);
 
 // 合计：只加可加的量列（变化列即使登记可加也不加），“合计”放在第一列
 assert.deepEqual(columnTotals(base), { values: [null, 300, null, null, null], label: 0 });

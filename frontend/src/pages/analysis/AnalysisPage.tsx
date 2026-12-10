@@ -21,7 +21,7 @@ import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskRe
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
-import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
+import { pinnableAnswer, PinToDashboardButton, PinToDashboardScope } from "../dashboards/PinToDashboard";
 import { GeneratedDashboardResult, type GeneratedDashboard } from "../dashboards/GenerateDashboard";
 import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
@@ -82,7 +82,7 @@ function ToolSurface({ runId, layout, lookupWidgets, fallback }: {
   return <section className="av-tool-surface" aria-label={lookupWidgets ? t("结果") : d.title}>
     {lookupWidgets ? null : <header><h3>{d.title}</h3>{provenance}{toolPin(runId, layout)}</header>}
     <ErrorBoundary resetKey={step.seq} fallback={fallbackView}>
-      <Suspense fallback={fallbackView}>
+      <Suspense fallback={lookupWidgets ? null : fallbackView}>
         <DatasetSurface result={result} title={d.title} surfaceId={`analysis-ui-${step.seq}`} messages={messages}
           widgets={widgets} requiredComponent={lookupWidgets ? "LookupActions" : undefined} fallback={fallbackView} />
       </Suspense>
@@ -185,7 +185,7 @@ export function AnalysisPage() {
   const lookupEmpty = (run.data?.report as { kind?: string } | null)?.kind === "lookup" && !run.data?.datasets?.length;
   const evidence = inRun && !!run.data && !lookupEmpty;
   return (
-    <div className={`av-analysis${evidence ? " has-evidence" : ""}`}>
+    <PinToDashboardScope key={runId}><div className={`av-analysis${evidence ? " has-evidence" : ""}`}>
       <main className="av-analysis__center">
         {runId && view === "runs" && dataset.ref ? <div className="av-analysis__scroll">
           <DatasetView key={dataset.ref} runId={runId} refId={dataset.ref} onClose={dataset.close} onOpen={dataset.open}
@@ -205,7 +205,7 @@ export function AnalysisPage() {
           </ErrorBoundary>
         </aside>
       ) : null}
-    </div>
+    </div></PinToDashboardScope>
   );
 }
 
@@ -822,7 +822,7 @@ function LookupAnswer({ a, run, layout, onContinue }: { a: Answer; run: Run; lay
   </div>;
   const original = <>{notices}
     <AnswerResultSurface a={a} actions={actions} narrative={narrative} fallback={fallback} />
-    {feedback(pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+    {feedback(layout ? toolPin(run.id, layout) : pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
       defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null)}
   </>;
   if (layout) {

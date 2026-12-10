@@ -90,7 +90,16 @@ def test_dashboard_snapshot_survives_dashboard_deletion(api):
         )
         session.add(run)
         session.flush()
-        card = {"id": "t1", "kind": "text", "title": "说明", "text": "说明", "x": 0, "y": 0, "width": 12, "height": 2}
+        card = {
+            "id": "t1",
+            "presentation": {"components": ["text"]},
+            "title": "说明",
+            "text": "说明",
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2,
+        }
         board = boards._create(session, session.get(User, uid), "测试看板", None, [card], origin_run_id=run.id)
         run_id, dashboard_id = run.id, board.id
         snapshot = {"id": board.id, "title": board.title, "card_count": 1, "skipped": [], "refresh_cron": None}

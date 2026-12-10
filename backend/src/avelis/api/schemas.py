@@ -2242,12 +2242,29 @@ class DashboardCardQueryOut(Out):
     sql: str
 
 
+class DashboardRankingSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    measure: str | None = Field(default=None, max_length=255)
+    order: Literal["asc", "desc"] | None = None
+    limit: Literal[5, 10, 20] | None = None
+
+
+class DashboardCompareSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    measure: str | None = Field(default=None, max_length=255)
+    order: Literal["first_two", "highest_lowest"] | None = None
+
+
 class DashboardPresentation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     components: list[Literal["chart", "ranking", "compare", "table", "kpi", "text"]] = Field(min_length=1, max_length=5)
     chart_kind: str | None = Field(default=None, max_length=64)
     preference: Json | None = None
+    ranking: DashboardRankingSettings | None = None
+    compare: DashboardCompareSettings | None = None
 
     @model_validator(mode="after")
     def validate_components(self):
@@ -2257,6 +2274,10 @@ class DashboardPresentation(BaseModel):
             raise ValueError("卡片组件不能重复，文字卡片不能绑定数据组件")
         if self.chart_kind and "chart" not in self.components:
             raise ValueError("指定图种时需要图表组件")
+        if (self.ranking is not None and "ranking" not in self.components) or (
+            self.compare is not None and "compare" not in self.components
+        ):
+            raise ValueError("设置需要对应的排名或对比组件")
         return self
 
 
@@ -2383,7 +2404,7 @@ class DashboardUpdateIn(BaseModel):
     base_version: int = Field(ge=1)
     title: str = Field(min_length=1, max_length=200)
     description: str | None = Field(default=None, max_length=2000)
-    cards: list[DashboardCardIn] = Field(default_factory=list, max_length=30)
+    cards: list[DashboardCardIn] = Field(default_factory=list)
 
 
 class DashboardPinIn(BaseModel):

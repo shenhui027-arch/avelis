@@ -28,7 +28,8 @@ pytestmark = pytest.mark.db
 
 
 @pytest.fixture
-def board_v1(factory):
+def board_v1(factory, monkeypatch):
+    monkeypatch.setattr(refresh.cache, "invalidate_tag", lambda tag: 0)
     owner_id, editor_id = factory.user(), factory.user()
     code = factory.metric(owner_id, owner_id)
     with session_scope() as session:

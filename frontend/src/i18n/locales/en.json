@@ -2882,5 +2882,9 @@
   "仅比较已显示的 {{count}} 行_other": "Comparing only {{count}} visible rows",
   "匹配 {{count}} 行_one": "{{count}} matching row",
   "匹配 {{count}} 行_other": "{{count}} matching rows",
-  "排序": "Sort order"
+  "排序": "Sort order",
+  "默认对比行": "Default comparison rows",
+  "前两行": "First two rows",
+  "最高与最低": "Highest and lowest",
+  "每个组件各占一张卡片。你可以分别编辑、移动，也可以与看板上的其他卡片混排。": "Each component gets its own card. Edit or move them individually and arrange them alongside the other cards on your dashboard."
 }

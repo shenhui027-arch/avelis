@@ -224,12 +224,13 @@ function lineAppearance(spec: ChartSpec, index: number, style: NumberStyle, them
     return { name: category(spec.categories[j]), value, symbolSize, itemStyle: { opacity: muted ? DIM : 1 } };
   });
   const showEnd = spec.series.length <= 3 && last >= 0;
+  const { extrema } = pointLabels(spec, index, style);
   return { data, smooth: false, connectNulls: false, symbol: "circle",
     showSymbol: !compact || data.some((point) => point.symbolSize > 0), showAllSymbol: true,
     endLabel: { show: showEnd, color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11),
       width: labelWidth, overflow: "truncate",
-      // 末端标签画在可见窗口的最后一点上（数据缩放后不一定是整列最后一期），数值取 ECharts 给出的这一点
-      formatter: (p?: { value?: unknown }) =>
+      // 缩放后末点可变；该点已有极值标注时，只保留标注里的数值。
+      formatter: (p?: { value?: unknown; dataIndex?: number }) => extrema.has(p?.dataIndex ?? last) ? "" :
         `${s.name}${compact ? "\n" : "  "}${formatValue(typeof p?.value === "number" ? p.value : s.values[last], s.unit, style)}` },
     labelLayout: { moveOverlap: "shiftY" }, emphasis: { focus: "series" },
     blur: { lineStyle: { opacity: 0.2 }, itemStyle: { opacity: 0.2 }, areaStyle: { opacity: 0.06 } } };

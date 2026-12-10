@@ -16,9 +16,10 @@ import { usePopover } from "../../components/overlay";
 import { ConfirmDialog, Crumbs, Dot, Drawer, Empty, Hint, Icon, Pill, Seg, Skeleton, Tile } from "../../components/ui";
 import { formatRelative, formatTime } from "../../format";
 import { t } from "../../i18n";
+import { MEDIA } from "../../layout/breakpoints";
 import { describeCron } from "../analysis/CronPicker";
 import { datasetMessages } from "../ask/datasetMessages";
-import type { AskResult } from "../ask/presentation";
+import { columnLabel, columnRole, type AskResult } from "../ask/presentation";
 import { EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
 import {
   canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, KPI_HEIGHT_OPTIONS, REFRESH_LABEL, ROLE_LABEL, TEXT_HEIGHT_OPTIONS, useCardData, useDashboard, WIDTH_OPTIONS,
@@ -235,7 +236,7 @@ const minSize = (card: DashboardCard) => MIN_SIZE[soleComponent(card) ?? "chart"
 const cardHeight = (c: DashboardCard) => Math.max(c.height ?? 6, minSize(c)[1]);
 // 单列时数据卡片给定高度（图表按卡片高度伸缩），文字卡片随内容
 const stackStyle = (c: DashboardCard): CSSProperties | undefined =>
-  soleComponent(c) === "text" || (c.presentation?.components.length ?? 0) > 1 ? undefined
+  ["text", "ranking", "compare"].includes(soleComponent(c) ?? "") ? undefined
     : { height: Math.min(Math.max(c.height ?? 6, 5), 9) * (ROW + GAP) - GAP };
 const byPosition = (a: DashboardCard, b: DashboardCard) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0);
 const bottomOf = (cards: DashboardCard[]) => cards.reduce((m, c) => Math.max(m, (c.y ?? 0) + (c.height ?? 6)), 0);
@@ -293,6 +294,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
     <DatasetSurface surfaceId={`dashboard-${card.id}`} messages={(editing ? card.a2ui : out?.a2ui ?? card.a2ui) ?? []}
       title={card.title} result={(out ?? {}) as unknown as AskResult}
       fill={component === "chart"} toolbar={component === "chart" ? toolbar : undefined}
+      ranking={card.presentation?.ranking} compare={card.presentation?.compare} editing={editing} standalone={!!component}
       dimensions={(card.intent as { group_by?: string[] } | null)?.group_by}
       fallback={null} widgets={isText ? { DatasetText: <DashboardText text={card.text ?? ""} bare={bare} editing={editing} /> } : undefined} />
   </Suspense>;
@@ -415,6 +417,13 @@ function newTextCard(y: number, variant: Block_ = "text"): DashboardCard {
 
 function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
   const qc = useQueryClient();
+  const [mobile, setMobile] = useState(() => window.matchMedia(MEDIA.mobile).matches);
+  useEffect(() => {
+    const query = window.matchMedia(MEDIA.mobile);
+    const changed = () => setMobile(query.matches);
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  }, []);
   const [draft, setDraft] = useState<Draft>(() => ({
     base: d.current_version, title: d.title, description: d.description ?? "", cards: d.cards ?? [],
   }));
@@ -478,6 +487,8 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
     });
   };
   const current = cards.find((c) => c.id === selected) ?? null;
+  const settings = <CardSettings d={d} card={current} inDrawer={mobile} onChange={patch => current && update(current.id, patch)}
+    onRemove={() => current && remove(current.id)} />;
   return (
     <>
       <header className="av-dash__hd av-dash__hd--edit">
@@ -503,7 +514,7 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
             {save.isPending ? t("保存中…") : t("保存")}</button>
         </div>
       </header>
-      <p className="av-caption">{t("拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。")}</p>
+      <p className="av-caption av-dash-edit__instructions">{t("拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。")}</p>
       <div className="av-dash-edit">
         <div className="av-dash-edit__canvas">
           {cards.length ? <Canvas cards={cards} editing onLayout={onLayout}>
@@ -511,15 +522,14 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
           </Canvas> : <Empty icon="chart" text={t("没有卡片：可以添加文字卡片，或从问数回答、分析数据集固定进来")} />}
           <p className="av-caption av-dash__hint"><Hint text={t("最多 30 张卡片")} />{t("{{count}} / 30 张卡片", { count: cards.length })}</p>
         </div>
-        <CardSettings d={d} card={current} onChange={(patch) => current && update(current.id, patch)}
-          onRemove={() => current && remove(current.id)} />
+        {mobile ? current ? <Drawer title={t("卡片设置")} onClose={() => setSelected(null)}>{settings}</Drawer> : null : settings}
       </div>
     </>
   );
 }
 
-function CardSettings({ d, card, onChange, onRemove }: {
-  d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void;
+function CardSettings({ d, card, onChange, onRemove, inDrawer }: {
+  d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void; inDrawer: boolean;
 }) {
   if (!card) return (
     <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
@@ -530,15 +540,16 @@ function CardSettings({ d, card, onChange, onRemove }: {
   const forbidden = card.access === "forbidden";
   const component = soleComponent(card);
   const standard = KIND_OPTIONS.find(o => o.value === component);
-  const kindLabel = component === "text" ? t("文字卡片") : standard?.label;
+  const kindLabel = component === "text" ? t("文字卡片") : component === "ranking" ? t("排名")
+    : component === "compare" ? t("行间对比") : standard?.label;
   // 改宽度时把卡片收回画布内，保证 x + 宽度 ≤ 12
   const resize = (width: number) => onChange({ width, x: Math.min(card.x ?? 0, COLS - width) });
   return (
     <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
-      <div className="av-dash-panel__hd">
+      {inDrawer ? null : <div className="av-dash-panel__hd">
         <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
         {kindLabel ? <span className="av-tag">{kindLabel}</span> : null}
-      </div>
+      </div>}
       {forbidden ? <p className="av-caption">{t("你看不到这张卡片的口径，只能调整位置、大小或移除")}</p> : <>
         <label className="av-field"><span className="av-label">{t("卡片标题")}</span>
           <input className="av-input" value={card.title} maxLength={200} onChange={(e) => onChange({ title: e.target.value })} /></label>
@@ -549,6 +560,8 @@ function CardSettings({ d, card, onChange, onRemove }: {
             <Seg<DataKind> label={t("呈现为")} value={standard.value} options={KIND_OPTIONS}
               onChange={kind => onChange({ presentation: { components: [kind] } })} /></div> : null}
           {card.presentation?.components.includes("chart") ? <ChartKindField d={d} card={card} onChange={onChange} /> : null}
+          {component === "ranking" || component === "compare" ? <ExplorerSettings d={d} card={card}
+            component={component} onChange={presentation => onChange({ presentation })} /> : null}
           {isExplore(card) ? <p className="av-caption">{t("探索查询卡片固定的是一条 SQL，没有时间窗口；每次按读者本人的权限重新执行。")}</p>
             : <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
             <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={card.window?.mode ?? "fixed"}
@@ -567,6 +580,42 @@ function CardSettings({ d, card, onChange, onRemove }: {
         <Icon name="trash" small />{t("移除卡片")}</button>
     </aside>
   );
+}
+
+function ExplorerSettings({ d, card, component, onChange }: {
+  d: Dashboard; card: DashboardCard; component: "ranking" | "compare"; onChange: (presentation: Presentation) => void;
+}) {
+  const data = useCardData(d.id, card.id, d.current_version, true);
+  const result = data.data as AskResult | undefined;
+  const layout = card.presentation;
+  if (!layout || data.isError || data.data?.status !== "ok" || !result) return null;
+  const measures = (result.columns ?? []).filter(column => columnRole(result, column) === "measure");
+  const ranking = layout.ranking ?? {};
+  const compare = layout.compare ?? {};
+  const measure = component === "ranking" ? ranking.measure : compare.measure;
+  return <>
+    {component === "compare" ? <div className="av-field"><span className="av-label">{t("默认对比行")}</span>
+      <Seg<"first_two" | "highest_lowest"> label={t("默认对比行")} value={compare.order ?? "first_two"}
+        options={[{ value: "first_two", label: t("前两行") }, { value: "highest_lowest", label: t("最高与最低") }]}
+        onChange={order => onChange({ ...layout, compare: { ...compare, order } })} /></div> : null}
+    {measures.length > 0 && (component === "ranking" || compare.order === "highest_lowest") ? <div className="av-field">
+      <span className="av-label">{t("指标")}</span><Select label={t("指标")}
+        value={measure && measures.includes(measure) ? measure : measures[0]}
+        onChange={measure => onChange(component === "ranking" ? { ...layout, ranking: { ...ranking, measure } }
+          : { ...layout, compare: { ...compare, measure } })}>
+        {measures.map(column => <option value={column} key={column}>{columnLabel(result, column)}</option>)}
+      </Select></div> : null}
+    {component === "ranking" ? <>
+      <div className="av-field"><span className="av-label">{t("排序")}</span>
+        <Seg<"asc" | "desc"> label={t("排序")} value={ranking.order ?? "desc"}
+          options={[{ value: "desc", label: t("从高到低") }, { value: "asc", label: t("从低到高") }]}
+          onChange={order => onChange({ ...layout, ranking: { ...ranking, order } })} /></div>
+      <div className="av-field"><span className="av-label">{t("显示条数")}</span>
+        <Seg<string> label={t("显示条数")} value={String(ranking.limit ?? 5)}
+          options={["5", "10", "20"].map(value => ({ value, label: value }))}
+          onChange={value => onChange({ ...layout, ranking: { ...ranking, limit: Number(value) as 5 | 10 | 20 } })} /></div>
+    </> : null}
+  </>;
 }
 
 /** 图表卡片的图种：候选来自这张卡片最近一次取数（与画布上同一份缓存），保存后作为卡片的图表偏好。 */

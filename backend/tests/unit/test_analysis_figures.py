@@ -146,6 +146,7 @@ def test_run_view_resolves_figures_from_all_rows(monkeypatch, saved, restricted)
     )
     run = SimpleNamespace(
         id="r1",
+        user_id="u",
         conversation_id=None,
         task_id=None,
         parent_run_id=None,

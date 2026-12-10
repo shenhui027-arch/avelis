@@ -3,15 +3,16 @@ import type { ReactNode } from "react";
 import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
 import { ResultTable } from "./AskPage";
 import AskSurface from "./AskSurface";
-import { Ranking, RowComparison } from "./ResultExplorer";
+import { Ranking, RowComparison, type RankingDefaults, type CompareDefaults } from "./ResultExplorer";
 import type { AskResult } from "./presentation";
 
 /** Analysis results and dashboard cards bind the same catalog to the current reader's data. */
 export default function DatasetSurface({ result, title, surfaceId, messages, widgets, fallback, requiredComponent,
-  chartView, fill = false, toolbar, dimensions }: {
+  chartView, fill = false, toolbar, dimensions, ranking, compare, editing, standalone }: {
   result: AskResult; title: string; surfaceId: string; messages: unknown[];
   widgets?: Record<string, ReactNode>; fallback?: ReactNode; requiredComponent?: string;
   chartView?: ReactNode; fill?: boolean; toolbar?: HTMLElement | null; dimensions?: string[];
+  ranking?: RankingDefaults | null; compare?: CompareDefaults | null; editing?: boolean; standalone?: boolean;
 }) {
   const groupBy = dimensions ?? (result.columns ?? []).filter(column =>
     ["dimension", "time"].includes(result.column_roles?.[column]?.role ?? ""));
@@ -22,7 +23,8 @@ export default function DatasetSurface({ result, title, surfaceId, messages, wid
     fallback={fallback === undefined ? table : fallback}
     widgets={{
       DatasetTable: table, DatasetKpi: kpi ? <KpiCards kpis={kpi.kpis} /> : table,
-      DatasetRanking: <Ranking result={result} expanded />, DatasetCompare: <RowComparison result={result} expanded />,
+      DatasetRanking: <Ranking key={JSON.stringify(ranking)} result={result} expanded defaults={ranking} editing={editing} standalone={standalone} />,
+      DatasetCompare: <RowComparison key={JSON.stringify(compare)} result={result} expanded defaults={compare} editing={editing} standalone={standalone} />,
       ...widgets,
     }}
     renderChart={(kind, hasTable) => {

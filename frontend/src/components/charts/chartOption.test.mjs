@@ -247,6 +247,21 @@ assert.equal(relaxedLine.series[0].endLabel.show, true);
 const endText = relaxedLine.series[0].endLabel.formatter;
 assert.ok(endText({ value: 1234 }).includes("1234") || endText({ value: 1234 }).includes("1,234"));
 assert.notEqual(endText({ value: 1234 }), endText({}));
+// 日期缩放会改变最后一个可见点。已有极值标注的点只画一次，其他末点仍有系列名和读数。
+for (const size of [wide, narrow]) {
+  const markedTrend = mod.chartOption(spec({ kind: "line", orientation: "vertical", categories: ["1日", "2日", "3日"],
+    series: [series("销售额", [120, 150, 95], { mark: "line" })], marks: [
+      { type: "max", series_index: 0, x: "2日", value: 150 }, { type: "min", series_index: 0, x: "3日", value: 95 },
+      { type: "average", series_index: 0, x: null, value: 121.67 },
+    ] }), "cn", theme, size);
+  const line = markedTrend.series[0];
+  assert.deepEqual(line.markPoint.data.map(point => point.label.formatter), ["最高 150元", "最低 95元"]);
+  assert.equal(line.markLine.data.length, 1);
+  assert.equal(line.endLabel.formatter({ dataIndex: 2, value: 95 }), "");
+  assert.equal(line.endLabel.formatter({ dataIndex: 1, value: 150 }), "");
+  assert.match(line.endLabel.formatter({ dataIndex: 0, value: 120 }), /销售额\s+120元/);
+  assert.equal(markedTrend.tooltip.trigger, "axis");
+}
 assert.ok(render("bar").series[0].showBackground);
 for (const size of [{ width: 359, height: 360 }, { width: 800, height: 199 }, { width: 320, height: 180 }]) {
   const line = mod.chartOption(smallLine, "cn", theme, size);

@@ -56,7 +56,7 @@ export default function AskSurface({ messages, widgets, fallback, surfaceId = "a
   requiredComponent?: string;
   renderChart?: (kind?: string, hasTable?: boolean) => ReactNode;
 }) {
-  const [rendered, setRendered] = useState<{ messages: unknown[]; surface: SurfaceModel<ReactCatalogComponent> }>();
+  const [rendered, setRendered] = useState<{ messages: unknown[]; surface?: SurfaceModel<ReactCatalogComponent> }>();
 
   useEffect(() => {
     const isAsk = surfaceId === "ask-result";
@@ -68,16 +68,16 @@ export default function AskSurface({ messages, widgets, fallback, surfaceId = "a
       if (surface?.componentsModel.get("root")?.type === (isAsk ? "AskColumn" : "AnalysisColumn")
         && (!requiredComponent || [...surface.componentsModel.values].some(node => node.type === requiredComponent))) {
         setRendered({ messages, surface });
-      }
+      } else setRendered({ messages });
     } catch {
       // A malformed or unsupported surface leaves the regular answer usable.
-      processor.dispose();
-      return;
+      setRendered({ messages });
     }
     return () => processor.dispose();
   }, [messages, surfaceId, requiredComponent]);
 
-  if (rendered?.messages !== messages) return fallback;
+  if (rendered?.messages !== messages) return null;
+  if (!rendered.surface) return fallback;
   const hasTable = [...rendered.surface.componentsModel.values].some(node => node.type === "DatasetTable");
   return (
     <SurfaceId.Provider value={surfaceId}><Widgets.Provider value={widgets}>

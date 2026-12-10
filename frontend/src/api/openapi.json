@@ -19729,6 +19729,40 @@
     "title": "DashboardCardWindow",
     "description": "fixed：用固定时的区间；rolling：保持区间长度，结束日与固定当天的间隔（lag_days）不变，对比区间同步平移。"
    },
+   "DashboardCompareSettings": {
+    "properties": {
+     "measure": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measure"
+     },
+     "order": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "first_two",
+         "highest_lowest"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Order"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "DashboardCompareSettings"
+   },
    "DashboardCopyOut": {
     "properties": {
      "dashboard": {
@@ -20127,6 +20161,26 @@
        }
       ],
       "title": "Preference"
+     },
+     "ranking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardRankingSettings"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "compare": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardCompareSettings"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": false,
@@ -20135,6 +20189,56 @@
      "components"
     ],
     "title": "DashboardPresentation"
+   },
+   "DashboardRankingSettings": {
+    "properties": {
+     "measure": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measure"
+     },
+     "order": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "desc",
+         "asc"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Order"
+     },
+     "limit": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "enum": [
+         5,
+         10,
+         20
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Limit"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "DashboardRankingSettings"
    },
    "DashboardRefreshJobOut": {
     "properties": {
@@ -20529,7 +20633,6 @@
        "$ref": "#/components/schemas/DashboardCardIn"
       },
       "type": "array",
-      "maxItems": 30,
       "title": "Cards"
      }
     },
