@@ -52,6 +52,7 @@
 .av-compare-table td, .av-compare-table th:not(:first-child) { text-align: end; }
 .av-tool-surface { min-width: 0; }
 .av-tool-surface > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.av-tool-surface__meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .av-tool-surface > header h3 { margin: 0; font: var(--type-heading); overflow-wrap: anywhere; }
 @container answer-surface (min-width: 660px) {
   .av-surface-grid > :has([data-a2ui-component$="Ranking"], [data-a2ui-component="RowComparison"], [data-a2ui-component="DatasetCompare"]) {

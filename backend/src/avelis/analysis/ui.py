@@ -14,6 +14,7 @@ COMPONENTS = {
     "compare": "DatasetCompare",
     "table": "DatasetTable",
     "kpi": "DatasetKpi",
+    "text": "DatasetText",
 }
 
 
@@ -69,17 +70,27 @@ def validate_widgets(components: list[Widget], chart_kind: str | None, dataset, 
         raise ValueError(f"此数据集不支持所选组件：{'、'.join(sorted(missing))}")
 
 
-def surface_messages(seq: int, args: dict) -> list[dict]:
+def surface_messages(seq: int, args: dict, *, lookup: bool = False, surface_id: str | None = None) -> list[dict]:
     children = args["components"]
     leaves = [{"id": key, "component": COMPONENTS[key]} for key in children]
+    chart_kind = args.get("chart_kind") or (args.get("preference") or {}).get("kind")
     for leaf in leaves:
-        if leaf["id"] == "chart" and args.get("chart_kind"):
-            leaf["kind"] = args["chart_kind"]
+        if leaf["id"] == "chart" and chart_kind:
+            leaf["kind"] = chart_kind
+    if lookup:
+        leaves = [
+            {"id": "lookupMeta", "component": "LookupMeta"},
+            *leaves,
+            {"id": "lookupNarrative", "component": "LookupNarrative"},
+            {"id": "lookupEvidence", "component": "LookupEvidence"},
+            {"id": "lookupActions", "component": "LookupActions"},
+        ]
+        children = [leaf["id"] for leaf in leaves]
     return [
         {
             "version": "1.0",
             "createSurface": {
-                "surfaceId": f"analysis-ui-{seq}",
+                "surfaceId": surface_id or f"analysis-ui-{seq}",
                 "catalogId": "avelis:analysis:v1",
                 "components": [{"id": "root", "component": "AnalysisColumn", "children": children}, *leaves],
             },

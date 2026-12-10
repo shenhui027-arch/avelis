@@ -159,6 +159,8 @@ flowchart LR
 - 报告可导出为 PDF（嵌入中文字体，含图表与证据附录）、Markdown、数据集 CSV。
 - 需要模型支持工具调用，并允许向模型发送查询结果（默认允许；需保密请接入本地模型）。设计见 [ADR 0007](decisions/0007-analysis-agent.md)。
 
+共享看板的数据卡片在 `card.presentation` 中记录组件及其顺序。Avelis 在服务端按读者权限查询数据，再由浏览器内的 Google A2UI 官方 React 渲染器呈现。这个开源渲染器在本地处理传入的结果，渲染过程无需向 Google 传输业务数据。查询、刷新、分享与访问控制由 Avelis 负责。
+
 ### 观察层与留底
 
 变更只在元数据与血缘治理层留底；问数层只看当前结构，不按旧口径查询（[ADR 0008](decisions/0008-history-integrity.md)）。

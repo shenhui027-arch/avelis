@@ -226,7 +226,7 @@ def test_update_limits_and_immutable_query_definition(board_db):
         db.session, db.owner, board.id, base_version=2, title="Title", description=None, cards=[patch]
     )
     [merged] = service._current(db.session, board).cards
-    assert merged == {**card, "title": "New", "kind": "kpi"}
+    assert merged == {**card, "title": "New", "presentation": {**card["presentation"], "components": ["kpi"]}}
     with pytest.raises(Invalid, match="卡片类型不能这样修改"):
         service.update_dashboard(
             db.session, db.owner, board.id, base_version=3, title="Title", cards=[{"id": card["id"], "kind": "text"}]
@@ -241,6 +241,36 @@ def test_update_limits_and_immutable_query_definition(board_db):
                 db.session, db.owner, board.id, base_version=3, title="Title", description=None, cards=invalid_cards
             )
     assert board.current_version == 3
+
+
+def test_edit_persists_one_layout_and_projects_both_text_and_data_as_surfaces(board_api):
+    db, http = board_api.db, board_api.http
+    board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
+    pin(db.session, db.owner, board, saved_answer(db.session, db.owner))
+    [source] = service._current(db.session, board).cards
+    layout = {"components": ["chart", "table"], "chart_kind": "pie"}
+    update = {
+        "base_version": 2,
+        "title": "Board",
+        "cards": [
+            {"id": source["id"], "presentation": layout},
+            {"id": "text", "presentation": {"components": ["text"]}, "text": "Manual note"},
+        ],
+    }
+    result = http.put(f"/api/dashboards/{board.id}", json=update)
+    assert result.status_code == 200, result.text
+    data, note = result.json()["cards"]
+    assert data["a2ui"][0]["createSurface"]["surfaceId"] == f"dashboard-{source['id']}"
+    leaves = data["a2ui"][0]["createSurface"]["components"][1:]
+    assert [(leaf["component"], leaf.get("kind")) for leaf in leaves] == [
+        ("DatasetChart", "pie"),
+        ("DatasetTable", None),
+    ]
+    assert note["a2ui"][0]["createSurface"]["components"][1]["component"] == "DatasetText"
+    stored_data, stored_text = service._current(db.session, board).cards
+    assert stored_data["source"] == source["source"] and stored_data["presentation"] == layout
+    assert stored_text["text"] == "Manual note" and stored_text["presentation"] == {"components": ["text"]}
+    assert all(key not in card for card in (stored_data, stored_text) for key in ("kind", "preference", "a2ui"))
 
 
 def test_pin_uses_kind_defaults_and_appends_below_tallest_card(board_api):
@@ -317,10 +347,18 @@ def test_view_fills_missing_positions_without_saving(board_db):
     board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
     version = service._current(db.session, board)
     original = [
-        {"id": "first", "kind": "text", "title": "First", "width": 7, "height": 3},
-        {"id": "tall", "kind": "text", "title": "Tall", "width": 5, "height": 8, "x": 3},
-        {"id": "next", "kind": "text", "title": "Next", "width": 4, "height": 2},
-        {"id": "placed", "kind": "text", "title": "Placed", "width": 4, "height": 2, "x": 8, "y": 20},
+        {"id": "first", "presentation": {"components": ["text"]}, "title": "First", "width": 7, "height": 3},
+        {"id": "tall", "presentation": {"components": ["text"]}, "title": "Tall", "width": 5, "height": 8, "x": 3},
+        {"id": "next", "presentation": {"components": ["text"]}, "title": "Next", "width": 4, "height": 2},
+        {
+            "id": "placed",
+            "presentation": {"components": ["text"]},
+            "title": "Placed",
+            "width": 4,
+            "height": 2,
+            "x": 8,
+            "y": 20,
+        },
     ]
     version.cards = original
     db.session.flush()

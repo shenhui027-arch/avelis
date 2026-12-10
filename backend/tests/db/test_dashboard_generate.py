@@ -123,12 +123,16 @@ def test_generate_mixed_sources_in_one_private_version(factory, monkeypatch):
             (3, 1, 9, 8),
         ]
         heading, explored, governed = v1.cards
+        assert [c["presentation"]["components"] for c in v1.cards] == [["text"], ["kpi"], ["chart"]]
+        assert all("kind" not in c and "preference" not in c for c in v1.cards)
         assert heading["text"] == "## Group A\n\nSee both views"
         assert governed["source"] == {"type": "dataset", "run_id": run.id, "dataset_seq": 1}
-        assert governed["pinned_versions"] == {code: version.id} and governed["preference"] == {"kind": "area"}
+        assert governed["pinned_versions"] == {code: version.id} and governed["presentation"]["preference"] == {
+            "kind": "area"
+        }
         assert explored["source"] == {"type": "explore", "run_id": run.id, "dataset_seq": 2}
         assert explored["query"]["standard_sql"] == sql
-        assert explored["note"] == "Detail" and explored["preference"] == second.meta["chart"]
+        assert explored["note"] == "Detail" and explored["presentation"]["preference"] == second.meta["chart"]
         assert skipped == [{"dataset": "D3", "title": "Invalid", "reason": "只能固定保存了查询意图的受治理数据集"}]
         [event] = session.scalars(select(AuditEvent).where(AuditEvent.object_id == dashboard.id))
         assert event.action == "dashboard.create"

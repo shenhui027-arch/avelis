@@ -2242,11 +2242,31 @@ class DashboardCardQueryOut(Out):
     sql: str
 
 
+class DashboardPresentation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    components: list[Literal["chart", "ranking", "compare", "table", "kpi", "text"]] = Field(min_length=1, max_length=5)
+    chart_kind: str | None = Field(default=None, max_length=64)
+    preference: Json | None = None
+
+    @model_validator(mode="after")
+    def validate_components(self):
+        if len(set(self.components)) != len(self.components) or (
+            "text" in self.components and len(self.components) > 1
+        ):
+            raise ValueError("卡片组件不能重复，文字卡片不能绑定数据组件")
+        if self.chart_kind and "chart" not in self.components:
+            raise ValueError("指定图种时需要图表组件")
+        return self
+
+
 class DashboardCardOut(Out):
     """卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。"""
 
     id: str
     kind: DashboardCardKind
+    presentation: DashboardPresentation | None = None
+    a2ui: list[Json] = Field(default_factory=list)
     title: str
     access: Literal["ok", "forbidden"] = "ok"
     x: int = 0
@@ -2274,6 +2294,7 @@ class DashboardCardIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=64)
+    presentation: DashboardPresentation | None = None
     kind: DashboardCardKind | None = None
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=1000)
@@ -2368,7 +2389,11 @@ class DashboardUpdateIn(BaseModel):
 class DashboardPinIn(BaseModel):
     """固定自己的问数回答、受治理数据集或已执行的探索查询，追加到画布底部。"""
 
+    model_config = ConfigDict(extra="forbid")
+
     source: DashboardCardSource
+    show_ui_step: int | None = Field(default=None, ge=1)
+    presentation: DashboardPresentation | None = None
     kind: Literal["chart", "kpi", "table"] = "chart"
     title: str | None = Field(default=None, max_length=200)
     window_mode: Literal["fixed", "rolling"] = "fixed"
@@ -2399,6 +2424,7 @@ class DashboardCardDataOut(Out):
     """读者本人按自己的权限查到的卡片数据。status = forbidden 时不返回任何数据与查询意图。"""
 
     card_id: str
+    a2ui: list[Json] = Field(default_factory=list)
     status: Literal["ok", "forbidden", "error"]
     error_code: str | None = None
     message: str | None = None

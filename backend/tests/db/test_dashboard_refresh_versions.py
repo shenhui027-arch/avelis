@@ -11,7 +11,18 @@ from avelis import jobs
 from avelis.dashboards import data, refresh, service
 from avelis.db import session_scope
 from avelis.events import EventType
-from avelis.models import Answer, AuditEvent, Dashboard, Job, Notification, User
+from avelis.models import (
+    Answer,
+    Asset,
+    AuditEvent,
+    Dashboard,
+    Datasource,
+    Job,
+    Metric,
+    MetricVersion,
+    Notification,
+    User,
+)
 
 pytestmark = pytest.mark.db
 
@@ -19,14 +30,42 @@ pytestmark = pytest.mark.db
 @pytest.fixture
 def board_v1(factory):
     owner_id, editor_id = factory.user(), factory.user()
+    code = factory.metric(owner_id, owner_id)
     with session_scope() as session:
         owner = session.get(User, owner_id)
+        metric = session.scalar(select(Metric).where(Metric.code == code))
+        datasource = Datasource(name=f"source-{owner_id}", kind="postgres", host="unused", port=1)
+        session.add(datasource)
+        session.flush()
+        asset = Asset(
+            datasource_id=datasource.id,
+            domain_id=metric.domain_id,
+            catalog_name="main",
+            db_name="public",
+            name="orders",
+            kind="table",
+        )
+        session.add(asset)
+        session.flush()
+        session.add(
+            MetricVersion(
+                metric_id=metric.id,
+                version_no=1,
+                status="published",
+                base_asset_id=asset.id,
+                description="Orders",
+                expression="SUM(b.value)",
+                time_column="b.day",
+                timezone="UTC",
+                created_by=owner_id,
+            )
+        )
         answer = Answer(
             asked_by=owner_id,
             question="Orders",
             status="answered",
             model_adapter="test",
-            intent={"metric_code": f"orders_{owner_id}"},
+            intent={"metric_code": code},
         )
         session.add(answer)
         session.flush()

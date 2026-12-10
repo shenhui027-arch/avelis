@@ -18,8 +18,8 @@ export function pinnableAnswer(a: { status: string; intent?: unknown }): boolean
   return a.status === "answered" && (!!intent.metric_code || !!intent.metric_codes?.length);
 }
 
-export function PinToDashboardButton({ source, defaultTitle, defaultKind = "chart" }: {
-  source: Source; defaultTitle: string; defaultKind?: Exclude<CardKind, "text">;
+export function PinToDashboardButton({ source, defaultTitle, defaultKind = "chart", showUiStep }: {
+  source: Source; defaultTitle: string; defaultKind?: Exclude<CardKind, "text">; showUiStep?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState<{ id: string; title: string } | null>(null);
@@ -29,14 +29,14 @@ export function PinToDashboardButton({ source, defaultTitle, defaultKind = "char
         <Icon name="check" small />{t("已固定，打开看板")}</Link>
         : <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={(e) => { e.stopPropagation(); setOpen(true); }}>
           <Icon name="chart" small />{t("固定到看板")}</button>}
-      {open ? <PinDrawer source={source} defaultTitle={defaultTitle} defaultKind={defaultKind}
+      {open ? <PinDrawer source={source} defaultTitle={defaultTitle} defaultKind={defaultKind} showUiStep={showUiStep}
         onClose={() => setOpen(false)} onPinned={(d) => { setPinned(d); setOpen(false); }} /> : null}
     </>
   );
 }
 
-function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
-  source: Source; defaultTitle: string; defaultKind: Exclude<CardKind, "text">; onClose: () => void;
+function PinDrawer({ source, defaultTitle, defaultKind, showUiStep, onClose, onPinned }: {
+  source: Source; defaultTitle: string; defaultKind: Exclude<CardKind, "text">; showUiStep?: number; onClose: () => void;
   onPinned: (d: { id: string; title: string }) => void;
 }) {
   const boards = useDashboards("all");
@@ -58,7 +58,8 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
     }
     await unwrap(api.POST("/api/dashboards/{dashboard_id}/cards", {
       params: { path: { dashboard_id: id! } },
-      body: { source, kind, title: title.trim() || null, window_mode: explore ? "fixed" : mode },
+      body: { source, title: title.trim() || null, window_mode: explore ? "fixed" : mode,
+        ...(showUiStep === undefined ? { presentation: { components: [kind] } } : { show_ui_step: showUiStep }) },
     }));
     return { id: id!, title: name };
   }, ["dashboards", "dashboard"]);
@@ -84,8 +85,8 @@ function PinDrawer({ source, defaultTitle, defaultKind, onClose, onPinned }: {
         <input className="av-input" value={newTitle} maxLength={200} autoFocus onChange={(e) => setNewTitle(e.target.value)} /></label> : null}
       <label className="av-field"><span className="av-label">{t("卡片标题")}</span>
         <input className="av-input" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} /></label>
-      <div className="av-field"><span className="av-label">{t("呈现为")}</span>
-        <Seg<Exclude<CardKind, "text">> label={t("呈现为")} value={kind} options={KIND_OPTIONS} onChange={setKind} /></div>
+      {showUiStep === undefined ? <div className="av-field"><span className="av-label">{t("呈现为")}</span>
+        <Seg<Exclude<CardKind, "text">> label={t("呈现为")} value={kind} options={KIND_OPTIONS} onChange={setKind} /></div> : null}
       {explore ? null : <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
         <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={mode} onChange={setMode}
           options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]} /></div>}

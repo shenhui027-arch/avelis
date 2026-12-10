@@ -39,7 +39,8 @@ const askCatalog = new Catalog<ReactCatalogComponent>("avelis:ask:v1", "1.0", [
   column("AskColumn"), ...componentNames.map(widget),
 ]);
 const analysisCatalog = new Catalog<ReactCatalogComponent>("avelis:analysis:v1", "1.0", [
-  column("AnalysisColumn"), ...["DatasetRanking", "DatasetCompare", "DatasetTable", "DatasetKpi"].map(widget),
+  column("AnalysisColumn"), ...["DatasetRanking", "DatasetCompare", "DatasetTable", "DatasetKpi", "DatasetText",
+    "LookupMeta", "LookupNarrative", "LookupEvidence", "LookupActions"].map(widget),
   createComponentImplementation({ name: "DatasetChart", schema: z.object({ kind: z.string().optional() }) },
     function DatasetChart({ props }) {
       const renderChart = useContext(ChartRenderer);
@@ -47,12 +48,13 @@ const analysisCatalog = new Catalog<ReactCatalogComponent>("avelis:analysis:v1",
     }),
 ]);
 
-export default function AskSurface({ messages, widgets, fallback, surfaceId = "ask-result", renderChart }: {
+export default function AskSurface({ messages, widgets, fallback, surfaceId = "ask-result", renderChart, requiredComponent }: {
   messages: unknown[];
   widgets: Record<string, ReactNode>;
   fallback: ReactNode;
   surfaceId?: string;
-  renderChart?: (kind?: string) => ReactNode;
+  requiredComponent?: string;
+  renderChart?: (kind?: string, hasTable?: boolean) => ReactNode;
 }) {
   const [rendered, setRendered] = useState<{ messages: unknown[]; surface: SurfaceModel<ReactCatalogComponent> }>();
 
@@ -63,19 +65,23 @@ export default function AskSurface({ messages, widgets, fallback, surfaceId = "a
       // MessageProcessor validates the untrusted wire payload at runtime.
       processor.processMessages(messages as AgentToRendererMessage[]);
       const surface = processor.getSurfaces().get(surfaceId);
-      if (surface?.componentsModel.get("root")?.type === (isAsk ? "AskColumn" : "AnalysisColumn")) setRendered({ messages, surface });
+      if (surface?.componentsModel.get("root")?.type === (isAsk ? "AskColumn" : "AnalysisColumn")
+        && (!requiredComponent || [...surface.componentsModel.values].some(node => node.type === requiredComponent))) {
+        setRendered({ messages, surface });
+      }
     } catch {
       // A malformed or unsupported surface leaves the regular answer usable.
       processor.dispose();
       return;
     }
     return () => processor.dispose();
-  }, [messages, surfaceId]);
+  }, [messages, surfaceId, requiredComponent]);
 
   if (rendered?.messages !== messages) return fallback;
+  const hasTable = [...rendered.surface.componentsModel.values].some(node => node.type === "DatasetTable");
   return (
     <SurfaceId.Provider value={surfaceId}><Widgets.Provider value={widgets}>
-      <ChartRenderer.Provider value={renderChart}><A2uiSurface surface={rendered.surface} /></ChartRenderer.Provider>
+      <ChartRenderer.Provider value={kind => renderChart?.(kind, hasTable)}><A2uiSurface surface={rendered.surface} /></ChartRenderer.Provider>
     </Widgets.Provider></SurfaceId.Provider>
   );
 }

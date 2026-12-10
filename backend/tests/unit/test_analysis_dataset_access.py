@@ -190,8 +190,36 @@ def test_lookup_model_chooses_show_ui_from_metadata_only_and_reuses_answer(datas
     session.commit()
     view = service.run_view(session, run, user=user)
     rendered = next(s for s in view["steps"] if s["tool"] == "show_ui")
-    assert rendered["dataset"] == "D2" and rendered["output"]["ui"]
+    assert rendered["dataset"] == "D2" and "a2ui" not in view["answer"]
+    tree = rendered["output"]["ui"][0]["createSurface"]["components"]
+    assert tree[0]["children"] == [
+        "lookupMeta",
+        "ranking",
+        "table",
+        "lookupNarrative",
+        "lookupEvidence",
+        "lookupActions",
+    ]
+    assert [node["component"] for node in tree[1:]] == [
+        "LookupMeta",
+        "DatasetRanking",
+        "DatasetTable",
+        "LookupNarrative",
+        "LookupEvidence",
+        "LookupActions",
+    ]
     assert next(d for d in view["datasets"] if d["ref"] == "D2")["rows"] == result["rows"]
+    assert json.loads(toolbox.dispatch("show_ui", {"dataset": "D2", "components": ["table"]}))["ok"]
+    replaced = [s for s in service.run_view(session, run, user=user)["steps"] if s["tool"] == "show_ui"]
+    assert [s["status"] for s in replaced] == ["ok", "ok"]
+    assert "ui" not in replaced[0]["output"]
+    assert replaced[1]["output"]["ui"][0]["createSurface"]["components"][0]["children"] == [
+        "lookupMeta",
+        "table",
+        "lookupNarrative",
+        "lookupEvidence",
+        "lookupActions",
+    ]
     child = AnalysisRun(user_id=user.id, question="调整一下", trigger="manual", status="running")
     session.add(child)
     session.flush()

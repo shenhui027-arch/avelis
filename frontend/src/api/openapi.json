@@ -19090,6 +19090,14 @@
       "type": "string",
       "title": "Card Id"
      },
+     "a2ui": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "A2Ui"
+     },
      "status": {
       "type": "string",
       "enum": [
@@ -19260,6 +19268,16 @@
       "minLength": 1,
       "title": "Id"
      },
+     "presentation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardPresentation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "kind": {
       "anyOf": [
        {
@@ -19416,6 +19434,24 @@
        "text"
       ],
       "title": "Kind"
+     },
+     "presentation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardPresentation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "a2ui": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "A2Ui"
      },
      "title": {
       "type": "string",
@@ -19949,6 +19985,28 @@
      "source": {
       "$ref": "#/components/schemas/DashboardCardSource"
      },
+     "show_ui_step": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Show Ui Step"
+     },
+     "presentation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardPresentation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "kind": {
       "type": "string",
       "enum": [
@@ -20019,12 +20077,64 @@
       "title": "Height"
      }
     },
+    "additionalProperties": false,
     "type": "object",
     "required": [
      "source"
     ],
     "title": "DashboardPinIn",
     "description": "固定自己的问数回答、受治理数据集或已执行的探索查询，追加到画布底部。"
+   },
+   "DashboardPresentation": {
+    "properties": {
+     "components": {
+      "items": {
+       "type": "string",
+       "enum": [
+        "chart",
+        "ranking",
+        "compare",
+        "table",
+        "kpi",
+        "text"
+       ]
+      },
+      "type": "array",
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Components"
+     },
+     "chart_kind": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chart Kind"
+     },
+     "preference": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preference"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "components"
+    ],
+    "title": "DashboardPresentation"
    },
    "DashboardRefreshJobOut": {
     "properties": {

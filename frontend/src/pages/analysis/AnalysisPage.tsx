@@ -16,10 +16,9 @@ import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
 import { AnswerBasis, AnswerIntentMeta, AnswerReadout, AnswerValue, BasisState, ResultTable } from "../ask/AskPage";
-import { Ranking, RowComparison, RowFilter } from "../ask/ResultExplorer";
-import type { AnswerWidgets } from "../ask/AskSurface";
+import AnswerResultSurface from "../ask/AnswerResultSurface";
 import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
-import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
+import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
 import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
@@ -28,6 +27,7 @@ import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { ArchivedConversations, UnavailableConversation } from "../../layout/Conversations";
 import { datasetCell, datasetLabel, datasetNumeric, DatasetView, EvidenceLink, useOpenDataset } from "./DatasetView";
+import { ChartSpecSurface } from "./ChartSpecSurface";
 import { ChipMenu, SkillPickerTrigger, SkillTags, useSkillPicker } from "./ComposeOptions";
 import { motion } from "motion/react";
 import { RevealGroup, revealItem } from "../../components/Motion";
@@ -38,11 +38,11 @@ import { useRunStream, useRunStreamState } from "./runStream";
 import { t, useLanguage } from "../../i18n";
 import { localizeNumberText } from "../../numbers";
 
-const AskSurface = lazy(() => import("../ask/AskSurface"));
+const DatasetSurface = lazy(() => import("../ask/DatasetSurface"));
 
 type Run = Schemas["AnalysisRunOut"];
 
-function toolSurfaceViews(run: Run, lookupAnswer?: Answer | null) {
+function toolLayouts(run: Run) {
   const shown = new Set<string>();
   return (run.steps ?? []).flatMap(step => {
     const messages = step.output?.ui;
@@ -52,36 +52,42 @@ function toolSurfaceViews(run: Run, lookupAnswer?: Answer | null) {
     const layout = JSON.stringify([d.ref, step.args?.components, step.args?.chart_kind]);
     if (shown.has(layout)) return [];
     shown.add(layout);
-    const result = { ...d, truncated: d.truncated || d.row_count > d.rows.length } as AskResult;
-    const charts = result.charts ?? [];
-    const table = <ResultTable result={result} dimensions={d.columns.filter(c => ["dimension", "time"].includes(d.column_roles?.[c]?.role ?? ""))} />;
-    const kpi = charts.find(c => c.kind === "kpi");
-    const isLookupAnswer = !!lookupAnswer && d.answer_id === lookupAnswer.id;
-    const fallback = isLookupAnswer ? <ChartPanel charts={charts} title={d.title}>{table}</ChartPanel> : table;
-    const evidence = <EvidenceLink runId={run.id} refId={d.ref} />;
-    const [source, tone] = KIND_LABEL[d.kind] ?? [d.kind, "info"];
-    const view = <section className="av-tool-surface" key={step.seq} aria-label={d.title}>
-      <header><h3>{d.title}</h3><Pill tone={tone}>{source}</Pill>
-        {step.output?.preview === true ? <Pill tone="warn">{t("取值样本")}</Pill> : null}{evidence}</header>
-      {result.truncated ? <p className="av-caption">{t("已显示的行")} · {d.rows.length}</p> : null}
-      <ErrorBoundary resetKey={step.seq} fallback={fallback}>
-        <Suspense fallback={fallback}>
-          <AskSurface messages={messages} surfaceId={`analysis-ui-${step.seq}`} fallback={fallback} widgets={{
-            DatasetRanking: <Ranking result={result} expanded />,
-            DatasetCompare: <RowComparison result={result} expanded />,
-            DatasetTable: table,
-            DatasetKpi: kpi ? <KpiCards kpis={kpi.kpis} /> : null,
-          }} renderChart={kind => {
-            const plotCharts = charts.filter(c => c.kind !== "kpi");
-            const preferred = plotCharts.find(c => c.kind === kind);
-            const candidates = preferred ? [preferred, ...plotCharts.filter(c => c !== preferred)] : plotCharts;
-            return <ChartPanel charts={candidates} title={d.title}>{table}</ChartPanel>;
-          }} />
-        </Suspense>
-      </ErrorBoundary>
-    </section>;
-    return [{ isLookupAnswer, view }];
+    return [{ dataset: d, step, messages }];
   });
+}
+
+type ToolLayout = ReturnType<typeof toolLayouts>[number];
+
+function toolPin(runId: string, layout: ToolLayout) {
+  const type = layout.step.output?.pinnable_source;
+  if (type !== "dataset" && type !== "explore") return null;
+  return <PinToDashboardButton source={{ type, run_id: runId, dataset_seq: layout.dataset.seq }}
+    showUiStep={layout.step.seq} defaultTitle={layout.dataset.title} defaultKind="chart" />;
+}
+
+function ToolSurface({ runId, layout, lookupWidgets, fallback }: {
+  runId: string; layout: ToolLayout; lookupWidgets?: Record<string, ReactNode>; fallback?: ReactNode;
+}) {
+  const { dataset: d, step, messages } = layout;
+  const result = { ...d, truncated: d.truncated || d.row_count > d.rows.length } as AskResult;
+  const fallbackView = fallback ?? <ResultTable result={result} dimensions={d.columns.filter(c => ["dimension", "time"].includes(d.column_roles?.[c]?.role ?? ""))} />;
+  const [source, tone] = KIND_LABEL[d.kind] ?? [d.kind, "info"];
+  const provenance = <div className="av-tool-surface__meta">
+    <Pill tone={tone}>{source}</Pill>
+    {step.output?.preview === true ? <Pill tone="warn">{t("取值样本")}</Pill> : null}
+    <EvidenceLink runId={runId} refId={d.ref} />
+    {result.truncated ? <span className="av-caption">{t("已显示的行")} · {d.rows.length}</span> : null}
+  </div>;
+  const widgets = lookupWidgets && { ...lookupWidgets, LookupMeta: <>{provenance}{lookupWidgets.LookupMeta}</> };
+  return <section className="av-tool-surface" aria-label={lookupWidgets ? t("结果") : d.title}>
+    {lookupWidgets ? null : <header><h3>{d.title}</h3>{provenance}{toolPin(runId, layout)}</header>}
+    <ErrorBoundary resetKey={step.seq} fallback={fallbackView}>
+      <Suspense fallback={fallbackView}>
+        <DatasetSurface result={result} title={d.title} surfaceId={`analysis-ui-${step.seq}`} messages={messages}
+          widgets={widgets} requiredComponent={lookupWidgets ? "LookupActions" : undefined} fallback={fallbackView} />
+      </Suspense>
+    </ErrorBoundary>
+  </section>;
 }
 
 type Task = Schemas["AnalysisTaskOut"];
@@ -637,16 +643,39 @@ function Causes({ runId, causes, conclusion, checks, notices }: { runId: string;
 
 type Figure = { ref: string; title?: string | null; chart: ChartSpec };
 
+// A title and the recommendation reason do not change the plotted data, marks or ordering.
+function figureInLayout(figure: Figure, layouts: ToolLayout[]) {
+  return layouts.find(({ dataset, step }) => {
+    if (dataset.ref !== figure.ref || !Array.isArray(step.args?.components)) return false;
+    const kpi = figure.chart.kind === "kpi";
+    if (!step.args.components.includes(kpi ? "kpi" : "chart")) return false;
+    const selected = dataset.charts?.find(chart => kpi ? chart.kind === "kpi" :
+      step.args?.chart_kind ? chart.kind === step.args.chart_kind : chart.kind !== "kpi");
+    return selected && JSON.stringify({ ...selected, title: undefined, reason: undefined })
+      === JSON.stringify({ ...figure.chart, title: undefined, reason: undefined });
+  });
+}
+
 /** 报告插图：模型用 chart 工具选进报告的数据集（没选时为被引用最多的关键数据集），规格由后端校验并物化。 */
-function Figures({ runId, figures }: { runId: string; figures: Figure[] }) {
-  if (!figures.length) return null;
-  return <section className="av-doc__section av-figures" aria-label={t("图表")}>
-    {figures.map((f) => <figure key={f.ref} className="av-figure">
+function Figures({ runId, figures, layouts }: { runId: string; figures: Figure[]; layouts: ToolLayout[] }) {
+  const items = figures.map(f => {
+    const layout = figureInLayout(f, layouts);
+    const title = f.chart.title ?? f.title;
+    if (layout) {
+      // The tool already shows the plot and its source. Keep a separately authored report caption.
+      return title && title !== layout.dataset.title
+        ? <p className="av-caption" key={f.ref}>{title} <EvidenceLink runId={runId} refId={f.ref} /></p>
+        : null;
+    }
+    return <figure key={f.ref} className="av-figure">
       {!f.chart.title && f.title ? <h3 className="av-chartpanel__title">{f.title}</h3> : null}
-      <ChartPanel charts={[f.chart]} title={f.chart.title ?? f.title ?? f.ref} />
-      {/* EvidenceLink 已含“数据”文案，去掉前置重复文字 */}
+      <ChartSpecSurface charts={[f.chart]} title={title ?? f.ref} surfaceId={`figure-${runId}-${f.ref}`} />
       <figcaption className="av-caption"><EvidenceLink runId={runId} refId={f.ref} /></figcaption>
-    </figure>)}
+    </figure>;
+  });
+  if (!items.some(Boolean)) return null;
+  return <section className="av-doc__section av-figures" aria-label={t("图表")}>
+    {items}
   </section>;
 }
 
@@ -658,7 +687,7 @@ function deepenQuestion(a: Answer, result: AskResult, dimensions: string[]): str
 
 /** 取数类问题（ADR 0013 合并入口）：由问数引擎直接给出受治理查询结果，不展开多步分析。 */
 /** onContinue：对话级的续问入口（接在最新一轮之后）；最新一轮没结束或已有续问在途时为空，追问按钮随之禁用。 */
-function LookupAnswer({ a, run, hasToolSurface, onContinue }: { a: Answer; run: Run; hasToolSurface: boolean; onContinue?: (text: string) => void }) {
+function LookupAnswer({ a, run, layout, onContinue }: { a: Answer; run: Run; layout?: ToolLayout; onContinue?: (text: string) => void }) {
   const navigate = useNavigate();
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent;
@@ -767,54 +796,48 @@ function LookupAnswer({ a, run, hasToolSurface, onContinue }: { a: Answer; run: 
       ) : null}
     </div>
   );
-  const reading = <>
+  const fallback = <>
     <AnswerReadout a={a} />
     <AnswerIntentMeta a={a} />
     {actions}
     {insights}
     {narrative}
+    {!single ? chart : null}
   </>;
-  const fallback = <>{reading}{!single ? chart : null}</>;
-  const kpi = result.charts?.find((c) => c.kind === "kpi");
-  const onlyKpi = kpi && !result.charts?.some((c) => c.kind !== "kpi");
-  const messages = a.a2ui;
 
-  return (
-    <section className="av-doc__section" aria-label={t("结果")}>
-      {a.recheck_status === "needs_recheck"
-        ? <div className="av-banner av-banner--warn" role="status">{t("所用口径因上游变化待复核，下面的数值按当时的口径计算")}</div> : null}
-      {deepenError ? <div className="av-banner av-banner--danger" role="alert">{deepenError}</div> : null}
-      {a.cache_hit || vqrRefs.length ? (
-        <div className="av-lookup__badges">
-          <AnswerEvidenceBadges a={a} />
-        </div>
-      ) : null}
-      {hasToolSurface ? reading : messages?.length ? (
-        <ErrorBoundary resetKey={a.id} fallback={fallback}>
-          <Suspense fallback={fallback}>
-            <AskSurface messages={messages} fallback={fallback} widgets={{
-              AnswerSummary: <>{!single ? <AnswerValue a={a} /> : null}<AnswerIntentMeta a={a} /></>,
-              MetricCards: single ? <AnswerValue a={a} /> : <>{insights}{onlyKpi ? <KpiCards kpis={kpi.kpis} /> : null}</>,
-              ResultChart: chart,
-              ResultTable: table,
-              AnswerEvidence: <AnswerBasis a={a} />,
-              AnswerActions: actions,
-              AnswerNarrative: narrative,
-              ResultRanking: <Ranking result={result} expanded />,
-              RowComparison: <RowComparison result={result} />,
-              RowFilter: <RowFilter result={result} />,
-            } satisfies AnswerWidgets} />
-          </Suspense>
-        </ErrorBoundary>
-      ) : fallback}
-      <div className="av-actions">
-        <AnswerFeedback answer={a} />
-        <SaveAsVqrButton answer={a} runId={run.id} />
-        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
-          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
+  const notices = <>
+    {a.recheck_status === "needs_recheck"
+      ? <div className="av-banner av-banner--warn" role="status">{t("所用口径因上游变化待复核，下面的数值按当时的口径计算")}</div> : null}
+    {deepenError ? <div className="av-banner av-banner--danger" role="alert">{deepenError}</div> : null}
+    {a.cache_hit || vqrRefs.length ? (
+      <div className="av-lookup__badges">
+        <AnswerEvidenceBadges a={a} />
       </div>
-    </section>
-  );
+    ) : null}
+  </>;
+  const feedback = (pin: ReactNode) => <div className="av-actions">
+    <AnswerFeedback answer={a} />
+    <SaveAsVqrButton answer={a} runId={run.id} />
+    {pin}
+  </div>;
+  const original = <>{notices}
+    <AnswerResultSurface a={a} actions={actions} narrative={narrative} fallback={fallback} />
+    {feedback(pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+      defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null)}
+  </>;
+  if (layout) {
+    const selected = layout.step.args?.components;
+    const hasDataView = Array.isArray(selected) && selected.some(name => ["table", "chart", "kpi"].includes(name));
+    const showTotal = !hasDataView && !result.truncated && result.insights?.[0]?.kind === "total";
+    return <ToolSurface runId={run.id} layout={layout} fallback={original} lookupWidgets={{
+      LookupMeta: <>{notices}<AnswerIntentMeta a={a} />{showTotal ? <AnswerValue a={a} /> : null}</>,
+      LookupNarrative: showModelNarrative ? <Narrative compact text={a.explanation!} onPick={text => onContinue?.(text)}
+        disabled={!onContinue} grounding={grounding} /> : narrative,
+      LookupEvidence: <AnswerBasis a={a} />,
+      LookupActions: <>{actions}{feedback(toolPin(run.id, layout))}</>,
+    }} />;
+  }
+  return <section className="av-doc__section" aria-label={t("结果")}>{original}</section>;
 }
 
 /** 一段对话：所有轮次按时间顺序在同一页，底部输入框接着最新一轮继续；打开某一轮的地址时定位到那一轮。 */
@@ -950,7 +973,8 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
     skill_versions?: Parameters<typeof SourcesPanel>[0]["skills"] };
   const answer = (r as Run & { answer?: Answer | null }).answer;
   const lookup = (report as { kind?: string }).kind === "lookup";
-  const toolViews = toolSurfaceViews(r, lookup ? answer : null);
+  const layouts = toolLayouts(r);
+  const lookupLayout = lookup && answer ? layouts.findLast(item => item.dataset.answer_id === answer.id) : undefined;
   // 对话改图的一轮：只换上一轮数据的画法，没有结论与依据，只显示说明与改好的图
   const chartEdit = (report as { kind?: string }).kind === "chart";
   const hitl = r as Run & { parent_run_id?: string | null; proposal?: { items: ProposalItem[] } | null;
@@ -1104,15 +1128,16 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       {r.status === "waiting" && hitl.pending?.kind !== "clarify"
         ? <ConfirmPanel key={r.id} runId={r.id} items={withEvidence(hitl.proposal?.items ?? [], hitl.pending)} /> : null}
       {done ? <FilterAlignmentNote items={(r as Run & { filter_alignment?: Parameters<typeof FilterAlignmentNote>[0]["items"] }).filter_alignment} /> : null}
-      {toolViews.map(({ view }) => view)}
+      {layouts.filter(item => !lookupLayout || item.dataset.answer_id !== answer?.id).map(item =>
+        <ToolSurface key={item.step.seq} runId={r.id} layout={item} />)}
       {done && lookup && answer ? <>
-        <LookupAnswer a={answer} run={r} hasToolSurface={toolViews.some(view => view.isLookupAnswer)} onContinue={onContinue} />
+        <LookupAnswer a={answer} run={r} layout={lookupLayout} onContinue={onContinue} />
         <SourcesPanel skills={report.skill_versions} />
       </> : null}
       {done && chartEdit ? <>
         {report.summary ? <p className={verification.ok === false ? "av-banner av-banner--info" : "av-doc__method"}
           role={verification.ok === false ? "status" : undefined}>{report.summary}</p> : null}
-        <Figures runId={r.id} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
+        <Figures runId={r.id} layouts={layouts} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
       </> : null}
       {done && dashboardRun && r.dashboard ? <GeneratedDashboardResult result={r.dashboard as GeneratedDashboard} /> : null}
       {(done || stopped) && !lookup && !chartEdit && !dashboardRun ? <>
@@ -1128,7 +1153,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
           <summary>{t("“{{field}}”里有内容没能核实来源（例如直接写了数字），这部分不算核验通过", { field: FIELD_LABEL[f.field] ?? f.field })}<span className="av-fieldcheck__more">{t("查看原因")}</span></summary>
           <ul>{(f.notices ?? []).map((p, i) => <li key={i}>{p}</li>)}</ul>
         </details>)}
-        <Figures runId={r.id} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
+        <Figures runId={r.id} layouts={layouts} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
         <Causes runId={r.id} causes={report.causes} conclusion={report.conclusion} checks={causeChecks}
           notices={verification.ok === false ? verification.conclusion?.notices : undefined} />
         <NextSteps text={report.unexplained} unverified={verification.ok === false ? verification.unverified ?? 0 : 0}
@@ -1239,7 +1264,7 @@ function Datasets({ id }: { id: string }) {
             </button>
             {isOpen && d.restricted ? <div className="av-dataset__bd"><span className="av-caption">{t("你已没有该数据的访问权限")}</span></div>
               : isOpen ? <div className="av-dataset__bd">
-              {d.charts?.length ? <ChartPanel charts={d.charts as ChartSpec[]} title={d.title} /> : null}
+              {d.charts?.length ? <ChartSpecSurface charts={d.charts as ChartSpec[]} title={d.title} surfaceId={`evidence-${id}-${d.ref}`} /> : null}
               <div className="av-table-wrap"><table className="av-table av-dataset__table">
                 <thead><tr>{d.columns.map((c, j) => <th key={c} className={numCols[j] ? "num" : undefined}>{datasetLabel(d, c)}</th>)}</tr></thead>
                 <tbody>{d.rows.slice(0, 12).map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className={numCols[j] ? "av-mono num" : "av-mono"}>{datasetCell(d, d.columns[j], v, style)}</td>)}</tr>)}</tbody>

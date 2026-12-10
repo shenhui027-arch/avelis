@@ -19,6 +19,7 @@ import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { headlineInsight, Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
 import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
+import AnswerResultSurface from "./AnswerResultSurface";
 import "./answer-readout.css";
 
 const STEP_LABEL: Record<string, string> = { understand: t("理解"), clarify: t("追问"), govern: t("版本与权限"), explain: t("解释") };
@@ -462,6 +463,41 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
   const partiallyCompleted = !a.executed_at && queries.some((q) => q.status === "answered");
   const { grounding } = parseAnswerEvidence(a);
   const showModelNarrative = !!(a.explanation && a.explanation_source === "model");
+  const narrative = showModelNarrative ? <Narrative text={a.explanation!} onPick={onPick} disabled={disabled} grounding={grounding} />
+    : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null;
+  const actions = <div className="av-actions av-answer__actions">
+    {a.status === "answered" && result?.rows?.length ? <DeepenButton a={a} result={result} dimensions={intent?.group_by ?? []} /> : null}
+    <AnswerFeedback answer={a} />
+    <SaveAsVqrButton answer={a} />
+    {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+      defaultKind={result?.rows?.length === 1 ? "kpi" : "chart"} /> : null}
+  </div>;
+  const fallback = <>
+    {a.status === "clarify" ? <span className="av-answer__text">{clarification?.question ?? a.message}</span> : <AnswerReadout a={a} />}
+    <AnswerIntentMeta a={a} />
+    {result?.insights?.length && !single ? <Insights result={result} /> : null}
+    {narrative}
+    {result?.rows && !single && result.rows.length ? (
+      <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
+        <ResultTable result={result} dimensions={intent?.group_by ?? []} />
+      </ChartPanel>
+    ) : null}
+    {a.status === "clarify" && clarification?.options?.length ? (
+      <div className="av-answer__options">
+        {clarification.options.map((o) => (
+          <button key={o} type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={disabled}
+            onClick={(e) => { e.stopPropagation(); onPick(o); }}>{o}</button>
+        ))}
+      </div>
+    ) : null}
+    {a.status === "blocked" && a.error_code === "metric_affected" ? (
+      <div className="av-row av-answer__blocked">
+        <span className="av-row__meta">{partiallyCompleted ? t("部分子查询已完成，后续查询已拦截") : t("后端已拦截，未执行查询")}</span>
+        <span className="av-row__end"><Link className="av-btn av-btn--secondary av-btn--sm" to="/changes">{t("查看变更")}</Link></span>
+      </div>
+    ) : null}
+    {actions}
+  </>;
   return (
     <article className={`av-panel av-answer${blocked ? " is-blocked" : ""}${active ? " is-active" : ""}`} onClick={onSelect}>
       <div className="av-answer__hd">
@@ -470,47 +506,17 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
         <BasisState a={a} />
         <span className="av-caption av-mono av-answer__duration">{a.duration_ms ? `${(a.duration_ms / 1000).toFixed(2)} s` : ""}</span>
       </div>
-      {a.status === "clarify" ? <span className="av-answer__text">{clarification?.question ?? a.message}</span> : <AnswerReadout a={a} />}
-      <AnswerIntentMeta a={a} />
       <FilterAlignmentNote items={a.filter_alignment} />
-      {result?.insights?.length && !single ? <Insights result={result} /> : null}
-      {showModelNarrative ? <Narrative text={a.explanation!} onPick={onPick} disabled={disabled} grounding={grounding} />
-        : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null}
-      {result?.rows && !single && result.rows.length ? (
-        <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
-          <ResultTable result={result} dimensions={intent.group_by ?? []} />
-        </ChartPanel>
-      ) : null}
-      {a.status === "clarify" && clarification?.options?.length ? (
-        <div className="av-answer__options">
-          {clarification.options.map((o) => (
-            <button key={o} type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={disabled}
-              onClick={(e) => { e.stopPropagation(); onPick(o); }}>{o}</button>
-          ))}
-        </div>
-      ) : null}
-      {a.status === "blocked" && a.error_code === "metric_affected" ? (
-        <div className="av-row av-answer__blocked">
-          <span className="av-row__meta">{partiallyCompleted ? t("部分子查询已完成，后续查询已拦截") : t("后端已拦截，未执行查询")}</span>
-          <span className="av-row__end"><Link className="av-btn av-btn--secondary av-btn--sm" to="/changes">{t("查看变更")}</Link></span>
-        </div>
-      ) : null}
+      <AnswerResultSurface a={a} fallback={fallback} actions={actions} narrative={narrative} />
       <div className="av-answer__ft">
-      <div className="av-trace">
-        {steps.map((s, i) => (
-          <span key={i} className={stepClass(s, a)}>
-            {STEP_LABEL[String(s.node)] ?? String(s.node)}{s.node === "understand" && Array.isArray(s.tool_calls) && s.tool_calls.length ? t(" · {{count}} 次工具调用", { count: s.tool_calls.length }) : ""}
-          </span>
-        ))}
-        {a.sql ? <span className={a.status === "error" && a.executed_at ? "is-blocked" : a.executed_at ? "is-ok" : ""}>{t("只读执行")}</span> : null}
-      </div>
-      <div className="av-actions av-answer__actions">
-        {a.status === "answered" && result?.rows?.length ? <DeepenButton a={a} result={result} dimensions={intent.group_by ?? []} /> : null}
-        <AnswerFeedback answer={a} />
-        <SaveAsVqrButton answer={a} />
-        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
-          defaultKind={result?.rows?.length === 1 ? "kpi" : "chart"} /> : null}
-      </div>
+        <div className="av-trace">
+          {steps.map((s, i) => (
+            <span key={i} className={stepClass(s, a)}>
+              {STEP_LABEL[String(s.node)] ?? String(s.node)}{s.node === "understand" && Array.isArray(s.tool_calls) && s.tool_calls.length ? t(" · {{count}} 次工具调用", { count: s.tool_calls.length }) : ""}
+            </span>
+          ))}
+          {a.sql ? <span className={a.status === "error" && a.executed_at ? "is-blocked" : a.executed_at ? "is-ok" : ""}>{t("只读执行")}</span> : null}
+        </div>
       </div>
     </article>
   );

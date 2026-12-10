@@ -30,8 +30,8 @@ const INLINE_KINDS = 3;
  * fill：图随容器高度伸缩（看板卡片、放大查看）。toolbar：不传时切换条在图上方；传入元素时把图种切换与导出收进
  * 这个工具位（看板卡片标题栏），图区只留图本身；传 null 时不显示工具（编辑画布、工具位尚未挂载）。
  */
-export function ChartPanel({ charts, title, children, fill = false, toolbar }: {
-  charts: ChartSpec[]; title: string; children?: ReactNode; fill?: boolean; toolbar?: HTMLElement | null;
+export function ChartPanel({ charts, title, children, fill = false, toolbar, hideTable = false }: {
+  charts: ChartSpec[]; title: string; children?: ReactNode; fill?: boolean; toolbar?: HTMLElement | null; hideTable?: boolean;
 }) {
   const style = useNumberStyle();
   const [index, setIndex] = useState(0);
@@ -63,7 +63,7 @@ export function ChartPanel({ charts, title, children, fill = false, toolbar }: {
     <Select className="av-chartpanel__pick" label={t("切换图种")} value={view === "table" ? "table" : String(index)}
       onChange={(v) => { if (v === "table") setView("table"); else pick(Number(v)); }}>
       {charts.map((c, i) => <option key={c.kind} value={String(i)}>{KIND_LABEL[c.kind]}</option>)}
-      <option value="table">{t("表格")}</option>
+      {hideTable ? null : <option value="table">{t("表格")}</option>}
     </Select>
     {pngButton}
   </span>, toolbar) : null;
@@ -75,7 +75,7 @@ export function ChartPanel({ charts, title, children, fill = false, toolbar }: {
           <div className="av-seg" role="group" aria-label={t("视图")}>
             {charts.slice(0, INLINE_KINDS).map((c, i) => <button key={c.kind} type="button" aria-pressed={view === "chart" && i === index}
               onClick={() => pick(i)}>{KIND_LABEL[c.kind]}</button>)}
-            <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}><Icon name="table" small />{t("表格")}</button>
+            {hideTable ? null : <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}><Icon name="table" small />{t("表格")}</button>}
           </div>
           {more.length ? <Select className="av-chartpanel__more" label={t("更多图表")}
             value={view === "chart" && index >= INLINE_KINDS ? String(index) : ""} onChange={(v) => { if (v) pick(Number(v)); }}>

@@ -5634,6 +5634,10 @@ export interface components {
         DashboardCardDataOut: {
             /** Card Id */
             card_id: string;
+            /** A2Ui */
+            a2ui?: {
+                [key: string]: unknown;
+            }[];
             /**
              * Status
              * @enum {string}
@@ -5718,6 +5722,7 @@ export interface components {
         DashboardCardIn: {
             /** Id */
             id: string;
+            presentation?: components["schemas"]["DashboardPresentation"] | null;
             /** Kind */
             kind?: ("chart" | "kpi" | "table" | "text") | null;
             /** Title */
@@ -5753,6 +5758,11 @@ export interface components {
              * @enum {string}
              */
             kind: "chart" | "kpi" | "table" | "text";
+            presentation?: components["schemas"]["DashboardPresentation"] | null;
+            /** A2Ui */
+            a2ui?: {
+                [key: string]: unknown;
+            }[];
             /** Title */
             title: string;
             /**
@@ -5934,6 +5944,9 @@ export interface components {
          */
         DashboardPinIn: {
             source: components["schemas"]["DashboardCardSource"];
+            /** Show Ui Step */
+            show_ui_step?: number | null;
+            presentation?: components["schemas"]["DashboardPresentation"] | null;
             /**
              * Kind
              * @default chart
@@ -5956,6 +5969,17 @@ export interface components {
             width?: number | null;
             /** Height */
             height?: number | null;
+        };
+        /** DashboardPresentation */
+        DashboardPresentation: {
+            /** Components */
+            components: ("chart" | "ranking" | "compare" | "table" | "kpi" | "text")[];
+            /** Chart Kind */
+            chart_kind?: string | null;
+            /** Preference */
+            preference?: {
+                [key: string]: unknown;
+            } | null;
         };
         /** DashboardRefreshJobOut */
         DashboardRefreshJobOut: {

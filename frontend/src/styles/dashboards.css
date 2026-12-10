@@ -72,6 +72,7 @@
 /* 版面元素（只有一个标题或一条分隔线）：不画卡片框，标题左侧带模块色短条 */
 .av-dash-card--bare { justify-content: center; padding: 0 var(--space-1); border-color: transparent; background: none; box-shadow: none; }
 .av-dash-card--bare .av-dash-card__hd { min-height: 100%; }
+.av-dash-card--bare .av-dash-card__hd > :has([data-a2ui-component="DatasetText"]) { min-width: 0; flex: 1; }
 .av-dash-card--bare .av-dash-heading { flex: 1; min-width: 0; overflow: hidden; padding-left: var(--space-2); border-left: 3px solid var(--mod-ask);
   text-overflow: ellipsis; white-space: nowrap; }
 /* 带说明的小节标题：只显示标题，说明收进标题旁的提示图标 */
@@ -88,21 +89,20 @@
 .av-dash-card__bd .av-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .av-dash-card__bd .av-kpi { padding: 0; border: 0; background: none; }
 /* 单个关键数字按卡片高度排版：迷你走势占剩余高度；卡片矮到放不下时收起走势，主数值与涨跌完整显示，不出现卡内滚动条 */
-.av-dash-card__bd:has(> .av-kpis > .av-kpi:only-child) { container: dash-kpi / size; }
-.av-dash-card__bd > .av-kpis:has(> .av-kpi:only-child), .av-dash-card__bd > .av-kpis > .av-kpi:only-child { height: 100%; }
-.av-dash-card__bd > .av-kpis > .av-kpi:only-child > .av-kpi__spark { flex: 1 1 0; height: auto; min-height: 24px; max-height: 72px; }
+.av-dash-card__bd.av-dash-card__single:has(.av-kpis > .av-kpi:only-child) { container: dash-kpi / size; }
+.av-dash-card__single :has(.av-kpis > .av-kpi:only-child),
+.av-dash-card__single .av-kpis:has(> .av-kpi:only-child), .av-dash-card__single .av-kpis > .av-kpi:only-child { height: 100%; }
+.av-dash-card__single .av-kpis > .av-kpi:only-child > .av-kpi__spark { flex: 1 1 0; height: auto; min-height: 24px; max-height: 72px; }
 @container dash-kpi (max-height: 150px) { .av-kpi__spark { display: none; } }
 
 /* 图表填满卡片：随卡片（或放大视图）的高度伸缩，卡片里不出现第二条滚动条 */
 .av-chartpanel--fill { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .av-chartpanel--fill > .av-echart--fill { flex: 1 1 0; min-height: 96px; }
-.av-dash-card__bd:has(> .av-chartpanel--fill) { display: flex; flex-direction: column; overflow: hidden; }
-.av-dash-card__bd > .av-chartpanel--fill { flex: 1; }
+.av-dash-card__single :has(.av-chartpanel--fill) { height: 100%; min-height: 0; }
 
 /* 放大查看：抽屉里给图表固定的可视高度 */
 .av-dash-expand { display: flex; flex-direction: column; gap: var(--space-3); }
-.av-dash-expand__body { display: flex; flex-direction: column; height: min(70vh, 680px); min-height: 320px; }
-.av-dash-expand__body > .av-chartpanel--fill { flex: 1; }
+.av-dash-expand__body.av-dash-card__single { height: min(70vh, 680px); min-height: 320px; }
 
 /* 拖动时的落点：用模块色，浅色深色主题都看得清 */
 .av-dash-canvas .react-grid-item.react-grid-placeholder {

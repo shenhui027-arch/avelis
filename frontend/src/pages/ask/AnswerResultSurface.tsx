@@ -1,0 +1,45 @@
+import { lazy, Suspense, type ReactNode } from "react";
+
+import type { Answer } from "../../api/hooks";
+import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { Insights } from "../../components/AnswerInsights";
+import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
+import { AnswerBasis, AnswerIntentMeta, AnswerValue, ResultTable } from "./AskPage";
+import type { AnswerWidgets } from "./AskSurface";
+import { Ranking, RowComparison, RowFilter } from "./ResultExplorer";
+import type { AskIntent, AskResult } from "./presentation";
+
+const AskSurface = lazy(() => import("./AskSurface"));
+
+export default function AnswerResultSurface({ a, actions, narrative, fallback }: {
+  a: Answer; actions: ReactNode; narrative: ReactNode; fallback: ReactNode;
+}) {
+  const messages = a.a2ui;
+  if (a.status !== "answered" || !Array.isArray(messages) || !messages.length) return fallback;
+  const result = (a.result ?? {}) as AskResult;
+  const intent = (a.intent ?? {}) as AskIntent;
+  const single = result.rows?.length === 1 && result.columns?.length === 1;
+  const table = <ResultTable result={result} dimensions={intent.group_by ?? []} />;
+  const kpi = result.charts?.find(chart => chart.kind === "kpi");
+  const onlyKpi = kpi && !result.charts?.some(chart => chart.kind !== "kpi");
+  const widgets = {
+    AnswerSummary: <>{!single ? <AnswerValue a={a} /> : null}<AnswerIntentMeta a={a} /></>,
+    MetricCards: single ? <AnswerValue a={a} /> : <>
+      {result.insights?.length ? <Insights result={result} /> : null}
+      {onlyKpi ? <KpiCards kpis={kpi.kpis} /> : null}
+    </>,
+    ResultChart: <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>{table}</ChartPanel>,
+    ResultTable: table,
+    AnswerEvidence: <AnswerBasis a={a} />,
+    AnswerActions: actions,
+    AnswerNarrative: narrative,
+    ResultRanking: <Ranking result={result} expanded />,
+    RowComparison: <RowComparison result={result} />,
+    RowFilter: <RowFilter result={result} />,
+  } satisfies AnswerWidgets;
+  return <ErrorBoundary resetKey={a.id} fallback={fallback}>
+    <Suspense fallback={fallback}>
+      <AskSurface messages={messages} fallback={fallback} widgets={widgets} />
+    </Suspense>
+  </ErrorBoundary>;
+}

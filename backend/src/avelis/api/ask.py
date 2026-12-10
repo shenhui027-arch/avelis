@@ -46,13 +46,16 @@ class Question(BaseModel):
 def _answer_charts(a: Answer, result: dict, preference: dict | None) -> list:
     if a.status != "answered" or "column_roles" not in result:
         return []
+    intent = getattr(a, "intent", None)
+    if result.get("truncated") and intent and intent.get("share_by"):
+        intent = {**intent, "_truncated": True}
     return charts.recommend(
         result.get("columns") or [],
         result.get("rows") or [],
         result["column_roles"],
         result.get("units") or {},
         result.get("polarity") or {},
-        getattr(a, "intent", None),
+        intent,
         preference=preference,
     )
 
@@ -160,7 +163,9 @@ def _answer_contract(a: Answer, session: Session | None) -> dict:
     return projected
 
 
-def answer_view(a: Answer, session: Session | None = None, *, user: User | None = None) -> dict:
+def answer_view(
+    a: Answer, session: Session | None = None, *, user: User | None = None, include_surface: bool = True
+) -> dict:
     evidence = a.evidence or {}
     alignments = evidence.get("filter_alignment") or []
     historical_alignments = [entry for step in a.steps or [] for entry in step.get("filter_alignment") or []]
@@ -209,7 +214,7 @@ def answer_view(a: Answer, session: Session | None = None, *, user: User | None 
         "feedback_note": getattr(a, "feedback_note", None),
         "feedback_at": a.feedback_at.isoformat() if getattr(a, "feedback_at", None) else None,
     }
-    if (surface := answer_surface(view)) is not None:
+    if include_surface and (surface := answer_surface(view)) is not None:
         view["a2ui"] = surface
     return view
 

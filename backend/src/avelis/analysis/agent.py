@@ -1463,14 +1463,21 @@ def understand(state: AnalysisState, config) -> dict[str, Any]:
     }
 
 
+def _lookup_has_ui_choice(answer: Answer, model) -> bool:
+    return bool(
+        model is not None
+        and (answer.intent or {}).get("group_by")
+        and len((answer.result or {}).get("rows") or []) >= 2
+    )
+
+
 def _offer_lookup_ui(toolbox: AnalysisToolbox, model, answer: Answer) -> None:
     """Let the model choose a view using only metadata from the authorized result."""
     from avelis.analysis.dataset_access import can_read_dataset
     from avelis.analysis.dataset_projection import build_column_roles, dataset_meta
     from avelis.analysis.ui import ShowUiArgs, widget_options
 
-    result = answer.result or {}
-    if model is None or not (answer.intent or {}).get("group_by") or len(result.get("rows") or []) < 2:
+    if not _lookup_has_ui_choice(answer, model):
         return
     if toolbox.budget.exhausted() or not _can_call_model(toolbox):
         return
@@ -1633,6 +1640,7 @@ def lookup(state: AnalysisState, config) -> dict[str, Any]:
                     answer.intent,
                     instruction=_reply_context("", state.get("context") or {}).strip(),
                     invoke=invoke_explanation,
+                    select_chart=not _lookup_has_ui_choice(answer, model),
                     skills_text=toolbox.skill_context(),
                 ),
             ]

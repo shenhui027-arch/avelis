@@ -69,6 +69,9 @@ class _Pipeline:
     def delete(self, *keys: str) -> _Pipeline:
         return self._add("delete", *keys)
 
+    def sadd(self, key: str, value: str) -> _Pipeline:
+        return self._add("sadd", key, value)
+
     def execute(self) -> list[Any]:
         with self._r._lock:
             out = [getattr(self._r, op)(*args, **kwargs) for op, args, kwargs in self._ops]
@@ -95,6 +98,16 @@ class _InMemoryRedis:
         with self._lock:
             self._evict(key)
             return self._kv.get(key)
+
+    def sadd(self, key: str, value: str) -> int:
+        with self._lock:
+            members = self.smembers(key)
+            added = value not in members
+            self.set(key, json.dumps(sorted(members | {value})))
+            return int(added)
+
+    def smembers(self, key: str) -> set[str]:
+        return set(json.loads(self.get(key) or "[]"))
 
     def set(
         self, key: str, value: Any, ex: int | None = None, px: int | None = None, nx: bool = False, xx: bool = False
@@ -374,7 +387,7 @@ def _seed_a2ui_lookup(session, user_id: str, domain_id: str, asset_id: str) -> N
             asked_by=user_id,
             status="answered",
             model_adapter="offline",
-            intent={"metric_codes": [metric.code], **grouping},
+            intent={"metric_codes": [metric.code], "start_date": "2026-12-01", "end_date": "2026-12-03", **grouping},
             metric_version_ids=[version.id],
             sql=sql,
             executed_at=utcnow(),
@@ -419,7 +432,7 @@ def _seed_a2ui_report(session, user) -> None:
     )
     for key, title, rows, components, kind in (
         ("report", "地区销售额构成", answer.result["rows"], ["chart", "ranking", "compare", "table"], "pie"),
-        ("lookup-cards", answer.question, answer.result["rows"], ["chart", "ranking"], "pie"),
+        ("lookup-cards", answer.question, answer.result["rows"], ["chart", "ranking", "table"], "pie"),
         ("preview", "地区销售额预览", [list(row) for row in preview], ["ranking", "table"], None),
     ):
         run = AnalysisRun(
@@ -451,6 +464,9 @@ def _seed_a2ui_report(session, user) -> None:
         if not shown.get("ok"):
             raise RuntimeError(f"show_ui fixture failed: {shown}")
         if key == "lookup-cards":
+            answer.cache_hit = True
+            answer.explanation_source = "model"
+            answer.explanation = "销售额合计为 365 元，华南地区销售额最高。"
             run.report = {"kind": "lookup", "answer_id": answer.id, "title": title}
         else:
             run.report = {"title": title, "summary": "各地区的销售额可在交互视图中比较。", "claims": []}
@@ -609,6 +625,9 @@ def _create_sqlite_db(db_path: Path, *, oidc_issuer: str):
         session.flush()
         _seed_a2ui_lookup(session, admin.id, domain.id, asset.id)
         _seed_a2ui_report(session, admin)
+        from dashboard_fixture import seed_dashboards
+
+        seed_dashboards(session, admin)
         session.add_all(
             [
                 UserRole(user_id=oidc_steward.id, role="steward"),
@@ -689,6 +708,9 @@ def main() -> None:
     from avelis.api.app import create_app
 
     settings = config.build_settings(env_map)
+    from dashboard_fixture import install_sales_replay
+
+    install_sales_replay()
     engine, factory = _create_sqlite_db(tmp_dir / "e2e.sqlite", oidc_issuer=oidc_issuer)
     redis_mem = _InMemoryRedis()
 
@@ -726,6 +748,23 @@ def main() -> None:
             setattr(mod, "client", lambda: redis_mem)
         if getattr(mod, "cache_client", None) is orig_client:
             setattr(mod, "cache_client", lambda: redis_mem)
+
+    # The harness has no external worker. Dispatch only dashboard-refresh jobs.
+    from avelis import jobs
+    from avelis.models import Job
+
+    original_wake = jobs._wake
+
+    def wake(job_id):
+        with factory() as session:
+            job = session.get(Job, job_id)
+            dashboard_refresh = job is not None and job.kind == "dashboard_refresh"
+        if dashboard_refresh:
+            jobs.run_job(job_id)
+        else:
+            original_wake(job_id)
+
+    jobs._wake = wake
 
     inner_app = _FlushBeforeSendMiddleware(create_app(settings=settings))
 
