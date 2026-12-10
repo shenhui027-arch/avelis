@@ -72,12 +72,18 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 ![分析助手使用 show_ui 展示饼图与排名](docs/images/show-ui-composition.jpg)
 
-[查看同一份报告的手机布局](docs/images/show-ui-mobile.jpg) · [查看真实模型的工具调用记录](docs/images/show-ui-tool-call.jpg) · [查看固定并刷新后的看板](docs/images/show-ui-dashboard.jpg) · [查看各组件独立排版的编辑界面](docs/images/show-ui-dashboard-edit.jpg)
+[手机布局](docs/images/show-ui-mobile.jpg) · [真实模型的工具调用记录](docs/images/show-ui-tool-call.jpg) · [问数结果与查询依据](docs/images/v1.9.1/zh-CN/ask-answer.png)
 
-| 问数回答 | 共享看板 |
+### 共享看板
+
+地区销售示例把关键数字、每日趋势、地区构成、排名、两地对比和明细组合在同一张看板。每张卡片可独立设置，分享后按读者权限取数。当前 `main` 的看板 API 统一通过 `presentation` 读写组件及设置。
+
+![共享看板中的销售总额、每日趋势、地区占比与排名](docs/images/show-ui-dashboard.jpg)
+
+[地区对比、排序后的占比明细与金额分布](docs/images/show-ui-dashboard-detail.jpg) · [独立卡片的编辑设置](docs/images/show-ui-dashboard-edit.jpg)
+
+| 指标目录 | 血缘图 |
 |---|---|
-| ![问数回答中的指标数值与查询依据](docs/images/v1.9.1/zh-CN/ask-answer.png) | ![共享看板的关键数字、图表和表格](docs/images/v1.9.1/zh-CN/dashboard.png) |
-| **指标目录** | **血缘图** |
 | ![指标详情的版本、定义和目录导航](docs/images/v1.9.1/zh-CN/metric-detail.png) | ![资产之间的上下游血缘](docs/images/v1.9.1/zh-CN/lineage.png) |
 | **业务日历** | **工作台** |
 | ![业务日历中的逐日选择与批量录入](docs/images/v1.9.1/zh-CN/calendar.png) | ![工作台上的采集、血缘和治理待办](docs/images/v1.9.1/zh-CN/workbench.png) |
