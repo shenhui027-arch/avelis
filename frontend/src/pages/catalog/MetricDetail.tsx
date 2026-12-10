@@ -1,7 +1,7 @@
 // 指标详情：固定对象标题、版本轨道和口径 / 依赖 / 历史；新建指标与版本编辑。
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { api, ApiError, unwrap, type Schemas } from "../../api/client";
 import {
@@ -44,16 +44,30 @@ function MeasureSemantics({ valueKind, polarity, onChange }: {
 
 export function MetricDetail({ metricId }: { metricId: string }) {
   const metrics = useMetrics();
+  const [params, setParams] = useSearchParams();
+  const versionId = params.get("version_id") ?? undefined;
+  const selectVersion = (id?: string) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set("version_id", id); else next.delete("version_id");
+    setParams(next, { replace: true });
+  };
   return <QueryState query={metrics} isEmpty={(data) => !data.some((m) => m.id === metricId)}
     emptyText={t("指标不存在")} emptyAction={<Link className="av-btn av-btn--secondary" to="/catalog/metrics">{t("返回指标目录")}</Link>}>
-    {(data) => <MetricContent key={metricId} metric={data.find((m) => m.id === metricId)!} />}
+    {(data) => {
+      const metric = data.find((m) => m.id === metricId)!;
+      if (versionId && !metric.versions.some((v) => v.id === versionId)) {
+        return <Empty text={t("版本不存在")} compact action={<button type="button" className="av-btn av-btn--secondary" onClick={() => selectVersion()}>{t("返回当前版本")}</button>} />;
+      }
+      return <MetricContent key={metricId} metric={metric} versionId={versionId} setVersionId={selectVersion} />;
+    }}
   </QueryState>;
 }
 
-function MetricContent({ metric }: { metric: Metric }) {
+function MetricContent({ metric, versionId, setVersionId }: {
+  metric: Metric; versionId?: string; setVersionId: (id?: string) => void;
+}) {
   const roles = useRoles();
   const canEdit = roles.has("steward") || roles.has("admin");
-  const [versionId, setVersionId] = useState<string>();
   const [editing, setEditing] = useState<"new" | "edit" | null>(null);
   const [tab, setTab] = useState<MetricTab>("definition");
   const tabId = useId();

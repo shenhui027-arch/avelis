@@ -15,8 +15,8 @@ import { formatTime, lastMonths } from "../../format";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
-import { AnswerIntentMeta, BasisState, Evidence, ResultTable } from "../ask/AskPage";
-import { cellText, columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
+import { AnswerIntentMeta, AnswerReadout, BasisState, ResultTable } from "../ask/AskPage";
+import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
@@ -138,7 +138,7 @@ export function AnalysisPage() {
             onDownload={(seq, ref) => download(`/api/analysis/runs/${runId}/datasets/${seq}/csv`, `analysis-${runId}-${ref}.csv`)} />
         </div> : runId && view === "runs" ? <RunDetail id={runId} /> : <div className="av-analysis__scroll">
           {view === "tasks" ? <div className="av-analysis__page"><Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("定时任务")]} /><PageHead title={t("定时任务")} /><TaskList /></div>
-            : view === "archived" ? <div className="av-analysis__page"><Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("已归档对话")]} /><PageHead title={t("已归档的对话")} hint={t("归档的对话可以打开查看、恢复到左侧，或永久删除")} /><ArchivedConversations /></div>
+            : view === "archived" ? <div className="av-analysis__page"><Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("已归档对话")]} /><PageHead title={t("已归档对话")} hint={t("归档的对话可以打开查看、恢复到左侧，或永久删除")} /><ArchivedConversations /></div>
             : view === "experiences" ? <ExperiencesPage />
             : <Composer />}
         </div>}
@@ -614,7 +614,6 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent;
   const single = result.rows?.length === 1 && result.columns?.length === 1;
-  const style = useNumberStyle();
   const [copiedSql, setCopiedSql] = useState(false);
   const [deepenError, setDeepenError] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
@@ -688,20 +687,14 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           <AnswerEvidenceBadges a={a} />
         </div>
       ) : null}
+      <AnswerReadout a={a} />
       <AnswerIntentMeta a={a} />
-      {single ? <div className="av-panel av-lookup__value"><span>{cellText(result, result.columns![0], result.rows![0][0], false, style)}</span>
-        <span className="av-caption">{a.message}</span></div>
-        : <p className="av-doc__lead">{a.message}</p>}
       <div className="av-actions av-lookup__actions">
-        <AnswerFeedback answer={a} />
         {a.sql ? (
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void copySql()}>
             <Icon name={copiedSql ? "check" : "copy"} small />{copiedSql ? t("已复制") : t("复制 SQL")}
           </button>
         ) : null}
-        <SaveAsVqrButton answer={a} runId={run.id} />
-        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
-          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
         <span className="av-analysis__menu" ref={ref}>
           <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
             aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
@@ -716,7 +709,7 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           ) : null}
         </span>
         {a.status === "answered" ? (
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={deepen.isPending}
+          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={deepen.isPending}
             onClick={() => {
               setDeepenError(null);
               deepen.mutate(undefined, {
@@ -728,12 +721,17 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           </button>
         ) : null}
       </div>
-      {!single && result.insights?.length ? <Insights items={result.insights} /> : null}
+      {!single && result.insights?.length ? <Insights result={result} /> : null}
       {showModelNarrative ? <Narrative text={a.explanation!} onPick={(text) => onContinue?.(text)} disabled={!onContinue} grounding={grounding} />
         : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null}
       {!single && result.rows?.length ? <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
         <ResultTable result={result} dimensions={intent.group_by ?? []} /></ChartPanel> : null}
-      <details className="av-disclosure av-doc__more"><summary>{t("口径、来源与 SQL")}</summary><div className="av-doc__evidence"><Evidence a={a} /></div></details>
+      <div className="av-actions">
+        <AnswerFeedback answer={a} />
+        <SaveAsVqrButton answer={a} runId={run.id} />
+        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
+      </div>
     </section>
   );
 }
@@ -883,7 +881,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
   const sources = verification.sources ?? {};
   const composition = [
     ...Object.entries(sources.direct ?? {}).filter(([, n]) => n > 0).map(([k, n]) => `${SOURCE_LABEL[k] ?? k} ${n}`),
-    ...([["with_explore", t("含探索")], ["assumption", t("假设")], ["failed", t("渲染失败")]] as const)
+    ...([["with_explore", t("含探索来源")], ["assumption", t("假设")], ["failed", t("渲染失败")]] as const)
       .filter(([k]) => sources[k]).map(([k, label]) => `${label} ${sources[k]}`),
   ].join(" · ");
   const badFields = (verification.fields ?? []).filter((f) => f.status === "unverified");
@@ -900,7 +898,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
     <article className="av-doc">
       <header className="av-doc__hd">
         <div className="av-doc__titles">
-          <h1>{report.title && done ? <Segments segments={report.fields?.title?.segments} text={report.title} /> : r.question}</h1>
+          <h1>{!lookup && report.title && done ? <Segments segments={report.fields?.title?.segments} text={report.title} /> : r.question}</h1>
           <p className="av-doc__sub">
             {win?.start ? <span className="av-mono">{win.start} ~ {win.end}{win.compare_start ? t("　对比 {{compare_start}} ~ {{compare_end}}", { compare_start: win.compare_start, compare_end: win.compare_end }) : ""}</span> : null}
             <span>{formatTime(r.created_at, tz)}</span>
@@ -1246,7 +1244,8 @@ function TaskList() {
     <section className="av-panel av-analysis__table">
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
       {/* 定时任务列表接入 QueryState 处理骨架加载与失败重试 */}
-      <QueryState query={tasks} isEmpty={(list) => !list.length} emptyText={t("暂无定时任务：新建分析时点“定时”保存")} compact rows={3}>
+      <QueryState query={tasks} isEmpty={(list) => !list.length} emptyText={t("暂无定时任务：新建分析时点“定时”保存")}
+        emptyAction={<Link className="av-btn av-btn--secondary" to="/analysis">{t("新建提问")}</Link>} compact rows={3}>
         {(list) => list.map((task: Task) => {
           const isRunning = runningIds.has(task.id);
           return (

@@ -1,6 +1,6 @@
 ﻿// 目录入口展示对象列表；只有明确的 URL id 才进入对象详情。
 import { useEffect, useRef, useState } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useAssetSearch, useCatalogCounts, useDomains, useMetrics, type Asset } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
@@ -101,6 +101,14 @@ export function CatalogPage() {
   };
   const c = catalogCounts.data;
   const counts: Record<Section, number | undefined> = { metrics: c?.metrics, assets: c?.assets, domains: c?.domains, joins: c?.join_paths, queries: undefined };
+  const versionId = searchParams.get("version_id") ?? undefined;
+  if (section === "metrics" && !id && versionId) {
+    return <QueryState query={metrics}>{(rows) => {
+      const metric = rows.find((m) => m.versions.some((v) => v.id === versionId));
+      return metric ? <Navigate replace to={`/catalog/metrics/${metric.id}?${new URLSearchParams({ version_id: versionId })}`} />
+        : <Empty text={t("版本不存在")} action={<Link className="av-btn av-btn--secondary" to="/catalog/metrics">{t("返回指标目录")}</Link>} />;
+    }}</QueryState>;
+  }
 
   return (
     <div className="av-catalog av-catalog-page" data-section={section}>
@@ -118,7 +126,7 @@ export function CatalogPage() {
                 onChange={(e) => setQueries({ ...queries, [section]: e.target.value })} />
             </div>
           </div>
-          <div className="av-pane__body av-catalog-page__objects">
+          {(id || !currentQuery.isSuccess || filteredIds.length > 0) && <div className="av-pane__body av-catalog-page__objects">
             {section === "metrics" ? <QueryState query={metrics} compact isEmpty={() => metricList.length === 0}
               emptyText={term ? t("没有匹配指标") : t("暂无指标")} emptyAction={term ? clearSearch : undefined}>
               {() => <nav className="av-tree" aria-label={t("指标对象")}>{metricList.map((m) => {
@@ -142,7 +150,7 @@ export function CatalogPage() {
                 className="av-tree__item" aria-current={id === d.id ? "page" : undefined}>
                 <DomainDot id={d.id} /><span>{d.name}</span></Link>)}</nav>}
             </QueryState> : null}
-          </div>
+          </div>}
         </> : null}
       </section>
       <section className="av-pane av-panel av-catalog-page__main" aria-label={id ? t("对象详情") : t("对象列表")}>

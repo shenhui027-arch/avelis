@@ -2,20 +2,48 @@
 import { GroundingWarning, type GroundingInfo } from "./AnswerActions";
 import { Hint, Icon } from "./ui";
 import { t } from "../i18n";
-import type { Insight } from "../pages/ask/presentation";
+import { changeTone, columnLabel, type AskResult, type Insight } from "../pages/ask/presentation";
+import { formatValue, type NumberStyle } from "../numbers";
+import { useNumberStyle } from "../api/hooks";
 
 const INSIGHT_LOOK: Record<string, { label: string; tone: string }> = {
-  total: { label: t("合计"), tone: "collect" }, change: { label: t("变化"), tone: "ask" }, peak: { label: t("最高"), tone: "lineage" },
+  total: { label: t("合计"), tone: "collect" }, change: { label: t("变化"), tone: "neutral" }, peak: { label: t("最高"), tone: "lineage" },
   low: { label: t("最低"), tone: "change" }, share: { label: t("集中度"), tone: "catalog" }, spread: { label: t("差距"), tone: "flow" },
 };
 
 /** 确定性要点：后端从结果直接算出（合计、变化、最高最低、集中度），不依赖模型，每条一张小卡。 */
-export function Insights({ items }: { items: Insight[] }) {
+function insightReading(item: Insight, result: AskResult, style: NumberStyle) {
+  if (item.value == null || !Number.isFinite(item.value) || Math.abs(item.value) > Number.MAX_SAFE_INTEGER || !item.column) return null;
+  const base = result.units?.[item.column];
+  const delta = item.kind === "change" || item.kind === "spread";
+  const unit = item.kind === "share" ? { kind: "share" } : delta && base?.kind && base.kind !== "unknown"
+    ? { ...base, kind: "delta", of_ratio: !base.unit && ["ratio", "rate_change", "share"].includes(base.kind) } : base;
+  if (!unit || !INSIGHT_LOOK[item.kind]) return null;
+  return { label: [columnLabel(result, item.column), item.category, INSIGHT_LOOK[item.kind].label].filter(Boolean).join(" · "),
+    value: formatValue(item.value, unit, style) };
+}
+
+/** 仅提升单独读来也成立的要点，变化与占比需要原句里的比较基准。 */
+export function headlineInsight(result: AskResult, style: NumberStyle) {
+  const item = result.insights?.[0];
+  return item && !result.truncated && ["total", "peak", "low"].includes(item.kind) ? insightReading(item, result, style) : null;
+}
+
+export function Insights({ result }: { result: AskResult }) {
+  const style = useNumberStyle();
+  const items = result.insights?.slice(headlineInsight(result, style) ? 1 : 0);
+  if (!items?.length) return null;
   return (
     <ul className="av-insights" aria-label={t("要点")}>
       {items.map((item, i) => {
         const look = INSIGHT_LOOK[item.kind] ?? { label: t("要点"), tone: "accent" };
-        return <li key={i} className={`av-insight tone-${look.tone}`}><span className="av-insight__label">{look.label}</span>{item.text}</li>;
+        const tone = item.kind === "change" && item.column
+          ? changeTone(item.value, result.polarity?.[item.column]) || look.tone : look.tone;
+        const reading = insightReading(item, result, style);
+        return <li key={i} className={`av-insight tone-${tone}`}><span className="av-insight__label">{look.label}</span>
+          {reading ? <strong className="av-insight__reading">{reading.value}</strong> : null}
+          {reading && item.category && item.column && (item.kind === "peak" || item.kind === "low")
+            ? `${columnLabel(result, item.column)} · ${item.category}` : item.text}</li>;
       })}
     </ul>
   );

@@ -41,6 +41,7 @@
 /* Fields */
 .av-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .av-label { font: var(--type-caption-strong); color: var(--text-secondary); }
+:where(.av-input, .av-textarea, .av-search input)::placeholder { color: var(--text-tertiary); opacity: 1; }
 .av-input, .av-select, .av-textarea { width: 100%; height: var(--size-control-md); padding: 0 10px; border: 1px solid var(--line-default); border-radius: var(--radius-sm); background: var(--bg-raised); color: var(--text-primary); font: var(--type-body-compact); }
 .av-select { appearance: none; padding-right: 28px; }
 /* 下拉、日期等弹出层一律用 controls.tsx 的组件（浮层挂到 body、fixed 定位），不用浏览器原生弹出层 */

@@ -31,7 +31,7 @@
 .av-dash__origin:hover .av-pill { filter: brightness(0.96); }
 .av-dash__status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; }
 .av-dash__status .av-dot { margin-right: 2px; }
-.av-dash__actions { flex-wrap: wrap; justify-content: flex-end; }
+.av-dash__actions { flex-wrap: wrap; justify-content: flex-end; margin-inline-start: auto; }
 .av-dash__conflict { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .av-dash__hint { display: flex; align-items: center; gap: var(--space-1); margin: 0; }
 

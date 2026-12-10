@@ -12,6 +12,7 @@ import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import { ChartPanel, KIND_LABEL, KpiCards } from "../../components/charts/ChartPanel";
 import type { ChartKind, ChartSpec } from "../../components/charts/chartOption";
 import { Select } from "../../components/controls";
+import { usePopover } from "../../components/overlay";
 import { ConfirmDialog, Crumbs, Dot, Drawer, Empty, Hint, Icon, Pill, Seg, Skeleton, Tile } from "../../components/ui";
 import { formatRelative, formatTime } from "../../format";
 import { t } from "../../i18n";
@@ -91,6 +92,12 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const menu = usePopover();
+  const choose = (action: () => void) => {
+    menu.setOpen(false);
+    menu.triggerRef.current?.focus();
+    action();
+  };
   // 手动刷新在后台作业里以创建人身份执行；完成后最后刷新时间会变，届时重新取各卡片数据。
   // 每 3 秒查一次看板，最多等 2 分钟；超时只停止等待，刷新仍在后台进行。
   const [waiting, setWaiting] = useState<string | null | undefined>(undefined);
@@ -144,20 +151,27 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
             onClick={() => { setError(null); setSlow(false); refresh.mutate(undefined, {
               onSuccess: () => setWaiting(r.last_refreshed_at ?? null), onError: (e) => setError(errorText(e)) }); }}>
             <Icon name="refresh" small />{waiting !== undefined ? t("刷新中…") : t("立即刷新")}</button>
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={onEdit}><Icon name="edit" small />{t("编辑")}</button>
+          <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={onEdit}><Icon name="edit" small />{t("编辑")}</button>
         </> : null}
-        {owner ? <>
-          <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => onPanel("share")}><Icon name="share" small />{t("分享")}</button>
-          <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => onPanel("refresh")}><Icon name="clock" small />{t("刷新计划")}</button>
-        </> : null}
-        <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => onPanel("versions")}><Icon name="archive" small />{t("版本历史")}</button>
-        <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={copy.isPending}
-          title={t("复制为你自己的看板：只复制你能看到的卡片，不复制分享名单与刷新计划")}
-          onClick={() => { setError(null); copy.mutate(undefined, {
-            onSuccess: (out) => onCopied(out.dashboard.id, out.skipped ?? 0), onError: (e) => setError(errorText(e)) }); }}>
-          <Icon name="copy" small />{t("复制")}</button>
-        {owner ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setDeleting(true)}>
-          <Icon name="trash" small />{t("删除")}</button> : null}
+        <div ref={menu.ref} className="av-analysis__menu">
+          <button type="button" ref={menu.triggerRef} className="av-btn av-btn--secondary av-btn--sm"
+            aria-haspopup="menu" aria-expanded={menu.open} onClick={() => menu.setOpen(!menu.open)} onKeyDown={menu.onTriggerKeyDown}>
+            <Icon name="more" small />{t("更多操作")}</button>
+          {menu.open ? <div ref={menu.menuRef} role="menu" tabIndex={-1} aria-label={t("更多操作")} className="av-menu" onKeyDown={menu.onMenuKeyDown}>
+            {owner ? <>
+              <button type="button" role="menuitem" className="av-menu__item" onClick={() => choose(() => onPanel("share"))}><Icon name="share" small />{t("分享")}</button>
+              <button type="button" role="menuitem" className="av-menu__item" onClick={() => choose(() => onPanel("refresh"))}><Icon name="clock" small />{t("刷新计划")}</button>
+            </> : null}
+            <button type="button" role="menuitem" className="av-menu__item" onClick={() => choose(() => onPanel("versions"))}><Icon name="archive" small />{t("版本历史")}</button>
+            <button type="button" role="menuitem" className="av-menu__item" disabled={copy.isPending}
+              title={t("复制为你自己的看板：只复制你能看到的卡片，不复制分享名单与刷新计划")}
+              onClick={() => choose(() => { setError(null); copy.mutate(undefined, {
+                onSuccess: (out) => onCopied(out.dashboard.id, out.skipped ?? 0), onError: (e) => setError(errorText(e)) }); })}>
+              <Icon name="copy" small />{t("复制")}</button>
+            {owner ? <button type="button" role="menuitem" className="av-menu__item" onClick={() => choose(() => setDeleting(true))}>
+              <Icon name="trash" small />{t("删除")}</button> : null}
+          </div> : null}
+        </div>
       </div>
       {deleting ? <ConfirmDialog danger title={t("删除看板？")} confirm={t("删除")}
         body={t("确认删除“{{title}}”？分享给他人的访问会一并收回，刷新计划停止。", { title: d.title })}
@@ -289,7 +303,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
             <Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></div>
           : data.isPending ? <Skeleton rows={3} height={24} />
           : data.isError || out?.status === "error" ? <div className="av-dash-card__err">
-            <span className="av-banner av-banner--danger" role="alert">{data.isError ? errorText(data.error) : out?.message ?? out?.error_code ?? t("取数失败")}</span>
+            <span className="av-banner av-banner--danger" role="alert">{data.isError ? errorText(data.error) : out?.message || t("取数失败")}</span>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void data.refetch()}><Icon name="refresh" small />{t("重试")}</button>
           </div>
           : out ? <CardBody card={card} data={out} fill toolbar={editing ? null : slot} /> : null}
