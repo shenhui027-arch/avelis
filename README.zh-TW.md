@@ -72,12 +72,18 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 ![分析助理用 show_ui 產生的圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
 
-[查看同一份報告的手機版配置](docs/images/show-ui-mobile.jpg) · [查看實際模型的工具呼叫紀錄](docs/images/show-ui-tool-call.jpg) · [查看固定並重新整理後的看板](docs/images/show-ui-dashboard.jpg) · [查看各元件獨立排版的編輯畫面](docs/images/show-ui-dashboard-edit.jpg)
+[手機版配置](docs/images/show-ui-mobile.jpg) · [實際模型的工具呼叫紀錄](docs/images/show-ui-tool-call.jpg) · [問數結果與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png)
 
-| 問數回答 | 共享看板 |
+### 共享看板
+
+地區銷售範例在同一張看板中呈現關鍵數字、每日趨勢、地區占比、排名、兩地比較與明細。每張卡片可獨立設定，分享後依讀者權限重新查詢資料。現在 `main` 的看板 API 統一透過 `presentation` 讀寫元件及設定。
+
+![共享看板的銷售總額、每日趨勢、地區占比與排名（簡體中文介面）](docs/images/show-ui-dashboard.jpg)
+
+[地區比較、排序後的占比明細與金額分布](docs/images/show-ui-dashboard-detail.jpg) · [獨立卡片的編輯設定](docs/images/show-ui-dashboard-edit.jpg)
+
+| 指標目錄 | 血緣圖 |
 |---|---|
-| ![問數回答中的指標數值與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png) | ![共享看板的關鍵數字、圖表與表格](docs/images/v1.9.1/zh-TW/dashboard.png) |
-| **指標目錄** | **血緣圖** |
 | ![指標詳情中的版本、定義與目錄導覽](docs/images/v1.9.1/zh-TW/metric-detail.png) | ![資產之間的上下游血緣](docs/images/v1.9.1/zh-TW/lineage.png) |
 | **業務行事曆** | **工作台** |
 | ![業務行事曆中的逐日選取與批次輸入](docs/images/v1.9.1/zh-TW/calendar.png) | ![工作台上的採集、血緣與治理待辦](docs/images/v1.9.1/zh-TW/workbench.png) |
