@@ -163,6 +163,9 @@ test.describe("M1B Commercial Auth, User Ops & High-Res Visual Capture", () => {
 
     await page.goto("/settings/auth");
     await page.waitForLoadState("networkidle");
+    const localLogin = page.getByRole("switch", { name: "允许本地账号密码登录" });
+    await expect(localLogin).toBeChecked();
+    await expect(localLogin).toBeDisabled();
     await page.getByRole("switch", { name: "启用 OIDC 单点登录（PKCE）" }).click();
     await page.getByLabel("按钮显示名称").fill("Okta SSO");
     await page.getByLabel("Issuer URL").fill("https://sso.example.invalid");
@@ -288,6 +291,15 @@ test.describe("M1B Commercial Auth, User Ops & High-Res Visual Capture", () => {
     // 4a. UsersPage: search + force kick + reset-password one-time modal
     await page.goto("/settings/users");
     await page.waitForLoadState("networkidle");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText(/用户/);
+    await expect(page).toHaveTitle(/用户/);
+    await page.getByRole("button", { name: "新建用户" }).click();
+    await expect(page.getByRole("dialog", { name: "新建用户" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
     await page.getByLabel("搜索用户").fill("kick_user");
     await expect(page.locator("tbody tr")).toHaveCount(1);
     await expect(page.locator("tbody tr").first()).toContainText("kick_user");
@@ -355,13 +367,15 @@ test.describe("M1B Commercial Auth, User Ops & High-Res Visual Capture", () => {
     await analystPage.waitForLoadState("networkidle");
 
     const tabsNav = analystPage.getByRole("navigation", { name: "设置分区" });
-    await expect(tabsNav.getByRole("link", { name: "数据源" })).toBeVisible();
+    await expect(tabsNav.getByRole("link", { name: "数据源" })).toHaveAttribute("aria-current", "page");
     await expect(tabsNav.getByRole("link", { name: "业务日历" })).toBeVisible();
-    await expect(tabsNav.getByRole("link", { name: "MCP 接入" })).toBeVisible();
     await expect(tabsNav.getByRole("link", { name: "模型配置" })).toHaveCount(0);
-    await expect(tabsNav.getByRole("link", { name: "用户" })).toHaveCount(0);
+    await expect(tabsNav.getByRole("link", { name: "账号与安全" })).toHaveCount(0);
+    await tabsNav.getByRole("link", { name: "集成与运维" }).click();
+    await expect(analystPage).toHaveURL(/\/settings\/mcp$/);
+    await expect(tabsNav.getByRole("link", { name: "MCP 接入" })).toHaveAttribute("aria-current", "page");
     await expect(tabsNav.getByRole("link", { name: "通知订阅" })).toHaveCount(0);
-    await expect(tabsNav.getByRole("link", { name: "认证与品牌" })).toHaveCount(0);
+    await expect(tabsNav.getByRole("link", { name: "系统状态" })).toHaveCount(0);
 
     await analystPage.waitForTimeout(300);
     await analystPage.screenshot({ path: shotPath("settings-tabs-role-filtered-desktop.png"), fullPage: false });

@@ -174,5 +174,5 @@ export async function fastLogin(
   await page.locator('input[autocomplete="current-password"]').fill(password);
   await page.locator("button.av-login__submit").click();
   await expect(page).toHaveURL(/\/($|\?)/);
-  await expect(page.locator("nav.av-sb, aside.av-sb")).toBeVisible();
+  await expect(page.getByRole("main")).toBeVisible();
 }

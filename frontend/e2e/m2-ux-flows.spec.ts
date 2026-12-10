@@ -229,11 +229,17 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
           result: {
             columns: ["value"],
             rows: [[1200000]],
+            truncated: true,
             units: { value: { kind: "level", unit: "元" } },
           },
-          evidence: {},
+          evidence: {
+            metric_version: { id: "mv-2", metric_name: "GMV", version_no: 2 },
+            sources: [{ asset_id: "asset-orders", qualified: "dw.dws_order", kind: "table", datasource: "warehouse" }],
+            rls_applied: [{ qualified: "dw.dws_order", predicates: ["private-test-predicate"] }],
+            warning: "子查询结果超过行数上限被截断，排名可能不完整",
+          },
           freshness: { tables: {} },
-          steps: [],
+          steps: [{ node: "govern", status: "answered" }],
         },
       }),
     );
@@ -260,7 +266,16 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await fastLogin(page);
     await page.goto("/analysis/runs/run-lookup");
 
-    // B3: Top-level Copy SQL, Export, Deepen visible before expanding <details>
+    // Attribution is visible without opening the SQL details.
+    await expect(page.getByRole("link", { name: "GMV V2" })).toHaveAttribute("href", "/catalog/metrics?version_id=mv-2");
+    await expect(page.getByText(/查询时通过来源权限检查.*行级权限.*dw\.dws_order/)).toBeVisible();
+    await expect(page.getByText("private-test-predicate")).toHaveCount(0);
+    await expect(page.locator(".av-answer-warning")).toHaveText("子查询结果超过行数上限被截断，排名可能不完整");
+    const source = page.getByRole("link", { name: "dw.dws_order", exact: true });
+    await expect(source).toBeVisible();
+    await expect(source).toHaveAttribute("href", "/catalog/assets/asset-orders");
+
+    // B3: Copy SQL, Export, Deepen
     const lookupActions = page.locator(".av-lookup__actions");
     await expect(lookupActions.getByRole("button", { name: "复制 SQL" })).toBeVisible();
     await expect(lookupActions.getByRole("button", { name: "导出" })).toBeVisible();
@@ -313,6 +328,8 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await page.getByRole("button", { name: "添加数据源" }).first().click();
     const dsDrawer = page.getByRole("dialog", { name: "添加数据源" });
     await expect(dsDrawer).toBeVisible();
+    const opener = dsDrawer.getByRole("button", { name: "取消" });
+    await opener.focus();
 
     // Open Command Palette above Drawer via Ctrl+K
     await page.keyboard.press("Control+k");
@@ -320,11 +337,18 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await expect(cmdDlg).toBeVisible();
     const combo = cmdDlg.getByRole("combobox");
     await expect(combo).toBeFocused();
+    await combo.fill("a-command-that-does-not-exist");
+    await expect(cmdDlg.getByRole("option")).toHaveCount(0);
+    for (const key of ["Shift+Tab", "Tab"]) {
+      await page.keyboard.press(key);
+      await expect(cmdDlg.locator(":focus")).toBeVisible();
+    }
 
     // Single Esc closes ONLY Command Palette, leaving Drawer open
     await page.keyboard.press("Escape");
     await expect(cmdDlg).toHaveCount(0);
     await expect(dsDrawer).toBeVisible();
+    await expect(opener).toBeFocused();
 
     // Second Esc closes Drawer
     await page.keyboard.press("Escape");
@@ -623,7 +647,7 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await expect(page.locator(".av-datasources")).toContainText("Prod StarRocks V2");
 
     // 3. Delete datasource with danger ConfirmDialog
-    await page.getByRole("button", { name: "删除" }).click();
+    await page.getByRole("button", { name: "删除数据源", exact: true }).click();
     const confirmDlg = page.getByRole("alertdialog");
     await expect(confirmDlg).toBeVisible();
     await expect(confirmDlg.getByRole("button", { name: "取消" })).toBeFocused();
@@ -800,7 +824,9 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
       await fastLogin(page);
       await page.goto("/analysis/runs/run-i18n");
 
-      const valText = await page.locator(".av-lookup__value > span").first().innerText();
+      await expect(page.locator(".av-answer-basis")).toContainText(locale === "en"
+        ? "No access details recorded for this answer" : "此回答未記錄權限明細");
+      const valText = await page.locator(".av-answer-readout strong").innerText();
       expect(valText).not.toContain("万");
       expect(valText).not.toContain("亿");
       if (locale === "en") {
