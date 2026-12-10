@@ -23,7 +23,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 
 Avelis answers business questions about your databases and shows where every number comes from. Each answer carries its source tables, metric definition, version and the permission it was checked against. When an upstream table or view changes, Avelis knows which metrics and answers are affected and blocks the affected metrics in the backend until someone reviews them.
 
-![Analysis session: conclusion-first report, ranked causes, evidence panel and model bar](docs/images/en/analysis.png)
+![In-depth analysis in dark mode with a report, chart and evidence panel](docs/images/v1.9.1/en/analysis.png)
 
 > [!NOTE]
 > The latest release is **v1.9.1** (2026-12-10). Ask answers now show the metric definition, source and permissions recorded for a query. This release also updates mobile navigation, the metric catalog and the business calendar. See the [release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) and [earlier releases](#releases). The interface and documentation are available in English, Simplified Chinese and Traditional Chinese.
@@ -68,15 +68,13 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 | Ask answer | Shared dashboard |
 |---|---|
-| ![Ask answer: deterministic highlights, the model’s reading and a chart](docs/images/en/ask-answer.png) | ![Shared dashboard: key figures, chart and table cards](docs/images/en/dashboard.png) |
-| **Editing a dashboard** | **Dataset view** |
-| ![Editing a dashboard: 12-column canvas and the card settings panel](docs/images/en/dashboard-edit.png) | ![Dataset opened in the main area: chart, rows, rerun with a different time window](docs/images/en/analysis-dataset.png) |
-| **Lineage** | **Asset dossier** |
-| ![Lineage graph with a selected table and the inspector](docs/images/en/lineage.png) | ![Asset dossier: where it comes from, the table, who uses it, plus metrics in use, recent askers and schema changes](docs/images/en/asset-dossier.png) |
-| **Workbench** | **Experience arbitration** |
-| ![Workbench: collection, lineage, changes, metrics and Q&A at a glance](docs/images/en/workbench.png) | ![Duplicates and conflicts in the experience library: two experiences side by side with the available decisions](docs/images/en/experience-conflicts.png) |
-| **System status** | **Dark theme** |
-| ![System status: online workers, slot usage and the job queue](docs/images/en/system-status.png) | ![Analysis session in the dark theme](docs/images/en/analysis-dark.png) |
+| ![Ask answer with metric values and query evidence](docs/images/v1.9.1/en/ask-answer.png) | ![Shared dashboard showing key figures, charts and tables](docs/images/v1.9.1/en/dashboard.png) |
+| **Metric catalog** | **Lineage graph** |
+| ![Metric details with its version, definition and catalog navigation](docs/images/v1.9.1/en/metric-detail.png) | ![Upstream and downstream data lineage](docs/images/v1.9.1/en/lineage.png) |
+| **Business calendar** | **Workbench** |
+| ![Business calendar with individual date selection and bulk entry](docs/images/v1.9.1/en/calendar.png) | ![Workbench showing collection, lineage and governance tasks](docs/images/v1.9.1/en/workbench.png) |
+
+On mobile, see the [full time range](docs/images/analysis-time-mobile.jpg) and the [recovery action for an unavailable conversation](docs/images/conversation-recovery-mobile.jpg). The recovery screenshot is in Simplified Chinese.
 
 More pages (Q&A home, analysis process, referencing skills, export, column lineage, metric catalog, skill marketplace, settings, sign-in page) are in the [product tour](docs/product-tour.en.md).
 

@@ -23,7 +23,7 @@
 
 Avelis 用自然語言回答關於業務資料的問題，並說清每個數從哪來：每個答案都帶來源表、口徑、版本和權限依據。上游表或檢視表變化後，Avelis 知道哪些口徑和答案受影響，並由後端阻止受影響的口徑繼續被使用，直到有人複核。
 
-![分析會話：結論優先的報告、原因排序、證據欄與模型欄](docs/images/zh-TW/analysis.png)
+![深度分析：報告、資料圖表與右側依據欄](docs/images/v1.9.1/zh-TW/analysis.png)
 
 > [!NOTE]
 > 最新版本 **v1.9.1**（2026-12-10）。問數回答可直接核對指標口徑、來源和查詢時的權限依據；手機導覽、指標目錄和業務行事曆也已更新。詳見[發布說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)和[歷次版本](#版本)。介面與文件都提供簡體中文、繁體中文與英文。
@@ -68,15 +68,13 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 | 問數回答 | 共享看板 |
 |---|---|
-| ![問數回答：確定性要點、模型解讀與圖表](docs/images/zh-TW/ask-answer.png) | ![共享看板：關鍵數字、圖表與表格卡片](docs/images/zh-TW/dashboard.png) |
-| **看板編輯** | **資料集主檢視** |
-| ![看板編輯：12 欄畫布與卡片設定面板](docs/images/zh-TW/dashboard-edit.png) | ![資料集在主區域開啟：圖表、明細、換時間重跑](docs/images/zh-TW/analysis-dataset.png) |
-| **血緣** | **資產檔案** |
-| ![血緣：選中表與檢查器](docs/images/zh-TW/lineage.png) | ![資產檔案：從哪些表來、這張表、被誰用，以及活躍口徑、近期提問、結構變化](docs/images/zh-TW/asset-dossier.png) |
-| **工作台** | **經驗裁決** |
-| ![工作台：採集、血緣、變更、口徑、問數概況](docs/images/zh-TW/workbench.png) | ![經驗庫的重複與衝突：並排比較兩條經驗並選擇處理方式](docs/images/zh-TW/experience-conflicts.png) |
-| **系統狀態** | **深色主題** |
-| ![系統狀態：在線 worker、槽位佔用與作業佇列](docs/images/zh-TW/system-status.png) | ![深色主題的分析會話](docs/images/zh-TW/analysis-dark.png) |
+| ![問數回答中的指標數值與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png) | ![共享看板的關鍵數字、圖表與表格](docs/images/v1.9.1/zh-TW/dashboard.png) |
+| **指標目錄** | **血緣圖** |
+| ![指標詳情中的版本、定義與目錄導覽](docs/images/v1.9.1/zh-TW/metric-detail.png) | ![資產之間的上下游血緣](docs/images/v1.9.1/zh-TW/lineage.png) |
+| **業務行事曆** | **工作台** |
+| ![業務行事曆中的逐日選取與批次輸入](docs/images/v1.9.1/zh-TW/calendar.png) | ![工作台上的採集、血緣與治理待辦](docs/images/v1.9.1/zh-TW/workbench.png) |
+
+手機版可查看[完整時間範圍](docs/images/analysis-time-mobile.jpg)與[失效對話恢復入口](docs/images/conversation-recovery-mobile.jpg)。兩張截圖分別使用英文與簡體中文介面。
 
 更多頁面（問數首頁、分析過程、引用技能、匯出、欄位血緣、口徑目錄、技能市場、設定、登入頁）見[介面導覽](docs/product-tour.zh-TW.md)。
 

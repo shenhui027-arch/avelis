@@ -23,7 +23,7 @@
 
 Avelis 用自然语言回答关于业务数据的问题，并说清每个数从哪来：每个答案都带来源表、口径、版本和权限依据。上游表或视图变化后，Avelis 知道哪些口径和答案受影响，并由后端阻止受影响的口径继续被使用，直到有人复核。
 
-![分析会话：结论优先的报告、原因排序、证据栏与模型栏](docs/images/analysis.png)
+![深度分析：报告、数据图表和右侧依据栏](docs/images/v1.9.1/zh-CN/analysis.png)
 
 > [!NOTE]
 > 最新版本 **v1.9.1**（2026-12-10）。问数回答可直接核对指标口径、来源和查询时的权限依据；手机导航、指标目录和业务日历也已更新。详见[发布说明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)和[历次版本](#版本)。界面与文档都提供简体中文、繁体中文与英文。
@@ -68,15 +68,13 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 | 问数回答 | 共享看板 |
 |---|---|
-| ![问数回答：确定性要点、模型解读与图表](docs/images/ask-answer.png) | ![共享看板：关键数字、图表与表格卡片](docs/images/dashboard.png) |
-| **看板编辑** | **数据集主视图** |
-| ![看板编辑：12 栏画布与卡片设置面板](docs/images/dashboard-edit.png) | ![数据集在主区域打开：图表、明细、换时间重跑](docs/images/analysis-dataset.png) |
-| **血缘** | **资产档案** |
-| ![血缘：选中表与检查器](docs/images/lineage.png) | ![资产档案：从哪些表来、这张表、被谁用，以及活跃口径、近期提问、结构变化](docs/images/asset-dossier.png) |
-| **工作台** | **经验裁决** |
-| ![工作台：采集、血缘、变更、口径、问数概况](docs/images/workbench.png) | ![经验库的重复与冲突：并排比较两条经验并选择处理方式](docs/images/experience-conflicts.png) |
-| **系统状态** | **深色主题** |
-| ![系统状态：在线 worker、槽位占用与作业队列](docs/images/system-status.png) | ![深色主题的分析会话](docs/images/analysis-dark.png) |
+| ![问数回答中的指标数值与查询依据](docs/images/v1.9.1/zh-CN/ask-answer.png) | ![共享看板的关键数字、图表和表格](docs/images/v1.9.1/zh-CN/dashboard.png) |
+| **指标目录** | **血缘图** |
+| ![指标详情的版本、定义和目录导航](docs/images/v1.9.1/zh-CN/metric-detail.png) | ![资产之间的上下游血缘](docs/images/v1.9.1/zh-CN/lineage.png) |
+| **业务日历** | **工作台** |
+| ![业务日历中的逐日选择与批量录入](docs/images/v1.9.1/zh-CN/calendar.png) | ![工作台上的采集、血缘和治理待办](docs/images/v1.9.1/zh-CN/workbench.png) |
+
+手机版可查看[完整时间范围](docs/images/analysis-time-mobile.jpg)和[失效对话恢复入口](docs/images/conversation-recovery-mobile.jpg)。
 
 更多页面（问数首页、分析过程、引用技能、导出、字段血缘、口径目录、技能市场、设置、登录页）见[界面导览](docs/product-tour.md)。
 
