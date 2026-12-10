@@ -5,7 +5,7 @@ import { api, unwrap } from "../../api/client";
 import {
   errorText, useAction, useDomains, useMetrics, useUsers, useTimeZone, type VerifiedQuery,
 } from "../../api/hooks";
-import { Banner, Code, Drawer, Select, Status, useMessage } from "../../components/ui";
+import { Banner, DomainDot, Code, Drawer, Select, Status, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
@@ -360,7 +360,7 @@ export function VqrReviewDrawer({
       <div className="av-vqr-review">
         <div className="av-vqr-review__head">
           <Status value={vq.status} />
-          <span className="av-tag">{domainName}</span>
+          <span className="av-tag"><DomainDot id={vq.domain_id} /> {domainName}</span>
           <span className="av-tag av-mono">{vq.dialect}</span>
         </div>
         <Banner message={message} />

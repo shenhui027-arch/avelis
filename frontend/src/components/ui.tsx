@@ -505,6 +505,17 @@ export function useMessage() {
 
 export const SWATCHES = ["violet", "teal", "sky", "rose", "lime", "sand"];
 
+/** 域色由业务域 ID 决定，搜索、分页和不同角色的可见范围都不会改变它。 */
+export function domainSwatch(id: string) {
+  let hash = 0;
+  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+  return SWATCHES[(hash >>> 0) % SWATCHES.length];
+}
+
+export function DomainDot({ id, name }: { id: string; name?: string }) {
+  return <span className={`av-swatch av-swatch--${domainSwatch(id)}`} title={name} aria-hidden />;
+}
+
 export function shortName(qualified: string | null | undefined): string {
   if (!qualified) return "";
   const parts = qualified.split(".");

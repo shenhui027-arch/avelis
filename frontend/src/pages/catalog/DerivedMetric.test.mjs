@@ -98,6 +98,12 @@ assert.doesNotMatch(detail, /基础资产|时间字段|统计粒度|undefined/, 
 const dependency = render(page.VersionBody, { v: version, tab: "dependency", canEdit: false, onEdit() {} });
 assert.match(dependency, /锁定组成版本/);
 assert.doesNotMatch(dependency, /依赖与校验码|暂无依赖记录/);
+assert.doesNotMatch(dependency, /href="\/changes\//);
+const affected = render(page.VersionBody, { v: { ...version, impacts: [
+  { id: "impact-1", change_set_id: "change-2", created_at: "2026-12-01T00:00:00Z", reason: "字段变化" },
+] }, tab: "dependency", canEdit: false, onEdit() {} });
+assert.match(affected, /href="\/changes\/change-2"/);
+assert.match(affected, /字段变化/);
 assert.match(render(page.DerivedComponents, { components: [] }), /提交后锁定/);
 client.setQueryData(["metrics"], []);
 assert.match(render(page.DerivedComponents, { components: version.components }), /href="\/catalog\/metrics\/paid-sales"/, "The locked metric ID works without catalog lookup");

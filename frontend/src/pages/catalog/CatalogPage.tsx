@@ -1,10 +1,10 @@
 ﻿// 目录入口展示对象列表；只有明确的 URL id 才进入对象详情。
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { useAssetSearch, useCatalogCounts, useDomains, useMetrics, type Asset } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Count, Empty, Icon, KIND_LABEL, Pager, Pill, QueryState, SWATCHES, Status, Tile } from "../../components/ui";
+import { Count, DomainDot, Empty, Icon, KIND_LABEL, Pager, Pill, QueryState, SWATCHES, Status, Tile } from "../../components/ui";
 import { useRoles } from "../../layout/Shell";
 import { AssetDetail } from "./AssetDetail";
 import { DomainDetail, NewDomain } from "./DomainDetail";
@@ -39,6 +39,13 @@ export function CatalogPage() {
   const metrics = useMetrics();
   const domains = useDomains();
   const catalogCounts = useCatalogCounts();
+  const sectionNav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const nav = sectionNav.current;
+    if (nav && nav.scrollWidth > nav.clientWidth) {
+      nav.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  }, [section, catalogCounts.data]);
   const [queries, setQueries] = useState<Record<string, string>>({});
   // 资产随数据规模增长：按服务端搜索与分页取当前一页（多取一条判断有无下一页），不整表加载
   const [assetOffset, setAssetOffset] = useState(0);
@@ -59,7 +66,7 @@ export function CatalogPage() {
   const matches = (...values: (string | null | undefined)[]) => !term || values.some((value) => value?.toLocaleLowerCase().includes(term));
   const metricList = (metrics.data ?? []).filter((m) => matches(m.name, m.code, ...m.aliases));
   // 业务域色点与全量重名指标集合：搜索只命中一个同名指标时也保留编码区分
-  const domainSwatches = new Map((domains.data ?? []).map((d, i) => [d.id, SWATCHES[i % SWATCHES.length]]));
+  const domainNames = new Map((domains.data ?? []).map((d) => [d.id, d.name]));
   const metricNameCounts = new Map<string, number>();
   for (const m of metrics.data ?? []) metricNameCounts.set(m.name, (metricNameCounts.get(m.name) ?? 0) + 1);
   const dupNames = new Set([...metricNameCounts].filter(([, n]) => n > 1).map(([name]) => name));
@@ -99,7 +106,7 @@ export function CatalogPage() {
     <div className="av-catalog av-catalog-page" data-section={section}>
       <section className="av-pane av-pane--rail av-catalog-page__rail" aria-label={t("目录导航")}>
         <header className="av-catalog-page__rail-header"><h1>{t("目录")}</h1></header>
-        <nav className="av-catalog-nav" aria-label={t("目录分类")}>
+        <nav ref={sectionNav} className="av-catalog-nav" aria-label={t("目录分类")}>
           {SECTIONS.map((item) => <Link key={item.key} to={`/catalog/${item.key}`} aria-current={section === item.key ? "page" : undefined}>
             <Icon name={item.icon} /><span>{item.label}</span>{counts[item.key] !== undefined ? <Count n={counts[item.key]!} /> : null}
           </Link>)}
@@ -115,11 +122,11 @@ export function CatalogPage() {
             {section === "metrics" ? <QueryState query={metrics} compact isEmpty={() => metricList.length === 0}
               emptyText={term ? t("没有匹配指标") : t("暂无指标")} emptyAction={term ? clearSearch : undefined}>
               {() => <nav className="av-tree" aria-label={t("指标对象")}>{metricList.map((m) => {
-                const domainSwatch = m.domain_id ? domainSwatches.get(m.domain_id) : undefined;
-                return <Link key={m.id} to={`/catalog/metrics/${m.id}`} title={`${m.name} (${m.code})`}
+                const domainName = m.domain_id ? domainNames.get(m.domain_id) : undefined;
+                return <Link key={m.id} to={`/catalog/metrics/${m.id}`} title={[`${m.name} (${m.code})`, domainName].filter(Boolean).join(" · ")}
                   className="av-tree__item" aria-current={id === m.id ? "page" : undefined}>
                   <Icon name="chart" small />
-                  {domainSwatch ? <span className={`av-swatch av-swatch--${domainSwatch}`} aria-hidden /> : null}
+                  {m.domain_id && domainName ? <DomainDot id={m.domain_id} name={domainName} /> : null}
                   <span>{m.name}</span>
                   {dupNames.has(m.name) ? <span className="av-tag av-mono">{m.code}</span> : null}
                 </Link>;
@@ -131,9 +138,9 @@ export function CatalogPage() {
             </QueryState> : null}
             {section === "domains" ? <QueryState query={domains} compact isEmpty={() => domainList.length === 0}
               emptyText={term ? t("没有匹配业务域") : t("暂无业务域")} emptyAction={term ? clearSearch : undefined}>
-              {() => <nav className="av-tree" aria-label={t("业务域对象")}>{domainList.map((d, i) => <Link key={d.id} to={`/catalog/domains/${d.id}`}
+              {() => <nav className="av-tree" aria-label={t("业务域对象")}>{domainList.map((d) => <Link key={d.id} to={`/catalog/domains/${d.id}`}
                 className="av-tree__item" aria-current={id === d.id ? "page" : undefined}>
-                <span className={`av-swatch av-swatch--${SWATCHES[i % SWATCHES.length]}`} /><span>{d.name}</span></Link>)}</nav>}
+                <DomainDot id={d.id} /><span>{d.name}</span></Link>)}</nav>}
             </QueryState> : null}
           </div>
         </> : null}
@@ -147,10 +154,13 @@ export function CatalogPage() {
           <div className="av-pane__body">
             {section === "metrics" ? <QueryState query={metrics} isEmpty={() => metricList.length === 0}
               emptyText={term ? t("没有匹配指标") : t("暂无指标")} emptyAction={term ? clearSearch : createMetric}>
-              {() => <div className="av-table-wrap"><table className="av-table av-catalog-table"><thead><tr><th>{t("指标")}</th><th>{t("状态")}</th><th>{t("负责人")}</th></tr></thead>
+              {() => <div className="av-table-wrap"><table className="av-table av-catalog-table"><thead><tr><th>{t("指标")}</th><th>{t("业务域")}</th><th>{t("状态")}</th><th>{t("负责人")}</th></tr></thead>
                 <tbody>{metricList.map((m) => <tr key={m.id} className="is-link" onClick={rowLink(`/catalog/metrics/${m.id}`)}><td><span className="av-cell"><Tile icon="chart" tone="catalog" />
                   <span className="av-cell__text"><span><Link to={`/catalog/metrics/${m.id}`}>{m.name}</Link>
                   {m.versions[0] && !m.versions[0].unit ? <> <Pill tone="warn" title={t("口径没有单位：报告里的数字不带单位，请在新版本中补上")}>{t("单位待补")}</Pill></> : null}</span><span>{m.code}</span></span></span></td>
+                  <td>{m.domain_id && domainNames.has(m.domain_id)
+                    ? <Link className="av-tag" to={`/catalog/domains/${m.domain_id}`}><DomainDot id={m.domain_id} /> {domainNames.get(m.domain_id)}</Link>
+                    : "—"}</td>
                   <td><Status value={m.versions[0]?.status} /></td><td>{m.owner.display_name}</td></tr>)}</tbody></table></div>}
             </QueryState> : null}
             {section === "assets" ? <QueryState query={assets} isEmpty={() => assetList.length === 0}
@@ -162,7 +172,7 @@ export function CatalogPage() {
                     <button type="button" className="av-group-row__toggle" aria-expanded={open} onClick={(e) => { e.stopPropagation(); toggleGroup(sourceId); }}>
                       <Icon name="chevron" small /><Icon name="db" small />{rows[0].datasource.name}<span className="av-count">{rows.length}</span></button></td></tr>,
                   ...(open ? rows.map((a) => <tr key={a.id} className="is-link" onClick={rowLink(`/catalog/assets/${a.id}`)}><td><span className="av-cell"><Tile icon={a.kind === "view" || a.kind === "materialized_view" ? "view" : "table"} tone="collect" />
-                    <span className="av-cell__text"><Link to={`/catalog/assets/${a.id}`}>{a.qualified.split(".").pop()}</Link><span>{a.qualified}</span></span></span></td>
+                    <span className="av-cell__text"><Link to={`/catalog/assets/${a.id}`}>{a.qualified.split(".").pop()}</Link><span>{a.qualified}{a.domain_id && domainNames.has(a.domain_id) ? <> · <DomainDot id={a.domain_id} /> {domainNames.get(a.domain_id)}</> : null}</span></span></span></td>
                     <td>{KIND_LABEL[a.kind] ?? a.kind}</td><td><Status value={a.status} /></td></tr>) : [])];
                 })}</tbody></table></div>{renderAssetPager()}</>}
             </QueryState> : null}
@@ -170,7 +180,7 @@ export function CatalogPage() {
               emptyText={term ? t("没有匹配业务域") : t("暂无业务域")} emptyAction={term ? clearSearch : createDomain}>
               {() => <div className="av-table-wrap"><table className="av-table av-catalog-table"><thead><tr><th>{t("业务域")}</th><th>{t("说明")}</th><th>{t("成员")}</th></tr></thead>
                 <tbody>{domainList.map((d) => <tr key={d.id} className="is-link" onClick={rowLink(`/catalog/domains/${d.id}`)}><td><span className="av-cell"><Tile icon="users" tone="ask" />
-                  <span className="av-cell__text"><Link to={`/catalog/domains/${d.id}`}>{d.name}</Link><span>{d.code}</span></span></span></td><td>{d.description || "—"}</td>
+                  <span className="av-cell__text"><Link to={`/catalog/domains/${d.id}`}><DomainDot id={d.id} /> {d.name}</Link><span>{d.code}</span></span></span></td><td>{d.description || "—"}</td>
                   <td className="num">{d.members.length}</td></tr>)}</tbody></table></div>}
             </QueryState> : null}
           </div>

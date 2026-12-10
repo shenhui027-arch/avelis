@@ -18,7 +18,7 @@ const numbers = url("../../numbers.ts", withLocale);
 const mod = await import(url("./chartOption.ts", (s) => withLocale(s).replace('from "../../numbers"', `from "${numbers}"`)));
 const { CHART_FIXTURES } = await import(url("./chartFixtures.ts", withLocale));
 
-const theme = { series: ["#s1", "#s2", "#s3", "#s4", "#s5", "#s6", "#s7", "#s8"], neutral: "#n", good: "#g", bad: "#b",
+const theme = { series: ["#s1", "#s2", "#s3", "#s4", "#s5", "#s6", "#s7", "#s8"], treeColors: ["#e8f1f9", "#8fc6ec"], treeText: "#0f1419", neutral: "#n", good: "#g", bad: "#b",
   grid: "#grid", axis: "#axis", text: "#t", muted: "#m", surface: "#bg", font: "sans", mono: "mono" };
 const unit = { kind: "level", unit: "元" };
 const series = (name, values, extra = {}) => ({ name, column: "value", label: "指标", axis: 0, mark: "bar", unit, polarity: null, values, ...extra });
@@ -389,7 +389,12 @@ for (const kind of ["funnel", "treemap", "sankey"]) {
   const small = render(kind, narrow).series[0];
   assert.ok(visible(small.label), kind);
   assert.ok(small.label.fontSize < render(kind).series[0].label.fontSize, kind);
-  if (kind === "treemap") assert.ok(visible(small.upperLabel));
+  if (kind === "treemap") {
+    assert.ok(visible(small.upperLabel));
+    assert.equal(small.upperLabel.color, theme.treeText);
+    assert.equal(small.label.color, theme.treeText);
+    assert.deepEqual(small.levels[0].color, theme.treeColors);
+  }
 }
 for (const size of [wide, narrow]) {
   const { tooltip, series: [stage] } = render("funnel", size);

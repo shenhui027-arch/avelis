@@ -54,21 +54,20 @@ export function WebhooksPage() {
   const [editing, setEditing] = useState<Subscription | "new" | null>(null);
   const [secret, setSecret] = useState<{ name: string; secret: string } | null>(null);
   const [message, setMessage] = useMessage();
+  const addSubscription = <button type="button" className="av-btn av-btn--primary" onClick={() => setEditing("new")}>{t("添加订阅")}</button>;
   const current = subs.data?.find((s) => s.id === selected) ?? subs.data?.[0];
 
   return (
     <div className="av-fill">
       <SettingsHeader current="webhooks">
-        {isAdmin ? <div className="av-actions">
-          <button type="button" className="av-btn av-btn--primary" onClick={() => setEditing("new")}>{t("添加订阅")}</button>
-        </div> : null}
+        {isAdmin && !(subs.isSuccess && !subs.data.length) ? <div className="av-actions">{addSubscription}</div> : null}
       </SettingsHeader>
       {/* 身份未取到时显示骨架或报错重试；已有身份数据时后台刷新失败不影响工作区 */}
       {me.data === undefined ? <QueryState query={me} rows={6}>{() => null}</QueryState> : !isAdmin ? <Empty text={t("只有管理员可以配置通知订阅")} /> : <div className="av-workspace av-webhooks">
         <section className="av-pane av-webhooks__list">
           <PaneHeader title={<>{t("订阅")} <Hint text={t("治理事件按订阅推送到外部地址（JSON，HMAC-SHA256 签名）；投递失败会退避重试，不影响 Avelis 里的操作")} /></>} count={subs.data?.length} />
           <div className="av-pane__body">
-            <QueryState query={subs} isEmpty={(d) => !d.length} emptyText={t("暂无订阅")}>
+            <QueryState query={subs} isEmpty={(d) => !d.length} emptyText={t("添加订阅，将选定的治理事件发送到你的接收地址。")} emptyAction={addSubscription}>
               {(items) => <div className="av-list">{items.map((s) => (
                 <button key={s.id} type="button" className={`av-row${s.id === current?.id ? " is-active" : ""}`} onClick={() => setSelected(s.id)}
                   style={{ "--row-cols": "minmax(0, 1fr) auto", minHeight: 58, width: "100%", border: "none", borderBottom: "1px solid var(--line-subtle)", background: s.id === current?.id ? "var(--bg-active)" : "transparent", textAlign: "left", cursor: "pointer" } as React.CSSProperties}>
@@ -83,7 +82,7 @@ export function WebhooksPage() {
           {current ? <SubscriptionDetail key={current.id} sub={current} onEdit={() => setEditing(current)}
             onSecret={(value) => setSecret({ name: current.name, secret: value })} onMessage={setMessage} />
             : <Empty text={t("添加订阅后，这里显示它的投递记录")} />}
-          <div style={{ padding: "0 16px" }}><Banner message={message} /></div>
+          <div style={{ padding: "0 var(--space-4)" }}><Banner message={message} /></div>
         </section>
       </div>}
       {editing ? <SubscriptionEditor sub={editing === "new" ? null : editing} onClose={() => setEditing(null)}
@@ -156,7 +155,10 @@ function SubscriptionDetail({ sub, onEdit, onSecret, onMessage }: {
           {Object.entries(STATUS_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </Select>
       </div>
-      <QueryState query={outbox} isEmpty={(d) => !d.items.length} emptyText={t("暂无投递记录")}>
+      <QueryState query={outbox} isEmpty={(d) => !d.items.length} emptyText={status ? t("没有符合此状态的投递记录") : t("暂无投递记录")}
+        emptyAction={status ? <button type="button" className="av-btn av-btn--secondary" onClick={() => {
+          setStatus(""); setOffset(0);
+        }}>{t("清除筛选")}</button> : undefined}>
         {(page) => <>
           <table className="av-table">
             <thead><tr><th>{t("事件")}</th><th>{t("状态")}</th><th>{t("尝试")}</th><th>{t("时间")}</th><th className="end" /></tr></thead>

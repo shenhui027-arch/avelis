@@ -115,6 +115,7 @@
 /* 放不下时换行（如聚焦资产后多出“查看全部血缘”、右侧档案栏打开），不越过工作区压到档案栏上 */
 .av-lineage__toolbar { position: relative; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--size-row); padding: var(--space-1) var(--space-3); border-bottom: 1px solid var(--line-default); background: var(--bg-surface); }
 .av-lineage__toolbar .av-btn { flex-shrink: 0; }
+.av-lineage__title { margin: 0 var(--space-2) 0 0; font: var(--type-title-md); }
 .av-lineage__import { margin-left: auto; min-width: calc(var(--space-8) * 2); }
 /* 业务域筛选受控弹层容器 */
 .av-lineage__domain-filter { position: relative; flex-shrink: 0; }
@@ -380,16 +381,11 @@
 .av-catalog-asset-tree summary > span:not(.av-count) { min-width: 0; overflow-wrap: anywhere; }
 .av-catalog-asset-tree summary .av-count { margin-left: auto; }
 .av-catalog-asset-tree summary:hover { background: var(--bg-raised); }
-.av-catalog-page[data-section="joins"], .av-catalog-page[data-section="queries"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding: var(--space-6); }
-.av-catalog-page[data-section="joins"] .av-catalog-page__rail-header, .av-catalog-page[data-section="queries"] .av-catalog-page__rail-header { display: none; }
-.av-catalog-page[data-section="joins"] .av-catalog-nav, .av-catalog-page[data-section="queries"] .av-catalog-nav { flex-direction: row; flex-wrap: wrap; padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--line-subtle); }
-.av-catalog-page[data-section="joins"] .av-catalog-nav > a, .av-catalog-page[data-section="queries"] .av-catalog-nav > a { min-width: calc(var(--space-8) * 4); }
-.av-catalog-page[data-section="joins"] > .av-pane + .av-pane, .av-catalog-page[data-section="queries"] > .av-pane + .av-pane { border-left: 0; }
 @media (max-width: 1023px) {
   .av-catalog-page { grid-template-columns: calc(var(--space-8) * 6) minmax(0, 1fr); }
 }
 @media (max-width: 767px) {
-  .av-catalog-page, .av-catalog-page[data-section="joins"], .av-catalog-page[data-section="queries"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding: var(--space-3); }
+  .av-catalog-page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); padding: var(--space-3); }
   .av-catalog-page__rail-header, .av-catalog-page__objects { display: none; }
   .av-catalog-page .av-catalog-nav { flex-direction: row; overflow-x: auto; flex-wrap: nowrap; padding: var(--space-2); }
   .av-catalog-page .av-catalog-nav > a { flex: none; min-width: 0; }
@@ -501,19 +497,22 @@
 .av-asset-evidence { border-top: 1px solid var(--line-subtle); padding-top: var(--space-3); }
 .av-asset-evidence dd { overflow-wrap: anywhere; }
 .av-join-list { max-width: 100%; }
+.av-join-name { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .av-join-root .av-drawer { width: var(--size-drawer-md); }
-.av-join-table { min-width: calc(var(--space-8) * 28); table-layout: fixed; }
-.av-join-table th:first-child, .av-join-table td:first-child { padding-left: var(--space-4); width: calc(var(--space-8) * 5); }
-.av-join-table th:nth-child(2) { width: calc(var(--space-8) * 9); }
-.av-join-table th:nth-child(3) { width: calc(var(--space-8) * 2); }
+.av-join-table { min-width: calc(var(--space-8) * 25); table-layout: fixed; }
+.av-join-table th:first-child, .av-join-table td:first-child { padding-left: var(--space-4); width: 18%; }
+.av-join-table th:nth-child(2) { width: 23%; }
+.av-join-table th:nth-child(3) { width: calc(var(--space-8) * 3); }
 .av-join-table td { height: var(--size-list-row); padding-top: var(--space-2); padding-bottom: var(--space-2); white-space: normal; overflow-wrap: anywhere; }
 .av-join-table .av-tag { position: static; max-width: 100%; height: auto; min-height: var(--space-5); white-space: normal; }
-.av-join-table .av-join-status { position: sticky; right: calc(var(--space-8) * 3); width: calc(var(--space-8) * 3); background: var(--bg-surface); z-index: 1; }
+.av-join-table .av-join-status { width: 13%; }
+.av-join-status .av-status { white-space: normal; overflow-wrap: normal; }
 .av-join-table .av-join-actions { position: sticky; right: 0; width: calc(var(--space-8) * 3); background: var(--bg-surface); z-index: 1; }
 .av-join-table tr[data-selected="true"] td { background: var(--bg-active); }
 .av-join-table tbody tr:hover .av-join-status, .av-join-table tbody tr:hover .av-join-actions { background: var(--bg-raised); }
-.av-join-endpoints { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
-.av-join-endpoints > div { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr); gap: var(--space-2); }
+.av-join-endpoints { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-2); min-width: 0; }
+.av-join-endpoints > div { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
+.av-join-endpoints > div > .av-caption { white-space: nowrap; }
 .av-join-endpoints .av-mono { overflow-wrap: anywhere; }
 .av-join-endpoints .av-caption.av-mono { display: block; }
 .av-join-approvals { display: flex; flex-wrap: wrap; gap: var(--space-1); }
@@ -542,6 +541,9 @@
 .av-datasources .av-drawer { width: var(--size-drawer-md); }
 .av-datasources__workspace { grid-template-columns: 280px minmax(0, 1fr); }
 .av-datasources__list-status { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-1); }
+.av-datasources__selected > .av-pane-hd { height: auto; min-height: var(--space-8); padding-block: var(--space-2); }
+.av-datasources__selected > .av-pane-hd h2 { min-width: 0; flex-wrap: wrap; }
+.av-datasources__section-title { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--space-2); }
 .av-datasources__name { min-width: 0; overflow-wrap: anywhere; }
 .av-datasources__detail { display: flex; flex-direction: column; gap: var(--space-6); width: 100%; max-width: 960px; margin-inline: auto; padding: var(--space-6); }
 .av-datasources__summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-6); padding: var(--space-3) var(--space-4); border: 1px solid var(--line-subtle); border-radius: var(--radius-md); background: var(--bg-raised); font: var(--type-body-compact); color: var(--text-secondary); }
@@ -1158,11 +1160,12 @@
 
 /* 业务日历（设置）：周末勾选 + 两列日期清单 */
 .av-calendar { display: flex; flex-direction: column; gap: var(--space-5); padding: var(--space-4); }
-.av-calendar__group { display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
+.av-calendar__group { min-width: 0; display: flex; flex-direction: column; gap: var(--space-2); margin: 0; padding: 0; border: 0; }
 .av-calendar__days { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.av-calendar__day { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid var(--line-subtle); border-radius: var(--radius-full); color: var(--text-secondary); font: var(--type-caption); cursor: pointer; }
-.av-calendar__day:has(input:checked) { border-color: var(--accent); color: var(--text-primary); background: var(--accent-subtle, var(--bg-raised)); }
-.av-calendar__day input { margin: 0; accent-color: var(--accent); }
+.av-calendar__day { display: inline-flex; align-items: center; min-height: var(--size-control-md); padding: var(--space-1) var(--space-3); background: transparent; border: 1px solid var(--line-subtle); border-radius: var(--radius-full); color: var(--text-secondary); font: var(--type-caption); cursor: pointer; }
+.av-calendar__day[aria-pressed="true"] { border-color: var(--accent); color: var(--text-primary); background: var(--accent-subtle, var(--bg-raised)); }
+.av-calendar__group legend { margin-bottom: var(--space-2); }
+.av-calendar__group .av-disclosure .av-textarea { width: 100%; margin-top: var(--space-2); }
 .av-calendar__lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-4); }
 /* 输入框底栏：时间、确认、模型、定时统一成同一种胶囊，菜单用同一套弹出层；发送是圆形主按钮 */
 .av-compose__bar { display: flex; flex-wrap: wrap; align-items: center; gap: calc(var(--space-1) * 1.5); padding: var(--space-1) var(--space-3) var(--space-3); }

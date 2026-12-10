@@ -8,7 +8,7 @@ import {
   errorText, useAction, useAsset, useAssetSearch, useAssetsByIds, useDomains, useJoinPaths, useMetrics, useMetricVersion,
   useTimeZone, useUsers, type Metric, type MetricVersion,
 } from "../../api/hooks";
-import { Banner, CARD_LABEL, Code, Crumbs, Drawer, Empty, Hint, Icon, PageHeader, Pill, QueryState, Select, shortName, Status, SuggestInput, Switch, useMessage } from "../../components/ui";
+import { Banner, CARD_LABEL, Code, Crumbs, DomainDot, Drawer, Empty, Hint, Icon, PageHeader, Pill, QueryState, Select, shortName, Status, SuggestInput, Switch, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { AssetPicker } from "../../components/AssetPicker";
 import { useMe, useRoles } from "../../layout/Shell";
@@ -79,6 +79,7 @@ function MetricContent({ metric }: { metric: Metric }) {
       <Crumbs back={{ label: t("指标", { context: "list" }), to: "/catalog/metrics" }}
         items={[<span className="av-mono">{metric.code}</span>, <>{t("负责人")} {metric.owner.display_name}</>]} />
       <PageHeader title={metric.name} meta={<>{version.isSuccess ? <Status value={version.data.status} /> : null}
+          {domain ? <Link className="av-tag" to={`/catalog/domains/${domain.id}`}><DomainDot id={domain.id} /> {domain.name}</Link> : null}
           {metric.aliases.map((a) => <span key={a} className="av-tag">{a}</span>)}</>}>
         <div className="av-actions av-metric-detail__actions">
           <Link className="av-btn av-btn--secondary av-btn--sm"
@@ -249,7 +250,10 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
               <dt>{t("锁定组成版本")}</dt><dd><DerivedComponents components={v.components ?? []} /></dd>
               <dt>{t("共有维度")}</dt><dd className="av-metric-detail__tags">{v.dimensions.length ? v.dimensions.map((d) => <span key={String(d.name)} className="av-tag">{String(d.label ?? d.name)}</span>) : "—"}</dd>
             </> : <>
-            <dt>{t("基础资产")}</dt><dd className="av-mono">{v.base_asset ? <Link to={`/catalog/assets/${String(v.base_asset.id)}`}>{String(v.base_asset.qualified)}</Link> : "—"}</dd>
+            <dt>{t("基础资产")}</dt><dd>{v.base_asset ? <div className="av-actions">
+              <Link className="av-mono" to={`/catalog/assets/${String(v.base_asset.id)}`}>{String(v.base_asset.qualified)}</Link>
+              <Link to={`/lineage?asset=${encodeURIComponent(String(v.base_asset.id))}`}>{t("查看血缘")}</Link>
+            </div> : "—"}</dd>
             <dt>{t("表达式")}</dt><dd><Code sql={v.expression} raw /></dd>
             <dt>{t("时间字段")}</dt><dd className="av-mono">{v.time_column} <span className="av-tag">{v.timezone}</span></dd>
             <dt>{t("时间语义")}</dt><dd className="av-metric-detail__tags">
@@ -317,6 +321,12 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
           </tr>;
         })}</tbody>
       </table></div> : <Empty text={t("暂无依赖记录")} compact />}
+    </section> : null}
+    {tab === "dependency" && !!v.impacts?.length ? <section className="av-panel">
+      <div className="av-panel__hd"><h2 className="av-panel__title">{t("相关变更")}</h2></div>
+      <ul className="av-panel__bd av-metric-detail__stack">{v.impacts.map((impact) => <li key={impact.id}>
+        <Link to={`/changes/${impact.change_set_id}`}>{formatTime(impact.created_at, tz)} · {impact.reason}</Link>
+      </li>)}</ul>
     </section> : null}
     {tab === "history" ? <section className="av-panel">
       <div className="av-panel__hd"><h2 className="av-panel__title">{t("状态历史")}</h2></div>

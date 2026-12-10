@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useAssetSearch, useDomains, useExperiences, useMetrics, useUsers } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Banner, ConfirmDialog, Crumbs, Drawer, Empty, Hint, Icon, PageHeader, Pager, QueryState, Seg, Select, Status, Tile, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, Crumbs, DomainDot, Drawer, Empty, Hint, Icon, PageHeader, Pager, QueryState, Seg, Select, Status, Tile, useMessage } from "../../components/ui";
 import { ExperienceList } from "../analysis/AnalysisInteractions";
 import { useMe } from "../../layout/Shell";
 import { t } from "../../i18n";
@@ -97,7 +97,7 @@ export function DomainDetail({ domainId }: { domainId: string }) {
         <div className="av-domain-detail">
           <header className="av-domain-detail__header">
             <Crumbs back={{ label: t("业务域", { context: "list" }), to: "/catalog/domains" }} items={[<span className="av-mono">{d.code}</span>]} />
-            <PageHeader title={d.name} meta={<><span className="av-tag av-mono">{d.code}</span></>}>
+            <PageHeader title={<><DomainDot id={d.id} /> {d.name}</>} meta={<><span className="av-tag av-mono">{d.code}</span></>}>
               <div className="av-actions">
                 {canMaintain ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditingExamples(true)}>{t("示例问题")}</button> : null}
                 <OssieExportButton domainId={d.id} />
