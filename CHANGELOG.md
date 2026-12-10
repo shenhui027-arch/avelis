@@ -4,10 +4,11 @@
 
 ## [未发布]
 
+## [1.9.1] - 2026-12-10
+
 - 失效的问数或分析对话可直接新建提问，临时服务错误仍可重试。手机提问栏完整显示选中的英文时间范围，指标目录同屏显示状态与负责人。
 - 数据源的采集失败记录默认显示可读原因，展开单条记录即可查看完整驱动原文。
 - 后端依赖 `opentelemetry-api` 从 1.45.1 升至 1.45.2，修复 CVE-2026-126360。
-
 - 问数会话与分析回答在结果旁展示可用的口径版本、来源、执行时间和查询时记录的权限依据，可就近查看 SQL 或打开对应历史版本。结果被截断时保留提示。看板与回答页把低频操作收入菜单。
 - 设置按任务分组，每个分区有独立标题。业务日历支持逐日选择和批量录入，系统状态按执行器与队列的实际探测结果给出说明。[业务日历截图](docs/images/settings-calendar.png)
 - 手机使用顶栏和导航抽屉。目录各分区共用导航，指标详情可追到基础资产血缘与相关变更。深色树图标签、命令面板键盘导航和失效变更链接的返回路径得到修正。
@@ -743,7 +744,8 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.9.0...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/shenhui027-arch/avelis/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/shenhui027-arch/avelis/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/shenhui027-arch/avelis/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/shenhui027-arch/avelis/compare/v1.8.1...v1.8.2
