@@ -14,7 +14,7 @@ from avelis.ask import service as ask
 from avelis.config import get_settings
 from avelis.connectors.base import QueryError, sha256_json
 from avelis.dashboards import service
-from avelis.dashboards.presentation import card_preference
+from avelis.dashboards.presentation import chart_preference
 from avelis.governance import access
 from avelis.i18n import current_locale, gettext
 from avelis.models import Dashboard, User
@@ -134,7 +134,7 @@ def explore_card_data(
             units=query["units"],
             polarity={},
             intent=meta.get("intent"),
-            preference=card_preference(card),
+            preference=chart_preference(card),
         ),
         "polarity": {},
         "window": None,

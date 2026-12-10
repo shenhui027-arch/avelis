@@ -2,26 +2,16 @@
 
 from __future__ import annotations
 
-from typing import get_args
-
 from sqlalchemy.orm import Session
 
 from avelis import audit
-from avelis.charts import ChartPreference
 from avelis.dashboards import service
 from avelis.dashboards.layout import layout_sections
-from avelis.dashboards.presentation import card_kind
+from avelis.dashboards.presentation import card_component
 from avelis.db import new_id
 from avelis.governance.errors import Forbidden, Invalid, NotFound
 from avelis.i18n import gettext, translate
 from avelis.models import AnalysisDataset, AnalysisRun, Dashboard, User
-
-
-def chart_preference(kind: str | None) -> dict | None:
-    """图种以图表模块的契约为准，没有匹配时由固定流程沿用数据集的偏好。"""
-    if kind in get_args(ChartPreference.model_fields["kind"].annotation):
-        return {"kind": kind}
-    return None
 
 
 def create_from_run(
@@ -47,10 +37,9 @@ def create_from_run(
                     session,
                     user,
                     source={"type": source_type, "run_id": run.id, "dataset_seq": dataset.seq},
-                    kind=item["kind"],
+                    presentation=item["presentation"],
                     title=title,
                     note=item.get("note"),
-                    preference=chart_preference(item.get("chart_kind")),
                 )
             except (Invalid, NotFound, Forbidden) as exc:
                 skipped.append({"dataset": ref, "title": title, "reason": translate(exc.message)})
@@ -61,7 +50,7 @@ def create_from_run(
     cards = layout_sections(sections)
     if not cards:
         raise Invalid("没有可以放进看板的结果", skipped=skipped)
-    kept = {card["id"] for card in cards if card_kind(card) != "text"}
+    kept = {card["id"] for card in cards if card_component(card) != "text"}
     for section in reversed(sections):
         for card in reversed(section["cards"]):
             if card["id"] not in kept:
@@ -73,7 +62,7 @@ def create_from_run(
                     }
                 )
     for card in cards:
-        if card_kind(card) == "text":
+        if card_component(card) == "text":
             card["id"] = new_id()
 
     cron, first_refresh = refresh_schedule((run.deliverable_options or {}).get("refresh_cron"))

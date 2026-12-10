@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import math
 
-from avelis.dashboards.presentation import card_kind, presentation_for
+from avelis.dashboards.presentation import card_component
 from avelis.dashboards.service import _GRID_COLUMNS, MAX_CARDS
 
 _CHART_SIZES = {"small": (4, 6), "medium": (6, 7), "large": (8, 8), "full": (12, 8)}
@@ -38,9 +38,9 @@ def _measure_count(card: dict) -> int:
 
 
 def _size(card: dict, size: str, rows: int | None = None) -> tuple[int, int]:
-    if card_kind(card) == "kpi":
+    if card_component(card) == "kpi":
         return min(_GRID_COLUMNS, _KPI_UNIT * max(1, _measure_count(card))), _KPI_HEIGHT
-    if card_kind(card) == "table":
+    if card_component(card) == "table":
         width, height = _TABLE_SIZES.get(size, _TABLE_SIZES["medium"])
         return width, height if rows is None else _table_height(rows)
     return _CHART_SIZES.get(size, _CHART_SIZES["medium"])
@@ -48,7 +48,7 @@ def _size(card: dict, size: str, rows: int | None = None) -> tuple[int, int]:
 
 def _heading(title: str, note: str | None) -> dict:
     text = f"## {title}" + (f"\n\n{note}" if note else "")
-    return {"presentation": presentation_for("text"), "title": title, "text": text, "width": _GRID_COLUMNS, "height": 1}
+    return {"presentation": {"components": ["text"]}, "title": title, "text": text, "width": _GRID_COLUMNS, "height": 1}
 
 
 def _rows(cards: list[dict]) -> list[list[dict]]:
@@ -69,7 +69,7 @@ def _rows(cards: list[dict]) -> list[list[dict]]:
 def _fill(row: list[dict]) -> None:
     """余下的栏位分给图表与表格（全是关键数字时平均分），整行取最高的高度。"""
     spare = _GRID_COLUMNS - sum(card["width"] for card in row)
-    growable = [card for card in row if card_kind(card) != "kpi"] or row
+    growable = [card for card in row if card_component(card) != "kpi"] or row
     share, extra = divmod(spare, len(growable))
     for index, card in enumerate(growable):
         card["width"] += share + (1 if index >= len(growable) - extra else 0)
@@ -96,7 +96,7 @@ def layout_sections(sections: list[dict]) -> list[dict]:
             card["width"], card["height"] = _size(card, card.pop("size", "medium"), rows)
             data.append(card)
         # 关键数字排在小节最前面，图表与表格保持模型给出的顺序
-        data = [c for c in data if card_kind(c) == "kpi"] + [c for c in data if card_kind(c) != "kpi"]
+        data = [c for c in data if card_component(c) == "kpi"] + [c for c in data if card_component(c) != "kpi"]
         placed.append({**heading, "x": 0, "y": y})
         y += heading["height"]
         for row in _rows(data):

@@ -101,9 +101,14 @@ def test_generate_mixed_sources_in_one_private_version(factory, monkeypatch):
                     "title": "Group A",
                     "note": "See both views",
                     "cards": [
-                        {"dataset": "D1", "title": "Trend", "kind": "chart", "size": "large", "chart_kind": "area"},
-                        {"dataset": "D2", "title": "Value", "kind": "kpi", "note": "Detail", "chart_kind": "unknown"},
-                        {"dataset": "D3", "title": "Invalid", "kind": "table"},
+                        {
+                            "dataset": "D1",
+                            "title": "Trend",
+                            "presentation": {"components": ["chart"], "chart_kind": "area"},
+                            "size": "large",
+                        },
+                        {"dataset": "D2", "title": "Value", "presentation": {"components": ["kpi"]}, "note": "Detail"},
+                        {"dataset": "D3", "title": "Invalid", "presentation": {"components": ["table"]}},
                     ],
                 }
             ],
@@ -127,12 +132,11 @@ def test_generate_mixed_sources_in_one_private_version(factory, monkeypatch):
         assert all("kind" not in c and "preference" not in c for c in v1.cards)
         assert heading["text"] == "## Group A\n\nSee both views"
         assert governed["source"] == {"type": "dataset", "run_id": run.id, "dataset_seq": 1}
-        assert governed["pinned_versions"] == {code: version.id} and governed["presentation"]["preference"] == {
-            "kind": "area"
-        }
+        assert governed["pinned_versions"] == {code: version.id}
+        assert governed["presentation"] == {"components": ["chart"], "chart_kind": "area"}
         assert explored["source"] == {"type": "explore", "run_id": run.id, "dataset_seq": 2}
         assert explored["query"]["standard_sql"] == sql
-        assert explored["note"] == "Detail" and explored["presentation"]["preference"] == second.meta["chart"]
+        assert explored["note"] == "Detail" and explored["presentation"] == {"components": ["kpi"]}
         assert skipped == [{"dataset": "D3", "title": "Invalid", "reason": "只能固定保存了查询意图的受治理数据集"}]
         [event] = session.scalars(select(AuditEvent).where(AuditEvent.object_id == dashboard.id))
         assert event.action == "dashboard.create"

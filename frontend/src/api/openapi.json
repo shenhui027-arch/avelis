@@ -19271,29 +19271,12 @@
      "presentation": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/DashboardPresentation"
+        "$ref": "#/components/schemas/DashboardCardPresentation"
        },
        {
         "type": "null"
        }
       ]
-     },
-     "kind": {
-      "anyOf": [
-       {
-        "type": "string",
-        "enum": [
-         "chart",
-         "kpi",
-         "table",
-         "text"
-        ]
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Kind"
      },
      "title": {
       "anyOf": [
@@ -19397,18 +19380,6 @@
        }
       ],
       "title": "Window Mode"
-     },
-     "preference": {
-      "anyOf": [
-       {
-        "additionalProperties": true,
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Preference"
      }
     },
     "additionalProperties": false,
@@ -19417,7 +19388,7 @@
      "id"
     ],
     "title": "DashboardCardIn",
-    "description": "已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。\n\n数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。\n新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。"
+    "description": "已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。\n\n卡片的呈现方式和设置由 presentation 指定，来源、查询意图与口径由“固定到看板”设定。\n新建文字卡片使用 presentation.components = [\"text\"]。坐标和宽高均以网格为单位。"
    },
    "DashboardCardOut": {
     "properties": {
@@ -19425,20 +19396,10 @@
       "type": "string",
       "title": "Id"
      },
-     "kind": {
-      "type": "string",
-      "enum": [
-       "chart",
-       "kpi",
-       "table",
-       "text"
-      ],
-      "title": "Kind"
-     },
      "presentation": {
       "anyOf": [
        {
-        "$ref": "#/components/schemas/DashboardPresentation"
+        "$ref": "#/components/schemas/DashboardCardPresentation"
        },
        {
         "type": "null"
@@ -19567,6 +19528,46 @@
         "type": "null"
        }
       ]
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "title"
+    ],
+    "title": "DashboardCardOut",
+    "description": "卡片定义。无权读取时只公开编号、标题、访问状态和网格位置。"
+   },
+   "DashboardCardPresentation": {
+    "properties": {
+     "components": {
+      "items": {
+       "type": "string",
+       "enum": [
+        "chart",
+        "ranking",
+        "compare",
+        "table",
+        "kpi",
+        "text"
+       ]
+      },
+      "type": "array",
+      "maxItems": 1,
+      "minItems": 1,
+      "title": "Components"
+     },
+     "chart_kind": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chart Kind"
      },
      "preference": {
       "anyOf": [
@@ -19579,17 +19580,34 @@
        }
       ],
       "title": "Preference"
+     },
+     "ranking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardRankingSettings"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "compare": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardCompareSettings"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
-    "additionalProperties": true,
+    "additionalProperties": false,
     "type": "object",
     "required": [
-     "id",
-     "kind",
-     "title"
+     "components"
     ],
-    "title": "DashboardCardOut",
-    "description": "卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。"
+    "title": "DashboardCardPresentation"
    },
    "DashboardCardQueryOut": {
     "properties": {
@@ -20041,16 +20059,6 @@
        }
       ]
      },
-     "kind": {
-      "type": "string",
-      "enum": [
-       "chart",
-       "kpi",
-       "table"
-      ],
-      "title": "Kind",
-      "default": "chart"
-     },
      "title": {
       "anyOf": [
        {
@@ -20071,18 +20079,6 @@
       ],
       "title": "Window Mode",
       "default": "fixed"
-     },
-     "preference": {
-      "anyOf": [
-       {
-        "additionalProperties": true,
-        "type": "object"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "title": "Preference"
      },
      "width": {
       "anyOf": [

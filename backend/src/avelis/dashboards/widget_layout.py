@@ -35,7 +35,6 @@ def split_card(
     card: dict,
     *,
     translate: Callable[[str], str] = str,
-    new_child_id: Callable[[str], str] | None = None,
 ) -> list[dict]:
     """Keep the original identity on the first widget and copy its query binding to every sibling."""
     layout = card["presentation"]
@@ -50,11 +49,7 @@ def split_card(
         presentation.update({key: layout[key] for key in settings if key in layout})
         card_id = card["id"]
         if index:
-            card_id = (
-                new_child_id(component)
-                if new_child_id is not None
-                else uuid5(NAMESPACE_URL, f"avelis/dashboard-widget/{card_id}/{component}").hex
-            )
+            card_id = uuid5(NAMESPACE_URL, f"avelis/dashboard-widget/{card_id}/{component}").hex
         siblings.append(
             {
                 **card,

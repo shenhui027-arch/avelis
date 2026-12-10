@@ -69,7 +69,13 @@ def pinned(board_db):
     db = board_db
     dashboard = service.create_dashboard(db.session, db.owner, title="Board", description=None)
     source = saved_answer(db.session, db.owner, question="Card title")
-    pin(db.session, db.owner, dashboard, source, preference={"kind": "bar", "title": "Preferred title"})
+    pin(
+        db.session,
+        db.owner,
+        dashboard,
+        source,
+        presentation={"components": ["chart"], "preference": {"kind": "bar", "title": "Preferred title"}},
+    )
     service.replace_shares(db.session, db.owner, dashboard.id, [share("user", "reader"), share("user", "outsider")])
     [card] = service._current(db.session, dashboard).cards
     db.session.commit()

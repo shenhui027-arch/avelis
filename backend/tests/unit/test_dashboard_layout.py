@@ -5,13 +5,13 @@ from copy import deepcopy
 import pytest
 
 from avelis.dashboards.layout import _size, layout_sections
-from avelis.dashboards.presentation import card_kind, presentation_for
+from avelis.dashboards.presentation import card_component
 
 _TWO_MEASURES = {"d": {"role": "dimension"}, "m": {"role": "measure"}, "n": {"role": "measure"}}
 
 
 def _card(kind, **fields):
-    return {"presentation": presentation_for(kind), **fields}
+    return {"presentation": {"components": [kind]}, **fields}
 
 
 @pytest.mark.parametrize(
@@ -55,7 +55,7 @@ def test_sections_put_key_figures_first_and_fill_every_row_at_equal_height():
     before = deepcopy(sections)
     cards = layout_sections(sections)
     assert sections == before
-    assert [(card_kind(c), c["x"], c["y"], c["width"], c["height"]) for c in cards] == [
+    assert [(card_component(c), c["x"], c["y"], c["width"], c["height"]) for c in cards] == [
         ("text", 0, 0, 12, 1),
         ("kpi", 0, 1, 3, 8),
         ("chart", 3, 1, 9, 8),
@@ -63,7 +63,7 @@ def test_sections_put_key_figures_first_and_fill_every_row_at_equal_height():
         ("text", 0, 16, 12, 1),
         ("table", 0, 17, 12, 7),
     ]
-    assert [(c["title"], c["text"]) for c in cards if card_kind(c) == "text"] == [
+    assert [(c["title"], c["text"]) for c in cards if card_component(c) == "text"] == [
         ("A", "## A\n\nSummary"),
         ("B", "## B"),
     ]
@@ -82,7 +82,7 @@ def test_spare_columns_go_to_charts_or_spread_across_key_figures():
             {"title": "B", "cards": [_SMALL, _SMALL, _card("kpi")]},
         ]
     )
-    data = [(card_kind(c), c["x"], c["width"], c["height"]) for c in cards if card_kind(c) != "text"]
+    data = [(card_component(c), c["x"], c["width"], c["height"]) for c in cards if card_component(c) != "text"]
     assert data == [("kpi", 0, 6, 4), ("kpi", 6, 6, 4), ("kpi", 0, 3, 6), ("chart", 3, 4, 6), ("chart", 7, 5, 6)]
 
 
@@ -115,9 +115,9 @@ def test_limit_preserves_earliest_data_and_never_leaves_a_heading_without_data()
     ]
     cards = layout_sections(sections)
     assert len(cards) == 30
-    assert [c["dataset"] for c in cards if card_kind(c) != "text"] == [f"D{i}" for i in range(1, 29)]
-    assert [c["text"] for c in cards if card_kind(c) == "text"] == ["## A", "## B\n\nSummary"]
+    assert [c["dataset"] for c in cards if card_component(c) != "text"] == [f"D{i}" for i in range(1, 29)]
+    assert [c["text"] for c in cards if card_component(c) == "text"] == ["## A", "## B\n\nSummary"]
     sections[0]["cards"] = data[:28]  # 只剩一格，容不下 B 小节的标题和一张数据卡。
     cards = layout_sections(sections)
     assert len(cards) == 29
-    assert [c["text"] for c in cards if card_kind(c) == "text"] == ["## A"]
+    assert [c["text"] for c in cards if card_component(c) == "text"] == ["## A"]

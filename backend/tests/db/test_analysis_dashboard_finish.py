@@ -43,11 +43,18 @@ def enqueue_dashboard(factory, monkeypatch):
             toolbox = config["configurable"]["toolbox"]
             dataset = toolbox._dataset("explore", "数值", ["value"], [[1]], meta=meta)
             toolbox._step("tool", "query_sql", {}, "ok", {"dataset": "D1"}, dataset=dataset)
-            toolbox.dashboard_spec = {
-                "title": "结果",
-                "description": "说明",
-                "sections": [{"title": "概览", "cards": [{"dataset": dataset_ref, "title": "数值", "kind": "kpi"}]}],
-            }
+            toolbox.submit_dashboard(
+                "结果",
+                [
+                    {
+                        "title": "概览",
+                        "cards": [
+                            {"dataset": dataset_ref, "title": "数值", "presentation": {"components": ["kpi"]}},
+                        ],
+                    }
+                ],
+                "说明",
+            )
             return {}
 
         graph = SimpleNamespace(invoke=submit, get_state=lambda config: SimpleNamespace(values={"notes": []}))
