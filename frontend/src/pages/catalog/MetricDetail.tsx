@@ -98,7 +98,7 @@ function MetricContent({ metric, versionId, setVersionId }: {
         <div className="av-actions av-metric-detail__actions">
           <Link className="av-btn av-btn--secondary av-btn--sm"
             to={`/analysis?${new URLSearchParams({ metric_id: metric.id, ...(current ? { version_id: current } : {}) })}`}>{t("问数")}</Link>
-          {canEdit ? <button type="button" className="av-btn av-btn--primary av-btn--sm"
+          {canEdit && current === metric.versions[0]?.id ? <button type="button" className="av-btn av-btn--primary av-btn--sm"
             disabled={!!current && !version.isSuccess} onClick={() => setEditing("new")}><Icon name="plus" small />{t("新建版本")}</button> : null}
         </div>
       </PageHeader>

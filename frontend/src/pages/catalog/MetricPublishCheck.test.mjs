@@ -115,6 +115,7 @@ const pinned = render(page.MetricContent, { metric: { ...metric, versions: [
 ] }, versionId: history.id });
 assert.match(pinned, /历史口径说明/);
 assert.match(pinned, /aria-pressed="true"[^>]*>V1 /);
+assert.doesNotMatch(pinned, /新建版本/);
 
 client.setQueryData(["metric-version", original.id], original);
 const invalidate = client.invalidateQueries.bind(client);
