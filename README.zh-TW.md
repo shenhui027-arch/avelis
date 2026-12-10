@@ -72,6 +72,8 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 ![分析助理用 show_ui 產生的圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
 
+[查看同一份報告的手機版配置](docs/images/show-ui-mobile.jpg)
+
 | 問數回答 | 共享看板 |
 |---|---|
 | ![問數回答中的指標數值與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png) | ![共享看板的關鍵數字、圖表與表格](docs/images/v1.9.1/zh-TW/dashboard.png) |

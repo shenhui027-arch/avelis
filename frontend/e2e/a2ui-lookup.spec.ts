@@ -117,9 +117,10 @@ test("A2UI switches between share charts and compares ranked regions on desktop 
 
 test("The analysis report renders the interactive layout recorded by show_ui", async ({ page }) => {
   const errors = trackPageErrors(page);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1280, height: 720 });
   await setThemeAndLang(page);
   await fastLogin(page);
+  await page.getByRole("button", { name: "收起侧边栏", exact: true }).click();
   const run = await visitRun(page, "/analysis/runs/e2e-a2ui-report");
   expect(run.steps).toHaveLength(1);
   expect(run.steps[0]).toMatchObject({
@@ -148,16 +149,44 @@ test("The analysis report renders the interactive layout recorded by show_ui", a
   const surface = page.locator('[data-a2ui-surface="analysis-ui-1"]');
   const widget = (name: string) => surface.locator(`[data-a2ui-component="${name}"]`);
   const chart = widget("DatasetChart");
+  const ranking = widget("DatasetRanking");
   await expect(chart.locator("canvas").first()).toBeVisible();
   await expect(chart.getByRole("button", { name: "饼图", exact: true })).toHaveAttribute("aria-pressed", "true");
-  await expect(widget("DatasetRanking").getByRole("listitem").first()).toContainText("华南");
+  await expect(ranking.getByRole("listitem").first()).toContainText("华南");
   await expect(widget("DatasetCompare")).toBeVisible();
   const table = widget("DatasetTable");
   await expect(table.getByRole("columnheader", { name: "地区" })).toBeVisible();
   await expect(table.getByRole("columnheader", { name: "销售额" })).toBeVisible();
   await expect(table.getByRole("row", { name: /华南.*150/ })).toBeVisible();
+  const [desktopSurface, desktopChart, desktopRanking] = await Promise.all([
+    surface.boundingBox(), chart.boundingBox(), ranking.boundingBox(),
+  ]);
+  if (!desktopSurface || !desktopChart || !desktopRanking) throw new Error("The desktop report cards must be visible");
+  expect(desktopSurface.width).toBeGreaterThanOrEqual(720);
+  expect(desktopSurface.width).toBeLessThan(820);
+  expect(Math.abs(desktopChart.y - desktopRanking.y)).toBeLessThanOrEqual(1);
+  expect(desktopChart.x + desktopChart.width).toBeLessThan(desktopRanking.x);
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(table.getByRole("row", { name: /华北.*95/ })).toBeVisible();
+  const layout = await surface.evaluate((root) => {
+    const { left, width } = root.getBoundingClientRect();
+    const cards = Array.from(root.querySelectorAll("[data-a2ui-component]"), (card) => {
+      const { left, width, top, bottom } = card.getBoundingClientRect();
+      return { name: card.getAttribute("data-a2ui-component"), left, width, top, bottom };
+    });
+    return { left, width, cards };
+  });
+  expect(layout.width).toBeGreaterThanOrEqual(300);
+  expect(layout.cards.map((card) => card.name)).toEqual(["DatasetChart", "DatasetRanking", "DatasetCompare", "DatasetTable"]);
+  for (const [index, card] of layout.cards.entries()) {
+    expect(Math.abs(card.left - layout.left), `${card.name} left edge`).toBeLessThanOrEqual(1);
+    expect(Math.abs(card.width - layout.width), `${card.name} width`).toBeLessThanOrEqual(1);
+    if (index > 0) expect(card.top, `${card.name} must start below the previous card`).toBeGreaterThanOrEqual(layout.cards[index - 1].bottom);
+  }
+  const toolbar = await chart.locator(".av-chartpanel__bar").evaluate((el) => ({
+    width: el.clientWidth, contentWidth: el.scrollWidth,
+  }));
+  expect(toolbar.contentWidth).toBeLessThanOrEqual(toolbar.width + 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
   await assertCleanRuntime(page, errors);
 });

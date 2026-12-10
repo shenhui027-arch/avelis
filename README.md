@@ -72,6 +72,8 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 ![分析助手使用 show_ui 展示饼图与排名](docs/images/show-ui-composition.jpg)
 
+[查看同一份报告的手机布局](docs/images/show-ui-mobile.jpg)
+
 | 问数回答 | 共享看板 |
 |---|---|
 | ![问数回答中的指标数值与查询依据](docs/images/v1.9.1/zh-CN/ask-answer.png) | ![共享看板的关键数字、图表和表格](docs/images/v1.9.1/zh-CN/dashboard.png) |

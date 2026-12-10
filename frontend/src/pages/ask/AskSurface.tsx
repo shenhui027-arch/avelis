@@ -15,8 +15,13 @@ const ChartRenderer = createContext<((kind?: string) => ReactNode) | undefined>(
 const column = (name: string) => createComponentImplementation(
   { name, schema: z.object({ children: ChildListSchema }) },
   ({ props, buildChild }) => (
-    <div className="av-surface-grid" data-a2ui-surface={useContext(SurfaceId)}>
-      {props.children.map((child) => typeof child === "string" ? buildChild(child) : buildChild(child.id, child.basePath))}
+    <div className="av-surface" data-a2ui-surface={useContext(SurfaceId)}>
+      <div className="av-surface-grid">{props.children.map(child => {
+        const id = typeof child === "string" ? child : child.id;
+        return <div key={id} data-a2ui-slot={id}>
+          {typeof child === "string" ? buildChild(child) : buildChild(id, child.basePath)}
+        </div>;
+      })}</div>
     </div>
   ),
 );
