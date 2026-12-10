@@ -1,6 +1,6 @@
 // 问数：对话模式 —— 会话线程 | 依据栏（口径、来源、SQL、步骤）。追问以候选按钮回答，同一会话保留上下文。
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api, ApiError, isMissingResource, unwrap } from "../../api/client";
@@ -12,13 +12,14 @@ import { Banner, useMessage } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatClock, formatShortTime, formatTime } from "../../format";
 import { cellText, changeTone, columnLabel, columnRole, dateRange, PERIOD_LABEL, planPeriodLabel, planQueries, sqlSections, TIME_GRAIN_LABEL, type AskIntent, type AskResult, type DerivedMetric, type PlanQuery } from "./presentation";
-import { barRatio, barScales, columnTotals } from "./tableFormat";
+import { barRatio, barScales, columnTotals, isDimensionColumn } from "./tableFormat";
 import { t } from "../../i18n";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { headlineInsight, Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
-import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
+import { pinnableAnswer, PinToDashboardButton, PinToDashboardScope } from "../dashboards/PinToDashboard";
+import AnswerResultSurface from "./AnswerResultSurface";
 import "./answer-readout.css";
 
 const STEP_LABEL: Record<string, string> = { understand: t("理解"), clarify: t("追问"), govern: t("版本与权限"), explain: t("解释") };
@@ -208,7 +209,7 @@ export function AskPage() {
 
   // 高度与窄屏单列堆叠移入 pages.css，内联间距与列宽统一提取为语义类名
   return (
-    <div className="av-split av-ask-page">
+    <PinToDashboardScope key={threadId}><div className="av-split av-ask-page">
       <div className="av-ask-page__main">
         <PageHeader className="av-ask-page__hd" title={t("问数")} meta={<>
             {model ? (model.is_demo ? <Pill tone="warn" title={t("意图解析使用演示规则")}>{t("演示模型")}</Pill> : <Pill tone="info">{model.adapter}</Pill>) : null}
@@ -302,7 +303,7 @@ export function AskPage() {
       <aside className="av-inspector av-ask-page__inspector" aria-label={t("依据")}>
         {current ? <Evidence a={current} /> : <Empty text={t("回答的依据显示在这里")} />}
       </aside>
-    </div>
+    </div></PinToDashboardScope>
   );
 }
 
@@ -383,19 +384,39 @@ export function AnswerIntentMeta({ a }: { a: Answer }) {
   );
 }
 
-/** 从已返回的数据生成标题；旧回答缺少结果契约时保留原始说明。 */
 export function AnswerReadout({ a }: { a: Answer }) {
+  return <><AnswerValue a={a} /><AnswerBasis a={a} /></>;
+}
+
+/** 从已返回的数据生成标题；旧回答缺少结果契约时保留原始说明。 */
+export function AnswerValue({ a }: { a: Answer }) {
   const style = useNumberStyle();
+  const result = (a.result ?? {}) as AskResult;
+  const intent = (a.intent ?? {}) as AskIntent;
+  const columns = result.columns ?? [];
+  const rows = result.rows;
+  const first = rows?.[0];
+  const reading = a.status === "answered" ? headlineInsight(result, style) : null;
+  if (reading) return <p className="av-answer-readout"><span>{reading.label}</span><strong>{reading.value}</strong></p>;
+  if (a.status !== "answered" || !first || !columns.length) {
+    return <p className="av-doc__lead">{a.status === "answered" && rows?.length === 0 ? t("没有符合条件的数据") : a.message}</p>;
+  }
+  const firstMeasure = columns.find(col => columnRole(result, col) === "measure");
+  const preview = columns.map((col, index) => ({ col, index })).filter(({ col }) =>
+    !firstMeasure || rows.length <= 1 || col === firstMeasure || columnRole(result, col) === "time" || columnRole(result, col) === "dimension");
+  return <div className="av-answer-readout">
+    {rows.length > 1 ? <span>{t("首行")}</span> : null}
+    {preview.map(({ col, index }) => <span key={index}>{columnLabel(result, col)} <strong>{cellText(result, col, first[index], (intent.group_by ?? []).includes(col), style)}</strong></span>)}
+  </div>;
+}
+
+export function AnswerBasis({ a }: { a: Answer }) {
   const tz = useTimeZone();
   const [expanded, setExpanded] = useState(false);
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent & { start_date?: string; end_date?: string; filters?: { dimension: string; values: string[] }[] };
   const mv = a.evidence?.metric_version as { id?: string; metric_name?: string; metric_code?: string; version_no?: number } | undefined;
   const sources = (a.evidence?.sources ?? []) as { asset_id?: string; qualified: string }[];
-  const columns = result.columns ?? [];
-  const rows = result.rows;
-  const first = rows?.[0];
-  const reading = a.status === "answered" ? headlineInsight(result, style) : null;
   const metric = mv?.metric_name || mv?.metric_code;
   const metricLabel = metric && `${metric}${mv?.version_no != null ? ` V${mv.version_no}` : ""}`;
   const warning = a.evidence?.warning;
@@ -407,15 +428,7 @@ export function AnswerReadout({ a }: { a: Answer }) {
     restrictedTables.length ? `${t("行级权限")} · ${restrictedTables.join(t("、"))}` : "",
     maskedColumns.length ? `${t("脱敏列")} · ${maskedColumns.join(t("、"))}` : "",
   ].filter(Boolean);
-  const firstMeasure = columns.find(col => columnRole(result, col) === "measure");
-  const preview = columns.map((col, index) => ({ col, index })).filter(({ col }) =>
-    !firstMeasure || (rows?.length ?? 0) <= 1 || col === firstMeasure || columnRole(result, col) === "time" || columnRole(result, col) === "dimension");
   return <>
-    {reading ? <p className="av-answer-readout"><span>{reading.label}</span><strong>{reading.value}</strong></p>
-      : a.status === "answered" && first && columns.length ? <div className="av-answer-readout">
-        {(rows?.length ?? 0) > 1 ? <span>{t("首行")}</span> : null}
-        {preview.map(({ col, index }) => <span key={index}>{columnLabel(result, col)} <strong>{cellText(result, col, first[index], (intent.group_by ?? []).includes(col), style)}</strong></span>)}
-      </div> : <p className="av-doc__lead">{a.status === "answered" && rows?.length === 0 ? t("没有符合条件的数据") : a.message}</p>}
     <div className="av-answer-basis">
       {metricLabel ? <span>{t("口径")} · {mv?.id
         ? <Link to={`/catalog/metrics?version_id=${encodeURIComponent(mv.id)}`}>{metricLabel}</Link> : metricLabel}</span> : null}
@@ -450,6 +463,41 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
   const partiallyCompleted = !a.executed_at && queries.some((q) => q.status === "answered");
   const { grounding } = parseAnswerEvidence(a);
   const showModelNarrative = !!(a.explanation && a.explanation_source === "model");
+  const narrative = showModelNarrative ? <Narrative text={a.explanation!} onPick={onPick} disabled={disabled} grounding={grounding} />
+    : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null;
+  const actions = <div className="av-actions av-answer__actions">
+    {a.status === "answered" && result?.rows?.length ? <DeepenButton a={a} result={result} dimensions={intent?.group_by ?? []} /> : null}
+    <AnswerFeedback answer={a} />
+    <SaveAsVqrButton answer={a} />
+    {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+      defaultKind={result?.rows?.length === 1 ? "kpi" : "chart"} /> : null}
+  </div>;
+  const fallback = <>
+    {a.status === "clarify" ? <span className="av-answer__text">{clarification?.question ?? a.message}</span> : <AnswerReadout a={a} />}
+    <AnswerIntentMeta a={a} />
+    {result?.insights?.length && !single ? <Insights result={result} /> : null}
+    {narrative}
+    {result?.rows && !single && result.rows.length ? (
+      <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
+        <ResultTable result={result} dimensions={intent?.group_by ?? []} />
+      </ChartPanel>
+    ) : null}
+    {a.status === "clarify" && clarification?.options?.length ? (
+      <div className="av-answer__options">
+        {clarification.options.map((o) => (
+          <button key={o} type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={disabled}
+            onClick={(e) => { e.stopPropagation(); onPick(o); }}>{o}</button>
+        ))}
+      </div>
+    ) : null}
+    {a.status === "blocked" && a.error_code === "metric_affected" ? (
+      <div className="av-row av-answer__blocked">
+        <span className="av-row__meta">{partiallyCompleted ? t("部分子查询已完成，后续查询已拦截") : t("后端已拦截，未执行查询")}</span>
+        <span className="av-row__end"><Link className="av-btn av-btn--secondary av-btn--sm" to="/changes">{t("查看变更")}</Link></span>
+      </div>
+    ) : null}
+    {actions}
+  </>;
   return (
     <article className={`av-panel av-answer${blocked ? " is-blocked" : ""}${active ? " is-active" : ""}`} onClick={onSelect}>
       <div className="av-answer__hd">
@@ -458,47 +506,17 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
         <BasisState a={a} />
         <span className="av-caption av-mono av-answer__duration">{a.duration_ms ? `${(a.duration_ms / 1000).toFixed(2)} s` : ""}</span>
       </div>
-      {a.status === "clarify" ? <span className="av-answer__text">{clarification?.question ?? a.message}</span> : <AnswerReadout a={a} />}
-      <AnswerIntentMeta a={a} />
       <FilterAlignmentNote items={a.filter_alignment} />
-      {result?.insights?.length && !single ? <Insights result={result} /> : null}
-      {showModelNarrative ? <Narrative text={a.explanation!} onPick={onPick} disabled={disabled} grounding={grounding} />
-        : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null}
-      {result?.rows && !single && result.rows.length ? (
-        <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
-          <ResultTable result={result} dimensions={intent.group_by ?? []} />
-        </ChartPanel>
-      ) : null}
-      {a.status === "clarify" && clarification?.options?.length ? (
-        <div className="av-answer__options">
-          {clarification.options.map((o) => (
-            <button key={o} type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={disabled}
-              onClick={(e) => { e.stopPropagation(); onPick(o); }}>{o}</button>
-          ))}
-        </div>
-      ) : null}
-      {a.status === "blocked" && a.error_code === "metric_affected" ? (
-        <div className="av-row av-answer__blocked">
-          <span className="av-row__meta">{partiallyCompleted ? t("部分子查询已完成，后续查询已拦截") : t("后端已拦截，未执行查询")}</span>
-          <span className="av-row__end"><Link className="av-btn av-btn--secondary av-btn--sm" to="/changes">{t("查看变更")}</Link></span>
-        </div>
-      ) : null}
+      <AnswerResultSurface a={a} fallback={fallback} actions={actions} narrative={narrative} />
       <div className="av-answer__ft">
-      <div className="av-trace">
-        {steps.map((s, i) => (
-          <span key={i} className={stepClass(s, a)}>
-            {STEP_LABEL[String(s.node)] ?? String(s.node)}{s.node === "understand" && Array.isArray(s.tool_calls) && s.tool_calls.length ? t(" · {{count}} 次工具调用", { count: s.tool_calls.length }) : ""}
-          </span>
-        ))}
-        {a.sql ? <span className={a.status === "error" && a.executed_at ? "is-blocked" : a.executed_at ? "is-ok" : ""}>{t("只读执行")}</span> : null}
-      </div>
-      <div className="av-actions av-answer__actions">
-        {a.status === "answered" && result?.rows?.length ? <DeepenButton a={a} result={result} dimensions={intent.group_by ?? []} /> : null}
-        <AnswerFeedback answer={a} />
-        <SaveAsVqrButton answer={a} />
-        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
-          defaultKind={result?.rows?.length === 1 ? "kpi" : "chart"} /> : null}
-      </div>
+        <div className="av-trace">
+          {steps.map((s, i) => (
+            <span key={i} className={stepClass(s, a)}>
+              {STEP_LABEL[String(s.node)] ?? String(s.node)}{s.node === "understand" && Array.isArray(s.tool_calls) && s.tool_calls.length ? t(" · {{count}} 次工具调用", { count: s.tool_calls.length }) : ""}
+            </span>
+          ))}
+          {a.sql ? <span className={a.status === "error" && a.executed_at ? "is-blocked" : a.executed_at ? "is-ok" : ""}>{t("只读执行")}</span> : null}
+        </div>
       </div>
     </article>
   );
@@ -524,11 +542,12 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
   const columns = result.columns ?? [];
   const [sort, setSort] = useState<{ index: number; desc: boolean } | null>(null);
   const rows = sortedRows(result.rows ?? [], sort);
-  // 条件格式：非负的量画单元格内条形（按本列最大值），可加列给合计行；与排序无关，按全部返回行计算
+  // 条件格式按返回行和量纲计算，排序不改变比例尺或合计。
   const format = useMemo(() => {
     const input = {
       columns, rows: result.rows ?? [], dimensions: dimensions.length, truncated: result.truncated,
       roles: Object.fromEntries(columns.map((c) => [c, columnRole(result, c)])),
+      units: result.units,
       additive: Object.fromEntries(columns.map((c) => [c, result.units?.[c]?.additive === true])),
       timeAggregations: result.time_aggregations,
     };
@@ -539,10 +558,10 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
       role="region" aria-label={t("问数结果")} tabIndex={0}>
       <table className="av-table av-answer-table">
         <thead><tr>{columns.map((column, index) => {
-          const dimension = index < dimensions.length;
+          const dimension = isDimensionColumn(columnRole(result, column), index, dimensions.length);
           const order = sort?.index === index ? (sort.desc ? "descending" : "ascending") : "none";
           return <th key={`${column}-${index}`} scope="col" aria-sort={order}
-            className={dimension ? "av-answer-table__dimension" : "av-answer-table__number"}>
+            className={dimension ? "av-answer-table__dimension" : `av-answer-table__number${format.bars[index] != null ? " has-scale" : ""}`}>
             <button type="button" className="av-answer-table__sort" title={t("按此列排序")}
               onClick={() => setSort(nextSort(sort, index, !dimension))}>
               <span className="av-answer-table__head">{columnLabel(result, column)}</span>
@@ -551,7 +570,7 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
             {dimension ? <CommentDoc doc={result.column_docs?.[column]} /> : null}</th>;
         })}</tr></thead>
         <tbody>{rows.map((row, index) => <tr key={index}>{columns.map((column, columnIndex) => {
-          const dimension = columnIndex < dimensions.length;
+          const dimension = isDimensionColumn(columnRole(result, column), columnIndex, dimensions.length);
           const value = row[columnIndex];
           const role = columnRole(result, column);
           const changing = !dimension && (role === "change" || role === "rate");
@@ -559,17 +578,22 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
           const ratio = barRatio(value, format.bars[columnIndex]);
           // 变化列在数字前加方向箭头（方向是事实，总是显示）；颜色只按期望方向，未知时不着色
           const sign = changing ? (Number(value) > 0 ? "▲" : Number(value) < 0 ? "▼" : "") : "";
-          return <td key={columnIndex} className={`${dimension ? "av-answer-table__dimension" : "av-answer-table__number"}${tone ? ` av-answer-change--${tone}` : ""}${ratio != null ? " has-bar" : ""}`}>
-            {ratio != null ? <span className="av-answer-table__bar" style={{ "--bar": ratio } as CSSProperties} aria-hidden="true" /> : null}
-            {sign ? <span className="av-answer-table__sign" aria-hidden="true">{sign}</span> : null}
-            {cellText(result, column, value, dimension, style)}
+          const label = cellText(result, column, value, dimension, style);
+          return <td key={columnIndex} className={`${dimension ? "av-answer-table__dimension" : "av-answer-table__number"}${tone ? ` av-answer-change--${tone}` : ""}`}>
+            {format.bars[columnIndex] != null ? <span className="av-answer-table__measure">
+              <span className="av-answer-table__value">{label}</span>
+              {ratio != null ? <span className="av-answer-table__track" aria-hidden="true">
+                <span className="av-answer-table__bar" style={{ width: `${ratio * 100}%` }} />
+              </span> : null}
+            </span> : <>{sign ? <span className="av-answer-table__sign" aria-hidden="true">{sign}</span> : null}{label}</>}
           </td>;
         })}</tr>)}</tbody>
         {format.totals ? <tfoot><tr>{columns.map((column, index) => {
           const total = format.totals!.values[index];
           const label = index === format.totals!.label;
-          return <td key={index} className={label || index < dimensions.length ? "av-answer-table__dimension" : "av-answer-table__number"}>
-            {label ? t("合计") : total != null ? cellText(result, column, total, false, style) : ""}</td>;
+          return <td key={index} className={label || isDimensionColumn(columnRole(result, column), index, dimensions.length) ? "av-answer-table__dimension" : "av-answer-table__number"}>
+            {label ? t("合计") : total != null ? <span className={format.bars[index] != null ? "av-answer-table__measure" : undefined}>
+              <span className="av-answer-table__value">{cellText(result, column, total, false, style)}</span></span> : ""}</td>;
         })}</tr></tfoot> : null}
       </table>
     </div>

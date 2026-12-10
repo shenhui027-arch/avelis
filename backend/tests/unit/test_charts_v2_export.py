@@ -11,7 +11,7 @@ from reportlab.lib.colors import HexColor
 from avelis.analysis import export
 from avelis.analysis.figures import _shows, report_figures
 from avelis.i18n import locale_context
-from tests.unit.test_charts_v2_kinds import categorical_data, chart_data, select
+from tests.unit.test_charts_v2_kinds import categorical_data, chart_data, select, temporal_data
 from tests.unit.test_charts_v3 import v3_data
 
 
@@ -232,10 +232,21 @@ def test_figures_routes_explicit_new_kind_through_chart_contract(kind, monkeypat
         "gauge",
         "calendar",
         "kpi",
+        "pie",
+        "column",
+        "dot_plot",
+        "histogram",
+        "step_line",
+        "sunburst",
     ],
 )
-def test_v3_saved_figure_renders_in_pdf_and_html(kind):
-    data = v3_data(kind)
+def test_saved_figure_renders_in_pdf_and_html(kind):
+    if kind in ("pie", "column", "dot_plot", "histogram"):
+        data = categorical_data()
+    elif kind == "step_line":
+        data = temporal_data()
+    else:
+        data = v3_data("treemap" if kind == "sunburst" else kind)
     source = view()
     dataset = source["datasets"][0]
     dataset.update(
@@ -483,3 +494,21 @@ def test_trend_kpi_prints_period_values_and_change_without_a_sparkline():
     assert export._formatted(card["change"], {**card["unit"], "kind": "delta"}) in labels
     assert export._formatted(card["rate"], {"kind": "rate_change"}) in labels
     assert not any(isinstance(shape, (Circle, Polygon, Line)) for shape in shapes)
+
+
+def test_pie_dots_steps_and_sunburst_preserve_shapes_in_static_reports():
+    def shapes(kind, data, cls):
+        drawing = export._spec_chart_data(select(data, kind), "Helvetica")
+        return [item for item in drawing.contents if isinstance(item, cls)]
+
+    categorical = categorical_data()
+    assert len(shapes("pie", categorical, Polygon)) == len(categorical["rows"])
+    assert not shapes("pie", categorical, Circle)
+    assert len(shapes("dot_plot", categorical, Circle)) == len(categorical["rows"])
+    assert not shapes("dot_plot", categorical, Rect)
+    segments = [segment for segment in shapes("step_line", temporal_data(), Line) if segment.strokeWidth == 1.5]
+    assert len(segments) == 4
+    assert all(segment.x1 == segment.x2 or segment.y1 == segment.y2 for segment in segments)
+    tree = v3_data("treemap")
+    nodes = select(tree, "sunburst")["tree"]
+    assert len(shapes("sunburst", tree, Polygon)) == len(nodes) + sum(len(node["children"]) for node in nodes)

@@ -10,6 +10,7 @@ from avelis import audit
 from avelis.charts import ChartPreference
 from avelis.dashboards import service
 from avelis.dashboards.layout import layout_sections
+from avelis.dashboards.presentation import card_kind
 from avelis.db import new_id
 from avelis.governance.errors import Forbidden, Invalid, NotFound
 from avelis.i18n import gettext, translate
@@ -60,7 +61,7 @@ def create_from_run(
     cards = layout_sections(sections)
     if not cards:
         raise Invalid("没有可以放进看板的结果", skipped=skipped)
-    kept = {card["id"] for card in cards if card["kind"] != "text"}
+    kept = {card["id"] for card in cards if card_kind(card) != "text"}
     for section in reversed(sections):
         for card in reversed(section["cards"]):
             if card["id"] not in kept:
@@ -72,7 +73,7 @@ def create_from_run(
                     }
                 )
     for card in cards:
-        if card["kind"] == "text":
+        if card_kind(card) == "text":
             card["id"] = new_id()
 
     cron, first_refresh = refresh_schedule((run.deliverable_options or {}).get("refresh_cron"))

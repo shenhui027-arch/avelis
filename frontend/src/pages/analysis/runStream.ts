@@ -82,10 +82,14 @@ function startStream(runId: string, entry: Entry, qc: QueryClient) {
         case "step": {
           const step = payload.step as Step | undefined;
           if (!step || typeof step.seq !== "number") break;
+          const dataset = payload.dataset as NonNullable<Run["datasets"]>[number] | undefined;
           qc.setQueryData<Run>(["analysis-run", runId], (prev) => {
             if (!prev) return prev;
             const live = prev.live && (prev.live.after_seq ?? 0) < step.seq ? null : prev.live;
-            return { ...prev, steps: mergeStep(prev.steps ?? undefined, step), live };
+            const datasets = dataset && dataset.ref === step.dataset
+              ? [...(prev.datasets ?? []).filter(d => d.ref !== dataset.ref), dataset].sort((a, b) => a.seq - b.seq)
+              : prev.datasets;
+            return { ...prev, datasets, steps: mergeStep(prev.steps ?? undefined, step), live };
           });
           break;
         }

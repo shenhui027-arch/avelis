@@ -4339,6 +4339,10 @@ export interface components {
             evidence: {
                 [key: string]: unknown;
             };
+            /** A2Ui */
+            a2ui?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Filter Alignment */
             filter_alignment?: components["schemas"]["FilterAlignmentOut"][];
             /** Freshness */
@@ -5170,7 +5174,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "kpi" | "line" | "bar" | "grouped_bar" | "stacked_bar" | "diverging_bar" | "donut" | "multiples" | "area" | "combo" | "pareto" | "waterfall" | "heatmap" | "scatter" | "percent_stacked_bar" | "stacked_area" | "funnel" | "treemap" | "sankey" | "dumbbell" | "radar" | "gauge" | "calendar";
+            kind: "kpi" | "line" | "bar" | "grouped_bar" | "stacked_bar" | "diverging_bar" | "donut" | "pie" | "column" | "dot_plot" | "step_line" | "histogram" | "sunburst" | "multiples" | "area" | "combo" | "pareto" | "waterfall" | "heatmap" | "scatter" | "percent_stacked_bar" | "stacked_area" | "funnel" | "treemap" | "sankey" | "dumbbell" | "radar" | "gauge" | "calendar";
             /** Title */
             title?: string | null;
             /**
@@ -5182,7 +5186,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "kpi" | "time_series" | "time_by_dimension" | "ranking" | "composition" | "comparison" | "change" | "multi_measure";
+            reason: "kpi" | "time_series" | "time_by_dimension" | "ranking" | "composition" | "comparison" | "change" | "multi_measure" | "distribution";
             x: components["schemas"]["ChartX"] | null;
             /** Categories */
             categories: unknown[];
@@ -5630,6 +5634,10 @@ export interface components {
         DashboardCardDataOut: {
             /** Card Id */
             card_id: string;
+            /** A2Ui */
+            a2ui?: {
+                [key: string]: unknown;
+            }[];
             /**
              * Status
              * @enum {string}
@@ -5714,6 +5722,7 @@ export interface components {
         DashboardCardIn: {
             /** Id */
             id: string;
+            presentation?: components["schemas"]["DashboardPresentation"] | null;
             /** Kind */
             kind?: ("chart" | "kpi" | "table" | "text") | null;
             /** Title */
@@ -5749,6 +5758,11 @@ export interface components {
              * @enum {string}
              */
             kind: "chart" | "kpi" | "table" | "text";
+            presentation?: components["schemas"]["DashboardPresentation"] | null;
+            /** A2Ui */
+            a2ui?: {
+                [key: string]: unknown;
+            }[];
             /** Title */
             title: string;
             /**
@@ -5847,6 +5861,13 @@ export interface components {
             /** Lag Days */
             lag_days?: number | null;
         };
+        /** DashboardCompareSettings */
+        DashboardCompareSettings: {
+            /** Measure */
+            measure?: string | null;
+            /** Order */
+            order?: ("first_two" | "highest_lowest") | null;
+        };
         /** DashboardCopyOut */
         DashboardCopyOut: {
             dashboard: components["schemas"]["DashboardOut"];
@@ -5930,6 +5951,9 @@ export interface components {
          */
         DashboardPinIn: {
             source: components["schemas"]["DashboardCardSource"];
+            /** Show Ui Step */
+            show_ui_step?: number | null;
+            presentation?: components["schemas"]["DashboardPresentation"] | null;
             /**
              * Kind
              * @default chart
@@ -5952,6 +5976,28 @@ export interface components {
             width?: number | null;
             /** Height */
             height?: number | null;
+        };
+        /** DashboardPresentation */
+        DashboardPresentation: {
+            /** Components */
+            components: ("chart" | "ranking" | "compare" | "table" | "kpi" | "text")[];
+            /** Chart Kind */
+            chart_kind?: string | null;
+            /** Preference */
+            preference?: {
+                [key: string]: unknown;
+            } | null;
+            ranking?: components["schemas"]["DashboardRankingSettings"] | null;
+            compare?: components["schemas"]["DashboardCompareSettings"] | null;
+        };
+        /** DashboardRankingSettings */
+        DashboardRankingSettings: {
+            /** Measure */
+            measure?: string | null;
+            /** Order */
+            order?: ("desc" | "asc") | null;
+            /** Limit */
+            limit?: (5 | 10 | 20) | null;
         };
         /** DashboardRefreshJobOut */
         DashboardRefreshJobOut: {

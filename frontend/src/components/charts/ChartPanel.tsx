@@ -15,6 +15,7 @@ const EChart = lazy(() => import("./EChart"));
 
 export const KIND_LABEL: Record<ChartKind, string> = {
   kpi: t("指标卡"), line: t("折线"), bar: t("条形"), grouped_bar: t("分组柱"), stacked_bar: t("堆叠柱"),
+  pie: t("饼图"), column: t("柱形"), dot_plot: t("分类点图"), step_line: t("阶梯线"), histogram: t("直方图"), sunburst: t("旭日图"),
   diverging_bar: t("变化"), donut: t("环形"), multiples: t("分图"),
   area: t("面积"), combo: t("柱线"), pareto: t("帕累托"), waterfall: t("瀑布"), heatmap: t("热力"), scatter: t("散点"),
   percent_stacked_bar: t("百分比堆叠"), stacked_area: t("堆叠面积"), funnel: t("漏斗"), treemap: t("矩形树图"), sankey: t("桑基"),
@@ -29,8 +30,8 @@ const INLINE_KINDS = 3;
  * fill：图随容器高度伸缩（看板卡片、放大查看）。toolbar：不传时切换条在图上方；传入元素时把图种切换与导出收进
  * 这个工具位（看板卡片标题栏），图区只留图本身；传 null 时不显示工具（编辑画布、工具位尚未挂载）。
  */
-export function ChartPanel({ charts, title, children, fill = false, toolbar }: {
-  charts: ChartSpec[]; title: string; children?: ReactNode; fill?: boolean; toolbar?: HTMLElement | null;
+export function ChartPanel({ charts, title, children, fill = false, toolbar, hideTable = false }: {
+  charts: ChartSpec[]; title: string; children?: ReactNode; fill?: boolean; toolbar?: HTMLElement | null; hideTable?: boolean;
 }) {
   const style = useNumberStyle();
   const [index, setIndex] = useState(0);
@@ -62,7 +63,7 @@ export function ChartPanel({ charts, title, children, fill = false, toolbar }: {
     <Select className="av-chartpanel__pick" label={t("切换图种")} value={view === "table" ? "table" : String(index)}
       onChange={(v) => { if (v === "table") setView("table"); else pick(Number(v)); }}>
       {charts.map((c, i) => <option key={c.kind} value={String(i)}>{KIND_LABEL[c.kind]}</option>)}
-      <option value="table">{t("表格")}</option>
+      {hideTable ? null : <option value="table">{t("表格")}</option>}
     </Select>
     {pngButton}
   </span>, toolbar) : null;
@@ -74,7 +75,7 @@ export function ChartPanel({ charts, title, children, fill = false, toolbar }: {
           <div className="av-seg" role="group" aria-label={t("视图")}>
             {charts.slice(0, INLINE_KINDS).map((c, i) => <button key={c.kind} type="button" aria-pressed={view === "chart" && i === index}
               onClick={() => pick(i)}>{KIND_LABEL[c.kind]}</button>)}
-            <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}><Icon name="table" small />{t("表格")}</button>
+            {hideTable ? null : <button type="button" aria-pressed={view === "table"} onClick={() => setView("table")}><Icon name="table" small />{t("表格")}</button>}
           </div>
           {more.length ? <Select className="av-chartpanel__more" label={t("更多图表")}
             value={view === "chart" && index >= INLINE_KINDS ? String(index) : ""} onChange={(v) => { if (v) pick(Number(v)); }}>
@@ -118,7 +119,7 @@ export function SpecTable({ spec }: { spec: ChartSpec }) {
   const name = spec.series[0]?.name ?? "";
   const rows: [string, string, number | null][] | null = spec.kind === "sankey" && spec.flow
     ? spec.flow.links.map((l) => [l.source, l.target, l.value])
-    : spec.kind === "treemap" && spec.tree?.some((n) => n.children?.length)
+    : (spec.kind === "treemap" || spec.kind === "sunburst") && spec.tree?.some((n) => n.children?.length)
       ? spec.tree.flatMap((n) => n.children?.length ? n.children.map((c): [string, string, number] => [n.name, c.name, c.value]) : [[n.name, "", n.value]])
       : null;
   if (rows) {
@@ -171,7 +172,7 @@ function textMarks(spec: ChartSpec, style: ReturnType<typeof useNumberStyle>): s
       return t("{{name}} 平均 {{value}}", { name: s?.name ?? m.series, value: formatValue(m.value, s?.unit, style) });
     }).join(" · ");
   }
-  if (spec.kind !== "donut" || !spec.marks?.length) return "";
+  if ((spec.kind !== "donut" && spec.kind !== "pie") || !spec.marks?.length) return "";
   const unit = spec.series[0]?.unit;
   return spec.marks.filter((m) => m.value != null).map((m) => m.type === "average"
     ? t("平均 {{value}}", { value: formatValue(m.value, unit, style) })

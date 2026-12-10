@@ -427,10 +427,10 @@ def test_offsetting_selects_the_matching_direction_among_first_two_causes(change
 
 
 def test_disabled_system_prompt_and_nonempty_context_pack_match_original_bytes(monkeypatch):
-    # M3C 更新了窗口函数、sandbox_calc 与归因规则指引；ADR 0032 允许时间分组与对比同用。锁定更新后的提示基线。
+    # 交互查看走 show_ui，随报告导出的插图走 chart；锁定包含这两条指引的提示基线。
     assert (
         hashlib.sha256(agent.SYSTEM_PROMPT.encode()).hexdigest()
-        == "44488bc8ea73e4372c61d6956f69285174888bfe7851b1440406f23a987d6636"
+        == "74a4c9adfb0cd6c829298358821b258bda01751cf6278d7f8fbf9f786ae20d0e"
     )
     assert agent.system_message().content.encode() == agent.SYSTEM_PROMPT.format(**agent.PLACEHOLDER_EXAMPLE).encode()
     box = make_box(monkeypatch=monkeypatch)

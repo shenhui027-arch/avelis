@@ -207,6 +207,7 @@ const smallCard = { width: 300, height: 200 };
 const fixtureOf = (kind) => CHART_FIXTURES.find(f => f.spec.kind === kind).spec;
 const render = (kind, size = wide) => mod.chartOption(fixtureOf(kind), "cn", theme, size);
 const expectedSeries = {
+  pie: ["pie"], column: ["bar"], dot_plot: ["scatter"], histogram: ["bar"], step_line: ["line"], sunburst: ["sunburst"],
   kpi: [], line: ["line"], area: ["line"], bar: ["bar"], grouped_bar: ["bar"], stacked_bar: ["bar"],
   diverging_bar: ["bar"], donut: ["pie"], multiples: ["line"], combo: ["bar", "line"],
   pareto: ["bar", "line"], waterfall: ["bar"], heatmap: ["heatmap"], scatter: ["scatter"],
@@ -246,6 +247,21 @@ assert.equal(relaxedLine.series[0].endLabel.show, true);
 const endText = relaxedLine.series[0].endLabel.formatter;
 assert.ok(endText({ value: 1234 }).includes("1234") || endText({ value: 1234 }).includes("1,234"));
 assert.notEqual(endText({ value: 1234 }), endText({}));
+// 日期缩放会改变最后一个可见点。已有极值标注的点只画一次，其他末点仍有系列名和读数。
+for (const size of [wide, narrow]) {
+  const markedTrend = mod.chartOption(spec({ kind: "line", orientation: "vertical", categories: ["1日", "2日", "3日"],
+    series: [series("销售额", [120, 150, 95], { mark: "line" })], marks: [
+      { type: "max", series_index: 0, x: "2日", value: 150 }, { type: "min", series_index: 0, x: "3日", value: 95 },
+      { type: "average", series_index: 0, x: null, value: 121.67 },
+    ] }), "cn", theme, size);
+  const line = markedTrend.series[0];
+  assert.deepEqual(line.markPoint.data.map(point => point.label.formatter), ["最高 150元", "最低 95元"]);
+  assert.equal(line.markLine.data.length, 1);
+  assert.equal(line.endLabel.formatter({ dataIndex: 2, value: 95 }), "");
+  assert.equal(line.endLabel.formatter({ dataIndex: 1, value: 150 }), "");
+  assert.match(line.endLabel.formatter({ dataIndex: 0, value: 120 }), /销售额\s+120元/);
+  assert.equal(markedTrend.tooltip.trigger, "axis");
+}
 assert.ok(render("bar").series[0].showBackground);
 for (const size of [{ width: 359, height: 360 }, { width: 800, height: 199 }, { width: 320, height: 180 }]) {
   const line = mod.chartOption(smallLine, "cn", theme, size);
@@ -338,6 +354,15 @@ for (const size of [wide, narrow]) {
 }
 
 // 合计来自后端物化值；同一字段即使残留在不可加的规格里也不展示。
+assert.equal(render("pie").series[0].radius[0], 0);
+assert.equal(render("pie").series[0].label.show, false);
+assert.equal(render("pie").series[0].emphasis.label.show, false);
+assert.equal(render("pie").legend.textStyle.overflow, "truncate");
+assert.equal(render("step_line").series[0].step, "end");
+assert.equal(render("step_line").series[0].connectNulls, false);
+assert.equal(render("histogram").series[0].barCategoryGap, "0%");
+assert.equal(render("sunburst").series[0].nodeClick, "rootToNode");
+assert.deepEqual(render("dot_plot").series[0].data.map(d => d.value[0]), fixtureOf("dot_plot").series[0].values);
 const donut = fixtureOf("donut");
 function hasCenterTotal(opt) {
   return opt.series.some(s => s.label?.position === "center" && visible(s.label)

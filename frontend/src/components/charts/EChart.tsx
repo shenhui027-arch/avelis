@@ -1,7 +1,7 @@
 // ECharts 画布（按需引入、单独分块懒加载）：主题从设计令牌读，深浅切换时重画；导出 PNG 用同一实例。
 import {
   BarChart, CustomChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart,
-  SankeyChart, ScatterChart, TreemapChart,
+  SankeyChart, ScatterChart, SunburstChart, TreemapChart,
 } from "echarts/charts";
 import {
   AriaComponent, CalendarComponent, DataZoomComponent, GridComponent, LegendComponent,
@@ -19,7 +19,7 @@ import type { NumberStyle } from "../../numbers";
 
 echarts.use([
   BarChart, CustomChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart,
-  SankeyChart, ScatterChart, TreemapChart, AriaComponent, CalendarComponent, DataZoomComponent,
+  SankeyChart, ScatterChart, SunburstChart, TreemapChart, AriaComponent, CalendarComponent, DataZoomComponent,
   GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent,
   RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent, LabelLayout, UniversalTransition, CanvasRenderer,
 ]);

@@ -146,6 +146,29 @@ def test_lookup_protocol_retry_stops_when_request_budget_is_used(monkeypatch):
     assert case.model.invoke.call_count == case.box.budget.used_model_requests == 1
 
 
+def test_grouped_lookup_explains_and_checks_numbers_without_binding_a_second_chart_tool(monkeypatch):
+    case = setup_lookup(monkeypatch, [AIMessage("甲高于乙。")], tools=True)
+    case.state["scope"]["dimensions"] = ["member"]
+    case.answer.result = {
+        "columns": ["member", "value"],
+        "rows": [["甲", 7], ["乙", 3]],
+        "column_roles": {"member": {"role": "dimension"}, "value": {"role": "measure"}},
+        "units": {"value": {"kind": "count", "additive": True}},
+    }
+    layout = Mock()
+    monkeypatch.setattr(agent, "_offer_lookup_ui", layout)
+
+    assert agent.lookup(case.state, case.config)["phase"] == "done"
+
+    layout.assert_called_once_with(case.box, case.analysis_model, case.answer)
+    assert_answered_lookup(case, "model")
+    case.model.bind_tools.assert_not_called()
+    assert case.model.invoke.call_count == 1
+    messages = case.model.invoke.call_args.args[0]
+    assert "chart_options" not in messages[-1].content and "chart 工具" not in messages[0].content
+    assert case.answer.evidence["explanation_grounding"]["ok"] and "chart" not in case.answer.evidence
+
+
 @pytest.mark.parametrize("requests", [1, 2, 3])
 def test_lookup_chart_followups_share_the_model_budget(monkeypatch, requests):
     chart = AIMessage("", tool_calls=[{"name": "chart", "id": "choice", "args": {"kind": "bar", "title": "成员指标"}}])

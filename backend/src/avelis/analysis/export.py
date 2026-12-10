@@ -1363,7 +1363,7 @@ def _spec_chart(spec: dict, font: str, *, title: str | None = None, width: float
     from reportlab.pdfbase.pdfmetrics import stringWidth
 
     drawing = _spec_chart_data(spec, font, title=title, width=width)
-    notes = _chart_annotation_notes(spec, include_marks=spec["kind"] == "donut")
+    notes = _chart_annotation_notes(spec, include_marks=spec["kind"] in ("donut", "pie"))
     if note := category_omission_note(spec):
         notes.append(note)
     if not notes:
@@ -1411,7 +1411,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             if rate is not None:
                 label += f"  ·  {gettext('相对上一项')} {_formatted(rate, {'kind': 'share'})}"
             ranked_rows.append((category_label(category), value, label))
-    elif kind == "treemap":
+    elif kind in ("treemap", "sunburst"):
         unit = series[0]["unit"]
         for node in spec["tree"]:
             if children := node.get("children"):
@@ -1450,7 +1450,9 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             "stacked_area",
             "calendar",
         )
-        height = (max(100, len(spec["categories"]) * 19 + 60) if horizontal and kind != "donut" else 190) + header
+        height = (
+            max(100, len(spec["categories"]) * 19 + 60) if horizontal and kind not in ("donut", "pie") else 190
+        ) + header
         if kind == "heatmap":
             height = max(190, len(spec["heatmap"]["y_categories"]) * 22 + 75) + header
         if kind == "kpi":
@@ -1461,7 +1463,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             # 条目较多时分栏排版，保证单张图能装进 PDF 一页。
             columns = math.ceil(len(ranked_rows) / 32)
             rows_per_column = math.ceil(len(ranked_rows) / columns)
-            height = max(55, rows_per_column * 16 + 22) + header
+            height = max(170 if kind == "sunburst" else 55, rows_per_column * 16 + 22) + header
         elif kind == "radar":
             members = spec["radar"]["series"]
             indicators = spec["radar"]["indicators"]
@@ -1510,7 +1512,41 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             y -= 22
         return drawing
     if ranked_rows:
-        column_width = width / columns
+        plot_width = 0
+        if kind == "sunburst":
+            plot_width = min(width * 0.36, 165)
+            radius = (plot_width - 12) / 2
+            cx, cy = plot_width / 2, (height - header) / 2
+
+            def sector(start, end, inner, outer, color):
+                if end <= start:
+                    return
+                steps = max(2, math.ceil((end - start) / 4))
+                angles = [math.radians(start + (end - start) * i / steps) for i in range(steps + 1)]
+                points = [
+                    coordinate
+                    for r, arc in [(outer, angles), (inner, reversed(angles))]
+                    for angle in arc
+                    for coordinate in (cx + r * math.cos(angle), cy + r * math.sin(angle))
+                ]
+                drawing.add(
+                    Polygon(points, fillColor=HexColor(color), strokeColor=HexColor("#ffffff"), strokeWidth=0.6)
+                )
+
+            tree = spec["tree"]
+            total = sum(node["value"] for node in tree)
+            start = 90
+            for index, node in enumerate(tree):
+                size = 360 * (node["value"] / total)
+                color = VIZ_PALETTE[index % len(VIZ_PALETTE)]
+                sector(start, start + size, radius * 0.12, radius * 0.57, color)
+                child_start = start
+                for child in node.get("children", []):
+                    end = child_start + 360 * (child["value"] / total)
+                    sector(child_start, end, radius * 0.57, radius, color)
+                    child_start = end
+                start += size
+        column_width = (width - plot_width) / columns
         # 所有栏共用同一尺度；合并的“其他”有时大于第一个成员。
         peak = max(row[1] for row in ranked_rows) or 1
         value_width = min(column_width * 0.46, max(stringWidth(label, font, 7) for _, _, label in ranked_rows))
@@ -1518,7 +1554,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         bar_width = column_width - label_width - value_width - 20
         for column in range(columns):
             group = ranked_rows[column * rows_per_column : (column + 1) * rows_per_column]
-            x = column * column_width
+            x = plot_width + column * column_width
             for row, (name, value, label) in enumerate(group):
                 y = height - header - 15 - 16 * row
                 text(
@@ -1744,7 +1780,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
         ]
         spec = {**spec, "series": series}
         colors = [*colors, VIZ_PALETTE[1]]
-    if kind == "donut":
+    if kind in ("donut", "pie"):
         values = series[0]["values"]
         shares = (spec.get("shares") or [None])[0]
         if shares is None:
@@ -1787,7 +1823,8 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                 color=color,
                 limit=width - 180,
             )
-        drawing.add(Circle(cx, cy, radius * 0.57, fillColor=HexColor("#ffffff"), strokeColor=None))
+        if kind == "donut":
+            drawing.add(Circle(cx, cy, radius * 0.57, fillColor=HexColor("#ffffff"), strokeColor=None))
         return drawing
     # 所有值保持规格的原始单位；刻度与标注统一交给 grounding.display 换算。
     dual_axis = kind in ("combo", "pareto")
@@ -1877,7 +1914,7 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                 drawing.add(Circle(center, upper, 1.5, fillColor=HexColor(color), strokeColor=None))
                 previous_bases[j] = base
                 continue
-            if kind in ("line", "area") or (dual_axis and s["mark"] == "line"):
+            if kind in ("line", "area", "step_line") or (dual_axis and s["mark"] == "line"):
                 x, y = center, series_coordinate(value, j)
                 if i and s["values"][i - 1] is not None:
                     previous_y = series_coordinate(s["values"][i - 1], j)
@@ -1889,12 +1926,14 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                         )
                         fill.fillOpacity = 0.15
                         drawing.add(fill)
+                    if kind == "step_line":
+                        drawing.add(Line(x, previous_y, x, y, strokeColor=HexColor(color), strokeWidth=1.5))
                     drawing.add(
                         Line(
                             x - band,
                             previous_y,
                             x,
-                            y,
+                            previous_y if kind == "step_line" else y,
                             strokeColor=HexColor(category_color(categories[i - 1], color)),
                             strokeWidth=1.5,
                         )
@@ -1926,6 +1965,9 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                             size=6,
                         )
                 continue
+            if kind == "dot_plot":
+                drawing.add(Circle(coordinate(value), center, 3, fillColor=HexColor(color), strokeColor=None))
+                continue
             start = 0
             if kind in ("stacked_bar", "percent_stacked_bar"):
                 start = positive if value >= 0 else negative
@@ -1937,6 +1979,8 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
             else:
                 breadth = band * 0.7 / (1 if dual_axis else len(series))
                 position = center - band * 0.35 + (0 if dual_axis else j) * breadth
+            if kind == "histogram":
+                breadth, position = band, center - band / 2
             a, b = series_coordinate(start, j), series_coordinate(start + value, j)
             if horizontal:
                 drawing.add(
@@ -1953,7 +1997,14 @@ def _spec_chart_data(spec: dict, font: str, *, title: str | None = None, width: 
                     )
             else:
                 drawing.add(
-                    Rect(position, min(a, b), breadth * 0.9, abs(b - a), fillColor=HexColor(color), strokeColor=None)
+                    Rect(
+                        position,
+                        min(a, b),
+                        breadth if kind == "histogram" else breadth * 0.9,
+                        abs(b - a),
+                        fillColor=HexColor(color),
+                        strokeColor=None,
+                    )
                 )
                 if labelled and (len(series) == 1 or dual_axis or kind == "dumbbell"):
                     text(

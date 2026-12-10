@@ -89,6 +89,7 @@ def _dataset(kind="governed", *, columns=None, meta=None, seq=1):
 def _run(report=None):
     return SimpleNamespace(
         id="run_a",
+        user_id="reader_a",
         task_id=None,
         parent_run_id=None,
         conversation_id="run_a",

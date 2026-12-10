@@ -130,11 +130,18 @@ def _copy_lookup_result(session: Session, user: User, parent: AnalysisRun, run: 
     if answer is None or answer.status != "answered":
         return
     existing = _datasets(session, run.id)
-    if any(
-        (dataset.meta or {}).get("copied_from") == {"run_id": parent.id, "ref": "answer"}
-        for dataset in existing.values()
-    ):
+    if any(dataset.answer_id == answer.id for dataset in existing.values()):
         return
+    dataset = lookup_dataset(session, answer, run.id, max((d.seq for d in existing.values()), default=0) + 1)
+    if dataset is not None and can_read_dataset(session, user, dataset):
+        dataset.meta = {**dataset.meta, "copied_from": {"run_id": parent.id, "ref": "answer"}}
+        dataset.title = (parent.report.get("title") or parent.question)[:255]
+        session.add(dataset)
+        session.flush()
+
+
+def lookup_dataset(session: Session, answer: Answer, run_id: str, seq: int) -> AnalysisDataset | None:
+    """Project a saved governed answer as an unsaved analysis dataset, without querying the source."""
     from avelis.api.ask import _answer_contract
 
     result = _answer_contract(answer, session)
@@ -150,22 +157,18 @@ def _copy_lookup_result(session: Session, user: User, parent: AnalysisRun, run: 
         "time_column": next((column for column, role in roles.items() if role.get("role") == "time"), None),
         "column_roles": deepcopy(roles),
         "column_labels": {column: role.get("label") or column for column, role in roles.items()},
-        "copied_from": {"run_id": parent.id, "ref": "answer"},
     }
-    dataset = AnalysisDataset(
-        run_id=run.id,
-        seq=max((dataset.seq for dataset in existing.values()), default=0) + 1,
+    return AnalysisDataset(
+        run_id=run_id,
+        seq=seq,
         kind="governed",
-        title=(parent.report.get("title") or parent.question)[:255],
+        title=answer.question[:255],
         answer_id=answer.id,
         columns=deepcopy(result.get("columns") or []),
         rows=deepcopy(result.get("rows") or []),
         truncated=bool(result.get("truncated")),
         meta=meta,
     )
-    if can_read_dataset(session, user, dataset):
-        session.add(dataset)
-        session.flush()
 
 
 def _chart_targets(session: Session, user: User, parent: AnalysisRun, current: dict) -> list[dict]:
@@ -181,9 +184,10 @@ def _chart_targets(session: Session, user: User, parent: AnalysisRun, current: d
         and can_read_dataset(session, user, dataset, current)
     }
     if (parent.report or {}).get("kind") == "lookup":
-        if "answer" not in copied:
+        target = next((item for item in copied.values() if item[1].answer_id == parent.report.get("answer_id")), None)
+        if target is None:
             return []
-        ref, dataset = copied["answer"]
+        ref, dataset = target
         answer = session.get(Answer, dataset.answer_id)
         preference = deepcopy((answer.evidence or {}).get("chart") or {})
         specs = dataset_charts(

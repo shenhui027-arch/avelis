@@ -1,7 +1,7 @@
 // 问数：对话（问题、过程、回答、追问）| 右侧证据（数据集、图表、SQL）；新建、最近对话、经验与定时任务在应用侧边栏。
 // 报告里的数字由后端按引用渲染（ADR 0009）：数字下划线可悬停看来源数据集、取值路径与原值；人机协作见 AnalysisInteractions（ADR 0013）。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, apiFetch, isMissingResource, unwrap, type Schemas } from "../../api/client";
@@ -15,17 +15,19 @@ import { formatTime, lastMonths } from "../../format";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
-import { AnswerIntentMeta, AnswerReadout, BasisState, ResultTable } from "../ask/AskPage";
+import { AnswerBasis, AnswerIntentMeta, AnswerReadout, AnswerValue, BasisState, ResultTable } from "../ask/AskPage";
+import AnswerResultSurface from "../ask/AnswerResultSurface";
 import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
-import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
+import { pinnableAnswer, PinToDashboardButton, PinToDashboardScope } from "../dashboards/PinToDashboard";
 import { GeneratedDashboardResult, type GeneratedDashboard } from "../dashboards/GenerateDashboard";
 import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { ArchivedConversations, UnavailableConversation } from "../../layout/Conversations";
 import { datasetCell, datasetLabel, datasetNumeric, DatasetView, EvidenceLink, useOpenDataset } from "./DatasetView";
+import { ChartSpecSurface } from "./ChartSpecSurface";
 import { ChipMenu, SkillPickerTrigger, SkillTags, useSkillPicker } from "./ComposeOptions";
 import { motion } from "motion/react";
 import { RevealGroup, revealItem } from "../../components/Motion";
@@ -36,7 +38,58 @@ import { useRunStream, useRunStreamState } from "./runStream";
 import { t, useLanguage } from "../../i18n";
 import { localizeNumberText } from "../../numbers";
 
+const DatasetSurface = lazy(() => import("../ask/DatasetSurface"));
+
 type Run = Schemas["AnalysisRunOut"];
+
+function toolLayouts(run: Run) {
+  const shown = new Set<string>();
+  return (run.steps ?? []).flatMap(step => {
+    const messages = step.output?.ui;
+    if (step.tool !== "show_ui" || step.status !== "ok" || !Array.isArray(messages) || !messages.length) return [];
+    const d = run.datasets?.find(dataset => dataset.ref === step.dataset && !dataset.restricted);
+    if (!d) return [];
+    const layout = JSON.stringify([d.ref, step.args?.components, step.args?.chart_kind]);
+    if (shown.has(layout)) return [];
+    shown.add(layout);
+    return [{ dataset: d, step, messages }];
+  });
+}
+
+type ToolLayout = ReturnType<typeof toolLayouts>[number];
+
+function toolPin(runId: string, layout: ToolLayout) {
+  const type = layout.step.output?.pinnable_source;
+  if (type !== "dataset" && type !== "explore") return null;
+  return <PinToDashboardButton source={{ type, run_id: runId, dataset_seq: layout.dataset.seq }}
+    showUiStep={layout.step.seq} defaultTitle={layout.dataset.title} defaultKind="chart" />;
+}
+
+function ToolSurface({ runId, layout, lookupWidgets, fallback }: {
+  runId: string; layout: ToolLayout; lookupWidgets?: Record<string, ReactNode>; fallback?: ReactNode;
+}) {
+  const { dataset: d, step, messages } = layout;
+  const result = { ...d, truncated: d.truncated || d.row_count > d.rows.length } as AskResult;
+  const fallbackView = fallback ?? <ResultTable result={result} dimensions={d.columns.filter(c => ["dimension", "time"].includes(d.column_roles?.[c]?.role ?? ""))} />;
+  const [source, tone] = KIND_LABEL[d.kind] ?? [d.kind, "info"];
+  const provenance = <div className="av-tool-surface__meta">
+    <Pill tone={tone}>{source}</Pill>
+    {step.output?.preview === true ? <Pill tone="warn">{t("取值样本")}</Pill> : null}
+    <EvidenceLink runId={runId} refId={d.ref} />
+    {result.truncated ? <span className="av-caption">{t("已显示的行")} · {d.rows.length}</span> : null}
+  </div>;
+  const widgets = lookupWidgets && { ...lookupWidgets, LookupMeta: <>{provenance}{lookupWidgets.LookupMeta}</> };
+  return <section className="av-tool-surface" aria-label={lookupWidgets ? t("结果") : d.title}>
+    {lookupWidgets ? null : <header><h3>{d.title}</h3>{provenance}{toolPin(runId, layout)}</header>}
+    <ErrorBoundary resetKey={step.seq} fallback={fallbackView}>
+      <Suspense fallback={lookupWidgets ? null : fallbackView}>
+        <DatasetSurface result={result} title={d.title} surfaceId={`analysis-ui-${step.seq}`} messages={messages}
+          widgets={widgets} requiredComponent={lookupWidgets ? "LookupActions" : undefined} fallback={fallbackView} />
+      </Suspense>
+    </ErrorBoundary>
+  </section>;
+}
+
 type Task = Schemas["AnalysisTaskOut"];
 type Segment = { kind: "text" | "value" | "count" | "label" | "window" | "error"; text: string; ref?: string;
   path?: string; label?: string; precision?: number | null; raw?: string | string[]; measure?: string; unit?: string;
@@ -132,7 +185,7 @@ export function AnalysisPage() {
   const lookupEmpty = (run.data?.report as { kind?: string } | null)?.kind === "lookup" && !run.data?.datasets?.length;
   const evidence = inRun && !!run.data && !lookupEmpty;
   return (
-    <div className={`av-analysis${evidence ? " has-evidence" : ""}`}>
+    <PinToDashboardScope key={runId}><div className={`av-analysis${evidence ? " has-evidence" : ""}`}>
       <main className="av-analysis__center">
         {runId && view === "runs" && dataset.ref ? <div className="av-analysis__scroll">
           <DatasetView key={dataset.ref} runId={runId} refId={dataset.ref} onClose={dataset.close} onOpen={dataset.open}
@@ -152,7 +205,7 @@ export function AnalysisPage() {
           </ErrorBoundary>
         </aside>
       ) : null}
-    </div>
+    </div></PinToDashboardScope>
   );
 }
 
@@ -590,16 +643,39 @@ function Causes({ runId, causes, conclusion, checks, notices }: { runId: string;
 
 type Figure = { ref: string; title?: string | null; chart: ChartSpec };
 
+// A title and the recommendation reason do not change the plotted data, marks or ordering.
+function figureInLayout(figure: Figure, layouts: ToolLayout[]) {
+  return layouts.find(({ dataset, step }) => {
+    if (dataset.ref !== figure.ref || !Array.isArray(step.args?.components)) return false;
+    const kpi = figure.chart.kind === "kpi";
+    if (!step.args.components.includes(kpi ? "kpi" : "chart")) return false;
+    const selected = dataset.charts?.find(chart => kpi ? chart.kind === "kpi" :
+      step.args?.chart_kind ? chart.kind === step.args.chart_kind : chart.kind !== "kpi");
+    return selected && JSON.stringify({ ...selected, title: undefined, reason: undefined })
+      === JSON.stringify({ ...figure.chart, title: undefined, reason: undefined });
+  });
+}
+
 /** 报告插图：模型用 chart 工具选进报告的数据集（没选时为被引用最多的关键数据集），规格由后端校验并物化。 */
-function Figures({ runId, figures }: { runId: string; figures: Figure[] }) {
-  if (!figures.length) return null;
-  return <section className="av-doc__section av-figures" aria-label={t("图表")}>
-    {figures.map((f) => <figure key={f.ref} className="av-figure">
+function Figures({ runId, figures, layouts }: { runId: string; figures: Figure[]; layouts: ToolLayout[] }) {
+  const items = figures.map(f => {
+    const layout = figureInLayout(f, layouts);
+    const title = f.chart.title ?? f.title;
+    if (layout) {
+      // The tool already shows the plot and its source. Keep a separately authored report caption.
+      return title && title !== layout.dataset.title
+        ? <p className="av-caption" key={f.ref}>{title} <EvidenceLink runId={runId} refId={f.ref} /></p>
+        : null;
+    }
+    return <figure key={f.ref} className="av-figure">
       {!f.chart.title && f.title ? <h3 className="av-chartpanel__title">{f.title}</h3> : null}
-      <ChartPanel charts={[f.chart]} title={f.chart.title ?? f.title ?? f.ref} />
-      {/* EvidenceLink 已含“数据”文案，去掉前置重复文字 */}
+      <ChartSpecSurface charts={[f.chart]} title={title ?? f.ref} surfaceId={`figure-${runId}-${f.ref}`} />
       <figcaption className="av-caption"><EvidenceLink runId={runId} refId={f.ref} /></figcaption>
-    </figure>)}
+    </figure>;
+  });
+  if (!items.some(Boolean)) return null;
+  return <section className="av-doc__section av-figures" aria-label={t("图表")}>
+    {items}
   </section>;
 }
 
@@ -611,7 +687,7 @@ function deepenQuestion(a: Answer, result: AskResult, dimensions: string[]): str
 
 /** 取数类问题（ADR 0013 合并入口）：由问数引擎直接给出受治理查询结果，不展开多步分析。 */
 /** onContinue：对话级的续问入口（接在最新一轮之后）；最新一轮没结束或已有续问在途时为空，追问按钮随之禁用。 */
-function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?: (text: string) => void }) {
+function LookupAnswer({ a, run, layout, onContinue }: { a: Answer; run: Run; layout?: ToolLayout; onContinue?: (text: string) => void }) {
   const navigate = useNavigate();
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent;
@@ -678,64 +754,90 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
 
   const { vqrRefs, grounding } = parseAnswerEvidence(a);
   const showModelNarrative = !!(a.explanation && a.explanation_source === "model");
-
-  return (
-    <section className="av-doc__section" aria-label={t("结果")}>
-      {a.recheck_status === "needs_recheck"
-        ? <div className="av-banner av-banner--warn" role="status">{t("所用口径因上游变化待复核，下面的数值按当时的口径计算")}</div> : null}
-      {deepenError ? <div className="av-banner av-banner--danger" role="alert">{deepenError}</div> : null}
-      {a.cache_hit || vqrRefs.length ? (
-        <div className="av-lookup__badges">
-          <AnswerEvidenceBadges a={a} />
-        </div>
+  const narrative = showModelNarrative
+    ? <Narrative text={a.explanation!} onPick={(text) => onContinue?.(text)} disabled={!onContinue} grounding={grounding} />
+    : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null;
+  const insights = !single && result.insights?.length ? <Insights result={result} /> : null;
+  const table = <ResultTable result={result} dimensions={intent.group_by ?? []} />;
+  const chart = result.rows?.length ? (
+    <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>{table}</ChartPanel>
+  ) : null;
+  const actions = (
+    <div className="av-actions av-lookup__actions">
+      {a.sql ? (
+        <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void copySql()}>
+          <Icon name={copiedSql ? "check" : "copy"} small />{copiedSql ? t("已复制") : t("复制 SQL")}
+        </button>
       ) : null}
-      <AnswerReadout a={a} />
-      <AnswerIntentMeta a={a} />
-      <div className="av-actions av-lookup__actions">
-        {a.sql ? (
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void copySql()}>
-            <Icon name={copiedSql ? "check" : "copy"} small />{copiedSql ? t("已复制") : t("复制 SQL")}
-          </button>
+      <span className="av-analysis__menu" ref={ref}>
+        <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
+          aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
+          <Icon name="download" small />{t("导出")}<Icon name="chevron" small />
+        </button>
+        {open ? (
+          <div ref={menuRef} className="av-menu" role="menu" tabIndex={-1} onKeyDown={onMenuKeyDown}>
+            <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportCsv(); }}>CSV</button>
+            <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportMd(); }}>Markdown</button>
+            <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportJson(); }}>JSON</button>
+          </div>
         ) : null}
-        <span className="av-analysis__menu" ref={ref}>
-          <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
-            aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
-            <Icon name="download" small />{t("导出")}<Icon name="chevron" small />
-          </button>
-          {open ? (
-            <div ref={menuRef} className="av-menu" role="menu" tabIndex={-1} onKeyDown={onMenuKeyDown}>
-              <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportCsv(); }}>CSV</button>
-              <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportMd(); }}>Markdown</button>
-              <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportJson(); }}>JSON</button>
-            </div>
-          ) : null}
-        </span>
-        {a.status === "answered" ? (
-          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={deepen.isPending}
-            onClick={() => {
-              setDeepenError(null);
-              deepen.mutate(undefined, {
-                onSuccess: (next) => navigate(`/analysis/runs/${next.id}`),
-                onError: (e) => setDeepenError(errorText(e)),
-              });
-            }}>
-            <Icon name="analysis" small />{deepen.isPending ? t("正在开始…") : t("深入分析")}
-          </button>
-        ) : null}
-      </div>
-      {!single && result.insights?.length ? <Insights result={result} /> : null}
-      {showModelNarrative ? <Narrative text={a.explanation!} onPick={(text) => onContinue?.(text)} disabled={!onContinue} grounding={grounding} />
-        : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null}
-      {!single && result.rows?.length ? <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
-        <ResultTable result={result} dimensions={intent.group_by ?? []} /></ChartPanel> : null}
-      <div className="av-actions">
-        <AnswerFeedback answer={a} />
-        <SaveAsVqrButton answer={a} runId={run.id} />
-        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
-          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
-      </div>
-    </section>
+      </span>
+      {a.status === "answered" ? (
+        <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={deepen.isPending}
+          onClick={() => {
+            setDeepenError(null);
+            deepen.mutate(undefined, {
+              onSuccess: (next) => navigate(`/analysis/runs/${next.id}`),
+              onError: (e) => setDeepenError(errorText(e)),
+            });
+          }}>
+          <Icon name="analysis" small />{deepen.isPending ? t("正在开始…") : t("深入分析")}
+        </button>
+      ) : null}
+    </div>
   );
+  const fallback = <>
+    <AnswerReadout a={a} />
+    <AnswerIntentMeta a={a} />
+    {actions}
+    {insights}
+    {narrative}
+    {!single ? chart : null}
+  </>;
+
+  const notices = <>
+    {a.recheck_status === "needs_recheck"
+      ? <div className="av-banner av-banner--warn" role="status">{t("所用口径因上游变化待复核，下面的数值按当时的口径计算")}</div> : null}
+    {deepenError ? <div className="av-banner av-banner--danger" role="alert">{deepenError}</div> : null}
+    {a.cache_hit || vqrRefs.length ? (
+      <div className="av-lookup__badges">
+        <AnswerEvidenceBadges a={a} />
+      </div>
+    ) : null}
+  </>;
+  const feedback = (pin: ReactNode) => <div className="av-actions">
+    <AnswerFeedback answer={a} />
+    <SaveAsVqrButton answer={a} runId={run.id} />
+    {pin}
+  </div>;
+  const original = <>{notices}
+    <AnswerResultSurface a={a} actions={actions} narrative={narrative} fallback={fallback} />
+    {feedback(layout ? toolPin(run.id, layout) : pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+      defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null)}
+  </>;
+  if (layout) {
+    const selected = layout.step.args?.components;
+    const hasDataView = Array.isArray(selected) && selected.some(name => ["table", "chart", "kpi"].includes(name));
+    const showTotal = !hasDataView && !result.truncated && result.insights?.[0]?.kind === "total";
+    return <ToolSurface runId={run.id} layout={layout} fallback={original} lookupWidgets={{
+      LookupMeta: <>{notices}<AnswerIntentMeta a={a} />{showTotal ? <AnswerValue a={a} /> : null}</>,
+      LookupNarrative: showModelNarrative ? <Narrative compact text={a.explanation!} onPick={text => onContinue?.(text)}
+        disabled={!onContinue} grounding={grounding} /> : narrative,
+      LookupEvidence: <AnswerBasis a={a} />,
+      LookupActions: <>{actions}{feedback(toolPin(run.id, layout))}</>,
+    }} />;
+  }
+  return <section className="av-doc__section" aria-label={t("结果")}>{original}</section>;
 }
 
 /** 一段对话：所有轮次按时间顺序在同一页，底部输入框接着最新一轮继续；打开某一轮的地址时定位到那一轮。 */
@@ -871,6 +973,8 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
     skill_versions?: Parameters<typeof SourcesPanel>[0]["skills"] };
   const answer = (r as Run & { answer?: Answer | null }).answer;
   const lookup = (report as { kind?: string }).kind === "lookup";
+  const layouts = toolLayouts(r);
+  const lookupLayout = lookup && answer ? layouts.findLast(item => item.dataset.answer_id === answer.id) : undefined;
   // 对话改图的一轮：只换上一轮数据的画法，没有结论与依据，只显示说明与改好的图
   const chartEdit = (report as { kind?: string }).kind === "chart";
   const hitl = r as Run & { parent_run_id?: string | null; proposal?: { items: ProposalItem[] } | null;
@@ -1024,14 +1128,16 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       {r.status === "waiting" && hitl.pending?.kind !== "clarify"
         ? <ConfirmPanel key={r.id} runId={r.id} items={withEvidence(hitl.proposal?.items ?? [], hitl.pending)} /> : null}
       {done ? <FilterAlignmentNote items={(r as Run & { filter_alignment?: Parameters<typeof FilterAlignmentNote>[0]["items"] }).filter_alignment} /> : null}
+      {layouts.filter(item => !lookupLayout || item.dataset.answer_id !== answer?.id).map(item =>
+        <ToolSurface key={item.step.seq} runId={r.id} layout={item} />)}
       {done && lookup && answer ? <>
-        <LookupAnswer a={answer} run={r} onContinue={onContinue} />
+        <LookupAnswer a={answer} run={r} layout={lookupLayout} onContinue={onContinue} />
         <SourcesPanel skills={report.skill_versions} />
       </> : null}
       {done && chartEdit ? <>
         {report.summary ? <p className={verification.ok === false ? "av-banner av-banner--info" : "av-doc__method"}
           role={verification.ok === false ? "status" : undefined}>{report.summary}</p> : null}
-        <Figures runId={r.id} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
+        <Figures runId={r.id} layouts={layouts} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
       </> : null}
       {done && dashboardRun && r.dashboard ? <GeneratedDashboardResult result={r.dashboard as GeneratedDashboard} /> : null}
       {(done || stopped) && !lookup && !chartEdit && !dashboardRun ? <>
@@ -1047,7 +1153,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
           <summary>{t("“{{field}}”里有内容没能核实来源（例如直接写了数字），这部分不算核验通过", { field: FIELD_LABEL[f.field] ?? f.field })}<span className="av-fieldcheck__more">{t("查看原因")}</span></summary>
           <ul>{(f.notices ?? []).map((p, i) => <li key={i}>{p}</li>)}</ul>
         </details>)}
-        <Figures runId={r.id} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
+        <Figures runId={r.id} layouts={layouts} figures={(r as Run & { figures?: Figure[] }).figures ?? []} />
         <Causes runId={r.id} causes={report.causes} conclusion={report.conclusion} checks={causeChecks}
           notices={verification.ok === false ? verification.conclusion?.notices : undefined} />
         <NextSteps text={report.unexplained} unverified={verification.ok === false ? verification.unverified ?? 0 : 0}
@@ -1158,7 +1264,7 @@ function Datasets({ id }: { id: string }) {
             </button>
             {isOpen && d.restricted ? <div className="av-dataset__bd"><span className="av-caption">{t("你已没有该数据的访问权限")}</span></div>
               : isOpen ? <div className="av-dataset__bd">
-              {d.charts?.length ? <ChartPanel charts={d.charts as ChartSpec[]} title={d.title} /> : null}
+              {d.charts?.length ? <ChartSpecSurface charts={d.charts as ChartSpec[]} title={d.title} surfaceId={`evidence-${id}-${d.ref}`} /> : null}
               <div className="av-table-wrap"><table className="av-table av-dataset__table">
                 <thead><tr>{d.columns.map((c, j) => <th key={c} className={numCols[j] ? "num" : undefined}>{datasetLabel(d, c)}</th>)}</tr></thead>
                 <tbody>{d.rows.slice(0, 12).map((row, i) => <tr key={i}>{row.map((v, j) => <td key={j} className={numCols[j] ? "av-mono num" : "av-mono"}>{datasetCell(d, d.columns[j], v, style)}</td>)}</tr>)}</tbody>

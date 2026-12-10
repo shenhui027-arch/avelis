@@ -1123,6 +1123,7 @@ class DashboardVersion(Base):
     """看板内容的只追加版本。cards 是卡片定义列表（顺序即排版顺序），结构见 api.schemas.DashboardCardOut。"""
 
     __tablename__ = "dashboard_version"
+    # PostgreSQL migration 0040 enforces the component layout on stored JSONB snapshots.
     __table_args__ = (UniqueConstraint("dashboard_id", "version", name="uq_dashboard_version"),)
     id: Mapped[str] = pk()
     dashboard_id: Mapped[str] = fk("dashboard.id", index=False)

@@ -14,3 +14,53 @@
 .av-answer-basis:empty { display: none; }
 .av-answer-evidence { min-width: 0; }
 .av-insight__reading { font: var(--type-title-md); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+
+.av-surface { min-width: 0; container: answer-surface / inline-size; }
+.av-surface-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-3);
+  min-width: 0;
+}
+.av-surface-grid > [data-a2ui-slot] { min-width: 0; flex: 1 1 100%; }
+.av-surface [data-a2ui-component="AnswerSummary"],
+.av-surface [data-a2ui-component="AnswerEvidence"] { display: grid; gap: var(--space-2); }
+.av-surface .av-chartpanel__kinds, .av-surface .av-chartpanel__kinds .av-seg { flex-wrap: wrap; max-width: 100%; }
+.av-result-card { border-top: 1px solid var(--line-default); margin: 0; min-width: 0; }
+.av-result-card > summary {
+  cursor: pointer;
+  padding-block: var(--space-3);
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+.av-result-card > summary span, .av-result-pair > div > span { font: var(--type-caption); color: var(--text-secondary); }
+.av-result-card > summary span { margin-inline-start: var(--space-2); }
+.av-result-card__body { display: grid; gap: var(--space-3); min-width: 0; }
+.av-result-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.av-result-controls > *, .av-result-pair > div > * { max-width: 100%; min-width: 0; }
+.av-result-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr)); gap: var(--space-2); }
+.av-result-pair > div { display: grid; gap: var(--space-1); min-width: 0; }
+.av-result-ranking { margin: 0; padding: 0; list-style: none; }
+.av-result-ranking li {
+  display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto;
+  align-items: baseline; gap: var(--space-2); padding-block: var(--space-1);
+  border-bottom: 1px solid var(--line-subtle); font: var(--type-body-compact); overflow-wrap: anywhere;
+}
+.av-result-ranking li > :first-child { font: var(--type-caption); color: var(--text-secondary); }
+.av-result-ranking strong, .av-compare-table td { font-variant-numeric: tabular-nums; }
+.av-compare-table td, .av-compare-table th:not(:first-child) { text-align: end; }
+.av-tool-surface { min-width: 0; }
+.av-tool-surface > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-3); }
+.av-tool-surface__meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.av-tool-surface > header h3 { margin: 0; font: var(--type-heading); overflow-wrap: anywhere; }
+@container answer-surface (min-width: 660px) {
+  .av-surface-grid > :has([data-a2ui-component$="Ranking"], [data-a2ui-component="RowComparison"], [data-a2ui-component="DatasetCompare"]) {
+    flex-basis: calc((100% - var(--space-3)) / 2);
+  }
+}
+@container answer-surface (min-width: 720px) {
+  .av-surface-grid > :has([data-a2ui-component$="Chart"]) {
+    flex-basis: calc((100% - var(--space-3)) / 2);
+  }
+}

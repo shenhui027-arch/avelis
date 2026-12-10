@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.zh-TW.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8F%B4%E7%9A%84%E8%B3%87%E6%96%99%E5%BA%AB)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.zh-TW.md)
-[![version](https://img.shields.io/badge/version-v1.9.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)
+[![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
 
 [功能](#功能) · [截圖](#截圖) · [支援的資料庫](#支援的資料庫) · [快速開始](#快速開始) · [文件](#文件) · [版本](#版本) · [路線圖](#路線圖) · [參與貢獻](CONTRIBUTING.md) · [安全](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis 用自然語言回答關於業務資料的問題，並說清每個數從�
 ![深度分析：報告、資料圖表與右側依據欄](docs/images/v1.9.1/zh-TW/analysis.png)
 
 > [!NOTE]
-> 最新版本 **v1.9.0**（2026-12-05）：問數支援逐期對比（環比、同比）、佔比與衍生指標巢狀；系統產生的文字與頁面版面按三種介面語言逐頁修正，見[發布說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)；歷次版本見[版本](#版本)。介面與文件都提供簡體中文、繁體中文與英文。
+> 最新版本 **v1.9.1**（2026-12-10）整合 Google A2UI。分析助理可用 `show_ui` 將查詢結果排成圖表、排名與比較卡片。問數與分析回答旁可檢視 SQL、指標口徑版本及權限依據。 介面與文件都提供簡體中文、繁體中文與英文。 [發布說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [歷次版本](#版本)
 
 ## 寫在前面
 
@@ -47,7 +47,7 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 ### 問數與分析
 
-- **有依據的問數**：LangGraph 代理理解問題並多輪追問；模型只提交結構化意圖，SQL 由已發布口徑確定性生成、校驗，執行前核對來源結構，再用唯讀帳號執行。回答附帶不依賴模型的要點與模型解讀，自動出圖並可在 23 種圖表間切換，結果表格帶條件格式與合計列；問「為什麼」時同一入口轉為多步分析。
+- **有依據的問數**：LangGraph 代理理解問題並多輪追問；模型只提交結構化意圖，SQL 由已發布口徑確定性生成、校驗，執行前核對來源結構，再用唯讀帳號執行。回答附帶不依賴模型的要點與模型解讀，依結果推薦合適的圖表。支援 29 種圖表與指標檢視，包括圓餅圖、環圈圖與直方圖，結果表格帶條件格式與合計列；問「為什麼」時同一入口轉為多步分析。
 - **分析代理**：多步分析「為什麼變了、什麼關係、該怎麼做」；取數只走受治理查詢，報告中的數字逐個核驗，結論分事實、計算、推斷、建議；每項依據都能查到來源與找到它的方式。分析過程按時間線逐條展示推理與工具呼叫，報告可匯出 PDF / HTML / Markdown，也可儲存為排程任務。
 - **經驗學習與裁決**：模型發現的疑問經使用者確認，沉澱為受治理的經驗，供後續問數與分析使用；重複或說法不一的經驗由人合併、各自保留並寫明適用條件，或保留一條，業務域經驗經另一位維護人批准後生效。
 - **技能市場**：按公開的 [Agent Skills](https://agentskills.io) 規範上傳技能包，管理員審核後上架，每位使用者自行啟用；問數與分析按問題自動選用已啟用的技能，也可以在輸入框用「+」或「/」明確引用。技能包裡的腳本只儲存，不執行。
@@ -66,7 +66,13 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 ## 截圖
 
-以下截圖來自開發版示範。
+以下截圖使用示範資料。
+
+分析助理可以呼叫 `show_ui`，將同一份已授權的資料排成圖表、排名、兩列比較、明細表或指標卡。例如，詢問「各通路各占多少？用圓餅圖呈現，並列出排名」，便可在回答中切換圖表、調整排名及選擇比較對象。若資料來源支援重新查詢，點選一次「固定到看板」，圖表、排名或明細表會各自成為獨立卡片。可在看板上逐張拖曳、調整大小，也可以和其他查詢的卡片並排顯示。分享後，每位讀者依自己的權限取得資料。
+
+![分析助理用 show_ui 產生的圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
+
+[查看同一份報告的手機版配置](docs/images/show-ui-mobile.jpg) · [查看實際模型的工具呼叫紀錄](docs/images/show-ui-tool-call.jpg) · [查看固定並重新整理後的看板](docs/images/show-ui-dashboard.jpg) · [查看各元件獨立排版的編輯畫面](docs/images/show-ui-dashboard-edit.jpg)
 
 | 問數回答 | 共享看板 |
 |---|---|
@@ -211,7 +217,7 @@ pnpm dev
 
 | 系列 | 主題 | 版本 |
 |---|---|---|
-| 1.9 | 問數表達能力與三語打磨 | [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
+| 1.9 | 互動式分析卡片、回答依據與行動版改進 | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) |
 | 1.8 | 萬表規模與多副本高可用 | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | 圖表、表格與看板升級 | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | 共享看板 | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |

@@ -1603,6 +1603,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
                 data["filter_alignment"] = []
         return _without_ref_origins(data)
     lookup_restricted = False
+    lookup_answer = None
     if user is not None and (run.report or {}).get("kind") == "lookup":
         from avelis.api.ask import answer_view
 
@@ -1619,11 +1620,9 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
             ),
         )
         if not lookup_restricted:
-            answer = session.scalar(
+            lookup_answer = session.scalar(
                 select(Answer).where(Answer.id == run.report.get("answer_id"), Answer.asked_by == user.id)
             )
-            if answer is not None:
-                data["answer"] = answer_view(answer, session=session, user=user)
     steps = list(session.scalars(select(AnalysisStep).where(AnalysisStep.run_id == run.id).order_by(AnalysisStep.seq)))
     for step in steps:
         _, hidden = ask_service.project_alignment_clarifications(session, user, step.output or {})
@@ -1650,6 +1649,20 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
     known = {f"D{d.seq}": d for d in datasets}
     restricted = {d.id for d in datasets if user is not None and not can_read_dataset(session, user, d, known)}
     readable = {d.id for d in datasets} - restricted
+    can_pin_surface = (
+        user is not None
+        and run.user_id == user.id
+        and any(step.tool == "show_ui" and step.status == "ok" and step.dataset_id in readable for step in steps)
+        and identity_problem(session, user) is None
+    )
+    lookup_ui_step = None
+    if lookup_answer is not None:
+        answer_data = {d.id for d in datasets if d.id in readable and d.answer_id == lookup_answer.id}
+        lookup_ui_step = next(
+            (s for s in reversed(steps) if s.tool == "show_ui" and s.status == "ok" and s.dataset_id in answer_data),
+            None,
+        )
+        data["answer"] = answer_view(lookup_answer, session=session, user=user, include_surface=lookup_ui_step is None)
     report = restrict_report(
         projected_report,
         {f"D{d.seq}" for d in datasets if d.id in restricted},
@@ -1711,6 +1724,21 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         return projected
 
     def step_output(step) -> dict:
+        if step.tool == "show_ui" and step.status == "ok" and step.dataset_id in readable:
+            from avelis.analysis.ui import surface_messages
+            from avelis.dashboards.service import pinnable_dataset_source
+
+            ref = step.args["dataset"]
+            ds = known[ref]
+            sources = [ref, *ds.inputs, *(ds.meta.get("closure") or [])]
+            if lookup_ui_step is not None and step is not lookup_ui_step and ds.answer_id == lookup_answer.id:
+                return step.output  # Retain the earlier audit step; only the final layout renders the answer.
+            output = {"dataset": ref, "ui": surface_messages(step.seq, step.args, lookup=step is lookup_ui_step)}
+            if any(known[source].meta.get("preview") for source in sources if source in known):
+                output["preview"] = True
+            elif can_pin_surface and (pin_source := pinnable_dataset_source(ds)):
+                output["pinnable_source"] = pin_source
+            return output
         if not has_restricted or step.kind == "user" and not candidates_restricted:
             return step.output
         if step.kind == "clarify" and candidates_restricted and not restricted and not lookup_restricted:

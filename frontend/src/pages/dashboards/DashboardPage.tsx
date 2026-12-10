@@ -3,22 +3,23 @@
 // 编辑：拖标题栏移动，拖左右下边缘或下方两角改大小，其余卡片自动让位；点选卡片在右侧面板改标题、呈现方式、图种与
 // 时间窗口；可加小节标题、文字与分隔线。数据卡片的口径与查询只能经“固定到看板”产生。容器较窄时按位置排成单列。
 import { useQueryClient } from "@tanstack/react-query";
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Fragment, lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import ReactGridLayout, { useContainerWidth, type Layout } from "react-grid-layout";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import { ChartPanel, KIND_LABEL, KpiCards } from "../../components/charts/ChartPanel";
+import { KIND_LABEL } from "../../components/charts/ChartPanel";
 import type { ChartKind, ChartSpec } from "../../components/charts/chartOption";
 import { Select } from "../../components/controls";
 import { usePopover } from "../../components/overlay";
 import { ConfirmDialog, Crumbs, Dot, Drawer, Empty, Hint, Icon, Pill, Seg, Skeleton, Tile } from "../../components/ui";
 import { formatRelative, formatTime } from "../../format";
 import { t } from "../../i18n";
+import { MEDIA } from "../../layout/breakpoints";
 import { describeCron } from "../analysis/CronPicker";
-import { ResultTable } from "../ask/AskPage";
-import type { AskResult } from "../ask/presentation";
+import { datasetMessages } from "../ask/datasetMessages";
+import { columnLabel, columnRole, type AskResult } from "../ask/presentation";
 import { EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
 import {
   canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, KPI_HEIGHT_OPTIONS, REFRESH_LABEL, ROLE_LABEL, TEXT_HEIGHT_OPTIONS, useCardData, useDashboard, WIDTH_OPTIONS,
@@ -26,7 +27,28 @@ import {
 } from "./dashboardApi";
 import { bareBlock, textBlocks, type Block, type Inline } from "./textBlocks";
 
+const DatasetSurface = lazy(() => import("../ask/DatasetSurface"));
 type Panel = "share" | "versions" | "refresh" | null;
+type Presentation = NonNullable<DashboardCard["presentation"]>;
+type CardComponent = Presentation["components"][number];
+
+function soleComponent(card: DashboardCard) {
+  const parts = card.presentation?.components;
+  return parts?.length === 1 ? parts[0] : undefined;
+}
+
+const componentNames: Record<CardComponent, string> = {
+  chart: "DatasetChart", table: "DatasetTable", kpi: "DatasetKpi", ranking: "DatasetRanking",
+  compare: "DatasetCompare", text: "DatasetText",
+};
+
+/** An unsaved layout goes through the same catalog as a saved card. */
+function draftSurface(id: string, presentation: Presentation) {
+  return datasetMessages(`dashboard-${id}`, presentation.components.map(part => ({
+    component: componentNames[part],
+    ...(part === "chart" && presentation.chart_kind ? { kind: presentation.chart_kind } : {}),
+  })));
+}
 
 export function DashboardPage() {
   const { id } = useParams();
@@ -67,7 +89,7 @@ export function DashboardPage() {
       <Crumbs back={{ label: t("看板"), to: "/dashboards" }} items={[d.title]} />
       {copied != null ? <div className="av-banner av-banner--ok" role="status">
         {copied ? t("已复制为你的看板；有 {{count}} 张卡片你无权查看，没有复制", { count: copied }) : t("已复制为你的看板")}</div> : null}
-      {editing ? <EditBoard d={d} onDone={() => setEditing(false)} /> : <>
+      {editing && canEdit(d.role) ? <EditBoard d={d} onDone={() => setEditing(false)} /> : <>
         <BoardHeader d={d} onEdit={() => setEditing(true)} onPanel={setPanel}
           onCopied={(next, skipped) => navigate(`/dashboards/${next}`, { state: { copiedSkipped: skipped } })} />
         {cards.length ? <Canvas cards={cards}>{(c) => <CardView d={d} card={c} />}</Canvas>
@@ -210,10 +232,12 @@ const STACK_BELOW = 720;
 // 每种卡片的最小尺寸（栏 × 行）：数据卡片不小于“矮”档，小节标题与分隔线可以只占一行
 const MIN_SIZE: Record<string, [number, number]> = { chart: [3, 3], table: [3, 3], kpi: [2, 4], text: [2, 1] };
 // 早先存下的卡片可能低于现在的最小高度（如 3 行的指标卡片），按最小高度显示，保存时随布局写回
-const cardHeight = (c: DashboardCard) => Math.max(c.height ?? 6, (MIN_SIZE[c.kind] ?? [2, 2])[1]);
+const minSize = (card: DashboardCard) => MIN_SIZE[soleComponent(card) ?? "chart"] ?? MIN_SIZE.chart;
+const cardHeight = (c: DashboardCard) => Math.max(c.height ?? 6, minSize(c)[1]);
 // 单列时数据卡片给定高度（图表按卡片高度伸缩），文字卡片随内容
 const stackStyle = (c: DashboardCard): CSSProperties | undefined =>
-  c.kind === "text" ? undefined : { height: Math.min(Math.max(c.height ?? 6, 5), 9) * (ROW + GAP) - GAP };
+  ["text", "ranking", "compare"].includes(soleComponent(c) ?? "") ? undefined
+    : { height: Math.min(Math.max(c.height ?? 6, 5), 9) * (ROW + GAP) - GAP };
 const byPosition = (a: DashboardCard, b: DashboardCard) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0);
 const bottomOf = (cards: DashboardCard[]) => cards.reduce((m, c) => Math.max(m, (c.y ?? 0) + (c.height ?? 6)), 0);
 
@@ -222,7 +246,7 @@ function Canvas({ cards, editing = false, onLayout, children }: {
 }) {
   const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
   const layout = useMemo(() => cards.map((c) => {
-    const [minW, minH] = MIN_SIZE[c.kind] ?? [2, 2];
+    const [minW, minH] = minSize(c);
     return { i: c.id, x: c.x ?? 0, y: c.y ?? 0, w: c.width ?? 6, h: cardHeight(c), minW, minH };
   }), [cards]);
   const stacked = width < STACK_BELOW;
@@ -250,11 +274,12 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
   d: Dashboard; card: DashboardCard; editing?: boolean; selected?: boolean; onSelect?: () => void;
 }) {
   const forbidden = card.access === "forbidden";
-  const isText = card.kind === "text";
+  const component = soleComponent(card);
+  const isText = component === "text";
   const explore = isExplore(card);
   const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden);
   const [evidence, setEvidence] = useState(false);
-  const out = data.data;
+  const out = forbidden || data.isError ? undefined : data.data;
   const state = (d.refresh?.cards?.[card.id] ?? null) as { status?: string } | null;
   // 标题栏里的工具位：图表卡片把图种切换与导出放进来（编辑时不放，标题栏用来拖动）
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -265,14 +290,19 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
   const settings = editing ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("卡片设置")}
     aria-label={t("卡片设置")} aria-pressed={selected} onClick={(e) => { e.stopPropagation(); onSelect?.(); }}><Icon name="edit" small /></button> : null;
   // 版面元素（标题、带说明的小节标题、分隔线）：不画卡片框，内容本身就是标题栏（编辑时可拖动）
-  if (bare) return (
+  const renderSurface = (toolbar?: HTMLElement | null) => <Suspense fallback={<Skeleton rows={1} height={24} />}>
+    <DatasetSurface surfaceId={`dashboard-${card.id}`} messages={(editing ? card.a2ui : out?.a2ui ?? card.a2ui) ?? []}
+      title={card.title} result={(out ?? {}) as unknown as AskResult}
+      fill={component === "chart"} toolbar={component === "chart" ? toolbar : undefined}
+      ranking={card.presentation?.ranking} compare={card.presentation?.compare} editing={editing} standalone={!!component}
+      dimensions={(card.intent as { group_by?: string[] } | null)?.group_by}
+      fallback={null} widgets={isText ? { DatasetText: <DashboardText text={card.text ?? ""} bare={bare} editing={editing} /> } : undefined} />
+  </Suspense>;
+  if (bare && !forbidden) return (
     <section className={cls} aria-label={card.title} onClick={onSelect}>
       <header className="av-dash-card__hd">
         {editing ? <span className="av-dash-card__grip" aria-hidden>⋮⋮</span> : null}
-        {bare.type === "divider" ? <hr className="av-dash-rule" />
-          : bare.type === "section" ? <div className="av-dash-section"><TextHeading block={bare.heading} />
-            <Hint text={bare.note.map((part) => part.text).join("")} /></div>
-          : <TextHeading block={bare} />}
+        {renderSurface()}
         {settings ? <span className="av-dash-card__tools">{settings}</span> : null}
       </header>
     </section>
@@ -297,16 +327,17 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
           </>}
         </span>
       </header>
-      <div className="av-dash-card__bd">
-        {isText ? card.text ? <TextBody text={card.text} /> : <p className="av-dash-card__text">{editing ? t("在卡片设置里填写文字内容") : ""}</p>
-          : forbidden || out?.status === "forbidden" ? <div className="av-dash-card__lock">
+      <div className={`av-dash-card__bd${component ? " av-dash-card__single" : ""}`}>
+        {forbidden || out?.status === "forbidden" ? <div className="av-dash-card__lock">
             <Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></div>
+          : isText ? renderSurface()
           : data.isPending ? <Skeleton rows={3} height={24} />
           : data.isError || out?.status === "error" ? <div className="av-dash-card__err">
             <span className="av-banner av-banner--danger" role="alert">{data.isError ? errorText(data.error) : out?.message || t("取数失败")}</span>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void data.refetch()}><Icon name="refresh" small />{t("重试")}</button>
           </div>
-          : out ? <CardBody card={card} data={out} fill toolbar={editing ? null : slot} /> : null}
+          : !out?.rows?.length ? <p className="av-caption av-dash-card__empty">{t("这段时间没有数据")}</p>
+          : renderSurface(editing ? null : slot)}
       </div>
       {out?.status === "ok" ? <footer className="av-dash-card__ft av-caption">
         {windowText(out.window)}
@@ -314,10 +345,10 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
       </footer> : null}
       {evidence && out?.answer_id ? <EvidenceDrawer answerId={out.answer_id} title={card.title} onClose={() => setEvidence(false)} />
         : evidence && out?.explore ? <ExploreEvidenceDrawer evidence={out.explore as ExploreEvidence} title={card.title} onClose={() => setEvidence(false)} /> : null}
-      {expanded && out ? <Drawer title={card.title} width={1120} onClose={() => setExpanded(false)}>
+      {expanded && out?.status === "ok" ? <Drawer title={card.title} width={1120} onClose={() => setExpanded(false)}>
         <div className="av-dash-expand">
           {card.note ? <p className="av-dash-card__note">{card.note}</p> : null}
-          <div className="av-dash-expand__body"><CardBody card={card} data={out} fill /></div>
+          <div className={`av-dash-expand__body${component ? " av-dash-card__single" : ""}`}>{renderSurface()}</div>
           <p className="av-caption">{windowText(out.window)}</p>
         </div>
       </Drawer> : null}
@@ -335,8 +366,13 @@ function TextHeading({ block }: { block: Extract<Block, { type: "heading" }> }) 
 }
 
 /** 文字卡片：轻量格式（标题、列表、加粗、分隔线），由 React 渲染，不解释 HTML。 */
-function TextBody({ text }: { text: string }) {
+function DashboardText({ text, bare, editing }: { text: string; bare: ReturnType<typeof bareBlock>; editing: boolean }) {
   const blocks = useMemo(() => textBlocks(text), [text]);
+  if (!text) return <p className="av-dash-card__text">{editing ? t("在卡片设置里填写文字内容") : ""}</p>;
+  if (bare?.type === "divider") return <hr className="av-dash-rule" />;
+  if (bare?.type === "section") return <div className="av-dash-section"><TextHeading block={bare.heading} />
+    <Hint text={bare.note.map(part => part.text).join("")} /></div>;
+  if (bare) return <TextHeading block={bare} />;
   return (
     <div className="av-dash-text">{blocks.map((b, i) => b.type === "heading" ? <TextHeading key={i} block={b} />
       : b.type === "divider" ? <hr key={i} className="av-dash-rule" />
@@ -345,46 +381,15 @@ function TextBody({ text }: { text: string }) {
   );
 }
 
-function CardBody({ card, data, fill = false, toolbar }: {
-  card: DashboardCard; data: CardData; fill?: boolean; toolbar?: HTMLElement | null;
-}) {
-  const result = {
-    columns: data.columns, rows: data.rows, row_count: data.row_count, truncated: data.truncated, units: data.units,
-    polarity: data.polarity, column_roles: data.column_roles, charts: data.charts,
-  } as unknown as AskResult;
-  const charts = preferFirst((data.charts ?? []) as unknown as ChartSpec[], preferredKind(card));
-  const dimensions = ((card.intent ?? {}) as { group_by?: string[] }).group_by ?? [];
-  if (!data.rows?.length) return <p className="av-caption av-dash-card__empty">{t("这段时间没有数据")}</p>;
-  const table = <ResultTable result={result} dimensions={dimensions} />;
-  if (card.kind === "table") return table;
-  if (card.kind === "kpi") {
-    // 结果不是单行（如按维度拆开）时没有关键数字，退回表格：小卡片里放不下图表
-    const kpi = charts.find((c) => c.kind === "kpi");
-    return kpi ? <KpiCards kpis={kpi.kpis} /> : table;
-  }
-  return charts.length ? <ChartPanel charts={charts} title={card.title} fill={fill} toolbar={toolbar}>{table}</ChartPanel> : table;
-}
-
-/** 卡片保存的图表偏好里的图种；没有或不是字符串时为 null。 */
-function preferredKind(card: DashboardCard): ChartKind | null {
-  const kind = (card.preference as { kind?: unknown } | null | undefined)?.kind;
-  return typeof kind === "string" ? kind as ChartKind : null;
-}
-
-/** 把偏好的图种排到候选最前；候选里没有这个图种时原样返回（与后端忽略不适用的偏好一致）。 */
-function preferFirst(charts: ChartSpec[], kind: ChartKind | null): ChartSpec[] {
-  const at = kind ? charts.findIndex((c) => c.kind === kind) : -1;
-  return at <= 0 ? charts : [charts[at], ...charts.slice(0, at), ...charts.slice(at + 1)];
-}
-
 /**
  * 在看板上改图种：只保留原偏好里的度量与标题，标注、排序、前 N 等修饰按新图种不一定适用，一并去掉；
  * 选“按数据自动选择”时清空偏好。
  */
-function withKind(preference: DashboardCard["preference"], kind: string): DashboardCard["preference"] {
-  if (!kind) return null;
-  const prev = (preference ?? {}) as { measures?: unknown; title?: unknown };
-  return { kind, ...(prev.measures != null ? { measures: prev.measures } : {}), ...(prev.title != null ? { title: prev.title } : {}) };
+function withKind(presentation: Presentation, kind: string): Presentation {
+  const prev = presentation.preference ?? {};
+  return { ...presentation, chart_kind: kind || null, preference: kind ? {
+    kind, ...(prev.measures != null ? { measures: prev.measures } : {}), ...(prev.title != null ? { title: prev.title } : {}),
+  } : null };
 }
 
 // --- 编辑 -------------------------------------------------------------------------------------------
@@ -403,16 +408,35 @@ const NEW_TEXT: Record<Block_, () => { title: string; text: string; width: numbe
 
 function newTextCard(y: number, variant: Block_ = "text"): DashboardCard {
   const id = `text-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  const presentation: Presentation = { components: ["text"] };
   return {
-    id, kind: "text", x: 0, y, ...NEW_TEXT[variant](), access: "ok", metric_codes: [], pinned_versions: {},
-  } as DashboardCard;
+    id, kind: "text", presentation, a2ui: draftSurface(id, presentation), x: 0, y,
+    ...NEW_TEXT[variant](), access: "ok", metric_codes: [], pinned_versions: {},
+  };
 }
 
 function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
   const qc = useQueryClient();
+  const [mobile, setMobile] = useState(() => window.matchMedia(MEDIA.mobile).matches);
+  useEffect(() => {
+    const query = window.matchMedia(MEDIA.mobile);
+    const changed = () => setMobile(query.matches);
+    query.addEventListener("change", changed);
+    return () => query.removeEventListener("change", changed);
+  }, []);
   const [draft, setDraft] = useState<Draft>(() => ({
     base: d.current_version, title: d.title, description: d.description ?? "", cards: d.cards ?? [],
   }));
+  // Keep a draft's layout, but immediately apply the latest reader access to its contents.
+  const cards = useMemo(() => {
+    const published = new Map(d.cards?.map(card => [card.id, card]));
+    return draft.cards.flatMap(card => {
+      const current = published.get(card.id);
+      if (!current) return soleComponent(card) === "text" ? [card] : [];
+      if (card.access === current.access) return [card];
+      return [{ ...current, x: card.x, y: card.y, width: card.width, height: card.height }];
+    });
+  }, [draft.cards, d.cards]);
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [conflict, setConflict] = useState(false);
@@ -421,18 +445,22 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
     body: {
       base_version: draft.base, title: draft.title.trim(), description: draft.description.trim() || null,
       // 看不到口径的卡片只带编号与位置；新卡片只能是文字卡片（编号由前端生成）
-      cards: draft.cards.map((c) => {
+      cards: cards.map((c) => {
         const layout = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 6, height: c.height ?? 6 };
         if (c.access === "forbidden") return { id: c.id, ...layout };
         return {
-          id: c.id, kind: c.kind, title: c.title, note: c.note || null, ...layout,
-          ...(c.kind === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed", preference: c.preference ?? null }),
+          id: c.id, presentation: c.presentation, title: c.title, note: c.note || null, ...layout,
+          ...(soleComponent(c) === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed" }),
         };
       }),
     },
   })), ["dashboards"]);
-  const update = (id: string, patch: Partial<DashboardCard>) =>
-    setDraft((s) => ({ ...s, cards: s.cards.map((c) => (c.id === id ? { ...c, ...patch } as DashboardCard : c)) }));
+  const update = (id: string, patch: Partial<DashboardCard>) => {
+    const changes = patch.presentation ? { ...patch, a2ui: draftSurface(id, patch.presentation) } : patch;
+    const editable = cards.find(card => card.id === id);
+    if (!editable) return;
+    setDraft((s) => ({ ...s, cards: s.cards.map(c => c.id === id ? { ...editable, ...changes } : c) }));
+  };
   const remove = (id: string) => { setDraft((s) => ({ ...s, cards: s.cards.filter((c) => c.id !== id) })); setSelected(null); };
   const addText = (variant: Block_) => {
     const card = newTextCard(bottomOf(draft.cards), variant);
@@ -458,7 +486,9 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
       onError: (e) => { setError(errorText(e)); setConflict((e as { status?: number }).status === 409); },
     });
   };
-  const current = draft.cards.find((c) => c.id === selected) ?? null;
+  const current = cards.find((c) => c.id === selected) ?? null;
+  const settings = <CardSettings d={d} card={current} inDrawer={mobile} onChange={patch => current && update(current.id, patch)}
+    onRemove={() => current && remove(current.id)} />;
   return (
     <>
       <header className="av-dash__hd av-dash__hd--edit">
@@ -484,23 +514,22 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
             {save.isPending ? t("保存中…") : t("保存")}</button>
         </div>
       </header>
-      <p className="av-caption">{t("拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。")}</p>
+      <p className="av-caption av-dash-edit__instructions">{t("拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。")}</p>
       <div className="av-dash-edit">
         <div className="av-dash-edit__canvas">
-          {draft.cards.length ? <Canvas cards={draft.cards} editing onLayout={onLayout}>
+          {cards.length ? <Canvas cards={cards} editing onLayout={onLayout}>
             {(c) => <CardView d={d} card={c} editing selected={c.id === selected} onSelect={() => setSelected(c.id)} />}
           </Canvas> : <Empty icon="chart" text={t("没有卡片：可以添加文字卡片，或从问数回答、分析数据集固定进来")} />}
-          <p className="av-caption av-dash__hint"><Hint text={t("最多 30 张卡片")} />{t("{{count}} / 30 张卡片", { count: draft.cards.length })}</p>
+          <p className="av-caption av-dash__hint"><Hint text={t("最多 30 张卡片")} />{t("{{count}} / 30 张卡片", { count: cards.length })}</p>
         </div>
-        <CardSettings d={d} card={current} onChange={(patch) => current && update(current.id, patch)}
-          onRemove={() => current && remove(current.id)} />
+        {mobile ? current ? <Drawer title={t("卡片设置")} onClose={() => setSelected(null)}>{settings}</Drawer> : null : settings}
       </div>
     </>
   );
 }
 
-function CardSettings({ d, card, onChange, onRemove }: {
-  d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void;
+function CardSettings({ d, card, onChange, onRemove, inDrawer }: {
+  d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void; inDrawer: boolean;
 }) {
   if (!card) return (
     <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
@@ -509,24 +538,30 @@ function CardSettings({ d, card, onChange, onRemove }: {
     </aside>
   );
   const forbidden = card.access === "forbidden";
-  const kindLabel = card.kind === "text" ? t("文字卡片") : KIND_OPTIONS.find((o) => o.value === card.kind)?.label;
+  const component = soleComponent(card);
+  const standard = KIND_OPTIONS.find(o => o.value === component);
+  const kindLabel = component === "text" ? t("文字卡片") : component === "ranking" ? t("排名")
+    : component === "compare" ? t("行间对比") : standard?.label;
   // 改宽度时把卡片收回画布内，保证 x + 宽度 ≤ 12
   const resize = (width: number) => onChange({ width, x: Math.min(card.x ?? 0, COLS - width) });
   return (
     <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
-      <div className="av-dash-panel__hd">
+      {inDrawer ? null : <div className="av-dash-panel__hd">
         <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
-        <span className="av-tag">{kindLabel}</span>
-      </div>
+        {kindLabel ? <span className="av-tag">{kindLabel}</span> : null}
+      </div>}
       {forbidden ? <p className="av-caption">{t("你看不到这张卡片的口径，只能调整位置、大小或移除")}</p> : <>
         <label className="av-field"><span className="av-label">{t("卡片标题")}</span>
           <input className="av-input" value={card.title} maxLength={200} onChange={(e) => onChange({ title: e.target.value })} /></label>
-        {card.kind === "text" ? <label className="av-field"><span className="av-label">{t("文字内容")} <Hint text={t("支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题（可在下面跟一段说明）或一条分隔线时，作为不带边框的小节标题或分隔线显示")} /></span>
+        {component === "text" ? <label className="av-field"><span className="av-label">{t("文字内容")} <Hint text={t("支持 # 标题、- 列表、**加粗** 与 --- 分隔线；只写一行标题（可在下面跟一段说明）或一条分隔线时，作为不带边框的小节标题或分隔线显示")} /></span>
           <textarea className="av-textarea" rows={6} maxLength={4000} value={card.text ?? ""}
             placeholder={t("写给读者的说明，例如这张看板怎么看")} onChange={(e) => onChange({ text: e.target.value })} /></label> : <>
-          <div className="av-field"><span className="av-label">{t("呈现为")}</span>
-            <Seg<DataKind> label={t("呈现为")} value={card.kind as DataKind} options={KIND_OPTIONS} onChange={(kind) => onChange({ kind })} /></div>
-          {card.kind === "chart" ? <ChartKindField d={d} card={card} onChange={onChange} /> : null}
+          {standard ? <div className="av-field"><span className="av-label">{t("呈现为")}</span>
+            <Seg<DataKind> label={t("呈现为")} value={standard.value} options={KIND_OPTIONS}
+              onChange={kind => onChange({ presentation: { components: [kind] } })} /></div> : null}
+          {card.presentation?.components.includes("chart") ? <ChartKindField d={d} card={card} onChange={onChange} /> : null}
+          {component === "ranking" || component === "compare" ? <ExplorerSettings d={d} card={card}
+            component={component} onChange={presentation => onChange({ presentation })} /> : null}
           {isExplore(card) ? <p className="av-caption">{t("探索查询卡片固定的是一条 SQL，没有时间窗口；每次按读者本人的权限重新执行。")}</p>
             : <div className="av-field"><span className="av-label">{t("时间窗口")} <Hint text={t("随日期滚动：保持区间长度，结束日与今天的间隔不变，对比期同步平移；固定区间：始终查这段时间")} /></span>
             <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={card.window?.mode ?? "fixed"}
@@ -540,11 +575,47 @@ function CardSettings({ d, card, onChange, onRemove }: {
       <div className="av-field"><span className="av-label">{t("宽度")}</span>
         <Seg<string> label={t("宽度")} value={`${card.width ?? 6}`} options={WIDTH_OPTIONS} onChange={(v) => resize(Number(v))} /></div>
       <div className="av-field"><span className="av-label">{t("高度")}</span>
-        <Seg<string> label={t("高度")} value={`${cardHeight(card)}`} options={card.kind === "text" ? TEXT_HEIGHT_OPTIONS : card.kind === "kpi" ? KPI_HEIGHT_OPTIONS : HEIGHT_OPTIONS} onChange={(v) => onChange({ height: Number(v) })} /></div>
+        <Seg<string> label={t("高度")} value={`${cardHeight(card)}`} options={component === "text" ? TEXT_HEIGHT_OPTIONS : component === "kpi" ? KPI_HEIGHT_OPTIONS : HEIGHT_OPTIONS} onChange={(v) => onChange({ height: Number(v) })} /></div>
       <button type="button" className="av-btn av-btn--ghost av-btn--sm av-dash-panel__remove" onClick={onRemove}>
         <Icon name="trash" small />{t("移除卡片")}</button>
     </aside>
   );
+}
+
+function ExplorerSettings({ d, card, component, onChange }: {
+  d: Dashboard; card: DashboardCard; component: "ranking" | "compare"; onChange: (presentation: Presentation) => void;
+}) {
+  const data = useCardData(d.id, card.id, d.current_version, true);
+  const result = data.data as AskResult | undefined;
+  const layout = card.presentation;
+  if (!layout || data.isError || data.data?.status !== "ok" || !result) return null;
+  const measures = (result.columns ?? []).filter(column => columnRole(result, column) === "measure");
+  const ranking = layout.ranking ?? {};
+  const compare = layout.compare ?? {};
+  const measure = component === "ranking" ? ranking.measure : compare.measure;
+  return <>
+    {component === "compare" ? <div className="av-field"><span className="av-label">{t("默认对比行")}</span>
+      <Seg<"first_two" | "highest_lowest"> label={t("默认对比行")} value={compare.order ?? "first_two"}
+        options={[{ value: "first_two", label: t("前两行") }, { value: "highest_lowest", label: t("最高与最低") }]}
+        onChange={order => onChange({ ...layout, compare: { ...compare, order } })} /></div> : null}
+    {measures.length > 0 && (component === "ranking" || compare.order === "highest_lowest") ? <div className="av-field">
+      <span className="av-label">{t("指标")}</span><Select label={t("指标")}
+        value={measure && measures.includes(measure) ? measure : measures[0]}
+        onChange={measure => onChange(component === "ranking" ? { ...layout, ranking: { ...ranking, measure } }
+          : { ...layout, compare: { ...compare, measure } })}>
+        {measures.map(column => <option value={column} key={column}>{columnLabel(result, column)}</option>)}
+      </Select></div> : null}
+    {component === "ranking" ? <>
+      <div className="av-field"><span className="av-label">{t("排序")}</span>
+        <Seg<"asc" | "desc"> label={t("排序")} value={ranking.order ?? "desc"}
+          options={[{ value: "desc", label: t("从高到低") }, { value: "asc", label: t("从低到高") }]}
+          onChange={order => onChange({ ...layout, ranking: { ...ranking, order } })} /></div>
+      <div className="av-field"><span className="av-label">{t("显示条数")}</span>
+        <Seg<string> label={t("显示条数")} value={String(ranking.limit ?? 5)}
+          options={["5", "10", "20"].map(value => ({ value, label: value }))}
+          onChange={value => onChange({ ...layout, ranking: { ...ranking, limit: Number(value) as 5 | 10 | 20 } })} /></div>
+    </> : null}
+  </>;
 }
 
 /** 图表卡片的图种：候选来自这张卡片最近一次取数（与画布上同一份缓存），保存后作为卡片的图表偏好。 */
@@ -553,11 +624,13 @@ function ChartKindField({ d, card, onChange }: {
 }) {
   const data = useCardData(d.id, card.id, d.current_version, true);
   const kinds: ChartKind[] = ((data.data?.charts ?? []) as unknown as ChartSpec[]).map((c) => c.kind).filter((k) => k !== "kpi");
-  const current = preferredKind(card) ?? "";
+  const presentation = card.presentation;
+  if (!presentation) return null;
+  const current = (presentation.chart_kind ?? presentation.preference?.kind ?? "") as ChartKind | "";
   if (!kinds.length && !current) return null;
   return (
     <div className="av-field"><span className="av-label">{t("图种")} <Hint text={t("候选按这张卡片的数据给出；所选图种不适用于之后的数据时按数据自动选择")} /></span>
-      <Select label={t("图种")} value={current} onChange={(kind) => onChange({ preference: withKind(card.preference, kind) })}>
+      <Select label={t("图种")} value={current} onChange={kind => onChange({ presentation: withKind(presentation, kind) })}>
         <option value="">{t("按数据自动选择")}</option>
         {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
         {current && !kinds.includes(current as ChartKind) ? <option value={current}>{KIND_LABEL[current as ChartKind] ?? current}</option> : null}

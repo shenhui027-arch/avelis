@@ -177,7 +177,7 @@ class ToolService(ContextTools, DelegationTools):
         title: Annotated[str, Field(min_length=1, max_length=200)] | None = None,
         description: Annotated[str, Field(max_length=2000)] | None = None,
         card_ids: Annotated[
-            Annotated[list[str], Field(max_length=dashboards.MAX_CARDS)] | None,
+            list[str] | None,
             Field(description="保留哪些卡片及其顺序；顺序变化时按新顺序重新排布"),
         ] = None,
     ) -> dict:

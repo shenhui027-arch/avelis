@@ -324,7 +324,12 @@ def stream_run(
             seq = step.get("seq")
             if isinstance(seq, int) and seq > state["last_seq"]:
                 state["last_seq"] = seq
-                events.append(("step", {"step": step}, seq))
+                payload = {"step": step}
+                if step.get("tool") == "show_ui" and step["status"] == "ok" and step["output"].get("ui"):
+                    dataset = next((d for d in view["datasets"] if d["ref"] == step["dataset"]), None)
+                    if dataset and not dataset.get("restricted"):
+                        payload["dataset"] = dataset
+                events.append(("step", payload, seq))
 
         status_val = view.get("status")
         live_state = view.get("live") if isinstance(view.get("live"), dict) else None

@@ -86,6 +86,8 @@ def dataset_meta(session, dataset) -> dict:
     from avelis.models import Metric, MetricVersion
 
     meta = dict(dataset.meta or {})
+    if getattr(dataset, "truncated", False) and (meta.get("intent") or {}).get("share_by"):
+        meta["intent"] = {**meta["intent"], "_truncated": True}
     if dataset.kind != "governed":
         return meta
     dimensions = dict(meta.get("dimension_labels") or {})
@@ -114,7 +116,11 @@ def dataset_meta(session, dataset) -> dict:
             labels.setdefault(column, metric.name)
             saved_label = column_labels.get(column)
             generated_label = f"{metric.name}·本期" if period and column == metric.name else column
-            if saved_label is None or saved_label == generated_label:
+            if (
+                saved_label is None
+                or saved_label == generated_label
+                or (unit["kind"] == "share" and saved_label == metric.name)
+            ):
                 column_labels[column] = system_column_label(column, metric.name, period)
         for column, direction in measures.governed_polarity(dataset.columns, {metric.name: version}, period).items():
             polarity.setdefault(column, direction)

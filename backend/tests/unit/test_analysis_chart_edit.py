@@ -76,7 +76,8 @@ def configured(monkeypatch, question, changes, *, scope=None, targets=None):
 @pytest.mark.parametrize(
     "question,changes",
     [
-        ("画成饼图", {"kind": "donut"}),
+        ("画成饼图", {"kind": "pie"}),
+        ("画成环形图", {"kind": "donut"}),
         ("标出最高点", {"marks": ["max"]}),
         ("突出甲地区", {"highlight": ["甲"]}),
         ("只看前两项", {"top_n": 2}),

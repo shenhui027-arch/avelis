@@ -14977,6 +14977,21 @@
       "type": "object",
       "title": "Evidence"
      },
+     "a2ui": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "A2Ui"
+     },
      "filter_alignment": {
       "items": {
        "$ref": "#/components/schemas/FilterAlignmentOut"
@@ -17545,6 +17560,12 @@
        "stacked_bar",
        "diverging_bar",
        "donut",
+       "pie",
+       "column",
+       "dot_plot",
+       "step_line",
+       "histogram",
+       "sunburst",
        "multiples",
        "area",
        "combo",
@@ -17593,7 +17614,8 @@
        "composition",
        "comparison",
        "change",
-       "multi_measure"
+       "multi_measure",
+       "distribution"
       ],
       "title": "Reason"
      },
@@ -19068,6 +19090,14 @@
       "type": "string",
       "title": "Card Id"
      },
+     "a2ui": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "A2Ui"
+     },
      "status": {
       "type": "string",
       "enum": [
@@ -19238,6 +19268,16 @@
       "minLength": 1,
       "title": "Id"
      },
+     "presentation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardPresentation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "kind": {
       "anyOf": [
        {
@@ -19394,6 +19434,24 @@
        "text"
       ],
       "title": "Kind"
+     },
+     "presentation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardPresentation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "a2ui": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "A2Ui"
      },
      "title": {
       "type": "string",
@@ -19671,6 +19729,40 @@
     "title": "DashboardCardWindow",
     "description": "fixed：用固定时的区间；rolling：保持区间长度，结束日与固定当天的间隔（lag_days）不变，对比区间同步平移。"
    },
+   "DashboardCompareSettings": {
+    "properties": {
+     "measure": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measure"
+     },
+     "order": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "first_two",
+         "highest_lowest"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Order"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "DashboardCompareSettings"
+   },
    "DashboardCopyOut": {
     "properties": {
      "dashboard": {
@@ -19927,6 +20019,28 @@
      "source": {
       "$ref": "#/components/schemas/DashboardCardSource"
      },
+     "show_ui_step": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Show Ui Step"
+     },
+     "presentation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardPresentation"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
      "kind": {
       "type": "string",
       "enum": [
@@ -19997,12 +20111,134 @@
       "title": "Height"
      }
     },
+    "additionalProperties": false,
     "type": "object",
     "required": [
      "source"
     ],
     "title": "DashboardPinIn",
     "description": "固定自己的问数回答、受治理数据集或已执行的探索查询，追加到画布底部。"
+   },
+   "DashboardPresentation": {
+    "properties": {
+     "components": {
+      "items": {
+       "type": "string",
+       "enum": [
+        "chart",
+        "ranking",
+        "compare",
+        "table",
+        "kpi",
+        "text"
+       ]
+      },
+      "type": "array",
+      "maxItems": 5,
+      "minItems": 1,
+      "title": "Components"
+     },
+     "chart_kind": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Chart Kind"
+     },
+     "preference": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Preference"
+     },
+     "ranking": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardRankingSettings"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "compare": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardCompareSettings"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "components"
+    ],
+    "title": "DashboardPresentation"
+   },
+   "DashboardRankingSettings": {
+    "properties": {
+     "measure": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Measure"
+     },
+     "order": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "desc",
+         "asc"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Order"
+     },
+     "limit": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "enum": [
+         5,
+         10,
+         20
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Limit"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "DashboardRankingSettings"
    },
    "DashboardRefreshJobOut": {
     "properties": {
@@ -20397,7 +20633,6 @@
        "$ref": "#/components/schemas/DashboardCardIn"
       },
       "type": "array",
-      "maxItems": 30,
       "title": "Cards"
      }
     },

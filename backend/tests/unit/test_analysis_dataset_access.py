@@ -1,22 +1,26 @@
 """历史数据集撤权：真实 SQLite、来源闭包与 HTTP 读取，不连接外部服务。"""
 
+import json
 from copy import deepcopy
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
+from langchain_core.messages import AIMessage
 from sqlalchemy import JSON, MetaData, create_engine
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
-from avelis.analysis import service
+from avelis.analysis import agent, service
 from avelis.analysis.dataset_access import can_read_dataset, require_dataset_access
 from avelis.analysis.dataset_projection import RESTRICTED_TEXT
+from avelis.analysis.tools import AnalysisToolbox, Budget
 from avelis.analysis.verify import ground_report
 from avelis.api import analysis
 from avelis.api.deps import current_user, get_session
+from avelis.ask.service import Catalog
 from avelis.db import Base
 from avelis.governance.errors import Forbidden, GovernanceError
 from avelis.models import (
@@ -105,6 +109,261 @@ def dataset_db():
         session.commit()
         yield session, user, run, dataset, asset, metric, version
     engine.dispose()
+
+
+@pytest.mark.parametrize("choice", ["layout", "none", "wrong_tool", "invalid_layout"])
+def test_lookup_model_chooses_show_ui_from_metadata_only_and_reuses_answer(dataset_db, choice):
+    from avelis.analysis import conversation_context
+
+    session, user, run, previous, _, _, version = dataset_db
+    toolbox = AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+    toolbox._datasets["D1"] = previous
+    result = {
+        "columns": ["region", "指标", "指标·占比"],
+        "rows": [["private-member-east", 9001, "0.9000"], ["private-member-west", 1000, "0.1000"]],
+        "column_roles": {
+            "region": {"role": "dimension"},
+            "指标": {"role": "measure"},
+            "指标·占比": {"role": "measure", "label": "指标"},
+        },
+        "units": {"指标": {"kind": "level", "unit": "元", "additive": True}, "指标·占比": {"kind": "share"}},
+    }
+    answer = Answer(
+        asked_by=user.id,
+        status="answered",
+        question="各地区销售额占比是多少？",
+        model_adapter="test",
+        intent={"metric_codes": ["m"], "group_by": ["region"], "share_by": ["region"]},
+        metric_version_ids=[version.id],
+        result=result,
+    )
+    session.add(answer)
+    session.flush()
+
+    class Model:
+        def bind_tools(self, tools):
+            assert [t.name for t in tools] == ["show_ui"]
+            return self
+
+        def invoke(self, messages):
+            context = json.loads(messages[-1].content)
+            assert context["dataset"] == "D2" and context["question"] == answer.question
+            assert set(context) == {"question", "dataset", "columns", "chart_kinds", "components"}
+            assert "private-member" not in str(messages) and "9001" not in str(messages)
+            assert "ranking" in context["components"]
+            assert context["columns"]["指标·占比"]["label"] == "指标·占比"
+            assert "pie" in context["chart_kinds"]
+            if choice == "none":
+                return AIMessage(content="普通回答足够。")
+            if choice == "wrong_tool":
+                return AIMessage(content="", tool_calls=[{"name": "query_metric", "args": {}, "id": "wrong-tool"}])
+            if choice == "invalid_layout":
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"name": "show_ui", "args": {"dataset": "D2", "components": ["bogus"]}, "id": "invalid-layout"}
+                    ],
+                )
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "show_ui",
+                        "args": {"dataset": "D2", "components": ["ranking", "table"]},
+                        "id": "lookup-layout",
+                    }
+                ],
+            )
+
+    agent._offer_lookup_ui(toolbox, Model(), answer)
+    assert toolbox.budget.used_queries == 0 and toolbox.budget.used_tools == int(choice != "none")
+    if choice != "layout":
+        assert set(toolbox.datasets()) == {"D1"}
+        tool_steps = session.query(AnalysisStep).filter_by(run_id=run.id, kind="tool").all()
+        assert [(s.tool, s.status) for s in tool_steps] == {
+            "none": [],
+            "wrong_tool": [("query_metric", "denied")],
+            "invalid_layout": [("show_ui", "denied")],
+        }[choice]
+        return
+    run.report = {"kind": "lookup", "answer_id": answer.id}
+    session.commit()
+    view = service.run_view(session, run, user=user)
+    rendered = next(s for s in view["steps"] if s["tool"] == "show_ui")
+    assert rendered["dataset"] == "D2" and "a2ui" not in view["answer"]
+    tree = rendered["output"]["ui"][0]["createSurface"]["components"]
+    assert tree[0]["children"] == [
+        "lookupMeta",
+        "ranking",
+        "table",
+        "lookupNarrative",
+        "lookupEvidence",
+        "lookupActions",
+    ]
+    assert [node["component"] for node in tree[1:]] == [
+        "LookupMeta",
+        "DatasetRanking",
+        "DatasetTable",
+        "LookupNarrative",
+        "LookupEvidence",
+        "LookupActions",
+    ]
+    assert next(d for d in view["datasets"] if d["ref"] == "D2")["rows"] == result["rows"]
+    assert json.loads(toolbox.dispatch("show_ui", {"dataset": "D2", "components": ["table"]}))["ok"]
+    replaced = [s for s in service.run_view(session, run, user=user)["steps"] if s["tool"] == "show_ui"]
+    assert [s["status"] for s in replaced] == ["ok", "ok"]
+    assert "ui" not in replaced[0]["output"]
+    assert replaced[1]["output"]["ui"][0]["createSurface"]["components"][0]["children"] == [
+        "lookupMeta",
+        "table",
+        "lookupNarrative",
+        "lookupEvidence",
+        "lookupActions",
+    ]
+    child = AnalysisRun(user_id=user.id, question="调整一下", trigger="manual", status="running")
+    session.add(child)
+    session.flush()
+    conversation_context._copy_datasets(session, user, run, child)
+    copies = conversation_context._datasets(session, child.id)
+    assert len([d for d in copies.values() if d.answer_id == answer.id]) == 1
+    assert conversation_context._chart_targets(session, user, run, copies)[0]["dataset"] == "D2"
+
+
+def test_show_ui_model_retry_finish_and_replay_after_revocation(dataset_db):
+    session, user, run, dataset, asset, _, _ = dataset_db
+    dataset.columns = ["region", "value"]
+    dataset.rows = [["East", 7], ["West", 9]]
+    dataset.meta = {
+        **dataset.meta,
+        "intent": {"group_by": ["region"]},
+        "units": {"value": {"kind": "level", "unit": "元", "additive": True}},
+    }
+    session.commit()
+    toolbox = AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+    toolbox._datasets["D1"] = dataset
+    layout = {"dataset": "D1", "components": ["chart", "ranking", "compare", "table"]}
+
+    class Model:
+        def bind_tools(self, tools):
+            assert "show_ui" in {tool.name for tool in tools}
+            return self
+
+        def invoke(self, messages):
+            if not messages:
+                name, args = "show_ui", {**layout, "chart_kind": "unsupported"}
+            elif messages[-1].tool_call_id == "call-0":
+                assert "pie" in json.loads(messages[-1].content)["error"]
+                name, args = "show_ui", {**layout, "chart_kind": "pie"}
+            else:
+                assert json.loads(messages[-1].content) == {"ok": True, "dataset": "D1"}
+                name, args = (
+                    "submit_report",
+                    {
+                        "title": "指标",
+                        "summary": "分组情况见卡片",
+                        "claims": [],
+                        "conclusion": "insufficient_evidence",
+                    },
+                )
+            return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call-{len(messages)}"}])
+
+    state = {"messages": []}
+    for _ in range(3):
+        state["messages"].extend(agent._round(state, toolbox, Model()))
+    assert toolbox.report and toolbox.budget.used_queries == 0
+    run.report = toolbox.report
+    session.commit()
+    session.expire_all()
+    view = service.run_view(session, run, user=user)
+    failed, rendered = [step for step in view["steps"] if step["tool"] == "show_ui"]
+    assert failed["status"] == "error" and "ui" not in failed["output"]
+    assert rendered["status"] == "ok" and rendered["dataset"] == rendered["output"]["dataset"] == "D1"
+    (message,) = rendered["output"]["ui"]
+    assert message["version"] == "1.0"
+    surface = message["createSurface"]
+    assert surface["surfaceId"] == f"analysis-ui-{rendered['seq']}" and surface["catalogId"] == "avelis:analysis:v1"
+    root, chart, ranking, compare, table = surface["components"]
+    assert root == {"id": "root", "component": "AnalysisColumn", "children": layout["components"]}
+    assert chart == {"id": "chart", "component": "DatasetChart", "kind": "pie"}
+    assert [item["component"] for item in (ranking, compare, table)] == [
+        "DatasetRanking",
+        "DatasetCompare",
+        "DatasetTable",
+    ]
+    (data,) = view["datasets"]
+    assert data["rows"] == [["East", 7], ["West", 9]]
+    assert any(chart["kind"] == "pie" for chart in data["charts"])
+
+    asset.domain_id = "hidden"
+    session.commit()
+    revoked = service.run_view(session, run, user=user)
+    assert revoked["datasets"][0]["rows"] == []
+    assert next(step for step in revoked["steps"] if step["seq"] == rendered["seq"])["output"] == {
+        "rows": [],
+        "restricted": True,
+    }
+    assert json.loads(toolbox.dispatch("show_ui", layout))["status"] == "denied"
+
+
+def test_show_ui_only_accepts_referenced_data_and_compatible_components(dataset_db):
+    session, user, run, dataset, *_ = dataset_db
+    dataset.rows = [[17]]
+    dataset.meta = {**dataset.meta, "units": {"value": {"kind": "level"}}}
+    session.commit()
+    toolbox = AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+    toolbox._datasets["D1"] = dataset
+    for args in (
+        {"dataset": "D2", "components": ["table"]},
+        {"dataset": "D1", "components": ["table"], "rows": [[99]]},
+        {"dataset": "D1", "components": ["ranking", "compare"]},
+    ):
+        assert "error" in json.loads(toolbox.dispatch("show_ui", args))
+    assert json.loads(toolbox.dispatch("show_ui", {"dataset": "D1", "components": ["kpi", "table"]}))["ok"]
+    view = service.run_view(session, run, user=user)
+    layouts = [step["output"]["ui"] for step in view["steps"] if "ui" in step["output"]]
+    assert len(layouts) == 1
+    assert [c["component"] for c in layouts[0][0]["createSurface"]["components"]] == [
+        "AnalysisColumn",
+        "DatasetKpi",
+        "DatasetTable",
+    ]
+    assert toolbox.budget.used_queries == 0
+
+
+def test_show_ui_stream_includes_readable_preview_and_its_derived_dataset(dataset_db):
+    session, user, run, sample, asset, *_ = dataset_db
+    sample.kind = "explore"
+    sample.meta = {"preview": True, "tables": [{"asset_id": asset.id}]}
+    toolbox = AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+    toolbox._datasets["D1"] = sample
+    derived = toolbox._dataset("calc", "汇总预览", ["total"], [[16]], inputs=["D1"])
+    for ref in ("D1", f"D{derived.seq}"):
+        assert json.loads(toolbox.dispatch("show_ui", {"dataset": ref, "components": ["table"]}))["ok"]
+    session.commit()
+
+    app = FastAPI()
+    app.include_router(analysis.router)
+    app.dependency_overrides[current_user] = lambda: user
+    app.dependency_overrides[get_session] = lambda: session
+
+    def streamed_steps(client):
+        response = client.get(f"/api/analysis/runs/{run.id}/stream")
+        assert response.status_code == 200
+        return [
+            json.loads(frame.split("data: ", 1)[1]) for frame in response.text.split("\n\n") if "event: step\n" in frame
+        ]
+
+    with TestClient(app) as client:
+        source, calc = streamed_steps(client)
+        assert source["dataset"]["ref"] == source["step"]["dataset"] == "D1"
+        assert source["dataset"]["rows"] == [[7], [9]] and source["step"]["output"]["preview"]
+        assert calc["dataset"]["ref"] == calc["step"]["dataset"] == "D2"
+        assert calc["dataset"]["rows"] == [[16]] and calc["step"]["output"]["preview"]
+        asset.domain_id = "hidden"
+        session.commit()
+        for event in streamed_steps(client):
+            assert "dataset" not in event
+            assert event["step"]["output"] == {"restricted": True, "rows": []}
 
 
 @pytest.mark.parametrize("revoked", ["asset", "metric", "membership"])

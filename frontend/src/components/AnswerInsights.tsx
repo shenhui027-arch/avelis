@@ -55,11 +55,13 @@ export function Narrative({
   onPick,
   disabled,
   grounding,
+  compact = false,
 }: {
   text: string;
   onPick: (q: string) => void;
   disabled: boolean;
   grounding?: GroundingInfo | null;
+  compact?: boolean;
 }) {
   const lines = text.split(/\n+/).map((line) => line.trim()).filter(Boolean);
   const follow = lines.find((line) => /^(追问|追問|Follow-up)[:：]/i.test(line))?.replace(/^[^:：]+[:：]\s*/, "");
@@ -67,15 +69,25 @@ export function Narrative({
   const bullet = /^[-•·*]\s+/;
   const points = lines.filter((line) => bullet.test(line)).map((line) => line.replace(bullet, ""));
   const lead = lines.filter((line) => !bullet.test(line) && !/^(追问|追問|Follow-up)[:：]/i.test(line)).join(" ");
+  const content = <>
+      {lead ? <p className="av-narrative__lead">{lead}</p> : null}
+      {points.length ? <ul className="av-narrative__points">{points.map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
+      {follow ? <button type="button" className="av-narrative__follow" disabled={disabled}
+        onClick={(e) => { e.stopPropagation(); onPick(follow); }}><Icon name="arrow" small />{follow}</button> : null}
+  </>;
+  if (compact) return <>
+    <GroundingWarning grounding={grounding} />
+    <details className="av-result-card">
+      <summary>{t("模型解读")}</summary>
+      <div className="av-result-card__body">{content}</div>
+    </details>
+  </>;
   return (
     <section className="av-narrative" aria-label={t("模型解读")}>
       <div className="av-narrative__hd"><Icon name="analysis" small />{t("模型解读")}
         <Hint text={t("模型基于上面的结果与要点所写，只引用其中的数值；原因需要进一步拆解确认")} />
         <GroundingWarning grounding={grounding} /></div>
-      {lead ? <p className="av-narrative__lead">{lead}</p> : null}
-      {points.length ? <ul className="av-narrative__points">{points.map((p, i) => <li key={i}>{p}</li>)}</ul> : null}
-      {follow ? <button type="button" className="av-narrative__follow" disabled={disabled}
-        onClick={(e) => { e.stopPropagation(); onPick(follow); }}><Icon name="arrow" small />{follow}</button> : null}
+      {content}
     </section>
   );
 }

@@ -176,7 +176,7 @@ def test_only_executed_owned_results_can_be_pinned(world):
     w.dataset.meta = original
     card = _pin(w)
     assert card["source"] == w.source and card["window"] == {"mode": "fixed"}
-    assert card["preference"] == original["chart"]
+    assert card["presentation"]["preference"] == original["chart"]
     query = card["query"]
     assert query["asset_ids"] == [w.asset.id] and query["upstream_asset_ids"] == []
     assert query["standard_sql"] == w.sql and query["columns"] == ["value"]

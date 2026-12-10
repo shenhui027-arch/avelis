@@ -737,7 +737,7 @@
 .av-ask-examples .av-btn { height: auto; min-height: var(--size-control-sm); white-space: normal; text-align: left; }
 .av-answer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-width: 0; }
 .av-answer-meta .av-caption { overflow-wrap: anywhere; }
-.av-answer-result { min-width: 0; max-width: 100%; overflow-x: auto; border: 1px solid var(--line-subtle); border-radius: var(--radius-md); }
+.av-answer-result { container: result-table / inline-size; min-width: 0; max-width: 100%; overflow-x: auto; border: 1px solid var(--line-subtle); border-radius: var(--radius-md); }
 .av-answer-result:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .av-answer-result--scroll { max-height: calc(var(--size-control-md) * 20 + var(--size-control-lg)); overflow-y: auto; }
 .av-answer-table { width: 100%; border-collapse: collapse; font: var(--type-body-compact); }
@@ -747,12 +747,23 @@
 .av-answer-table .av-answer-table__number { text-align: right; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 .av-answer-table .av-answer-change--ok { color: var(--ok); }
 .av-answer-table .av-answer-change--danger { color: var(--danger); }
-/* 条件格式：量列的单元格内条形（从左起、垫在数字下面），变化列的方向箭头，合计行贴底 */
-.av-answer-table td.has-bar { position: relative; isolation: isolate; }
-.av-answer-table__bar { position: absolute; z-index: -1; top: 50%; left: var(--space-2); width: calc((100% - var(--space-2) * 2) * var(--bar, 0)); height: 64%; transform: translateY(-50%); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--viz-1) 16%, transparent); pointer-events: none; }
+/* 色条与可复制的数值分列；相同长度的轨道给同列各行提供共同的比较基线。 */
+.av-answer-table { --bar-track: clamp(var(--space-6), 15cqi, 7rem); --bar-gap: var(--space-2); }
+.av-answer-table__measure {
+  display: grid; grid-template-columns: minmax(max-content, 1fr) var(--bar-track);
+  align-items: center; column-gap: var(--bar-gap);
+}
+.av-answer-table th.has-scale .av-answer-table__sort { box-sizing: border-box; padding-inline-end: calc(var(--bar-track) + var(--bar-gap)); }
+.av-answer-table th.has-scale .av-answer-table__sort > [aria-hidden] { order: -1; }
+.av-answer-table__track { display: block; height: var(--space-1); background: var(--line-subtle); }
+.av-answer-table__bar { display: block; height: 100%; background: var(--viz-1); }
+.av-answer-table__value { justify-self: end; }
+@container result-table (max-width: 360px) {
+  .av-answer-table { --bar-track: clamp(var(--space-6), 12cqi, var(--size-control-lg)); }
+}
 .av-answer-table__sign { display: inline-block; margin-right: var(--space-1); font-size: 0.75em; vertical-align: 0.08em; }
 .av-answer-table tfoot td { position: sticky; bottom: 0; z-index: 1; border-top: 1px solid var(--line-strong); background: var(--bg-surface); color: var(--text-primary); font-weight: 600; }
-@media (prefers-contrast: more) { .av-answer-table__bar { background: color-mix(in srgb, var(--viz-1) 32%, transparent); } }
+@media (forced-colors: active) { .av-answer-table__bar { background: CanvasText; forced-color-adjust: none; } }
 .av-answer-warning { color: var(--warn); font: var(--type-caption); }
 .av-evidence-section { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .av-query-plan { display: flex; flex-direction: column; gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
