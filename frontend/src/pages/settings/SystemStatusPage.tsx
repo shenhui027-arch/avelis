@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { useTimeZone } from "../../api/hooks";
-import { Banner, Crumbs, Empty, Hint, Icon, PaneHeader, Pill, QueryState } from "../../components/ui";
+import { Banner, Empty, Hint, Icon, PaneHeader, Pill, QueryState } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
-import { SettingsTabs, useMe } from "../../layout/Shell";
+import { SettingsHeader, useMe } from "../../layout/Shell";
 
 type SystemStatus = Schemas["SystemStatusOut"];
 type Worker = SystemStatus["workers"][number];
@@ -82,19 +82,14 @@ export function SystemStatusPage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("系统状态")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("设置")}</h1>
-          <SettingsTabs current="system" />
-        </div>
+      <SettingsHeader current="system">
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--secondary" disabled={!isAdmin || status.isFetching}
             aria-busy={status.isFetching} onClick={() => void status.refetch()}>
             <Icon name="refresh" small />{t("刷新")}
           </button>
         </div>
-      </div>
+      </SettingsHeader>
       <div className="av-scroll">
         <div className="av-system">
           <QueryState query={status} rows={4}>
@@ -106,10 +101,12 @@ export function SystemStatusPage() {
               const oldest = s.queues.map((q) => q.oldest_queued_at).filter((v): v is string => !!v).sort()[0];
               return (
                 <>
-                  {!s.redis ? <Banner message={{ ok: false, text: t("Redis 不可用：无法读取 worker 心跳，作业唤醒与跨副本推送退化为定时轮询。排队数据仍来自元数据库。") }} /> : null}
-                  {s.redis && !workers.length ? <Banner message={{ ok: false, text: t("没有在线的 worker：排队的作业会在 worker 启动后开始执行。") }} /> : null}
+                  {!s.redis ? <Banner message={{ ok: false, text: t("Redis 不可用：无法读取 worker 心跳，作业唤醒与跨副本推送退化为定时轮询。排队数据仍来自元数据库。") }} />
+                    : !workers.length ? <Banner message={{ ok: false, text: t("没有在线的 worker：排队的作业会在 worker 启动后开始执行。") }} />
+                    : s.expired_leases ? <Banner message={{ ok: false, tone: "warn", text: t("执行器在线，部分作业正在等待接管。") }} />
+                    : <Banner message={{ ok: true, text: t("执行器在线，作业队列可读取。") }} />}
                   <div className="av-kpis">
-                    <Kpi label={t("在线 worker")} value={String(workers.length)} tone={s.redis && !workers.length ? "danger" : undefined} />
+                    <Kpi label={t("在线 worker")} value={s.redis ? String(workers.length) : "—"} tone={s.redis && !workers.length ? "danger" : undefined} />
                     <Kpi label={t("槽位占用")} value={totalSlots ? `${busySlots}/${totalSlots}` : "—"}
                       note={totalSlots ? t("长作业最多占用每个 worker 的 {{count}} 个槽位", { count: Math.max(1, (workers[0]?.long_slots ?? 1)) }) : undefined} />
                     <Kpi label={t("排队作业")} value={String(queued)} tone={queued && !workers.length ? "warn" : undefined}

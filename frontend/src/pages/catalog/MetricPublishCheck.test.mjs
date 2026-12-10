@@ -108,6 +108,15 @@ render(page.MetricContent, { metric });
 assert.notEqual(keys[0], keys[1], "Editing the same version must remount VersionBody and clear its previous mutation result");
 assert.equal(keys[1], keys[2], "An unchanged refetch must preserve the current check result");
 
+const history = { ...original, id: "archived-version", version_no: 1, status: "retired", description: "历史口径说明" };
+client.setQueryData(["metric-version", history.id], history);
+const pinned = render(page.MetricContent, { metric: { ...metric, versions: [
+  { ...metric.versions[0], version_no: 2 }, history,
+] }, versionId: history.id });
+assert.match(pinned, /历史口径说明/);
+assert.match(pinned, /aria-pressed="true"[^>]*>V1 /);
+assert.doesNotMatch(pinned, /新建版本/);
+
 client.setQueryData(["metric-version", original.id], original);
 const invalidate = client.invalidateQueries.bind(client);
 client.invalidateQueries = (...args) => { trace.push("invalidate"); return invalidate(...args); };

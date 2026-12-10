@@ -4,10 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { api, apiFetch, unwrap, type Schemas } from "../../api/client";
+import { api, apiFetch, isMissingResource, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useAnalysisTasks, useDomains, useExampleQuestions, useMetrics, useMetricVersion, useNumberStyle, useTimeZone, type Answer } from "../../api/hooks";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
-import { Code, ConfirmDialog, Crumbs, DateInput, Drawer, Empty, formatSql, Hint, Icon, Pill, QueryState, Seg, Status } from "../../components/ui";
+import { Code, ConfirmDialog, Crumbs, DateInput, Drawer, Empty, formatSql, Hint, Icon, PageHeader, Pill, QueryState, Seg, Status } from "../../components/ui";
 import { usePopover } from "../../components/overlay";
 import { copyToClipboard, submitOnEnter } from "../../components/shortcuts";
 import { downloadText, toCsv } from "../../csv";
@@ -15,8 +15,8 @@ import { formatTime, lastMonths } from "../../format";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
-import { AnswerIntentMeta, BasisState, Evidence, ResultTable } from "../ask/AskPage";
-import { cellText, columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
+import { AnswerIntentMeta, AnswerReadout, BasisState, ResultTable } from "../ask/AskPage";
+import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
@@ -24,7 +24,7 @@ import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboa
 import { GeneratedDashboardResult, type GeneratedDashboard } from "../dashboards/GenerateDashboard";
 import { useMe, useRoles } from "../../layout/Shell";
 import type { ChartSpec } from "../../components/charts/chartOption";
-import { ArchivedConversations } from "../../layout/Conversations";
+import { ArchivedConversations, UnavailableConversation } from "../../layout/Conversations";
 import { datasetCell, datasetLabel, datasetNumeric, DatasetView, EvidenceLink, useOpenDataset } from "./DatasetView";
 import { ChipMenu, SkillPickerTrigger, SkillTags, useSkillPicker } from "./ComposeOptions";
 import { motion } from "motion/react";
@@ -73,11 +73,12 @@ const useRun = (id?: string) => {
   const sseState = useRunStreamState(id);
   const query = useQuery({
     queryKey: ["analysis-run", id], enabled: !!id,
+    retry: (failures, error) => failures < 1 && !isMissingResource(error),
     // 接口类型里的元组（热力图单元格）经请求库的类型推导会被放宽成普通数组，这里按响应模型标回去
     queryFn: async ({ signal }) => (await unwrap(api.GET("/api/analysis/runs/{run_id}", { params: { path: { run_id: id! } }, signal }))) as Run,
-    refetchInterval: (q) => (q.state.data && ["queued", "running"].includes(q.state.data.status) && sseState !== "connected" ? 2000 : false),
+    refetchInterval: (q) => (q.state.data && !isMissingResource(q.state.error) && ["queued", "running"].includes(q.state.data.status) && sseState !== "connected" ? 2000 : false),
   });
-  const active = !!id && !!query.data && ["queued", "running"].includes(query.data.status);
+  const active = !!id && !!query.data && !isMissingResource(query.error) && ["queued", "running"].includes(query.data.status);
   useRunStream(id, active, qc);
   return query;
 };
@@ -126,6 +127,7 @@ export function AnalysisPage() {
     const base = (!report?.incomplete && report?.title) || run.data.question.slice(0, 36);
     if (base) document.title = `${base} · ${t("问数与分析")} · Avelis`;
   }, [inRun, run.data]);
+  if (inRun && isMissingResource(run.error)) return <UnavailableConversation />;
   // 取数类回答且无数据集时不显示右侧证据空栏，让主区占满
   const lookupEmpty = (run.data?.report as { kind?: string } | null)?.kind === "lookup" && !run.data?.datasets?.length;
   const evidence = inRun && !!run.data && !lookupEmpty;
@@ -138,7 +140,7 @@ export function AnalysisPage() {
             onDownload={(seq, ref) => download(`/api/analysis/runs/${runId}/datasets/${seq}/csv`, `analysis-${runId}-${ref}.csv`)} />
         </div> : runId && view === "runs" ? <RunDetail id={runId} /> : <div className="av-analysis__scroll">
           {view === "tasks" ? <div className="av-analysis__page"><Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("定时任务")]} /><PageHead title={t("定时任务")} /><TaskList /></div>
-            : view === "archived" ? <div className="av-analysis__page"><Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("已归档对话")]} /><PageHead title={t("已归档的对话")} hint={t("归档的对话可以打开查看、恢复到左侧，或永久删除")} /><ArchivedConversations /></div>
+            : view === "archived" ? <div className="av-analysis__page"><Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("已归档对话")]} /><PageHead title={t("已归档对话")} hint={t("归档的对话可以打开查看、恢复到左侧，或永久删除")} /><ArchivedConversations /></div>
             : view === "experiences" ? <ExperiencesPage />
             : <Composer />}
         </div>}
@@ -155,8 +157,8 @@ export function AnalysisPage() {
 }
 
 function PageHead({ title, hint, children }: { title: string; hint?: string; children?: ReactNode }) {
-  // 页头复用 .av-pagehd 结构，右侧可放分段控件或操作项
-  return <header className="av-pagehd av-analysis__pagehd"><h1>{title}{hint ? <Hint text={hint} /> : null}</h1>{children}</header>;
+  // 右侧可放分段控件或操作项
+  return <PageHeader as="header" className="av-analysis__pagehd" title={title} meta={hint ? <Hint text={hint} /> : null}>{children}</PageHeader>;
 }
 
 function ExperiencesPage() {
@@ -565,7 +567,7 @@ function Causes({ runId, causes, conclusion, checks, notices }: { runId: string;
     <h2>{t("原因排序")} {conclusion && conclusion !== "ranked_reasons" ? <Pill tone="warn">{CONCLUSION[conclusion] ?? conclusion}</Pill> : null}</h2>
     {notices?.length ? <div className="av-banner av-banner--warn" role="status">
       <Icon name="info" />{t("结论类型没有通过核验：")}{notices.join(t("；"))}</div> : null}
-    {causes?.length ? <ol className="av-causes">
+    {causes?.length ? <ol className="av-panel av-panel--flat av-causes">
       {causes.map((c, n) => {
         const e = c.entity ?? {};
         const entity = e.member ? `${e.dimension_label ?? e.dimension ?? ""} · ${c.label ?? e.member}`
@@ -614,7 +616,6 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent;
   const single = result.rows?.length === 1 && result.columns?.length === 1;
-  const style = useNumberStyle();
   const [copiedSql, setCopiedSql] = useState(false);
   const [deepenError, setDeepenError] = useState<string | null>(null);
   const copyTimer = useRef<number | null>(null);
@@ -688,20 +689,14 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           <AnswerEvidenceBadges a={a} />
         </div>
       ) : null}
+      <AnswerReadout a={a} />
       <AnswerIntentMeta a={a} />
-      {single ? <div className="av-lookup__value"><span>{cellText(result, result.columns![0], result.rows![0][0], false, style)}</span>
-        <span className="av-caption">{a.message}</span></div>
-        : <p className="av-doc__lead">{a.message}</p>}
       <div className="av-actions av-lookup__actions">
-        <AnswerFeedback answer={a} />
         {a.sql ? (
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void copySql()}>
             <Icon name={copiedSql ? "check" : "copy"} small />{copiedSql ? t("已复制") : t("复制 SQL")}
           </button>
         ) : null}
-        <SaveAsVqrButton answer={a} runId={run.id} />
-        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
-          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
         <span className="av-analysis__menu" ref={ref}>
           <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
             aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
@@ -716,7 +711,7 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           ) : null}
         </span>
         {a.status === "answered" ? (
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={deepen.isPending}
+          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={deepen.isPending}
             onClick={() => {
               setDeepenError(null);
               deepen.mutate(undefined, {
@@ -728,12 +723,17 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           </button>
         ) : null}
       </div>
-      {!single && result.insights?.length ? <Insights items={result.insights} /> : null}
+      {!single && result.insights?.length ? <Insights result={result} /> : null}
       {showModelNarrative ? <Narrative text={a.explanation!} onPick={(text) => onContinue?.(text)} disabled={!onContinue} grounding={grounding} />
         : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null}
       {!single && result.rows?.length ? <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
         <ResultTable result={result} dimensions={intent.group_by ?? []} /></ChartPanel> : null}
-      <details className="av-disclosure av-doc__more"><summary>{t("口径、来源与 SQL")}</summary><div className="av-doc__evidence"><Evidence a={a} /></div></details>
+      <div className="av-actions">
+        <AnswerFeedback answer={a} />
+        <SaveAsVqrButton answer={a} runId={run.id} />
+        {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
+          defaultKind={result.rows?.length === 1 ? "kpi" : "chart"} /> : null}
+      </div>
     </section>
   );
 }
@@ -883,7 +883,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
   const sources = verification.sources ?? {};
   const composition = [
     ...Object.entries(sources.direct ?? {}).filter(([, n]) => n > 0).map(([k, n]) => `${SOURCE_LABEL[k] ?? k} ${n}`),
-    ...([["with_explore", t("含探索")], ["assumption", t("假设")], ["failed", t("渲染失败")]] as const)
+    ...([["with_explore", t("含探索来源")], ["assumption", t("假设")], ["failed", t("渲染失败")]] as const)
       .filter(([k]) => sources[k]).map(([k, label]) => `${label} ${sources[k]}`),
   ].join(" · ");
   const badFields = (verification.fields ?? []).filter((f) => f.status === "unverified");
@@ -900,7 +900,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
     <article className="av-doc">
       <header className="av-doc__hd">
         <div className="av-doc__titles">
-          <h1>{report.title && done ? <Segments segments={report.fields?.title?.segments} text={report.title} /> : r.question}</h1>
+          <h1>{!lookup && report.title && done ? <Segments segments={report.fields?.title?.segments} text={report.title} /> : r.question}</h1>
           <p className="av-doc__sub">
             {win?.start ? <span className="av-mono">{win.start} ~ {win.end}{win.compare_start ? t("　对比 {{compare_start}} ~ {{compare_end}}", { compare_start: win.compare_start, compare_end: win.compare_end }) : ""}</span> : null}
             <span>{formatTime(r.created_at, tz)}</span>
@@ -1035,7 +1035,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       </> : null}
       {done && dashboardRun && r.dashboard ? <GeneratedDashboardResult result={r.dashboard as GeneratedDashboard} /> : null}
       {(done || stopped) && !lookup && !chartEdit && !dashboardRun ? <>
-        <section className="av-doc__summary" aria-label={t("摘要")}>
+        <section className="av-panel av-doc__summary" aria-label={t("摘要")}>
           <p><Segments segments={report.fields?.summary?.segments} text={report.summary} /></p>
           <div className="av-doc__verdict">
             {reportStatus ? <Pill tone={reportStatus[1]}>{reportStatus[0]}</Pill> : null}
@@ -1192,7 +1192,7 @@ function TaskRunsDrawer({ task, onClose }: { task: Task; onClose: () => void }) 
     <Drawer title={t("运行历史 · {{title}}", { title: task.title })} width={560} onClose={onClose}>
       <QueryState query={runs} rows={3} isEmpty={(list) => !list.length} emptyText={t("暂无运行记录")} compact>
         {(list) => (
-          <div className="av-analysis__list">
+          <div className="av-panel av-analysis__list">
             {list.map((r) => (
               <Link key={r.id} to={`/analysis/runs/${r.id}`} className="av-row av-taskrun" onClick={onClose}>
                 <RunState run={r} />
@@ -1243,10 +1243,11 @@ function TaskList() {
   };
 
   return (
-    <section className="av-analysis__table">
+    <section className="av-panel av-analysis__table">
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
       {/* 定时任务列表接入 QueryState 处理骨架加载与失败重试 */}
-      <QueryState query={tasks} isEmpty={(list) => !list.length} emptyText={t("暂无定时任务：新建分析时点“定时”保存")} compact rows={3}>
+      <QueryState query={tasks} isEmpty={(list) => !list.length} emptyText={t("暂无定时任务：新建分析时点“定时”保存")}
+        emptyAction={<Link className="av-btn av-btn--secondary" to="/analysis">{t("新建提问")}</Link>} compact rows={3}>
         {(list) => list.map((task: Task) => {
           const isRunning = runningIds.has(task.id);
           return (

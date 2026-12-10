@@ -27,7 +27,10 @@ echarts.use([
 function readTheme(): ChartTheme {
   const css = getComputedStyle(document.documentElement);
   const v = (name: string) => css.getPropertyValue(name).trim();
+  // 不透明色阶能让父、子矩形的底色保持一致，标签对比度不随嵌套层数变化。
+  const treeRamp = [v("--bg-overlay"), v("--viz-1")];
   return {
+    treeColors: [echarts.color.lerp(0.12, treeRamp), echarts.color.lerp(0.52, treeRamp)], treeText: v("--text-primary"),
     series: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v(`--viz-${i}`)), neutral: v("--viz-neutral"), good: v("--ok"), bad: v("--danger"),
     grid: v("--viz-grid"), axis: v("--viz-axis"), text: v("--text-secondary"), muted: v("--text-tertiary"),
     surface: v("--bg-overlay"), raised: v("--bg-raised"), font: v("--font-sans"), mono: v("--font-mono"),

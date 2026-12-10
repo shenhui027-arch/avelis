@@ -2,11 +2,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { api, unwrap } from "../../api/client";
+import { ApiError, api, unwrap } from "../../api/client";
 import {
   errorText, useAction, useAssetNames, useChangeSet, useChangeSets, useDatasources, useMetrics, useTimeZone, useUsers, type ChangeSet, type Task,
 } from "../../api/hooks";
-import { Banner, Count, Crumbs, DiffCode, Dot, Drawer, Empty, Hint, KIND_LABEL, Pill, QueryState, Seg, Select, Status, Tabs, shortName, statusOf, useMessage } from "../../components/ui";
+import { Banner, Count, Crumbs, DiffCode, Dot, Drawer, Empty, Hint, KIND_LABEL, PageHeader, Pill, QueryState, Seg, Select, shortName, Status, statusOf, Tabs, useMessage } from "../../components/ui";
 import { dayKey, formatClock, formatDate, formatTime } from "../../format";
 import { useMe } from "../../layout/Shell";
 import { Actor, ChangeRecords, EVENT_LABEL as EVENT } from "./ChangeRecords";
@@ -44,7 +44,7 @@ export function ChangesPage() {
 
   return (
     <div className="av-changes">
-      <section className="av-pane av-changes__list" aria-label={t("变更列表")}>
+      <section className="av-pane av-panel av-changes__list" aria-label={t("变更列表")}>
         {/* 去除写死内联样式，统一使用令牌类与一级标题字号 */}
         <div className="av-changes__hd">
           <Crumbs back={{ label: t("工作台"), to: "/" }} items={[view === "records" ? t("变更记录") : t("变更集")]} />
@@ -131,8 +131,10 @@ function Detail({ id }: { id: string }) {
   return (
     <section className="av-pane av-changes__detail" aria-label={t("变更详情")}>
       <div className="av-pane__body">
-        {/* 变更详情接入 QueryState，取代空白窗格 */}
-        <QueryState query={cs} rows={6}>
+        {cs.error instanceof ApiError && cs.error.status === 404 ? (
+          <Empty icon="change" text={t("此变更集已不可用，请选择其他变更集。")}
+            action={<Link className="av-btn av-btn--secondary" to="/changes">{t("返回变更列表")}</Link>} />
+        ) : <QueryState query={cs} rows={6}>
           {(c) => {
             const first = isFirstCollection(c);
             const events = c.events ?? [];
@@ -152,12 +154,9 @@ function Detail({ id }: { id: string }) {
                 <div className="av-page">
                   <div className="av-changes__detail-hd">
                     <span className="av-caption av-mono">{t("变更集 {{id}} · 批次 {{run}}", { id: c.id.slice(0, 8), run: c.run_id.slice(0, 8) })}</span>
-                    <div className="av-pagehd"><div className="av-pagehd__title">
-                      <h1>{datasourceName(c.datasource_id)}</h1>
-                      {first ? <Pill>{t("首次采集")}</Pill>
+                    <PageHeader title={datasourceName(c.datasource_id)} meta={<>{first ? <Pill>{t("首次采集")}</Pill>
                         : (c.impacts ?? []).some((i) => i.object_type === "metric_version") ? <Pill tone="danger">{t("影响口径")}</Pill> : <Pill>{t("不影响口径")}</Pill>}
-                      <Status value={c.status} />
-                    </div>
+                      <Status value={c.status} /></>}>
                       <div className="av-actions">
                         {task ? <button type="button" className={`av-btn av-btn--sm ${task.status === "open" ? "av-btn--primary" : "av-btn--secondary"}`} onClick={() => setReviewing(true)}>
                           {task.status === "open" ? t("处理复核") : t("复核结论")}</button> : null}
@@ -165,7 +164,7 @@ function Detail({ id }: { id: string }) {
                         {firstDef?.asset_id ? <><Link className="av-btn av-btn--secondary av-btn--sm" to={`/catalog/assets/${firstDef.asset_id}`}>{t("资产")}</Link>
                           <Link className="av-btn av-btn--secondary av-btn--sm" to={`/lineage?asset=${firstDef.asset_id}`}>{t("血缘")}</Link></> : null}
                       </div>
-                    </div>
+                    </PageHeader>
                     {first ? (
                       <span className="av-changes__first-note">
                         {t("首次采集：登记数据源里已有的 {{count}} 个对象，不是新发生的变化，也不对应 DDL 操作", { count: events.filter((e) => e.kind === "added").length })}
@@ -237,7 +236,7 @@ function Detail({ id }: { id: string }) {
               </>
             );
           }}
-        </QueryState>
+        </QueryState>}
       </div>
     </section>
   );

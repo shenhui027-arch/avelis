@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { api, ApiError, unwrap } from "../../api/client";
 import { errorText, useAction, useAsset, useDomains, useDossier, useTimeZone, type AssetDetail as AssetDetailT } from "../../api/hooks";
 import {
-  Banner, Code, CommentDoc, Crumbs, Empty, Hint, Icon, KIND_LABEL, Pill, Plat, QueryState, Select, shortName, Skeleton, Status, Tabs, useMessage,
+  Banner, Code, CommentDoc, Crumbs, DomainDot, Empty, Hint, Icon, KIND_LABEL, Pill, Plat, QueryState, Select, shortName, Skeleton, Status, Tabs, useMessage,
 } from "../../components/ui";
 import { formatTime } from "../../format";
 import { useRoles } from "../../layout/Shell";
@@ -89,6 +89,7 @@ function DomainSelect({ asset }: { asset: AssetDetailT }) {
     params: { path: { asset_id: asset.id } }, body: { domain_id } })), ["asset", "assets", "graph", "dossier"]);
   return (
     <span className="av-asset-domain" title={message?.text}>
+      {asset.domain_id && domains.data?.some((d) => d.id === asset.domain_id) ? <DomainDot id={asset.domain_id} /> : null}
       <Select value={asset.domain_id ?? ""} label={t("业务域")} disabled={patch.isPending || (!roles.has("steward") && !roles.has("admin"))}
         onChange={(v) => patch.mutate(v || null, { onError: (e) => setMessage({ ok: false, text: errorText(e) }) })}>
         <option value="">{t("未归属业务域")}</option>

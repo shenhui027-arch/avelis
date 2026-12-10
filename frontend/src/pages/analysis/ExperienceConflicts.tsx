@@ -96,7 +96,7 @@ const DECISION_LABEL: Record<Decision, string> = {
 function ConflictCard({ item, busy, onDecide }: { item: Conflict; busy: boolean; onDecide: (d: Decision) => void }) {
   const conflict = item.category === "conflict";
   return (
-    <article className={`av-conflict${conflict ? " is-conflict" : ""}`}>
+    <article className={`av-panel av-conflict${conflict ? " is-conflict" : ""}`}>
       <header className="av-conflict__hd">
         <Pill tone={conflict ? "warn" : "info"}>{conflict ? t("说法冲突") : t("疑似重复")}</Pill>
         <span className="av-caption">

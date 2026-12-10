@@ -16,7 +16,7 @@ export function ProducedBy({ a, d }: { a: AssetDetail; d: AssetDossier }) {
   const scripts = produced.scripts ?? [];
   const mode = produced.write_mode ? WRITE_MODE_SENTENCE[produced.write_mode] : null;
   return (
-    <section className="av-panel av-stage tone-collect av-dossier-card av-dossier-produced" aria-label={t("产出方式")}>
+    <section className="av-panel av-modbar tone-collect av-dossier-card av-dossier-produced" aria-label={t("产出方式")}>
       <div className="av-dossier-card__hd">
         <h2><Tile icon={produced.kind === "view" ? "view" : "upload"} tone="collect" size="sm" />{t("产出方式")}</h2>
       </div>

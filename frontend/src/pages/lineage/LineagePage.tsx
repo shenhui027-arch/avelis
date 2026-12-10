@@ -15,7 +15,7 @@ import { useAsset, useDomains, useGraph, type Graph } from "../../api/hooks";
 import { Select } from "../../components/controls";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import {
-  Dot, Empty, Hint, Icon, KIND_LABEL, Plat, QueryState, RELATION_LABEL, Seg, Status, SWATCHES, Switch, statusOf, shortName,
+  Dot, Empty, Hint, Icon, KIND_LABEL, Plat, QueryState, RELATION_LABEL, Seg, Status, domainSwatch, Switch, statusOf, shortName,
 } from "../../components/ui";
 import { useOverlay } from "../../components/overlay";
 import { t } from "../../i18n";
@@ -171,7 +171,7 @@ function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
 const nodeTypes = { asset: AssetNode };
 const edgeTypes = { flow: FlowEdge };
 const AMBIENT_LIMIT = 120;
-const READABLE_ZOOM = 0.55;
+const READABLE_ZOOM = 0.85;
 
 export function LineagePage() {
   return <ReactFlowProvider><Canvas /></ReactFlowProvider>;
@@ -190,7 +190,7 @@ function Canvas() {
   const [showJoins, setShowJoins] = useState(true);
   const [view, setView] = useState<"graph" | "table">("graph");
   const [direction, setDirection] = useState<Direction>("both");
-  const [depth, setDepth] = useState<number | null>(null);
+  const [depth, setDepth] = useState<number | null>(2);
   const [ends, setEnds] = useState(false);
   const [domainOpen, setDomainOpen] = useState(false);
   const domainFilterRef = useRef<HTMLDivElement>(null);
@@ -214,23 +214,14 @@ function Canvas() {
     };
   }, [domainOpen]);
   const [inspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
-  const resizing = useRef(false);
+  const resizing = useRef<number | null>(null);
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const box = (event.currentTarget.closest(".av-lineage") as HTMLElement).getBoundingClientRect();
-    resizing.current = true;
-    let next = inspectorWidth;
-    const move = (e: PointerEvent) => {
-      next = Math.round(Math.min(Math.max(box.right - e.clientX, INSPECTOR_MIN), Math.max(INSPECTOR_MIN, box.width * 0.6)));
-      setInspectorWidth(next);
-    };
-    const up = () => {
-      resizing.current = false;
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      try { localStorage.setItem(INSPECTOR_KEY, String(next)); } catch { /* 拿不到存储时只在本次生效 */ }
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
+    if (resizing.current !== null || event.button !== 0) return;
+    resizing.current = event.pointerId;
+    event.currentTarget.setPointerCapture(event.pointerId);
+  };
+  const storeWidth = (value: number) => {
+    try { localStorage.setItem(INSPECTOR_KEY, String(value)); } catch { /* 拿不到存储时只在本次生效 */ }
   };
   const [nodeWidth] = useState(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--size-node")));
   useEffect(() => { setSelected(focusAsset ?? null); setColumn(null); setShowColumns(false); }, [focusAsset]);
@@ -238,7 +229,7 @@ function Canvas() {
 
   const swatchOf = useMemo(() => {
     const map = new Map<string, string>();
-    (domains.data ?? []).forEach((d, i) => map.set(d.id, SWATCHES[i % SWATCHES.length]));
+    (domains.data ?? []).forEach((d) => map.set(d.id, domainSwatch(d.id)));
     return map;
   }, [domains.data]);
 
@@ -415,21 +406,25 @@ function Canvas() {
   const selectedNode = graph.isSuccess ? graph.data.nodes.find((node) => node.id === selected) : undefined;
   // 表格视图占满整个工作区，检查器只在图视图里显示
   const inspectorOpen = !!selectedNode && view === "graph";
+  const latest = useRef({ edges, path, selected });
+  latest.current = { edges, path, selected };
   useEffect(() => {
     if (!shown?.nodes.length) return;
-    // 表很多时整图缩到看不清没有意义：最小缩到能读出表名，其余靠搜索和拖动。切换“只看两端”时画布换了一张图，同样重新适配
-    const frame = requestAnimationFrame(() => { void flow.fitView({ padding: 0.16, minZoom: READABLE_ZOOM }); });
+    // 首屏从有上下游的表读起；深链接以指定资产为中心。“适应画布”仍可查看全图。
+    const active = latest.current.selected;
+    const start = active && shown.nodes.some((n) => n.id === active) ? active : shown.edges[0]?.source ?? shown.nodes[0].id;
+    const frame = requestAnimationFrame(() => { void flow.fitView({
+      nodes: ends ? undefined : [{ id: start }], padding: 0.16, minZoom: READABLE_ZOOM, maxZoom: 1,
+    }); });
     return () => cancelAnimationFrame(frame);
-  }, [shown, density, flow]);
+  }, [shown, density, flow, ends]);
   // 选中表后，把它和高亮的上下游一起动画移到可见区域；属性栏刚打开时画布会变窄，等画布宽度更新后再定位
-  const latest = useRef({ edges, path });
-  latest.current = { edges, path };
   const width = useStore((st) => st.width);
   const height = useStore((st) => st.height);
   const zoom = useStore((st) => st.transform[2]);
   const pick = (id: string) => { setSelected(id); setColumn(null); setShowColumns(false); };
   useEffect(() => {
-    if (!selected || resizing.current) return;
+    if (!selected || resizing.current !== null) return;
     const timer = setTimeout(() => {
       const ids = new Set([selected]);
       for (const e of latest.current.edges) {
@@ -440,7 +435,7 @@ function Canvas() {
       const bounds = flow.getNodesBounds([...ids]);
       const fits = Math.min(width / (bounds.width * 1.4), height / (bounds.height * 1.4)) >= READABLE_ZOOM;
       void flow.fitView({ nodes: (fits ? [...ids] : [selected]).map((id) => ({ id })), padding: 0.2,
-        maxZoom: fits ? 1.1 : 0.8, duration: still ? 0 : 500 });
+        maxZoom: fits ? 1.1 : 1, duration: still ? 0 : 500 });
     }, 60);
     return () => clearTimeout(timer);
   }, [selected, width, flow]);
@@ -449,6 +444,7 @@ function Canvas() {
     <div className="av-lineage" data-inspector-open={inspectorOpen} style={{ "--lineage-inspector-w": `${inspectorWidth}px` } as CSSProperties}>
       <div className="av-lineage__workspace">
         <div className="av-lineage__toolbar" aria-label={t("血缘工具栏")}>
+          <h1 className="av-lineage__title">{t("血缘图")}</h1>
           <div ref={domainFilterRef} className="av-lineage__domain-filter">
             <button ref={domainTriggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm" aria-expanded={domainOpen}
               onClick={() => setDomainOpen((open) => !open)}>{t("业务域")}{domainIds.length ? ` · ${domainIds.length}` : t(" · 全部")}<Icon name="chevron" small /></button>
@@ -522,9 +518,26 @@ function Canvas() {
           </> : null}
         </div>
       </div>
-      {inspectorOpen && selectedNode && graph.data ? <aside className="av-inspector av-lineage__inspector" aria-label={t("检查器")}>
-        <div className="av-lineage__resize" role="separator" aria-orientation="vertical" aria-label={t("拖动调整检查器宽度")}
-          title={t("拖动调整宽度，双击恢复默认")} onPointerDown={startResize}
+      {inspectorOpen && selectedNode && graph.data ? <aside id="lineage-inspector" className="av-inspector av-lineage__inspector" aria-label={t("检查器")}>
+        <div className="av-lineage__resize" role="separator" tabIndex={0} aria-controls="lineage-inspector"
+          aria-orientation="vertical" aria-label={t("调整检查器宽度")}
+          aria-valuemin={INSPECTOR_MIN} aria-valuemax={Math.max(inspectorWidth, Math.round((width + inspectorWidth) * 0.6))}
+          aria-valuenow={inspectorWidth} aria-valuetext={t("{{width}} 像素", { width: inspectorWidth })}
+          title={t("拖动或按左右方向键调整宽度，双击恢复默认")} onPointerDown={startResize}
+          onPointerMove={(e) => {
+            if (resizing.current !== e.pointerId) return;
+            const box = e.currentTarget.closest(".av-lineage")!.getBoundingClientRect();
+            setInspectorWidth(clampWidth(box.right - e.clientX, box.width));
+          }}
+          onLostPointerCapture={() => { resizing.current = null; storeWidth(inspectorWidth); }}
+          onKeyDown={(e) => {
+            if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+            e.preventDefault();
+            const box = e.currentTarget.closest(".av-lineage")!.getBoundingClientRect();
+            const next = clampWidth(inspectorWidth + (e.key === "ArrowLeft" ? 16 : -16), box.width);
+            setInspectorWidth(next);
+            storeWidth(next);
+          }}
           onDoubleClick={() => { setInspectorWidth(INSPECTOR_DEFAULT); try { localStorage.removeItem(INSPECTOR_KEY); } catch { /* 忽略 */ } }} />
         <Inspector key={selectedNode.id} node={selectedNode} graph={graph.data}
           graphColumnNames={(fullColumns.get(selectedNode.id) ?? []).map((item) => item.name)}
@@ -540,6 +553,8 @@ function Canvas() {
 const INSPECTOR_KEY = "avelis.lineage.inspector";
 const INSPECTOR_MIN = 300;
 const INSPECTOR_DEFAULT = 360;
+const clampWidth = (value: number, available: number) =>
+  Math.round(Math.max(INSPECTOR_MIN, Math.min(value, available * 0.6)));
 
 function readInspectorWidth(): number {
   try {
@@ -555,7 +570,7 @@ function NodeSearch({ nodes, onPick }: { nodes: GNode[]; onPick: (id: string) =>
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const q = text.trim().toLocaleLowerCase();
-  const hits = q ? nodes.filter((n) => n.qualified.toLocaleLowerCase().includes(q)).slice(0, 8) : [];
+  const hits = (q ? nodes.filter((n) => n.qualified.toLocaleLowerCase().includes(q)) : nodes).slice(0, 8);
   const choose = (n: GNode) => { onPick(n.id); setText(""); setOpen(false); };
   return (
     <div className="av-lineage__search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
@@ -566,7 +581,7 @@ function NodeSearch({ nodes, onPick }: { nodes: GNode[]; onPick: (id: string) =>
           if (e.key === "Enter" && hits[0]) choose(hits[0]);
           if (e.key === "Escape") { setText(""); setOpen(false); }
         }} />
-      {open && q ? <div className="av-menu av-lineage__search-menu" role="listbox">
+      {open ? <div className="av-menu av-lineage__search-menu" role="listbox">
         {hits.length ? hits.map((n) => (
           <button key={n.id} type="button" role="option" aria-selected={false} className="av-menu__item" onClick={() => choose(n)}>
             <span className="av-mono">{shortName(n.qualified)}</span>

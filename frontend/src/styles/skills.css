@@ -18,10 +18,6 @@
   min-width: 0;
   height: 100%;
   padding: var(--space-4);
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-glass);
   cursor: pointer;
   transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
 }
@@ -36,7 +32,7 @@
   border: 0;
   background: none;
   color: var(--text-primary);
-  font: 600 14.5px/20px var(--font-sans);
+  font: var(--type-title);
   text-align: left;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -89,10 +85,6 @@
   flex: 1;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--line-subtle);
-  border-radius: var(--radius-lg);
-  background: var(--bg-surface);
-  box-shadow: var(--shadow-glass);
 }
 .av-skills__table th:first-child, .av-skills__table td:first-child { padding-left: var(--space-5); }
 .av-skills__table th:last-child, .av-skills__table td:last-child { padding-right: var(--space-5); }
@@ -103,7 +95,7 @@
   border: 0;
   background: none;
   color: var(--text-primary);
-  font: 600 13.5px/20px var(--font-sans);
+  font: var(--type-body-compact-strong);
   text-align: left;
   cursor: pointer;
 }
@@ -114,7 +106,7 @@
 /* --- 详情抽屉 ------------------------------------------------------------------------------------- */
 .av-skill-dhead { display: flex; flex-direction: column; gap: var(--space-2); }
 .av-skill-dhead__row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
-.av-skill-dhead__name { color: var(--text-primary); font: 600 18px/26px var(--font-sans); overflow-wrap: anywhere; }
+.av-skill-dhead__name { color: var(--text-primary); font: var(--type-heading); overflow-wrap: anywhere; }
 
 .av-skill-stats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); color: var(--text-secondary); font: var(--type-caption); }
 .av-skill-stats b { color: var(--text-primary); font-weight: 500; }
@@ -167,9 +159,9 @@
   color: var(--text-primary);
   font: var(--type-body-strong);
 }
-.av-skill-md h1 { font-size: 16px; line-height: 24px; }
-.av-skill-md h2 { font-size: 15px; line-height: 22px; }
-.av-skill-md h3, .av-skill-md h4 { font-size: 13px; line-height: 20px; }
+.av-skill-md h1 { font-size: var(--fs-heading); line-height: 24px; }
+.av-skill-md h2 { font-size: var(--fs-reading); line-height: 22px; }
+.av-skill-md h3, .av-skill-md h4 { font-size: var(--fs-body-compact); line-height: 20px; }
 .av-skill-md p { margin: 0 0 var(--space-2); }
 .av-skill-md ul, .av-skill-md ol { margin: 0 0 var(--space-2); padding-left: var(--space-5); }
 .av-skill-md li + li { margin-top: 2px; }
@@ -574,7 +566,7 @@
   .av-skills__boxed { flex: none; }
   .av-skills__boxed > .av-scroll { flex: none; overflow: visible; }
 }
-@media (max-width: 900px) {
+@media (max-width: 1023px) {
   .av-skills .av-pagehd { flex-wrap: wrap; }
   .av-skills .av-pagehd__title { max-width: 100%; }
   .av-skills .av-pagehd > .av-actions { flex-wrap: wrap; width: 100%; }

@@ -35,7 +35,7 @@ function Card({ tone, icon, title, aside, children }: { tone: KitTone; icon: str
   const [open, setOpen] = useState(false);
   const rows = open ? children : children.slice(0, CARD_ROWS);
   return (
-    <section className={`av-panel av-stage tone-${tone} av-dossier-card`} aria-label={title}>
+    <section className={`av-panel av-modbar tone-${tone} av-dossier-card`} aria-label={title}>
       <div className="av-dossier-card__hd">
         <h2><Tile icon={icon} tone={tone} size="sm" />{title}</h2>
         {aside ? <span className="av-dossier-card__aside">{aside}</span> : null}

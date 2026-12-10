@@ -3,10 +3,11 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 
-import { api, ApiError, unwrap } from "../../api/client";
+import { api, ApiError, isMissingResource, unwrap } from "../../api/client";
 import { errorText, useAction, useExampleQuestions, useNumberStyle, useThread, useThreads, useTimeZone, type Answer, type ThreadDetail } from "../../api/hooks";
 import { consumeSse } from "../../api/sse";
-import { Code, CommentDoc, Empty, Hint, Icon, Pill, Status, Tabs } from "../../components/ui";
+import { Code, CommentDoc, Empty, Hint, Icon, PageHeader, Pill, QueryState, Status, Tabs } from "../../components/ui";
+import { UnavailableConversation } from "../../layout/Conversations";
 import { Banner, useMessage } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatClock, formatShortTime, formatTime } from "../../format";
@@ -15,9 +16,10 @@ import { barRatio, barScales, columnTotals } from "./tableFormat";
 import { t } from "../../i18n";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
-import { Insights, Narrative } from "../../components/AnswerInsights";
+import { headlineInsight, Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
 import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
+import "./answer-readout.css";
 
 const STEP_LABEL: Record<string, string> = { understand: t("理解"), clarify: t("追问"), govern: t("版本与权限"), explain: t("解释") };
 
@@ -201,15 +203,16 @@ export function AskPage() {
   }
   const pendingQuestion = isBusy ? (pending?.question ?? ask.variables ?? null) : null;
   const model = current?.evidence?.model as { adapter?: string; is_demo?: boolean } | undefined;
+  if (isMissingResource(thread.error)) return <UnavailableConversation />;
+  if (threadId && !thread.data) return <QueryState query={thread}>{() => null}</QueryState>;
 
   // 高度与窄屏单列堆叠移入 pages.css，内联间距与列宽统一提取为语义类名
   return (
     <div className="av-split av-ask-page">
       <div className="av-ask-page__main">
-        <div className="av-pagehd av-ask-page__hd">
-          <div className="av-pagehd__title"><h1>{t("问数")}</h1>
+        <PageHeader className="av-ask-page__hd" title={t("问数")} meta={<>
             {model ? (model.is_demo ? <Pill tone="warn" title={t("意图解析使用演示规则")}>{t("演示模型")}</Pill> : <Pill tone="info">{model.adapter}</Pill>) : null}
-            <Hint text={t("只按已发布口径回答；口径受影响时拦截，不会悄悄改用其他口径")} /></div>
+            <Hint text={t("只按已发布口径回答；口径受影响时拦截，不会悄悄改用其他口径")} /></>}>
           <div className="av-actions">
             {threadId && answers.length >= 2 ? (
               <button
@@ -237,7 +240,7 @@ export function AskPage() {
             <button type="button" className="av-btn av-btn--ghost" onClick={() => setShowHistory(!showHistory)}><Icon name="audit" />{t("会话")}</button>
             <button type="button" className="av-btn av-btn--secondary" onClick={() => { setSelected(null); navigate("/analysis"); }}><Icon name="plus" />{t("新建会话")}</button>
           </div>
-        </div>
+        </PageHeader>
         <Banner message={compactMsg} />
         {showHistory ? (
           <div className="av-ask-page__history">
@@ -315,7 +318,7 @@ function PendingAnswerCard({ question, pending }: { question: string; pending: P
   return (
     <>
       <div className="av-ask">{question}</div>
-      <article className="av-answer is-streaming" aria-live="polite">
+      <article className="av-panel av-answer is-streaming" aria-live="polite">
         <div className="av-answer__hd">
           <span className="av-status av-status--info">
             <span className="av-spinner" aria-hidden />
@@ -380,40 +383,85 @@ export function AnswerIntentMeta({ a }: { a: Answer }) {
   );
 }
 
+/** 从已返回的数据生成标题；旧回答缺少结果契约时保留原始说明。 */
+export function AnswerReadout({ a }: { a: Answer }) {
+  const style = useNumberStyle();
+  const tz = useTimeZone();
+  const [expanded, setExpanded] = useState(false);
+  const result = (a.result ?? {}) as AskResult;
+  const intent = (a.intent ?? {}) as AskIntent & { start_date?: string; end_date?: string; filters?: { dimension: string; values: string[] }[] };
+  const mv = a.evidence?.metric_version as { id?: string; metric_name?: string; metric_code?: string; version_no?: number } | undefined;
+  const sources = (a.evidence?.sources ?? []) as { asset_id?: string; qualified: string }[];
+  const columns = result.columns ?? [];
+  const rows = result.rows;
+  const first = rows?.[0];
+  const reading = a.status === "answered" ? headlineInsight(result, style) : null;
+  const metric = mv?.metric_name || mv?.metric_code;
+  const metricLabel = metric && `${metric}${mv?.version_no != null ? ` V${mv.version_no}` : ""}`;
+  const warning = a.evidence?.warning;
+  const governed = a.steps?.some(step => step.node === "govern" && step.status === "answered");
+  const restrictedTables = ((a.evidence?.rls_applied ?? []) as { qualified?: string }[]).map(row => row.qualified).filter(Boolean);
+  const maskedColumns = ((a.evidence?.pii_masking ?? []) as { column?: string }[]).map(mask => mask.column).filter(Boolean);
+  const accessNotes = [
+    a.status === "denied" && a.error_code === "permission" ? t("没有访问权限") : governed ? t("查询时通过来源权限检查") : "",
+    restrictedTables.length ? `${t("行级权限")} · ${restrictedTables.join(t("、"))}` : "",
+    maskedColumns.length ? `${t("脱敏列")} · ${maskedColumns.join(t("、"))}` : "",
+  ].filter(Boolean);
+  const firstMeasure = columns.find(col => columnRole(result, col) === "measure");
+  const preview = columns.map((col, index) => ({ col, index })).filter(({ col }) =>
+    !firstMeasure || (rows?.length ?? 0) <= 1 || col === firstMeasure || columnRole(result, col) === "time" || columnRole(result, col) === "dimension");
+  return <>
+    {reading ? <p className="av-answer-readout"><span>{reading.label}</span><strong>{reading.value}</strong></p>
+      : a.status === "answered" && first && columns.length ? <div className="av-answer-readout">
+        {(rows?.length ?? 0) > 1 ? <span>{t("首行")}</span> : null}
+        {preview.map(({ col, index }) => <span key={index}>{columnLabel(result, col)} <strong>{cellText(result, col, first[index], (intent.group_by ?? []).includes(col), style)}</strong></span>)}
+      </div> : <p className="av-doc__lead">{a.status === "answered" && rows?.length === 0 ? t("没有符合条件的数据") : a.message}</p>}
+    <div className="av-answer-basis">
+      {metricLabel ? <span>{t("口径")} · {mv?.id
+        ? <Link to={`/catalog/metrics?version_id=${encodeURIComponent(mv.id)}`}>{metricLabel}</Link> : metricLabel}</span> : null}
+      {sources.length ? <span>{t("来源")} · {sources.map((source, i) => <Fragment key={source.qualified}>
+        {i ? t("、") : ""}{source.asset_id ? <Link to={`/catalog/assets/${source.asset_id}`}>{source.qualified}</Link> : source.qualified}
+      </Fragment>)}</span> : null}
+      {intent.start_date ? <span>{dateRange([...new Set([intent.start_date, intent.end_date ?? intent.start_date])])}</span> : null}
+      {intent.filters?.map((filter, i) => <span key={i}>{filter.dimension} = {filter.values.join(t("、"))}</span>)}
+      {a.executed_at ? <span>{t("执行")} · {formatTime(a.executed_at, tz)}</span> : null}
+      <span>{t("权限依据")} · {accessNotes.length ? accessNotes.join(" · ") : t("此回答未记录权限明细")}</span>
+      {result.row_count != null ? <span>{t("{{count}} 行", { count: result.row_count })}</span> : null}
+    </div>
+    {result.truncated || (typeof warning === "string" && warning) ? <span className="av-caption av-answer-warning" role="status">
+      {typeof warning === "string" && warning ? warning : t("结果已截断，仅展示返回的数据")}</span> : null}
+    <details className="av-disclosure av-doc__more av-answer-evidence" onToggle={e => setExpanded(e.currentTarget.open)}>
+      <summary>{a.sql ? t("口径、来源与 SQL") : t("口径与来源")}</summary>
+      {expanded ? <div className="av-doc__evidence"><Evidence a={a} /></div> : null}
+    </details>
+  </>;
+}
+
 function AnswerCard({ a, active, onSelect, onPick, disabled }: {
   a: Answer; active: boolean; onSelect: () => void; onPick: (q: string) => void; disabled: boolean;
 }) {
   const result = a.result as AskResult;
   const intent = a.intent as AskIntent;
-  const style = useNumberStyle();
   const queries = planQueries(a);
-  const mv = a.evidence?.metric_version as { metric_code?: string; metric_name?: string; version_no?: number } | undefined;
   const clarification = a.evidence?.clarification as { question?: string; options?: string[] } | undefined;
   const blocked = a.status === "blocked" || a.status === "denied" || a.status === "error";
   const steps = (a.steps ?? []).filter((s) => s.node !== "clarify");
   const single = result?.rows?.length === 1 && result.columns?.length === 1;
   const partiallyCompleted = !a.executed_at && queries.some((q) => q.status === "answered");
-  const warning = a.evidence?.warning;
   const { grounding } = parseAnswerEvidence(a);
   const showModelNarrative = !!(a.explanation && a.explanation_source === "model");
   return (
-    <article className={`av-answer${blocked ? " is-blocked" : ""}${active ? " is-active" : ""}`} onClick={onSelect}>
+    <article className={`av-panel av-answer${blocked ? " is-blocked" : ""}${active ? " is-active" : ""}`} onClick={onSelect}>
       <div className="av-answer__hd">
         <Status value={a.status} />
-        {mv ? <span className="av-tag">{mv.metric_name} V{mv.version_no}</span> : null}
         <AnswerEvidenceBadges a={a} />
         <BasisState a={a} />
         <span className="av-caption av-mono av-answer__duration">{a.duration_ms ? `${(a.duration_ms / 1000).toFixed(2)} s` : ""}</span>
       </div>
+      {a.status === "clarify" ? <span className="av-answer__text">{clarification?.question ?? a.message}</span> : <AnswerReadout a={a} />}
       <AnswerIntentMeta a={a} />
-      {single ? (
-        <div className="av-answer__single">
-          <span className="av-answer__value">{cellText(result, result.columns![0], result.rows![0][0], false, style)}</span>
-          <span className="av-caption">{a.message}</span>
-        </div>
-      ) : <span className="av-answer__text">{a.status === "clarify" ? clarification?.question ?? a.message : a.message}</span>}
       <FilterAlignmentNote items={a.filter_alignment} />
-      {result?.insights?.length && !single ? <Insights items={result.insights} /> : null}
+      {result?.insights?.length && !single ? <Insights result={result} /> : null}
       {showModelNarrative ? <Narrative text={a.explanation!} onPick={onPick} disabled={disabled} grounding={grounding} />
         : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null}
       {result?.rows && !single && result.rows.length ? (
@@ -421,7 +469,6 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
           <ResultTable result={result} dimensions={intent.group_by ?? []} />
         </ChartPanel>
       ) : null}
-      {result?.truncated ? <span className="av-caption av-answer-warning">{typeof warning === "string" ? warning : t("结果已截断，仅展示返回的数据")}</span> : null}
       {a.status === "clarify" && clarification?.options?.length ? (
         <div className="av-answer__options">
           {clarification.options.map((o) => (
@@ -446,11 +493,11 @@ function AnswerCard({ a, active, onSelect, onPick, disabled }: {
         {a.sql ? <span className={a.status === "error" && a.executed_at ? "is-blocked" : a.executed_at ? "is-ok" : ""}>{t("只读执行")}</span> : null}
       </div>
       <div className="av-actions av-answer__actions">
+        {a.status === "answered" && result?.rows?.length ? <DeepenButton a={a} result={result} dimensions={intent.group_by ?? []} /> : null}
         <AnswerFeedback answer={a} />
         <SaveAsVqrButton answer={a} />
         {pinnableAnswer(a) ? <PinToDashboardButton source={{ type: "answer", answer_id: a.id }} defaultTitle={a.question}
           defaultKind={result?.rows?.length === 1 ? "kpi" : "chart"} /> : null}
-        {a.status === "answered" && result?.rows?.length ? <DeepenButton a={a} result={result} dimensions={intent.group_by ?? []} /> : null}
       </div>
       </div>
     </article>
@@ -466,7 +513,7 @@ function DeepenButton({ a, result, dimensions }: { a: Answer; result: AskResult;
   const question = head ? `${a.question}（${head}${dims}）` : a.question;
   const start = useAction(() => unwrap(api.POST("/api/analysis/runs", { body: { question, confirmation_mode: "auto" } as never })), ["analysis-runs"]);
   return (
-    <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={start.isPending}
+    <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={start.isPending}
       onClick={(e) => { e.stopPropagation(); start.mutate(undefined, { onSuccess: (r) => navigate(`/analysis/runs/${r.id}`) }); }}>
       <Icon name="analysis" small />{start.isPending ? t("正在开始…") : t("深入分析")}</button>
   );
@@ -569,7 +616,7 @@ export function Evidence({ a }: { a: Answer }) {
     <>
       <div className="av-inspector__hd">
         <div className="av-evidence-hd__top">
-          <span className="av-section-label">{t("依据")}</span><span className="av-mono av-caption">{a.id.slice(0, 8)}</span></div>
+          <span className="av-section-label">{t("依据")}</span></div>
         <span className="av-evidence-hd__question">{a.question}</span>
       </div>
       <div className="av-evidence-tabs">

@@ -7,13 +7,13 @@ import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useDatasources, useEngines, useTimeZone } from "../../api/hooks";
 import { ACTIVE_JOB_STATUSES, useJob, useTrackedJob } from "../../api/jobs";
 import { formatTime } from "../../format";
-import { SettingsTabs, useMe, useRoles } from "../../layout/Shell";
+import { SettingsHeader, useMe, useRoles } from "../../layout/Shell";
 import {
-  Banner, ConfirmDialog, Crumbs, Drawer, Empty, Hint, Icon, PaneHeader, Pill, Plat, QueryState, Select, Status, Switch, useMessage,
+  Banner, ConfirmDialog, Drawer, Empty, Hint, Icon, PaneHeader, Pill, Plat, QueryState, Select, Status, Switch, useMessage,
 } from "../../components/ui";
 import { RunStrip, useRuns } from "../../components/RunStrip";
 import { t } from "../../i18n";
-import { bannerText, errorParts, shortRaw } from "./collectError";
+import { bannerText, errorParts } from "./collectError";
 
 type Datasource = Schemas["DatasourceOut"];
 type CredentialPurpose = "collect" | "query";
@@ -81,6 +81,19 @@ function validPort(value: string): boolean {
 
 const withRaw = (text: string, raw: string) => t("{{text}}（原文：{{raw}}）", { text, raw });
 
+function RunNote({ run }: { run: Schemas["RunOut"] }) {
+  const message = run.error_message?.trim();
+  const raw = run.error?.trim();
+  if (raw && raw !== message) {
+    return <details className="av-disclosure">
+      <summary>{message || t("采集失败")}</summary>
+      <pre aria-label={t("数据库返回的原文")}>{raw}</pre>
+    </details>;
+  }
+  if (message || run.status === "failed") return message || t("采集失败");
+  return Array.isArray(run.stats?.warnings) && run.stats.warnings.length ? run.stats.warnings.join(t("；")) : "—";
+}
+
 export function DatasourcesPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -95,11 +108,9 @@ export function DatasourcesPage() {
 
   return (
     <div className="av-fill av-datasources">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("数据源")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{t("设置")}</h1><SettingsTabs current="datasources" /></div>
+      <SettingsHeader current="datasources">
         <div className="av-actions">{addButton}</div>
-      </div>
+      </SettingsHeader>
       <div className="av-workspace av-datasources__workspace">
         <section className="av-pane" aria-label={t("数据源列表")}>
           <PaneHeader title={t("数据源")} count={sources.isSuccess ? sources.data.length : undefined} />
@@ -119,7 +130,7 @@ export function DatasourcesPage() {
             </QueryState>
           </div>
         </section>
-        <section className="av-pane" aria-label={t("数据源详情")}>
+        <section className="av-pane av-datasources__selected" aria-label={t("数据源详情")}>
           <QueryState query={sources} rows={6}>
             {(list) => {
               const selected = id ? list.find((d) => d.id === id) : list[0];
@@ -209,42 +220,9 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
   return (
     <>
       <PaneHeader title={<><span className="av-datasources__name">{ds.name}</span><Plat kind={ds.kind} /><Pill tone={ds.is_test_adapter ? "warn" : "ok"}>{ds.source_label}</Pill></>}>
-        {canEdit ? (
-          <>
-            <button type="button" className="av-btn av-btn--secondary" disabled={testConn.isPending}
-              aria-busy={testConn.isPending} onClick={() => testConn.mutate(undefined, {
-                onSuccess: (r) => setMessage({
-                  ok: r.ok,
-                  text: r.ok
-                    ? t("连接正常（{{ms}} ms）", { ms: r.latency_ms })
-                    : bannerText(r, t("连接测试失败"), withRaw),
-                }),
-                onError: (e) => setMessage({ ok: false, text: errorText(e) }),
-              })}>
-              <Icon name="link" small />{testConn.isPending ? t("测试中…") : t("测试连接")}
-            </button>
-            <button type="button" className="av-btn av-btn--secondary" onClick={() => setEditing(true)}>
-              <Icon name="edit" small />{t("编辑")}
-            </button>
-            <button type="button" className="av-btn av-btn--ghost" onClick={() => setConfirmingDelete(true)}>
-              <Icon name="trash" small />{t("删除")}
-            </button>
-          </>
-        ) : null}
-        {/* 重新采集改为次要按钮，避免与右上角添加数据源主按钮竞争焦点 */}
-        <button type="button" className="av-btn av-btn--secondary" disabled={!canEdit || collect.isPending || collectActive}
-          aria-busy={collect.isPending || collectActive} onClick={() => collect.mutate(undefined, {
-            onSuccess: (r) => {
-              if (r.job_id) {
-                setMessage(null);
-                setCollectJobId(r.job_id);
-              }
-            },
-            onError: (e) => setMessage({ ok: false, text: errorText(e) }),
-          })}>
-          <Icon name="refresh" small />{collect.isPending || collectJob.data?.status === "queued" || (collectActive && !collectJob.data)
-            ? t("排队中…") : collectActive ? t("采集中…") : t("重新采集")}
-        </button>
+        {canEdit ? <button type="button" className="av-btn av-btn--secondary" onClick={() => setEditing(true)}>
+          <Icon name="edit" small />{t("编辑")}
+        </button> : null}
       </PaneHeader>
       <div className="av-scroll">
         <div className="av-datasources__detail">
@@ -262,7 +240,21 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
           </div>
 
           <section className="av-datasources__section" aria-labelledby="datasource-connection">
-            <h3 id="datasource-connection">{t("连接")}</h3>
+            <div className="av-datasources__section-title">
+              <h3 id="datasource-connection">{t("连接")}</h3>
+              {canEdit ? <button type="button" className="av-btn av-btn--secondary" disabled={testConn.isPending}
+                aria-busy={testConn.isPending} onClick={() => testConn.mutate(undefined, {
+                  onSuccess: (r) => setMessage({
+                    ok: r.ok,
+                    text: r.ok
+                      ? t("连接正常（{{ms}} ms）", { ms: r.latency_ms })
+                      : bannerText(r, t("连接测试失败"), withRaw),
+                  }),
+                  onError: (e) => setMessage({ ok: false, text: errorText(e) }),
+                })}>
+                <Icon name="link" small />{testConn.isPending ? t("测试中…") : t("测试连接")}
+              </button> : null}
+            </div>
             <dl className="av-kv">
               <dt>{t("引擎")}</dt><dd>{ds.engine.label}</dd>
               <dt>{t("能力")}</dt><dd><Capabilities engine={ds.engine} /></dd>
@@ -308,7 +300,22 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
           </section>
 
           <section className="av-datasources__section" aria-labelledby="datasource-collection">
-            <h3 id="datasource-collection">{t("采集")}</h3>
+            <div className="av-datasources__section-title">
+              <h3 id="datasource-collection">{t("采集")}</h3>
+              <button type="button" className="av-btn av-btn--secondary" disabled={!canEdit || collect.isPending || collectActive}
+                aria-busy={collect.isPending || collectActive} onClick={() => collect.mutate(undefined, {
+                  onSuccess: (r) => {
+                    if (r.job_id) {
+                      setMessage(null);
+                      setCollectJobId(r.job_id);
+                    }
+                  },
+                  onError: (e) => setMessage({ ok: false, text: errorText(e) }),
+                })}>
+                <Icon name="refresh" small />{collect.isPending || collectJob.data?.status === "queued" || (collectActive && !collectJob.data)
+                  ? t("排队中…") : collectActive ? t("采集中…") : t("重新采集")}
+              </button>
+            </div>
             <dl className="av-kv">
               <dt>{t("范围")}</dt><dd className="av-mono">{scope(ds)}</dd>
               <dt>{t("间隔")}</dt><dd>{t("每 {{count}} 分钟", { count: ds.collect_interval_minutes })} <Hint text={t("轮询采集；未发现变更不代表没有变更")} /></dd>
@@ -319,15 +326,12 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
                 <thead><tr><th>{t("状态")}</th><th>{t("开始")}</th><th>{t("触发")}</th><th className="num">{t("观察")}</th><th className="num">{t("新版本")}</th><th className="num">{t("变更")}</th><th>{t("说明")}</th></tr></thead>
                 <tbody>{history.map((r) => {
                   const stats = r.stats ?? {};
-                  const { text, raw } = errorParts(r, "");
                   return <tr key={r.id}>
                     <td><Status value={r.status} /></td><td className="av-mono">{formatTime(r.started_at, tz)}</td>
                     <td>{({ manual: t("手动"), schedule: t("定时"), test: t("测试") } as Record<string, string>)[r.trigger] ?? r.trigger}</td>
                     <td className="num">{String(stats.assets_observed ?? "—")}</td><td className="num">{String(stats.new_versions ?? "—")}</td>
                     <td className="num">{r.status === "succeeded" || Object.keys(stats).length ? eventCount(stats) : "—"}</td>
-                    <td className="av-muted av-datasources__run-note">{text
-                      ? <>{text}{raw ? <div className="av-caption av-mono" title={r.error ?? undefined}>{shortRaw(raw)}</div> : null}</>
-                      : (Array.isArray(stats.warnings) ? stats.warnings.join(t("；")) : "—")}</td>
+                    <td className="av-muted av-datasources__run-note"><RunNote run={r} /></td>
                   </tr>;
                 })}</tbody>
               </table></div>}
@@ -361,6 +365,11 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
               </div>;
             })}
           </section>
+          {canEdit ? <div className="av-actions">
+            <button type="button" className="av-btn av-btn--ghost" onClick={() => setConfirmingDelete(true)}>
+              <Icon name="trash" small />{t("删除数据源")}
+            </button>
+          </div> : null}
         </div>
       </div>
       {editingCredential ? <DatasourceCredential ds={ds} purpose={editingCredential} onClose={() => setEditingCredential(null)} onSaved={() => {

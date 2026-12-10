@@ -48,7 +48,7 @@ export type ChartMark = { type: "max" | "min" | "average"; series: string; serie
   x: string | number | null; value: number | null };
 
 /** 主题取值：由组件从 CSS 令牌读出后传入。 */
-export type ChartTheme = { series: string[]; neutral: string; good: string; bad: string; grid: string; axis: string;
+export type ChartTheme = { series: string[]; treeColors: string[]; treeText: string; neutral: string; good: string; bad: string; grid: string; axis: string;
   text: string; muted: string; surface: string; raised?: string; font: string; mono: string;
   /** 字号比例：chartOption 按卡片尺寸算出，图表文字的设计字号都乘以它。 */
   scale?: number };
@@ -771,9 +771,8 @@ function funnelOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, co
 
 function treemapOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, compact: boolean): Option {
   const s = spec.series[0];
-  const colors = [fade(theme.series[0], 0.16), fade(theme.series[0], 0.72)];
   type TreeItem = { name: string; value: number; treeAncestors?: { name: string }[] };
-  const label = { color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11), overflow: "truncate" };
+  const label = { color: theme.treeText, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11), overflow: "truncate" };
   return {
     tooltip: { ...tipBox(theme), trigger: "item", formatter: (p: TreeItem) => {
       const path = p.treeAncestors?.slice(1).map((item) => item.name).join(" / ");
@@ -786,9 +785,9 @@ function treemapOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, c
       upperLabel: { ...label, show: true, height: px(theme, compact ? 14 : 18), fontWeight: 600 },
       labelLayout: { hideOverlap: true },
       // 第 0 层是虚拟根，不能为它的标签预留一行。
-      levels: [{ color: colors, colorMappingBy: "value", upperLabel: { show: false },
+      levels: [{ color: theme.treeColors, colorMappingBy: "value", upperLabel: { show: false },
         itemStyle: { borderWidth: 0, gapWidth: 3 } },
-        { color: colors, colorMappingBy: "value", itemStyle: { borderColor: theme.surface, borderWidth: 1, gapWidth: 2 } }],
+        { color: theme.treeColors, colorMappingBy: "value", itemStyle: { borderColor: theme.surface, borderWidth: 1, gapWidth: 2 } }],
       breadcrumb: { show: !compact, left: 4, bottom: 3, height: 20, itemStyle: { color: theme.surface,
         borderColor: theme.grid, textStyle: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, 11) } } },
       emphasis: { focus: "descendant", itemStyle: { borderColor: theme.series[0] } } }],

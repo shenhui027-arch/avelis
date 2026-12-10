@@ -498,14 +498,16 @@ export function ConfirmDialog({ title, body, confirm, danger, onConfirm, onCance
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dialog = useRef<HTMLDivElement>(null);
+  const initialButton = useRef<HTMLButtonElement>(null);
   const cancel = useRef(onCancel);
   cancel.current = onCancel;
   const bodyId = useId();
-  // 首次渲染时记下触发者：autoFocus 在 effect 之前就把焦点移进了对话框
+  // 关闭后将焦点还给触发者。
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   const overlayId = useOverlay(true, () => { if (!busy) cancel.current(); });
   // 模态：Tab 只在对话框内循环，Esc 由浮层栈处理，关闭后焦点回到打开它的按钮（与 Drawer 一致）
   useEffect(() => {
+    initialButton.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Tab" || hasOverlayAbove(overlayId.current)) return;
       const items = Array.from(dialog.current?.querySelectorAll<HTMLElement>("button, [href], input, select, textarea, [tabindex]:not([tabindex='-1'])") ?? [])
@@ -528,8 +530,8 @@ export function ConfirmDialog({ title, body, confirm, danger, onConfirm, onCance
         {children}
         {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
         <div className="av-actions">
-          <button type="button" className="av-btn av-btn--ghost av-btn--sm" autoFocus={!!danger} onClick={onCancel} disabled={busy}>{t("取消")}</button>
-          <button type="button" className={`av-btn av-btn--sm ${danger ? "av-btn--danger" : "av-btn--primary"}`} autoFocus={!danger} disabled={busy}
+          <button type="button" className="av-btn av-btn--ghost av-btn--sm" ref={danger ? initialButton : undefined} onClick={onCancel} disabled={busy}>{t("取消")}</button>
+          <button type="button" className={`av-btn av-btn--sm ${danger ? "av-btn--danger" : "av-btn--primary"}`} ref={danger ? undefined : initialButton} disabled={busy}
             onClick={async () => { setBusy(true); try { await onConfirm(); } catch (e) { setError(errorText(e)); setBusy(false); } }}>
             {busy ? t("处理中…") : confirm}</button>
         </div>

@@ -1,0 +1,16 @@
+.av-answer-readout,
+.av-answer-basis {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.av-answer-readout { font: var(--type-reading); color: var(--text-primary); }
+.av-answer-readout strong { font: var(--type-title-md); font-variant-numeric: tabular-nums; }
+.av-answer-basis { font: var(--type-caption); color: var(--text-secondary); }
+.av-answer-basis:empty { display: none; }
+.av-answer-evidence { min-width: 0; }
+.av-insight__reading { font: var(--type-title-md); color: var(--text-primary); font-variant-numeric: tabular-nums; }

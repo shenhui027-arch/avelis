@@ -4,7 +4,7 @@ import {
 } from "@tanstack/react-query";
 
 import { currentLanguage, t } from "../i18n";
-import { api, ApiError, unwrap, type Schemas } from "./client";
+import { api, ApiError, isMissingResource, unwrap, type Schemas } from "./client";
 
 export type Asset = Schemas["AssetOut"];
 export type AssetDetail = Schemas["AssetDetailOut"];
@@ -129,6 +129,7 @@ export const useJoinPaths = () => useQuery({ queryKey: ["join-paths"], queryFn: 
 export const useChangeSets = () => useQuery({ queryKey: ["change-sets"], queryFn: ({ signal }) => unwrap(api.GET("/api/change-sets", { signal })) });
 export const useChangeSet = (id?: string) => useQuery({
   queryKey: ["change-set", id], enabled: !!id,
+  retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status === 404),
   queryFn: ({ signal }) => unwrap(api.GET("/api/change-sets/{change_set_id}", { params: { path: { change_set_id: id! } }, signal })),
 });
 export const useTasks = (mine = false) => useQuery({
@@ -138,6 +139,7 @@ export const useTasks = (mine = false) => useQuery({
 export const useThreads = () => useQuery({ queryKey: ["threads"], queryFn: ({ signal }) => unwrap(api.GET("/api/ask/threads", { signal })) });
 export const useThread = (id?: string) => useQuery({
   queryKey: ["thread", id], enabled: !!id,
+  retry: (failures, error) => failures < 1 && !isMissingResource(error),
   queryFn: ({ signal }) => unwrap(api.GET("/api/ask/threads/{thread_id}", { params: { path: { thread_id: id! } }, signal })),
 });
 // 导入批次在后台执行：排队或进行中时轮询进度，结束后停止

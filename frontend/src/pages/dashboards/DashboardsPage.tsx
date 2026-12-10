@@ -4,7 +4,7 @@ import { Link, useNavigate } from "react-router";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import { Crumbs, Dot, Drawer, Hint, Icon, Pill, QueryState, Seg, Tile } from "../../components/ui";
+import { Dot, Drawer, Hint, Icon, PageHeader, Pill, QueryState, Seg, Tile } from "../../components/ui";
 import { formatRelative } from "../../format";
 import { t } from "../../i18n";
 import { describeCron } from "../analysis/CronPicker";
@@ -18,21 +18,16 @@ export function DashboardsPage() {
   const list = useDashboards(scope);
   return (
     <div className="av-page av-dash-list">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("看板")]} />
-      <header className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("看板")}</h1>
-          <Hint text={t("把常看的图表、关键数字和表格固定在一起，分享给同事或业务域。每个人打开时都按自己的权限重新取数，看不到的口径不会显示数据。")} />
+      <PageHeader crumbs={{ back: { label: t("工作台"), to: "/" }, items: [t("看板")] }} title={t("看板")} meta={<><Hint text={t("把常看的图表、关键数字和表格固定在一起，分享给同事或业务域。每个人打开时都按自己的权限重新取数，看不到的口径不会显示数据。")} />
           <Seg<DashboardScope> label={t("看板范围")} value={scope} onChange={setScope} options={[
-            { value: "all", label: t("全部") }, { value: "mine", label: t("我创建的") }, { value: "shared", label: t("分享给我的") }]} />
-        </div>
+            { value: "all", label: t("全部") }, { value: "mine", label: t("我创建的") }, { value: "shared", label: t("分享给我的") }]} /></>} as="header">
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setCreating(true)}>
             <Icon name="plus" small />{t("新建看板")}</button>
           <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
             <Icon name="sparkle" small />{t("AI 生成看板")}</button>
         </div>
-      </header>
+      </PageHeader>
       <QueryState query={list} rows={4} isEmpty={(d) => !d.length}
         emptyText={scope === "shared" ? t("还没有人把看板分享给你") : t("还没有看板：写下想看什么让 AI 生成，或在问数回答、分析数据集上点“固定到看板”")}
         emptyAction={scope === "shared" ? undefined : <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
@@ -49,7 +44,7 @@ function DashboardTile({ d }: { d: DashboardSummary }) {
   const tz = useTimeZone();
   const tone = d.refresh_status === "succeeded" ? "ok" : d.refresh_status === "partial" ? "warn" : d.refresh_status === "failed" ? "danger" : "";
   return (
-    <Link to={`/dashboards/${d.id}`} className="av-dash-tile tone-ask">
+    <Link to={`/dashboards/${d.id}`} className="av-panel av-modbar tone-ask av-dash-tile">
       <span className="av-dash-tile__hd">
         <Tile icon="chart" tone="ask" size="sm" />
         <span className="av-dash-tile__title" title={d.title}>{d.title}</span>

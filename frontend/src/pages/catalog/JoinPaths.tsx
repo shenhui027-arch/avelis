@@ -6,7 +6,7 @@ import { api, unwrap } from "../../api/client";
 import {
   errorText, useAction, useAsset, useAssetSearch, useDomains, useJoinPaths, type JoinPath,
 } from "../../api/hooks";
-import { Banner, CARD_LABEL, Drawer, Empty, Hint, Icon, QueryState, Select, Status, useMessage } from "../../components/ui";
+import { Banner, CARD_LABEL, DomainDot, Drawer, Empty, Hint, Icon, PageHeader, QueryState, Select, Status, useMessage } from "../../components/ui";
 import { AssetPicker } from "../../components/AssetPicker";
 import { useMe, useRoles } from "../../layout/Shell";
 import { t } from "../../i18n";
@@ -17,11 +17,13 @@ function pendingDomains(path: JoinPath, domains: { id: string; owner_id?: string
   return path.required_domains.filter((id) => domains.find((d) => d.id === id)?.owner_id === userId && !decided.has(id));
 }
 
-function JoinEndpoints({ path }: { path: JoinPath }) {
+function JoinEndpoints({ path, compact = false }: { path: JoinPath; compact?: boolean }) {
   return <div className="av-join-endpoints">{(["left", "right"] as const).map((side) => {
     const endpoint = path[side];
+    const qualified = String(endpoint.qualified ?? t("未提供"));
+    const name = compact ? qualified.split(".").pop() || qualified : qualified;
     return <div key={side}><span className="av-caption">{side === "left" ? t("左") : t("右")}</span><span className="av-mono">
-      {typeof endpoint.asset_id === "string" ? <Link to={`/catalog/assets/${endpoint.asset_id}`}>{String(endpoint.qualified ?? t("未提供"))}</Link> : String(endpoint.qualified ?? t("未提供"))}
+      {typeof endpoint.asset_id === "string" ? <Link title={qualified} to={`/catalog/assets/${endpoint.asset_id}`}>{name}</Link> : <span title={qualified}>{name}</span>}
       <span className="av-caption av-mono">{Array.isArray(endpoint.columns) ? endpoint.columns.map(String).join(", ") : t("字段未提供")}</span>
     </span></div>;
   })}</div>;
@@ -45,9 +47,9 @@ export function JoinPaths() {
   return (
     <div className="av-pane__body av-join-root">
       <div className="av-page av-join-page">
-        <div className="av-pagehd"><div className="av-pagehd__title"><h1>{t("关联路径")}</h1>
-          <Hint text={t("问数和指标只能使用已批准的关联路径；跨域路径需要各域负责人批准")} /></div>
-          <div className="av-actions">{add}</div></div>
+        <PageHeader title={t("关联路径")} meta={<><Hint text={t("问数和指标只能使用已批准的关联路径；跨域路径需要各域负责人批准")} /></>}>
+          <div className="av-actions">{add}</div>
+        </PageHeader>
         <Banner message={message} />
         <QueryState query={paths} isEmpty={(rows) => !rows.length} emptyText={t("暂无关联路径")} emptyAction={add}>
           {(rows) => <section className="av-panel av-table-wrap av-join-list">
@@ -57,10 +59,10 @@ export function JoinPaths() {
                 const approvals = new Map(p.approvals.map((a) => [String(a.domain_id), String(a.decision)]));
                 const mine = pendingDomains(p, domains.data ?? [], me.data?.id);
                 return <tr key={p.id} id={`join-path-${p.id}`} data-selected={p.id === selectedId}>
-                  <td><b>{p.name}</b><div className="av-caption av-mono">{p.code}</div></td>
-                  <td><JoinEndpoints path={p} /></td>
+                  <td><b className="av-join-name" title={p.name}>{p.name}</b></td>
+                  <td><JoinEndpoints path={p} compact /></td>
                   <td><span className={`av-tag${["1n", "nn", "unknown"].includes(p.cardinality) ? " av-edge-tag--warn" : ""}`}>{CARD_LABEL[p.cardinality] ?? p.cardinality}</span></td>
-                  <td><div className="av-join-approvals">{p.required_domains.map((d) => <span key={d} className="av-tag">{domainName(d)} · {approvals.get(d) === "approved" ? t("已批准") : approvals.get(d) === "rejected" ? t("已驳回") : t("待批准")}</span>)}{!p.required_domains.length ? <span className="av-muted">{t("无待审业务域")}</span> : null}</div></td>
+                  <td><div className="av-join-approvals">{p.required_domains.map((d) => <span key={d} className="av-tag"><DomainDot id={d} /> {domainName(d)} · {approvals.get(d) === "approved" ? t("已批准") : approvals.get(d) === "rejected" ? t("已驳回") : t("待批准")}</span>)}{!p.required_domains.length ? <span className="av-muted">{t("无待审业务域")}</span> : null}</div></td>
                   <td className="av-join-status"><Status value={p.status} /></td>
                   <td className="av-join-actions end"><button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => { setSelectedId(p.id); setReview(p); }}>{mine.length ? t("审核") : t("查看")}</button></td>
                 </tr>;

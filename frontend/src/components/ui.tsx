@@ -247,6 +247,29 @@ export function Crumbs({ back, items = [] }: { back: { label: string; to: string
   );
 }
 
+/**
+ * 页头：可选的层级导航，下面是标题行。标题右侧紧跟 meta（说明、状态、分区切换），
+ * 最右边是 children（本页操作，用 .av-actions 包住）。所有页面顶部都用它，层级、标题与操作的位置保持一致。
+ */
+export function PageHeader({ crumbs, title, meta, children, className, as: Tag = "div" }: {
+  crumbs?: { back: { label: string; to: string }; items?: ReactNode[] };
+  title: ReactNode;
+  meta?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+  as?: "div" | "header";
+}) {
+  return (
+    <>
+      {crumbs ? <Crumbs back={crumbs.back} items={crumbs.items} /> : null}
+      <Tag className={className ? `av-pagehd ${className}` : "av-pagehd"}>
+        <div className="av-pagehd__title"><h1>{title}</h1>{meta}</div>
+        {children}
+      </Tag>
+    </>
+  );
+}
+
 /** 空态：三块叠放的图标块（中间是本处的图标）+ 一句话 + 一个主操作。 */
 export function Empty({ text, action, compact, icon }: { text: string; action?: ReactNode; compact?: boolean; icon?: string }) {
   return (
@@ -481,6 +504,17 @@ export function useMessage() {
 }
 
 export const SWATCHES = ["violet", "teal", "sky", "rose", "lime", "sand"];
+
+/** 域色由业务域 ID 决定，搜索、分页和不同角色的可见范围都不会改变它。 */
+export function domainSwatch(id: string) {
+  let hash = 0;
+  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
+  return SWATCHES[(hash >>> 0) % SWATCHES.length];
+}
+
+export function DomainDot({ id, name }: { id: string; name?: string }) {
+  return <span className={`av-swatch av-swatch--${domainSwatch(id)}`} title={name} aria-hidden />;
+}
 
 export function shortName(qualified: string | null | undefined): string {
   if (!qualified) return "";

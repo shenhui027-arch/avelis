@@ -117,14 +117,14 @@ function OssieReport({ report, committed }: { report: Report; committed: boolean
       {committed ? <span className="av-caption">{t("新建 {{a}} · 新版本 {{b}} · 跳过 {{c}}", { a: counts.created ?? 0, b: counts.new_version ?? 0, c: counts.skipped ?? 0 })}</span> : null}
     </div>
     {report.errors?.length ? <section><h3>{t("错误")} <span className="av-caption">{report.errors.length}</span></h3>
-      <table className="av-table"><thead><tr><th style={{ paddingLeft: 12 }}>{t("层级")}</th><th>{t("位置")}</th><th>{t("原因")}</th></tr></thead>
-        <tbody>{report.errors.map((e, i) => <tr key={i}><td style={{ paddingLeft: 12 }}>{LAYER_LABEL[e.layer] ?? e.layer}</td>
+      <table className="av-table"><thead><tr><th>{t("层级")}</th><th>{t("位置")}</th><th>{t("原因")}</th></tr></thead>
+        <tbody>{report.errors.map((e, i) => <tr key={i}><td>{LAYER_LABEL[e.layer] ?? e.layer}</td>
           <td className="av-mono av-ossie__path">{e.path}</td><td style={{ whiteSpace: "normal" }}>{e.reason}</td></tr>)}</tbody></table></section> : null}
     {report.warnings?.length ? <section><h3>{t("提醒")} <span className="av-caption">{report.warnings.length}</span></h3>
       <ul className="av-ossie__warnings">{report.warnings.map((w, i) => <li key={i}><b>{w.metric}</b> <span className="av-mono av-caption">{w.path}</span><br />{w.reason}</li>)}</ul></section> : null}
     {report.results?.length ? <section><h3>{committed ? t("结果") : t("将执行")}</h3>
-      <table className="av-table"><thead><tr><th style={{ paddingLeft: 12 }}>{t("口径")}</th><th>{t("操作")}</th><th>{t("说明")}</th></tr></thead>
-        <tbody>{report.results.map((r) => <tr key={r.name}><td style={{ paddingLeft: 12 }} className="av-mono">
+      <table className="av-table"><thead><tr><th>{t("口径")}</th><th>{t("操作")}</th><th>{t("说明")}</th></tr></thead>
+        <tbody>{report.results.map((r) => <tr key={r.name}><td className="av-mono">
           {r.metric_id && committed ? <Link to={`/catalog/metrics/${r.metric_id}`}>{r.name}</Link> : r.name}{r.version_no ? ` V${r.version_no}` : ""}</td>
           <td>{!committed && r.action === "skipped"
             // 预检不写入，后端把每条记为 skipped；说明里写了正式导入时会做什么

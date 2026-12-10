@@ -4,10 +4,10 @@ import { useState } from "react";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useTimeZone } from "../../api/hooks";
-import { Banner, Crumbs, Empty, Hint, PaneHeader, QueryState, Status } from "../../components/ui";
+import { Banner, Empty, Hint, PaneHeader, QueryState, Status } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
-import { SettingsTabs, useMe } from "../../layout/Shell";
+import { SettingsHeader, useMe } from "../../layout/Shell";
 
 type AuditRow = Schemas["AuditOut"];
 type VerifyOut = Schemas["HistoryVerifyOut"];
@@ -62,12 +62,7 @@ export function AuditCompliancePage() {
 
   return (
     <div className="av-fill">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("设置"), t("审计与验真")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("设置")}</h1>
-          <SettingsTabs current="audit" />
-        </div>
+      <SettingsHeader current="audit">
         <div className="av-actions">
           <button
             type="button"
@@ -75,26 +70,22 @@ export function AuditCompliancePage() {
             disabled={!isAdmin || verifyMutation.isPending}
             onClick={() => verifyMutation.mutate()}
           >
-            {verifyMutation.isPending ? t("验真中…") : t("立即全链验真")}
+            {verifyMutation.isPending ? t("验真中…") : t("验证历史记录")}
           </button>
         </div>
-      </div>
+      </SettingsHeader>
 
       <div className="av-workspace">
         <section className="av-pane">
-          <PaneHeader title={t("历史哈希链状态")}>
-            <Hint text={t("覆盖元数据观察层与治理审计层的全库防篡改哈希链；验证只读执行，不修改历史")} />
+          <PaneHeader title={t("历史记录完整性")}>
+            <Hint text={t("检查元数据和治理审计记录是否被改动。验证不会修改历史记录。")} />
           </PaneHeader>
           <div className="av-panel__bd av-asset-stack">
             <QueryState query={historyStatus}>
               {(st) => (
                 <dl className="av-kv">
-                  <dt>{t("链序号计数")}</dt>
+                  <dt>{t("累计入链记录")}</dt>
                   <dd className="av-mono">{st.chained_rows ?? 0}</dd>
-                  <dt>{t("链头摘要")}</dt>
-                  <dd className="av-mono">
-                    {st.chain_head ? `#${String(st.chain_head.seq ?? "")} · ${String(st.chain_head.hash ?? "").slice(0, 16)}…` : "—"}
-                  </dd>
                   <dt>{t("历史保留期")}</dt>
                   <dd>{st.retention_days > 0 ? t("{{days}} 天", { days: st.retention_days }) : t("永久保留")}</dd>
                   <dt>{t("最近清理")}</dt>
@@ -116,46 +107,45 @@ export function AuditCompliancePage() {
                   })}
                 </span>
                 {verifyReport.first_break ? (
-                  <span className="av-mono">
-                    {t("首个断点")}：{String((verifyReport.first_break as { reason?: string }).reason ?? JSON.stringify(verifyReport.first_break))}
+                  <span>
+                    {verifyReport.first_break.detail}
                   </span>
                 ) : null}
               </div>
             ) : null}
           </div>
 
-          <PaneHeader title={t("安全与治理审计日志")} count={auditList.isSuccess ? auditList.data.length : undefined}>
-            <div className="av-actions">
-              <input
-                className="av-input"
-                aria-label={t("按动作筛选")}
-                placeholder={t("动作（如 answer.view）")}
-                value={actionFilter}
-                onChange={(e) => setActionFilter(e.target.value)}
-              />
-              <input
-                className="av-input"
-                aria-label={t("按账号筛选")}
-                placeholder={t("操作人账号")}
-                value={actorFilter}
-                onChange={(e) => setActorFilter(e.target.value)}
-              />
-              <input
-                className="av-input av-mono"
-                aria-label={t("按来源 IP 筛选")}
-                placeholder={t("来源 IP")}
-                value={ipFilter}
-                onChange={(e) => setIpFilter(e.target.value)}
-              />
-              <input
-                className="av-input av-mono"
-                aria-label={t("按请求号筛选")}
-                placeholder={t("请求追踪号")}
-                value={requestIdFilter}
-                onChange={(e) => setRequestIdFilter(e.target.value)}
-              />
-            </div>
-          </PaneHeader>
+          <PaneHeader title={t("安全与治理审计日志")} count={auditList.isSuccess ? auditList.data.length : undefined} />
+          <div className="av-panel__bd av-audit-filters">
+            <input
+              className="av-input"
+              aria-label={t("按动作筛选")}
+              placeholder={t("动作（如 answer.view）")}
+              value={actionFilter}
+              onChange={(e) => setActionFilter(e.target.value)}
+            />
+            <input
+              className="av-input"
+              aria-label={t("按账号筛选")}
+              placeholder={t("操作人账号")}
+              value={actorFilter}
+              onChange={(e) => setActorFilter(e.target.value)}
+            />
+            <input
+              className="av-input av-mono"
+              aria-label={t("按来源 IP 筛选")}
+              placeholder={t("来源 IP")}
+              value={ipFilter}
+              onChange={(e) => setIpFilter(e.target.value)}
+            />
+            <input
+              className="av-input av-mono"
+              aria-label={t("按请求号筛选")}
+              placeholder={t("请求追踪号")}
+              value={requestIdFilter}
+              onChange={(e) => setRequestIdFilter(e.target.value)}
+            />
+          </div>
 
           <div className="av-scroll">
             <QueryState
@@ -167,25 +157,24 @@ export function AuditCompliancePage() {
                 <table className="av-table">
                   <thead>
                     <tr>
-                      <th style={{ paddingLeft: 16 }}>{t("时间")}</th>
+                      <th>{t("时间")}</th>
                       <th>{t("操作人")}</th>
                       <th>{t("动作")}</th>
                       <th>{t("对象")}</th>
                       <th>{t("来源 IP")}</th>
                       <th>{t("请求追踪号")}</th>
                       <th>{t("结果")}</th>
-                      <th style={{ paddingRight: 16 }}>{t("详情摘要")}</th>
+                      <th>{t("详情摘要")}</th>
                     </tr>
                   </thead>
                   <tbody>
                     {rows.map((row) => (
                       <tr key={row.id}>
-                        <td className="av-mono" style={{ paddingLeft: 16 }}>{formatTime(row.at, tz)}</td>
+                        <td className="av-mono">{formatTime(row.at, tz)}</td>
                         <td className="av-mono">{row.actor}</td>
-                        <td><span className="av-tag av-mono">{row.action}</span></td>
-                        <td className="av-mono av-muted">
-                          {row.object_type}{row.object_id ? `:${row.object_id.slice(0, 8)}` : ""}
-                        </td>
+                        <td><button type="button" className="av-btn av-btn--ghost av-btn--sm" title={row.action}
+                          onClick={() => setActionFilter(row.action)}>{actionLabel(row.action)}</button></td>
+                        <td>{OBJECT_LABEL[row.object_type] ?? row.object_type}</td>
                         <td className="av-mono">{row.client_ip ?? "—"}</td>
                         <td className="av-mono" title={row.user_agent ?? undefined}>
                           {row.request_id ? row.request_id.slice(0, 12) : "—"}
@@ -193,9 +182,7 @@ export function AuditCompliancePage() {
                         <td>
                           <Status value={row.outcome === "failure" ? "failed" : "active"} label={row.outcome === "failure" ? t("失败") : t("成功")} />
                         </td>
-                        <td className="av-caption av-mono" style={{ paddingRight: 16 }}>
-                          {summarizeDetail(row.detail)}
-                        </td>
+                        <td className="av-caption">{summarizeDetail(row.detail)}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -210,12 +197,49 @@ export function AuditCompliancePage() {
   );
 }
 
-function summarizeDetail(detail: unknown): string {
-  if (!detail || typeof detail !== "object") return "—";
-  const entries = Object.entries(detail as Record<string, unknown>).filter(
-    ([k]) => !["request_id", "client_ip", "user_agent", "_governance"].includes(k),
-  );
-  if (!entries.length) return "—";
-  const text = JSON.stringify(Object.fromEntries(entries));
-  return text.length > 90 ? `${text.slice(0, 87)}…` : text;
+const OBJECT_LABEL: Record<string, string> = {
+  user: t("用户"), datasource: t("数据源"), asset: t("数据资产"), answer: t("回答"),
+  analysis_run: t("深度分析"), analysis_task: t("定时任务"), ask_thread: t("对话"),
+  metric: t("指标口径"), metric_version: t("指标版本"), dashboard: t("看板"),
+  domain: t("业务域"), experience: t("经验"), join_path: t("关联路径"), verified_query: t("标准查询"),
+  import_batch: t("导入批次"), import_job: t("血缘导入"), history: t("历史记录"),
+  model_provider: t("模型提供方"), model_settings: t("模型配置"), app_setting: t("设置"),
+  webhook_subscription: t("通知订阅"), personal_access_token: t("个人令牌"), skill: t("技能"), skill_version: t("技能版本"),
+};
+
+const ACTION_LABEL: Record<string, string> = {
+  "auth.login": t("登录"), "auth.logout": t("退出登录"), "auth.refresh": t("刷新会话"),
+  "auth.login_failed": t("登录失败"), "auth.login_locked": t("登录触发锁定"),
+  "auth.login_failure_threshold": t("登录失败超过阈值"), "auth.password_changed": t("修改密码"),
+  "auth.totp_enabled": t("启用双因素认证"), "auth.totp_disabled": t("停用双因素认证"),
+  "user.password_reset": t("重置密码"), "user.revoke_sessions": t("强制下线"),
+  "user.anonymized": t("用户匿名化注销"), "answer.view": t("查看回答"), "answer.feedback": t("反馈"),
+  "datasource.test": t("测试连接"), "history.verify": t("验证历史记录"), ask: t("问数"), collect: t("采集"),
+};
+
+const ACTION_VERB: Record<string, string> = {
+  create: t("创建"), update: t("更新"), delete: t("删除"), approve: t("批准"), reject: t("驳回"),
+  submit: t("提交"), archive: t("归档"), export: t("导出"), import: t("导入"), revoke: t("吊销"),
+};
+
+function actionLabel(action: string): string {
+  return ACTION_LABEL[action] ?? ACTION_VERB[action.split(".").pop() ?? ""] ?? action;
+}
+
+const DETAIL_FIELDS: Record<string, string> = {
+  username: t("账号"), name: t("名称"), title: t("标题"), version: t("版本"), version_no: t("版本"),
+  row_count: t("行数"), failures: t("失败次数"), issue_count: t("问题数"), format: t("格式"),
+  column: t("列名"), reason: t("原因"), note: t("备注"), summary: t("摘要"),
+};
+
+function summarizeDetail(detail: AuditRow["detail"]): string {
+  if (!detail) return "—";
+  const methods: Record<string, string> = { totp: t("双因素认证"), oidc: "OIDC", forward_auth: t("反向代理认证") };
+  const summary = Object.entries(DETAIL_FIELDS).flatMap(([key, label]) => {
+    const value = detail[key];
+    return typeof value === "number" || (typeof value === "string" && value.length)
+      ? [t("{{label}}：{{value}}", { label, value })] : [];
+  });
+  if (typeof detail.via === "string") summary.push(methods[detail.via] ?? detail.via);
+  return summary.join(" · ") || "—";
 }

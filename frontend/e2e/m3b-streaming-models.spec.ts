@@ -210,18 +210,25 @@ test.describe("M3B SSE Streaming & Multi-Model Governance", () => {
     await fastLogin(page);
     await page.goto("/ask/th-m3b");
 
+    const expectAnswer = async (explanation: string) => {
+      const narrative = page.getByRole("region", { name: "模型解读" }).getByText(explanation, { exact: true });
+      await expect(narrative).toBeVisible();
+      const answer = page.getByRole("article").filter({ has: narrative });
+      await expect(answer.locator(".av-answer-readout strong")).toHaveText("1250个");
+    };
+
     // 1. Live SSE ask
     const input = page.locator("#q");
     await input.fill("流式查询问题");
     await page.locator("form.av-composer button[type='submit']").click();
-    await expect(page.getByText("流式回答完成：1,250", { exact: true })).toBeVisible();
+    await expectAnswer("流式回答完成：1,250。");
     expect(fallbackJsonCalls).toBe(0);
 
     // 2. Fallback to POST /api/ask when stream returns 404
     streamMode = "fallback404";
     await input.fill("回退普通接口问题");
     await page.locator("form.av-composer button[type='submit']").click();
-    await expect(page.getByText("JSON 回退回答完成：1,250", { exact: true })).toBeVisible();
+    await expectAnswer("JSON 回退回答完成：1,250。");
     expect(fallbackJsonCalls).toBe(1);
 
     // 3. HTTP 429 quota error surfaces cleanly without falling back

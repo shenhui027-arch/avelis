@@ -1,0 +1,796 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T17:38:40.695Z",
+  "title": "Design System: Avelis",
+  "extensions": {
+    "colorMeta": {
+      "instrument-blue": {
+        "role": "primary",
+        "displayName": "仪表蓝",
+        "canonical": "oklch(49.8% 0.138 249.9)",
+        "tonalRamp": [
+          "#00082c",
+          "#001f62",
+          "#003f84",
+          "#0060a7",
+          "#3484ce",
+          "#5baaf7",
+          "#9fd0ff",
+          "#e1f0ff"
+        ]
+      },
+      "instrument-blue-hover": {
+        "role": "primary",
+        "displayName": "仪表蓝·悬停",
+        "canonical": "oklch(43.8% 0.120 249.9)",
+        "tonalRamp": [
+          "#000928",
+          "#00215a",
+          "#00407c",
+          "#1a609e",
+          "#4184c5",
+          "#66aaed",
+          "#a5cffc",
+          "#e3f0ff"
+        ]
+      },
+      "instrument-blue-subtle": {
+        "role": "primary",
+        "displayName": "仪表蓝·淡底",
+        "canonical": "rgba(30,157,241,0.12)",
+        "tonalRamp": [
+          "#000830",
+          "#001e6a",
+          "#00408d",
+          "#0061b0",
+          "#0086d8",
+          "#35acff",
+          "#90d2ff",
+          "#ddf1ff"
+        ]
+      },
+      "instrument-blue-dark": {
+        "role": "primary",
+        "displayName": "仪表蓝·深色主题",
+        "canonical": "oklch(66.7% 0.161 245.5)",
+        "tonalRamp": [
+          "#000730",
+          "#001d6b",
+          "#003f8e",
+          "#0061b1",
+          "#0086d9",
+          "#37acff",
+          "#91d2ff",
+          "#ddf1ff"
+        ]
+      },
+      "instrument-blue-dark-text": {
+        "role": "primary",
+        "displayName": "仪表蓝·深色主题文字",
+        "canonical": "oklch(72.8% 0.137 242.2)",
+        "tonalRamp": [
+          "#000a2a",
+          "#00235f",
+          "#004380",
+          "#0063a3",
+          "#1788ca",
+          "#49adf2",
+          "#98d2ff",
+          "#dff1ff"
+        ]
+      },
+      "focus-ring": {
+        "role": "primary",
+        "displayName": "焦点环",
+        "canonical": "oklch(62.5% 0.159 246.6)",
+        "tonalRamp": [
+          "#000730",
+          "#001d6a",
+          "#003f8d",
+          "#0060b1",
+          "#0085d9",
+          "#3eabff",
+          "#93d1ff",
+          "#def1ff"
+        ]
+      },
+      "module-collect": {
+        "role": "secondary",
+        "displayName": "采集分区色",
+        "canonical": "oklch(62.5% 0.159 246.6)",
+        "tonalRamp": [
+          "#000730",
+          "#001d6a",
+          "#003f8d",
+          "#0060b1",
+          "#0085d9",
+          "#3eabff",
+          "#93d1ff",
+          "#def1ff"
+        ]
+      },
+      "module-ask": {
+        "role": "secondary",
+        "displayName": "问数分区色",
+        "canonical": "oklch(60.6% 0.135 161.1)",
+        "tonalRamp": [
+          "#001402",
+          "#00350a",
+          "#005326",
+          "#007344",
+          "#009865",
+          "#43be89",
+          "#97dcb8",
+          "#e0f4e9"
+        ]
+      },
+      "module-lineage": {
+        "role": "secondary",
+        "displayName": "血缘分区色",
+        "canonical": "oklch(62.8% 0.129 79.8)",
+        "tonalRamp": [
+          "#1b0400",
+          "#421400",
+          "#623300",
+          "#835200",
+          "#a87600",
+          "#cf9a37",
+          "#e7c58d",
+          "#f8eddc"
+        ]
+      },
+      "module-catalog": {
+        "role": "secondary",
+        "displayName": "目录分区色",
+        "canonical": "oklch(60.6% 0.219 292.7)",
+        "tonalRamp": [
+          "#14003c",
+          "#340081",
+          "#4c00a5",
+          "#6830ca",
+          "#895af4",
+          "#ad82ff",
+          "#ceb9ff",
+          "#efeaff"
+        ]
+      },
+      "module-change": {
+        "role": "secondary",
+        "displayName": "变更分区色",
+        "canonical": "oklch(59.2% 0.219 10.6)",
+        "tonalRamp": [
+          "#2f0001",
+          "#680007",
+          "#900022",
+          "#b7003f",
+          "#e32860",
+          "#ff5883",
+          "#ffa2b5",
+          "#ffe3e7"
+        ]
+      },
+      "status-ok": {
+        "role": "tertiary",
+        "displayName": "成功",
+        "canonical": "oklch(51.2% 0.115 160.7)",
+        "tonalRamp": [
+          "#001303",
+          "#00330f",
+          "#00512a",
+          "#007147",
+          "#319569",
+          "#5bbb8d",
+          "#a0dabb",
+          "#e2f4e9"
+        ]
+      },
+      "status-warn": {
+        "role": "tertiary",
+        "displayName": "注意",
+        "canonical": "oklch(53.2% 0.110 80.4)",
+        "tonalRamp": [
+          "#190600",
+          "#3e1900",
+          "#5d3600",
+          "#7d5500",
+          "#a27824",
+          "#c89d4e",
+          "#e3c696",
+          "#f6edde"
+        ]
+      },
+      "status-danger": {
+        "role": "tertiary",
+        "displayName": "错误",
+        "canonical": "oklch(54.8% 0.204 11.3)",
+        "tonalRamp": [
+          "#2d0001",
+          "#650008",
+          "#8c0023",
+          "#b3003f",
+          "#de3561",
+          "#ff6084",
+          "#ffa6b5",
+          "#ffe4e7"
+        ]
+      },
+      "danger-solid": {
+        "role": "tertiary",
+        "displayName": "危险操作实底",
+        "canonical": "oklch(54.3% 0.201 10.9)",
+        "tonalRamp": [
+          "#2c0002",
+          "#640009",
+          "#8b0024",
+          "#b20041",
+          "#dd3762",
+          "#ff6285",
+          "#ffa6b6",
+          "#ffe4e8"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "画布",
+        "canonical": "oklch(96.6% 0.003 228.8)",
+        "tonalRamp": [
+          "#0a0b0c",
+          "#232425",
+          "#3e4041",
+          "#5c5e5f",
+          "#7f8081",
+          "#a3a5a6",
+          "#c9cbcb",
+          "#eeeeef"
+        ]
+      },
+      "base": {
+        "role": "neutral",
+        "displayName": "底板",
+        "canonical": "oklch(97.8% 0.001 197.1)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#232424",
+          "#3f4040",
+          "#5d5e5e",
+          "#7f8080",
+          "#a4a5a5",
+          "#cacaca",
+          "#eeeeee"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "卡面",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#404040",
+          "#5d5d5d",
+          "#808080",
+          "#a4a4a4",
+          "#cacaca",
+          "#eeeeee"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "浮起",
+        "canonical": "oklch(97.2% 0.003 228.8)",
+        "tonalRamp": [
+          "#0a0b0c",
+          "#232425",
+          "#3e4041",
+          "#5c5e5f",
+          "#7f8081",
+          "#a3a5a6",
+          "#c9cbcb",
+          "#eeeeef"
+        ]
+      },
+      "active": {
+        "role": "neutral",
+        "displayName": "选中",
+        "canonical": "oklch(95.4% 0.014 244.7)",
+        "tonalRamp": [
+          "#080c0f",
+          "#1e252b",
+          "#3a4147",
+          "#575f65",
+          "#798188",
+          "#9da6ad",
+          "#c6cbd0",
+          "#edeff0"
+        ]
+      },
+      "line-subtle": {
+        "role": "neutral",
+        "displayName": "细描边",
+        "canonical": "rgba(15,20,25,0.07)",
+        "tonalRamp": [
+          "#090b0e",
+          "#1f252a",
+          "#3b4046",
+          "#585e65",
+          "#7a8188",
+          "#9fa5ac",
+          "#c6cbd0",
+          "#edeff0"
+        ]
+      },
+      "line-default": {
+        "role": "neutral",
+        "displayName": "常规描边",
+        "canonical": "rgba(15,20,25,0.11)",
+        "tonalRamp": [
+          "#090b0e",
+          "#1f252a",
+          "#3b4046",
+          "#585e65",
+          "#7a8188",
+          "#9fa5ac",
+          "#c6cbd0",
+          "#edeff0"
+        ]
+      },
+      "line-strong": {
+        "role": "neutral",
+        "displayName": "粗描边",
+        "canonical": "rgba(15,20,25,0.2)",
+        "tonalRamp": [
+          "#090b0e",
+          "#1f252a",
+          "#3b4046",
+          "#585e65",
+          "#7a8188",
+          "#9fa5ac",
+          "#c6cbd0",
+          "#edeff0"
+        ]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "正文墨色",
+        "canonical": "oklch(18.8% 0.013 248.5)",
+        "tonalRamp": [
+          "#090b0e",
+          "#1f252a",
+          "#3b4046",
+          "#585e65",
+          "#7a8188",
+          "#9fa5ac",
+          "#c6cbd0",
+          "#edeff0"
+        ]
+      },
+      "ink-secondary": {
+        "role": "neutral",
+        "displayName": "次要墨色",
+        "canonical": "oklch(49.4% 0.029 241.2)",
+        "tonalRamp": [
+          "#050c12",
+          "#172631",
+          "#32424e",
+          "#4f606d",
+          "#718391",
+          "#95a7b6",
+          "#c0ccd6",
+          "#ebeff2"
+        ]
+      },
+      "ink-tertiary": {
+        "role": "neutral",
+        "displayName": "说明墨色",
+        "canonical": "oklch(50.4% 0.024 248.3)",
+        "tonalRamp": [
+          "#070c11",
+          "#1b252f",
+          "#36414c",
+          "#535f6b",
+          "#75828e",
+          "#99a6b3",
+          "#c3ccd4",
+          "#eceff2"
+        ]
+      },
+      "ink-disabled": {
+        "role": "neutral",
+        "displayName": "禁用墨色",
+        "canonical": "oklch(76.5% 0.017 245.2)",
+        "tonalRamp": [
+          "#080c0f",
+          "#1d252c",
+          "#384148",
+          "#565f67",
+          "#78828a",
+          "#9ca6af",
+          "#c5cbd1",
+          "#edeff1"
+        ]
+      },
+      "on-accent": {
+        "role": "neutral",
+        "displayName": "操作色上的文字",
+        "canonical": "oklch(100.0% 0.000 89.9)",
+        "tonalRamp": [
+          "#0b0b0b",
+          "#242424",
+          "#404040",
+          "#5d5d5d",
+          "#808080",
+          "#a4a4a4",
+          "#cacaca",
+          "#eeeeee"
+        ]
+      },
+      "night-base": {
+        "role": "neutral",
+        "displayName": "夜间底板",
+        "canonical": "oklch(12.1% 0.004 245.5)",
+        "tonalRamp": [
+          "#0a0b0c",
+          "#222426",
+          "#3e4042",
+          "#5c5e60",
+          "#7e8082",
+          "#a3a5a7",
+          "#c9cbcc",
+          "#eeeeef"
+        ]
+      },
+      "night-surface": {
+        "role": "neutral",
+        "displayName": "夜间卡面",
+        "canonical": "oklch(20.9% 0.009 264.4)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#222428",
+          "#3d4044",
+          "#5b5e63",
+          "#7e8085",
+          "#a2a5aa",
+          "#c9cace",
+          "#eeeef0"
+        ]
+      },
+      "night-raised": {
+        "role": "neutral",
+        "displayName": "夜间浮起",
+        "canonical": "oklch(23.9% 0.008 264.4)",
+        "tonalRamp": [
+          "#0a0b0d",
+          "#222428",
+          "#3d4044",
+          "#5b5e62",
+          "#7e8085",
+          "#a2a5aa",
+          "#c9cace",
+          "#eeeeef"
+        ]
+      },
+      "night-ink-primary": {
+        "role": "neutral",
+        "displayName": "夜间正文墨色",
+        "canonical": "oklch(93.3% 0.003 228.8)",
+        "tonalRamp": [
+          "#0a0b0c",
+          "#232425",
+          "#3e4041",
+          "#5c5e5f",
+          "#7f8081",
+          "#a3a5a6",
+          "#c9cbcb",
+          "#eeeeef"
+        ]
+      },
+      "night-ink-secondary": {
+        "role": "neutral",
+        "displayName": "夜间次要墨色",
+        "canonical": "oklch(74.0% 0.016 248.1)",
+        "tonalRamp": [
+          "#080c0f",
+          "#1e252c",
+          "#394148",
+          "#575f67",
+          "#79818a",
+          "#9da6af",
+          "#c5cbd1",
+          "#edeff1"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "display",
+        "purpose": "登录等品牌页的主标题。"
+      },
+      "figure": {
+        "displayName": "figure",
+        "purpose": "统计卡与指标卡的读数。"
+      },
+      "title-lg": {
+        "displayName": "title-lg",
+        "purpose": "页面标题，每页一个。"
+      },
+      "title-md": {
+        "displayName": "title-md",
+        "purpose": "对话框标题、区块读数、次级大标题。"
+      },
+      "heading": {
+        "displayName": "heading",
+        "purpose": "卡片内的分节标题、报告小节、详情头。"
+      },
+      "title": {
+        "displayName": "title",
+        "purpose": "面板标题。"
+      },
+      "reading": {
+        "displayName": "reading",
+        "purpose": "报告导语、提问原文、输入区等需要从容阅读的文字。"
+      },
+      "body": {
+        "displayName": "body",
+        "purpose": "常规页面正文、表单。"
+      },
+      "body-strong": {
+        "displayName": "body-strong",
+        "purpose": "列表主文字、按钮文字。"
+      },
+      "body-compact": {
+        "displayName": "body-compact",
+        "purpose": "紧凑列表、表格、检查器。"
+      },
+      "body-compact-strong": {
+        "displayName": "body-compact-strong",
+        "purpose": "紧凑列表与表格里的主文字、标签页。"
+      },
+      "caption": {
+        "displayName": "caption",
+        "purpose": "元信息、表头、字段标签。"
+      },
+      "caption-strong": {
+        "displayName": "caption-strong",
+        "purpose": "胶囊、徽标、小按钮文字。"
+      },
+      "micro": {
+        "displayName": "micro",
+        "purpose": "节点内路径、平台标记。"
+      },
+      "mono": {
+        "displayName": "mono",
+        "purpose": "表名、字段名、SQL。"
+      },
+      "mono-strong": {
+        "displayName": "mono-strong",
+        "purpose": "节点名、资产标题中的标识符。"
+      },
+      "num": {
+        "displayName": "num",
+        "purpose": "表格数值，右对齐。"
+      },
+      "mono-micro": {
+        "displayName": "mono-micro",
+        "purpose": "编码标签、数据集编号等小号标识符。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "glass",
+        "value": "0 1px 2px rgba(15,20,25,0.04), 0 6px 18px -12px rgba(15,20,25,0.12)",
+        "purpose": "卡片、面板、输入区的静止托影（深色主题为 inset 0 1px 0 rgba(255,255,255,0.04)）。"
+      },
+      {
+        "name": "overlay",
+        "value": "0 0 0 1px rgba(15,20,25,0.06), 0 10px 30px -8px rgba(15,20,25,0.16)",
+        "purpose": "菜单、下拉、弹层、对话框。"
+      },
+      {
+        "name": "node",
+        "value": "0 1px 2px rgba(15,20,25,0.05)",
+        "purpose": "血缘图节点。"
+      },
+      {
+        "name": "glow",
+        "value": "0 0 0 1px #0e8de1, 0 0 0 4px rgba(14,141,225,0.18)",
+        "purpose": "选中与拖放目标的光圈。"
+      },
+      {
+        "name": "brand",
+        "value": "0 4px 12px -4px rgba(10,120,203,0.35)",
+        "purpose": "只用于主按钮与“新建”按钮。"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(.22, 1, .36, 1)",
+        "purpose": "所有状态过渡的默认缓动。"
+      },
+      {
+        "name": "dur-fast",
+        "value": "150ms",
+        "purpose": "悬停、颜色、描边变化。"
+      },
+      {
+        "name": "dur-base",
+        "value": "200ms",
+        "purpose": "浮层进出、折叠箭头。"
+      },
+      {
+        "name": "dur-slow",
+        "value": "360ms",
+        "purpose": "较大面板的展开。"
+      },
+      {
+        "name": "shimmer",
+        "value": "1.5s steps(48, end) infinite",
+        "purpose": "进行中文字的光扫（减少动态效果时关闭）。"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "desktop",
+        "value": "1280px"
+      },
+      {
+        "name": "tablet",
+        "value": "1024px"
+      },
+      {
+        "name": "mobile",
+        "value": "768px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "主操作，一屏一个。",
+      "html": "<button class=\"ds-btn ds-btn-primary\">发布口径</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: 999px; font: 500 13px/20px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; cursor: pointer; transition: background-color 150ms cubic-bezier(.22,1,.36,1), border-color 150ms cubic-bezier(.22,1,.36,1); } .ds-btn:focus-visible { outline: 2px solid var(--focus-ring, #0e8de1); outline-offset: 2px; } .ds-btn-primary { background: var(--accent, #0765ad); color: #fff; box-shadow: 0 4px 12px -4px rgba(10,120,203,0.35); } .ds-btn-primary:hover { background: var(--accent-hover, #065491); }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "次要操作。",
+      "html": "<button class=\"ds-btn2\">查看血缘</button>",
+      "css": ".ds-btn2 { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid var(--line-default, rgba(15,20,25,0.11)); border-radius: 999px; background: var(--bg-surface, #fff); color: var(--text-primary, #0f1419); font: 500 13px/20px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; cursor: pointer; } .ds-btn2:hover { background: var(--bg-raised, #f4f6f7); border-color: var(--line-strong, rgba(15,20,25,0.2)); } .ds-btn2:focus-visible { outline: 2px solid var(--focus-ring, #0e8de1); outline-offset: 2px; }"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "低强调操作，工具栏与行内。",
+      "html": "<button class=\"ds-btn3\">取消</button>",
+      "css": ".ds-btn3 { display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border: 1px solid transparent; border-radius: 999px; background: transparent; color: var(--text-secondary, #536471); font: 500 13px/20px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; cursor: pointer; } .ds-btn3:hover { background: var(--bg-raised, #f4f6f7); color: var(--text-primary, #0f1419); } .ds-btn3:focus-visible { outline: 2px solid var(--focus-ring, #0e8de1); outline-offset: 2px; }"
+    },
+    {
+      "name": "Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "文本输入框。",
+      "html": "<input class=\"ds-input\" placeholder=\"搜索表或口径\">",
+      "css": ".ds-input { width: 240px; height: 32px; padding: 0 10px; border: 1px solid var(--line-default, rgba(15,20,25,0.11)); border-radius: 10px; background: var(--bg-raised, #f4f6f7); color: var(--text-primary, #0f1419); font: 400 13px/20px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-input::placeholder { color: var(--text-tertiary, #5a6672); } .ds-input:focus-visible { outline: 2px solid var(--focus-ring, #0e8de1); outline-offset: 0; }"
+    },
+    {
+      "name": "Status Pill & Tag",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "状态胶囊与编码标签。",
+      "html": "<span class=\"ds-pill ds-pill-ok\">受治理</span> <span class=\"ds-pill ds-pill-warn\">待复核</span> <span class=\"ds-tag\">ec_dw.dws_region_daily</span>",
+      "css": ".ds-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font: 500 12px/20px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-pill-ok { background: var(--ok-subtle, #dcf7ec); color: var(--ok, #007a50); } .ds-pill-warn { background: var(--warn-subtle, #fff4d6); color: var(--warn, #8d6400); } .ds-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--line-subtle, rgba(15,20,25,0.07)); border-radius: 6px; background: var(--bg-raised, #f4f6f7); color: var(--text-secondary, #536471); font: 500 11px/18px \"JetBrains Mono Variable\", ui-monospace, Menlo, Consolas, monospace; }"
+    },
+    {
+      "name": "Stat Card",
+      "kind": "card",
+      "refersTo": "panel",
+      "description": "统计卡：读数 + 下沿 3px 模块分区色条。",
+      "html": "<div class=\"ds-stat\"><span class=\"ds-stat-label\">受影响口径</span><b class=\"ds-stat-val\">12</b><span class=\"ds-stat-meta\">较上周 +3</span></div>",
+      "css": ".ds-stat { position: relative; display: flex; flex-direction: column; gap: 4px; width: 200px; padding: 16px 20px; overflow: hidden; border: 1px solid var(--line-subtle, rgba(15,20,25,0.07)); border-radius: 18px; background: var(--bg-surface, #fff); box-shadow: 0 1px 2px rgba(15,20,25,0.04), 0 6px 18px -12px rgba(15,20,25,0.12); font-family: \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-stat::after { content: \"\"; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--mod-change, #e0245e); } .ds-stat-label { color: var(--text-secondary, #536471); font: 400 12px/18px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-stat-val { color: var(--text-primary, #0f1419); font: 500 24px/32px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; font-variant-numeric: tabular-nums; } .ds-stat-meta { color: var(--text-tertiary, #5a6672); font: 400 12px/18px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-stat:hover { border-color: var(--line-strong, rgba(15,20,25,0.2)); }"
+    },
+    {
+      "name": "Navigation",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "侧栏导航：模块色图标，当前项淡蓝底 + 仪表蓝字。",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\" href=\"#\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#009a67\" stroke-width=\"1.3\"><path d=\"M3 3.5h10v7H6l-3 2.5z\"/></svg>问数与分析</a><a class=\"ds-nav-item is-active\" aria-current=\"page\" href=\"#\"><svg viewBox=\"0 0 16 16\" width=\"16\" height=\"16\" fill=\"none\" stroke=\"#b17e06\" stroke-width=\"1.3\"><circle cx=\"4\" cy=\"4\" r=\"1.8\"/><circle cx=\"12\" cy=\"12\" r=\"1.8\"/><path d=\"M5.5 5.5l5 5\"/></svg>血缘</a></nav>",
+      "css": ".ds-nav { display: flex; flex-direction: column; gap: 2px; width: 220px; padding: 12px; background: var(--bg-surface, #fff); } .ds-nav-item { display: flex; align-items: center; gap: 10px; height: 36px; padding: 0 10px; border-radius: 10px; color: var(--text-secondary, #536471); font: 400 14px/20px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; text-decoration: none; } .ds-nav-item:hover { background: var(--bg-raised, #f4f6f7); color: var(--text-primary, #0f1419); } .ds-nav-item.is-active { background: var(--bg-active, #e8f1f9); color: var(--accent-text, #0765ad); font-weight: 500; } .ds-nav-item:focus-visible { outline: 2px solid var(--focus-ring, #0e8de1); outline-offset: -2px; }"
+    },
+    {
+      "name": "Citation",
+      "kind": "custom",
+      "refersTo": "citation",
+      "description": "来源角标：紧贴在数字后，点击跳到证据。",
+      "html": "<p class=\"ds-cite-p\">本期成交额 672.99 万元<a class=\"ds-cite\" href=\"#\"><b>D3</b>数据</a></p>",
+      "css": ".ds-cite-p { color: var(--text-primary, #0f1419); font: 400 14px/22px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-cite { display: inline-flex; align-items: center; gap: 5px; height: 22px; margin: 0 2px; padding: 0 8px 0 3px; border-radius: 6px; background: var(--accent-subtle, rgba(30,157,241,0.12)); color: var(--accent-text, #0765ad); font: 500 12px/1 \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; text-decoration: none; vertical-align: 1px; } .ds-cite b { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px; background: var(--accent, #0765ad); color: #fff; font: 500 11px/1 \"JetBrains Mono Variable\", ui-monospace, monospace; } .ds-cite:hover { background: rgba(30,157,241,0.2); } .ds-cite:focus-visible { outline: 2px solid var(--focus-ring, #0e8de1); outline-offset: 2px; }"
+    },
+    {
+      "name": "Analysis Turn",
+      "kind": "custom",
+      "refersTo": "body-compact",
+      "description": "分析过程轮次：顶部状态行 + 分隔线 + 24px 小字过程行。",
+      "html": "<div class=\"ds-turn\"><button class=\"ds-turn-hd\">已完成，用时 1 分 36 秒<svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"><path d=\"M4 6l4 4 4-4\"/></svg></button><div class=\"ds-turn-row\"><svg viewBox=\"0 0 16 16\" width=\"14\" height=\"14\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"><ellipse cx=\"8\" cy=\"4\" rx=\"5\" ry=\"2\"/><path d=\"M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4\"/></svg><span>受治理查询</span><i></i><span class=\"ds-turn-sum\">region=华东 · 按日 · 61 行</span></div></div>",
+      "css": ".ds-turn { width: 420px; font-family: \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-turn-hd { display: flex; align-items: center; gap: 6px; width: 100%; height: 33px; padding: 0 0 8px; border: none; border-bottom: 1px solid var(--line-subtle, rgba(15,20,25,0.07)); background: none; color: var(--text-tertiary, #5a6672); font: 400 14px/24px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; cursor: pointer; } .ds-turn-hd:hover { color: var(--text-secondary, #536471); } .ds-turn-row { display: flex; align-items: center; gap: 6px; height: 24px; margin-top: 12px; color: var(--text-tertiary, #5a6672); font: 400 13px/24px \"IBM Plex Sans Variable\", \"Noto Sans SC Variable\", system-ui, \"PingFang SC\", \"Microsoft YaHei\", sans-serif; } .ds-turn-row:hover { color: var(--text-secondary, #536471); } .ds-turn-row i { width: 2px; height: 2px; margin: 0 2px; border-radius: 1px; background: var(--text-disabled, #aab4bd); } .ds-turn-sum { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "有出处的仪表台",
+    "overview": "Avelis 的界面是一块仪表台：治理团队在上面长时间、高密度地读数和校准，业务读者从上面拿走一个能放心引用的数。仪表的价值不在装饰，而在读数准、刻度清、每个读数旁边都标着它从哪来。所以界面的每一个视觉决定都服务于三件事：让数字好读、让来源好找、让状态一眼可辨。\n\n色彩是“分区色 + 一种操作色”。五个模块各有一条分区色（采集、问数、血缘、目录、变更），像仪表上不同分区的色带，出现在导航图标、统计卡下沿、二级导航和模块标签上，帮人在大量页面里认路；真正可以点、正在进行、需要注意的地方，只用仪表蓝。这不是极简：颜色有表达，但每种颜色都有固定职责。\n\n层次靠色层：画布、底板、卡面、浮起四级底色把区域分开，卡片静止时只有极淡的托影；明显的投影只属于菜单、弹层、对话框这些真正浮在上面的东西。组件精确、克制，像仪器上的读数：胶囊按钮、薄卡片、细描边，数字一律等宽对齐，状态用颜色和图标表达而不是装饰。浅色是默认主题，深色主题同等对待；两者都达到 WCAG 2.2 AA。",
+    "keyCharacteristics": [
+      "一种操作色（仪表蓝）+ 五种模块分区色 + 四种状态色，各司其职",
+      "色层分级为主，静止卡片只有极淡托影",
+      "数字等宽对齐，来源角标紧贴在数字旁",
+      "高密度但有呼吸：控件 28/32/40px 三档，行高 44/52px",
+      "浅色默认，深色同等；三语（简体、繁体、英文）同等排版"
+    ],
+    "rules": [
+      {
+        "name": "The One Operating Color Rule",
+        "body": "可点击、进行中、当前所在，只用仪表蓝。模块色和状态色永远不做主按钮或链接色。",
+        "section": "colors"
+      },
+      {
+        "name": "The Zone Color Rule",
+        "body": "模块分区色只出现在认路的位置（图标、下沿色条、模块标签），不铺大面积底色，不出现在正文里。",
+        "section": "colors"
+      },
+      {
+        "name": "The Contrast Test Rule",
+        "body": "任何新颜色组合在深浅两套主题下都要过 `contrast.test.mjs`：正文与说明文字 ≥4.5:1，大字 ≥3:1。",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Reading Rule",
+        "body": "所有会被比较或对齐的数字（表格数值列、统计读数、耗时、行数）一律等宽数字。IBM Plex Sans 的数字本身等宽，回退到系统字体时仍要靠 `font-variant-numeric: tabular-nums` 保证，所以数值列照样声明。",
+        "section": "typography"
+      },
+      {
+        "name": "The Token-Only Size Rule",
+        "body": "字号与行高只取上面的阶梯（`--type-*` / `--fs-*`）；不在组件里写死 px 字号，也不出现 11.5、13.5 这类阶梯外的值。新角色先进 `frontend/design/tokens.json`。",
+        "section": "typography"
+      },
+      {
+        "name": "The Mono-For-Data Rule",
+        "body": "等宽字只给代码、表名、字段编码与数值；普通标签、胶囊、按钮一律用无衬线。标签默认无衬线，内容是标识符时加 `.av-mono`。",
+        "section": "typography"
+      },
+      {
+        "name": "The Equal-Height Row Rule",
+        "body": "同一行并排的卡片等高；不允许两列内容不等高留下大片空白，宁可整行一张卡。",
+        "section": "layout"
+      },
+      {
+        "name": "The Flat-At-Rest Rule",
+        "body": "卡片静止时不抬升；悬停只改描边或底色，不加深投影、不位移。明显投影只属于浮层。",
+        "section": "elevation"
+      },
+      {
+        "name": "The Pill-Action Rule",
+        "body": "带文字的按钮一律全圆角胶囊；只有纯图标按钮用 10px 圆角方块。",
+        "section": "shapes"
+      }
+    ],
+    "dos": [
+      "**Do** 让主操作只用仪表蓝，一屏一个主按钮。",
+      "**Do** 在每个分析结论的数字旁放来源角标。",
+      "**Do** 数字一律等宽对齐（tabular-nums），字号只取 `--type-*` 阶梯。",
+      "**Do** 用模块分区色帮人认路：导航图标、卡片下沿 3px 色条（`.av-modbar`）、模块标签。",
+      "**Do** 下拉、日期、确认框都用 `controls.tsx` 的自绘组件。",
+      "**Do** 每个新颜色组合在深浅两套主题下都过对比度测试（正文 ≥4.5:1）。",
+      "**Do** 窄屏下保证主操作可见、内容不与导航重叠。"
+    ],
+    "donts": [
+      "**Don't** 用浏览器原生的下拉、日期、datalist 或 `confirm()`（`pnpm check:ui` 在 CI 拦截）。",
+      "**Don't** 把模块分区色或状态色铺成大面积底色，或拿来做按钮、链接色。",
+      "**Don't** 在圆角卡片的一侧加竖向色条，也不用上沿条或粗上描边；模块色条只在卡片下沿。",
+      "**Don't** 在组件里写死字号、间距或颜色值；新值先进 `tokens.json`。",
+      "**Don't** 给普通标签、胶囊、按钮用等宽字。",
+      "**Don't** 让卡片静止时抬升或悬停时位移；明显投影只给浮层。",
+      "**Don't** 在界面上展示哈希、校验码、内部编号这类工程产物。"
+    ]
+  }
+}

@@ -16,6 +16,8 @@ for (const [name, stack] of Object.entries(tokens.type.families)) base.push(`  -
 for (const group of tokens.type.groups) {
   for (const st of group.styles) {
     base.push(`  --type-${st.name}: ${st.fontWeight} ${st.fontSize}/${st.lineHeight} var(--font-${group.family});`);
+    // 只需改字号、沿用继承的字重与字族时用 --fs-<name>
+    base.push(`  --fs-${st.name}: ${st.fontSize};`);
   }
 }
 for (const family of ["spacing", "radius", "size"]) {

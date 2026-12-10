@@ -7,9 +7,7 @@ import {
   errorText, useAction, useDomains, useVerifiedQueries, type VerifiedQuery,
 } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import {
-  Banner, Code, ConfirmDialog, Hint, Icon, QueryState, Seg, Select, Status, useMessage,
-} from "../../components/ui";
+import { Banner, DomainDot, Code, ConfirmDialog, Hint, Icon, PageHeader, QueryState, Seg, Select, Status, useMessage } from "../../components/ui";
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
 import { VqrEditorDrawer, VqrReviewDrawer } from "./VqrDrawer";
@@ -51,7 +49,7 @@ export function VerifiedQueries() {
   })), ["verified-queries"]);
 
   const domainMap = new Map((domains.data ?? []).map((d) => [d.id, d]));
-  const canCreate = roles.has("steward") || roles.has("reviewer") || roles.has("admin");
+  const canCreate = domainMap.size > 0 && (roles.has("steward") || roles.has("reviewer") || roles.has("admin"));
 
   const canManageDomain = (domainId: string) => {
     if (roles.has("admin")) return true;
@@ -77,6 +75,8 @@ export function VerifiedQueries() {
     }
   };
 
+  const filtered = Boolean(debouncedSearch || domainFilter || statusFilter);
+  const emptyLibrary = !filtered && list.isSuccess && list.data.length === 0;
   const addButton = canCreate ? (
     <button type="button" className="av-btn av-btn--primary" onClick={() => setCreating(true)}>
       <Icon name="plus" />{t("新建标准查询")}
@@ -91,13 +91,9 @@ export function VerifiedQueries() {
   return (
     <div className="av-pane__body av-join-root">
       <div className="av-page av-vqr-page">
-        <div className="av-pagehd">
-          <div className="av-pagehd__title">
-            <h1>{t("标准查询", { context: "list" })}</h1>
-            <Hint text={t("经审核的只读 SQL 模板；问数与分析会按问题召回作口径参考，仍经由受治理引擎执行")} />
-          </div>
-          <div className="av-actions">{importButton}{addButton}</div>
-        </div>
+        <PageHeader title={<>{t("标准查询", { context: "list" })}</>} meta={<><Hint text={t("经审核的只读 SQL 模板；问数与分析会按问题召回作口径参考，仍经由受治理引擎执行")} /></>}>
+          <div className="av-actions">{importButton}{!emptyLibrary && addButton}</div>
+        </PageHeader>
 
         <div className="av-vqr-toolbar">
           <div className="av-search av-vqr-toolbar__search" role="search">
@@ -135,8 +131,10 @@ export function VerifiedQueries() {
         <QueryState
           query={list}
           isEmpty={(rows) => !rows.length}
-          emptyText={debouncedSearch || domainFilter || statusFilter ? t("没有匹配的标准查询") : t("暂无标准查询")}
-          emptyAction={addButton}
+          emptyText={filtered ? t("没有匹配的标准查询") : t("这里收录可供问数引用的标准查询。")}
+          emptyAction={filtered ? <button type="button" className="av-btn av-btn--secondary" onClick={() => {
+            setSearch(""); setDomainFilter(""); setStatusFilter("");
+          }}>{t("清除筛选")}</button> : addButton}
         >
           {(rows) => (
             <div className="av-vqr-list">
@@ -154,7 +152,7 @@ export function VerifiedQueries() {
                         <div className="av-vqr-card__top">
                           <h2>{vq.title}</h2>
                           <Status value={vq.status} />
-                          <span className="av-tag">{domainName}</span>
+                          <span className="av-tag"><DomainDot id={vq.domain_id} /> {domainName}</span>
                           <span className="av-tag av-mono">{vq.dialect}</span>
                           {vq.metric_codes.map((code) => (
                             <span key={code} className="av-tag av-mono">{code}</span>

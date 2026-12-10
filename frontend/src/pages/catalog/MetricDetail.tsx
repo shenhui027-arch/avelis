@@ -1,16 +1,14 @@
 // 指标详情：固定对象标题、版本轨道和口径 / 依赖 / 历史；新建指标与版本编辑。
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { api, ApiError, unwrap, type Schemas } from "../../api/client";
 import {
   errorText, useAction, useAsset, useAssetSearch, useAssetsByIds, useDomains, useJoinPaths, useMetrics, useMetricVersion,
   useTimeZone, useUsers, type Metric, type MetricVersion,
 } from "../../api/hooks";
-import {
-  Banner, CARD_LABEL, Code, Crumbs, Drawer, Empty, Hint, Icon, Pill, QueryState, Select, Status, SuggestInput, Switch, shortName, useMessage,
-} from "../../components/ui";
+import { Banner, CARD_LABEL, Code, Crumbs, DomainDot, Drawer, Empty, Hint, Icon, PageHeader, Pill, QueryState, Select, shortName, Status, SuggestInput, Switch, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { AssetPicker } from "../../components/AssetPicker";
 import { useMe, useRoles } from "../../layout/Shell";
@@ -46,16 +44,30 @@ function MeasureSemantics({ valueKind, polarity, onChange }: {
 
 export function MetricDetail({ metricId }: { metricId: string }) {
   const metrics = useMetrics();
+  const [params, setParams] = useSearchParams();
+  const versionId = params.get("version_id") ?? undefined;
+  const selectVersion = (id?: string) => {
+    const next = new URLSearchParams(params);
+    if (id) next.set("version_id", id); else next.delete("version_id");
+    setParams(next, { replace: true });
+  };
   return <QueryState query={metrics} isEmpty={(data) => !data.some((m) => m.id === metricId)}
     emptyText={t("指标不存在")} emptyAction={<Link className="av-btn av-btn--secondary" to="/catalog/metrics">{t("返回指标目录")}</Link>}>
-    {(data) => <MetricContent key={metricId} metric={data.find((m) => m.id === metricId)!} />}
+    {(data) => {
+      const metric = data.find((m) => m.id === metricId)!;
+      if (versionId && !metric.versions.some((v) => v.id === versionId)) {
+        return <Empty text={t("版本不存在")} compact action={<button type="button" className="av-btn av-btn--secondary" onClick={() => selectVersion()}>{t("返回当前版本")}</button>} />;
+      }
+      return <MetricContent key={metricId} metric={metric} versionId={versionId} setVersionId={selectVersion} />;
+    }}
   </QueryState>;
 }
 
-function MetricContent({ metric }: { metric: Metric }) {
+function MetricContent({ metric, versionId, setVersionId }: {
+  metric: Metric; versionId?: string; setVersionId: (id?: string) => void;
+}) {
   const roles = useRoles();
   const canEdit = roles.has("steward") || roles.has("admin");
-  const [versionId, setVersionId] = useState<string>();
   const [editing, setEditing] = useState<"new" | "edit" | null>(null);
   const [tab, setTab] = useState<MetricTab>("definition");
   const tabId = useId();
@@ -80,18 +92,16 @@ function MetricContent({ metric }: { metric: Metric }) {
     <header className="av-metric-detail__header">
       <Crumbs back={{ label: t("指标", { context: "list" }), to: "/catalog/metrics" }}
         items={[<span className="av-mono">{metric.code}</span>, <>{t("负责人")} {metric.owner.display_name}</>]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title"><h1>{metric.name}</h1>
-          {version.isSuccess ? <Status value={version.data.status} /> : null}
-          {metric.aliases.map((a) => <span key={a} className="av-tag">{a}</span>)}
-        </div>
+      <PageHeader title={metric.name} meta={<>{version.isSuccess ? <Status value={version.data.status} /> : null}
+          {domain ? <Link className="av-tag" to={`/catalog/domains/${domain.id}`}><DomainDot id={domain.id} /> {domain.name}</Link> : null}
+          {metric.aliases.map((a) => <span key={a} className="av-tag">{a}</span>)}</>}>
         <div className="av-actions av-metric-detail__actions">
           <Link className="av-btn av-btn--secondary av-btn--sm"
             to={`/analysis?${new URLSearchParams({ metric_id: metric.id, ...(current ? { version_id: current } : {}) })}`}>{t("问数")}</Link>
-          {canEdit ? <button type="button" className="av-btn av-btn--primary av-btn--sm"
+          {canEdit && current === metric.versions[0]?.id ? <button type="button" className="av-btn av-btn--primary av-btn--sm"
             disabled={!!current && !version.isSuccess} onClick={() => setEditing("new")}><Icon name="plus" small />{t("新建版本")}</button> : null}
         </div>
-      </div>
+      </PageHeader>
       {versions.length ? <div className="av-vtrack av-metric-detail__versions" aria-label={t("版本")}>
         {versions.map((v, i) => <Fragment key={v.id}>
           {i > 0 ? <span className="av-vtrack__line" /> : null}
@@ -254,7 +264,10 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
               <dt>{t("锁定组成版本")}</dt><dd><DerivedComponents components={v.components ?? []} /></dd>
               <dt>{t("共有维度")}</dt><dd className="av-metric-detail__tags">{v.dimensions.length ? v.dimensions.map((d) => <span key={String(d.name)} className="av-tag">{String(d.label ?? d.name)}</span>) : "—"}</dd>
             </> : <>
-            <dt>{t("基础资产")}</dt><dd className="av-mono">{v.base_asset ? <Link to={`/catalog/assets/${String(v.base_asset.id)}`}>{String(v.base_asset.qualified)}</Link> : "—"}</dd>
+            <dt>{t("基础资产")}</dt><dd>{v.base_asset ? <div className="av-actions">
+              <Link className="av-mono" to={`/catalog/assets/${String(v.base_asset.id)}`}>{String(v.base_asset.qualified)}</Link>
+              <Link to={`/lineage?asset=${encodeURIComponent(String(v.base_asset.id))}`}>{t("查看血缘")}</Link>
+            </div> : "—"}</dd>
             <dt>{t("表达式")}</dt><dd><Code sql={v.expression} raw /></dd>
             <dt>{t("时间字段")}</dt><dd className="av-mono">{v.time_column} <span className="av-tag">{v.timezone}</span></dd>
             <dt>{t("时间语义")}</dt><dd className="av-metric-detail__tags">
@@ -322,6 +335,12 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
           </tr>;
         })}</tbody>
       </table></div> : <Empty text={t("暂无依赖记录")} compact />}
+    </section> : null}
+    {tab === "dependency" && !!v.impacts?.length ? <section className="av-panel">
+      <div className="av-panel__hd"><h2 className="av-panel__title">{t("相关变更")}</h2></div>
+      <ul className="av-panel__bd av-metric-detail__stack">{v.impacts.map((impact) => <li key={impact.id}>
+        <Link to={`/changes/${impact.change_set_id}`}>{formatTime(impact.created_at, tz)} · {impact.reason}</Link>
+      </li>)}</ul>
     </section> : null}
     {tab === "history" ? <section className="av-panel">
       <div className="av-panel__hd"><h2 className="av-panel__title">{t("状态历史")}</h2></div>

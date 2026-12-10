@@ -6,9 +6,7 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { api, token, unwrap, type Schemas } from "../../api/client";
 import { errorText, useTimeZone } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import {
-  Banner, ConfirmDialog, Crumbs, Icon, PaneHeader, QueryState, Skeleton, Status, Switch, Tile, useMessage,
-} from "../../components/ui";
+import { Banner, ConfirmDialog, Icon, PageHeader, PaneHeader, QueryState, Skeleton, Status, Switch, Tile, useMessage } from "../../components/ui";
 import { formatShortTime } from "../../format";
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
@@ -192,6 +190,11 @@ export function SkillsPage() {
     ...(isAdmin ? [{ key: "review" as const, label: t("待审核"), count: summary?.review }] : []),
   ];
 
+  const currentLabel = navItems.find((item) => item.key === section)?.label ?? t("技能市场");
+  const showEmptyUpload = !debouncedQ && listQuery.isSuccess && !listQuery.data.length && (section === "market" || section === "mine");
+  const uploadButton = <button type="button" className="av-btn av-btn--primary" onClick={() => setUploadState({ open: true, preset: null })}>
+    <Icon name="upload" />{t("上传技能")}
+  </button>;
   const clearSearchBtn = (
     <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSearch("")}>
       {t("清除搜索")}
@@ -205,11 +208,7 @@ export function SkillsPage() {
 
   return (
     <div className="av-fill av-skills">
-      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("技能")]} />
-      <div className="av-pagehd">
-        <div className="av-pagehd__title">
-          <h1>{t("技能")}</h1>
-          <nav className="av-seg" aria-label={t("技能分区")}>
+      <PageHeader crumbs={{ back: { label: t("工作台"), to: "/" }, items: [currentLabel] }} title={currentLabel} meta={<><nav className="av-seg" aria-label={t("技能分区")}>
             {navItems.map((item) => (
               <Link key={item.key} to={`/skills/${item.key}`} aria-current={item.key === section ? "page" : undefined}>
                 {item.key === section ? <motion.span layoutId="av-skills-pill" className="av-seg__pill" aria-hidden /> : null}
@@ -219,8 +218,7 @@ export function SkillsPage() {
                 </span>
               </Link>
             ))}
-          </nav>
-        </div>
+          </nav></>}>
         <div className="av-actions">
           <label className="av-search av-skills__search">
             <Icon name="search" />
@@ -231,15 +229,9 @@ export function SkillsPage() {
               aria-label={t("搜索技能")}
             />
           </label>
-          <button
-            type="button"
-            className="av-btn av-btn--primary"
-            onClick={() => setUploadState({ open: true, preset: null })}
-          >
-            <Icon name="upload" />{t("上传技能")}
-          </button>
+          {!showEmptyUpload && uploadButton}
         </div>
-      </div>
+      </PageHeader>
 
       <Banner message={message} />
 
@@ -253,14 +245,14 @@ export function SkillsPage() {
                 ? t("没有匹配的技能")
                 : section === "enabled"
                   ? t("暂无启用的技能")
-                  : t("暂无上架的技能")
+                  : t("技能审核通过后会显示在这里。")
             }
             emptyAction={
               debouncedQ
                 ? clearSearchBtn
                 : section === "enabled"
                   ? <Link className="av-btn av-btn--secondary" to="/skills/market">{t("去技能市场")}</Link>
-                  : undefined
+                  : uploadButton
             }
           >
             {(items) => (
@@ -268,7 +260,7 @@ export function SkillsPage() {
                 {items.map((s) => (
                   <article
                     key={s.id}
-                    className={`av-skill-card${selectedSkillId === s.id ? " is-selected" : ""}`}
+                    className={`av-panel av-skill-card${selectedSkillId === s.id ? " is-selected" : ""}`}
                     onClick={onRowClick(s.id)}
                   >
                     <div className="av-skill-card__hd">
@@ -308,14 +300,14 @@ export function SkillsPage() {
       ) : null}
 
       {section === "mine" ? (
-        <section className="av-pane av-skills__boxed" aria-label={t("我上传的")}>
+        <section className="av-pane av-panel av-skills__boxed" aria-label={t("我上传的")}>
           <PaneHeader title={t("我上传的")} count={listQuery.isSuccess ? listQuery.data.length : undefined} />
           <div className="av-scroll">
             <QueryState
               query={listQuery}
               isEmpty={(items) => !items.length}
               emptyText={debouncedQ ? t("没有匹配的技能") : t("暂无上传的技能")}
-              emptyAction={debouncedQ ? clearSearchBtn : undefined}
+              emptyAction={debouncedQ ? clearSearchBtn : uploadButton}
             >
               {(items) => (
                 <div className="av-table-wrap">
@@ -384,7 +376,7 @@ export function SkillsPage() {
 
       {section === "review" ? (
         me.isPending ? <Skeleton rows={4} /> : (
-          <section className="av-pane av-skills__boxed" aria-label={t("待审核")}>
+          <section className="av-pane av-panel av-skills__boxed" aria-label={t("待审核")}>
             <PaneHeader title={t("待审核")} count={listQuery.isSuccess ? listQuery.data.length : undefined} />
             <div className="av-scroll">
               <QueryState

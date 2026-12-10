@@ -114,6 +114,10 @@ export class ApiError extends Error {
   }
 }
 
+export function isMissingResource(error: unknown): boolean {
+  return error instanceof ApiError && (error.status === 404 || error.status === 410);
+}
+
 export function parseApiError(status: number, body: unknown, fallback: string): ApiError {
   const obj = body && typeof body === "object" && !Array.isArray(body) ? (body as Record<string, unknown>) : undefined;
   const detail = obj?.detail;
