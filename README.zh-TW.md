@@ -17,16 +17,16 @@
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.zh-TW.md)
 [![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
 
-[功能](#功能) · [截圖](#截圖) · [支援的資料庫](#支援的資料庫) · [快速開始](#快速開始) · [文件](#文件) · [版本](#版本) · [路線圖](#路線圖) · [參與貢獻](CONTRIBUTING.md) · [安全](SECURITY.md)
+[快速開始](#快速開始) · [功能](#功能) · [截圖](#截圖) · [資料庫](#支援的資料庫) · [架構](#架構) · [開發](#開發) · [文件](#文件) · [版本](#版本) · [路線圖](#路線圖)
 
 </div>
 
-Avelis 用自然語言回答關於業務資料的問題，並說清每個數從哪來：每個答案都帶來源表、口徑、版本和權限依據。上游表或檢視表變化後，Avelis 知道哪些口徑和答案受影響，並由後端阻止受影響的口徑繼續被使用，直到有人複核。
+Avelis 用自然語言查詢與分析業務資料。受治理的回答可追溯至來源表、SQL、指標版本和查詢時的權限依據。分析助理透過 Google A2UI 呈現互動結果，可將能重新查詢的元件固定到共享看板。上游結構變更時，Avelis 會追蹤受影響的指標並發起複核。
 
-![深度分析：報告、資料圖表與右側依據欄](docs/images/v1.9.1/zh-TW/analysis.png)
+![實際模型透過 Google A2UI 呈現地區銷售額占比、圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
 
 > [!NOTE]
-> 最新版本 **v1.9.1**（2026-12-10）整合 Google A2UI。分析助理可用 `show_ui` 將查詢結果排成圖表、排名與比較卡片。問數與分析回答旁可檢視 SQL、指標口徑版本及權限依據。 介面與文件都提供簡體中文、繁體中文與英文。 [發布說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [歷次版本](#版本)
+> 最新正式版 **v1.9.1**（2026-12-10）加入 `show_ui` 和可獨立編排的 A2UI 看板元件。目前的 `main` 統一了看板 API，並包含資料庫遷移 `0042_dashboard_presentation`。介面與文件提供繁體中文、簡體中文與英文。 [正式版說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [未發布變更](CHANGELOG.md#未发布)
 
 ## 寫在前面
 
@@ -48,13 +48,14 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 ### 問數與分析
 
 - **有依據的問數**：LangGraph 代理理解問題並多輪追問；模型只提交結構化意圖，SQL 由已發布口徑確定性生成、校驗，執行前核對來源結構，再用唯讀帳號執行。回答附帶不依賴模型的要點與模型解讀，依結果推薦合適的圖表。支援 29 種圖表與指標檢視，包括圓餅圖、環圈圖與直方圖，結果表格帶條件格式與合計列；問「為什麼」時同一入口轉為多步分析。
-- **分析代理**：多步分析「為什麼變了、什麼關係、該怎麼做」；取數只走受治理查詢，報告中的數字逐個核驗，結論分事實、計算、推斷、建議；每項依據都能查到來源與找到它的方式。分析過程按時間線逐條展示推理與工具呼叫，報告可匯出 PDF / HTML / Markdown，也可儲存為排程任務。
+- **分析代理**。針對「為什麼變了、有哪些關聯」進行多步分析。優先使用受治理指標，探索查詢依目前使用者權限執行並標註依據。報告逐項驗證數字，提供來源與工具呼叫紀錄，可匯出 PDF、HTML 或 Markdown，也可儲存為排程任務。
+- **生成式介面**。模型可呼叫 `show_ui`，從既有資料集中選擇圖表、排名、兩列比較、明細表或關鍵數字。頁面使用 Google A2UI 官方 React 渲染器，支援切換圖種、排序、比較與檢視資料依據。
 - **經驗學習與裁決**：模型發現的疑問經使用者確認，沉澱為受治理的經驗，供後續問數與分析使用；重複或說法不一的經驗由人合併、各自保留並寫明適用條件，或保留一條，業務域經驗經另一位維護人批准後生效。
 - **技能市場**：按公開的 [Agent Skills](https://agentskills.io) 規範上傳技能包，管理員審核後上架，每位使用者自行啟用；問數與分析按問題自動選用已啟用的技能，也可以在輸入框用「+」或「/」明確引用。技能包裡的腳本只儲存，不執行。
 
 ### 協作與整合
 
-- **共享看板**：問數回答或分析中受治理的資料集可固定為圖表、關鍵數字或表格卡片，在 12 欄畫布上自由排版，帶版本歷史；分享給使用者或業務域，每位讀者按自己的權限取數；按排程重新整理，也可以讓 AI 按目標生成整張看板。
+- **共享看板**。從問數或分析固定可重新查詢的資料。一次固定 `show_ui` 結果會建立多張獨立卡片，可分別設定、拖曳、調整大小，或與其他查詢混排。看板支援版本還原、排程重新整理與 AI 生成，可分享給使用者或業務域。每位讀者依自己的權限查詢資料。
 - **MCP 雙模式**：Claude、Cursor 等 AI 工具經 OAuth 授權後，可檢索資產、口徑與經驗並執行受治理的唯讀查詢，也可以把整次分析委派給 Avelis，查詢進度、回答確認並取回報告。
 - **事件與投遞**：口徑發布、採集失敗、結構變化、看板重新整理、定時報告就緒等治理事件推送到 Webhook 訂閱，按訂閱並行投遞、失敗重試。
 - **模型可替換**：在頁面設定 DeepSeek、OpenAI、Anthropic、通義千問或任意 OpenAI 相容介面，按用途指定模型，帶費用統計與配額；未設定時使用規則匹配的示範模型，並在答案中標明。
@@ -68,11 +69,7 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 以下截圖使用示範資料。
 
-分析助理可以呼叫 `show_ui`，將同一份已授權的資料排成圖表、排名、兩列比較、明細表或指標卡。例如，詢問「各通路各占多少？用圓餅圖呈現，並列出排名」，便可在回答中切換圖表、調整排名及選擇比較對象。若資料來源支援重新查詢，點選一次「固定到看板」，圖表、排名或明細表會各自成為獨立卡片。可在看板上逐張拖曳、調整大小，也可以和其他查詢的卡片並排顯示。分享後，每位讀者依自己的權限取得資料。
-
-![分析助理用 show_ui 產生的圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
-
-[手機版配置](docs/images/show-ui-mobile.jpg) · [實際模型的工具呼叫紀錄](docs/images/show-ui-tool-call.jpg) · [問數結果與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png)
+首頁的地區銷售占比範例來自一次實際模型呼叫。詢問「12 月 1 日至 3 日，各地區銷售額占比是多少？」後，模型主動透過 `show_ui` 選擇圓餅圖、排名和明細表。 [手機版配置](docs/images/show-ui-mobile.jpg) · [工具引數](docs/images/show-ui-tool-call.jpg) · [問數結果與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png)
 
 ### 共享看板
 
@@ -94,7 +91,7 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 ## 支援的資料庫
 
-每種資料庫是一個引擎配接器。版本是本地示範環境中實際測試過的版本。
+表中列出在本機示範環境驗證過的業務資料來源引擎版本。Avelis 本身的中繼資料庫使用 PostgreSQL。
 
 | 資料庫 | 測試版本 | 採集中繼資料 | 檢視表血緣 | 問數查詢 | 執行前核對 | 變更歸因到使用者 |
 |---|---|:---:|:---:|:---:|:---:|:---:|
@@ -125,7 +122,7 @@ TiDB 借用 MySQL 方言；TiDB 的唯讀交易只有空實作，問數的唯讀
 
 ## 快速開始
 
-前置條件：Docker Engine 24+ 與 Compose v2.24+（或 Docker Desktop）。
+需要 Docker Engine 24+ 與 Compose v2.24+，也可以使用 Docker Desktop。以下命令使用預設分支 `main`。若要安裝最新正式版，請在複製設定檔前執行 `git checkout v1.9.1`。
 
 ```bash
 git clone https://github.com/shenhui027-arch/avelis.git
@@ -133,14 +130,14 @@ cd avelis/deploy/docker
 cp avelis.example.toml avelis.toml
 ```
 
-編輯 `avelis.toml`，填寫三個必填項：`[security] secret`、`[database] password`、`[redis] password`。初始管理員密碼可留空。然後啟動：
+在 `avelis.toml` 填寫 `[security] secret`、`[database] password` 和 `[redis] password`。部署時在 `[bootstrap] initial_admin_password` 設定初始管理員密碼，再啟動服務。
 
 ```bash
 docker compose up -d --build
 docker compose ps
 ```
 
-等 `app` 顯示 `healthy` 後，瀏覽器開啟 `http://<伺服器 IP>:8080`。初始密碼未設定或留空時，用預設 `admin` / `123456` 登入，不強制改密，請登入後在介面修改密碼；明確設定了初始密碼時，用該密碼登入並按提示改密。
+等 `app` 顯示 `healthy` 後，在本機開啟 `http://localhost:8080`，或將 `localhost` 換成伺服器位址。使用 `admin` 和你設定的初始密碼登入，並按提示修改密碼。本機示範若未設定初始密碼，可使用 `admin` / `123456` 登入，再於介面修改密碼。
 
 這套編排包含應用（介面 + 前端）、worker、PostgreSQL 與 Redis（Valkey），資料儲存在 Docker 資料卷。接下來在 **設定 → 資料來源** 新增資料來源，在 **設定 → 模型設定** 設定模型。使用外部資料庫、反向代理與 HTTPS、不用 Docker 部署、升級與備份，見[部署指南](docs/deployment.zh-TW.md)；在 Kubernetes 上多副本部署見 [Helm Chart 說明](docs/deploy-kubernetes.md)（簡體中文）。
 
@@ -148,7 +145,7 @@ docker compose ps
 
 ```mermaid
 flowchart LR
-  UI[瀏覽器] -->|同一埠| APP
+  UI[瀏覽器 · React 與 A2UI] -->|同一埠| APP
   MCP[AI 工具] -->|MCP · OAuth| APP
   subgraph Avelis
     APP[app × N：FastAPI 介面 /api 與 MCP<br/>+ 前端 React SPA]
@@ -165,7 +162,8 @@ flowchart LR
 ```
 
 - **後端** `backend/`：Python 3.12、FastAPI、SQLAlchemy + Alembic、SQLGlot、LangGraph。
-- **前端** `frontend/`：React、Vite、TypeScript，只透過 `/api` 存取後端，型別由 OpenAPI 生成。
+- **前端** `frontend/` 使用 React、Vite 和 TypeScript，透過 `/api` 存取後端，型別由 OpenAPI 生成。Google A2UI 在瀏覽器內渲染結果，Avelis 負責查詢、重新整理與權限。
+- **看板契約**。目前的 `main` 每張卡片透過 `presentation` 儲存元件及設定。遷移 `0040`、`0041` 轉換歷史展示定義和組合卡片。遷移 `0042` 補齊歷史網格座標並轉換已儲存的 AI 看板草稿。 [共享看板架構紀錄（簡體中文）](docs/decisions/0025-shared-dashboards.md)
 - **儲存**：中繼資料庫只支援 PostgreSQL；Redis 用於任務喚醒、快取、鎖與權杖吊銷；技能包預設存本地卷，也可存 S3 相容物件儲存。
 - **部署**：生產模式下後端同時託管建置好的前端，一個埠即可存取；worker 用同一映像的獨立程序執行，app 與 worker 都可以多副本執行。
 
@@ -189,17 +187,22 @@ flowchart LR
 
 ## 開發
 
+需要 uv、Python 3.12、Node.js 24、pnpm 11，以及已設定的 PostgreSQL 與 Valkey。依開發指南設定本機環境後，從儲存庫根目錄分別開啟三個終端機。
+
 ```bash
-# 後端：http://127.0.0.1:8000，介面文件 /api/docs
+# 終端機 1：後端 API，連接埠 8000
 cd backend
-uv sync
+uv sync --frozen
 uv run python -m avelis.bootstrap migrate
 uv run uvicorn avelis.api.app:app --port 8000
-uv run python -m avelis.jobs          # worker，另開一個終端
 
-# 前端：http://127.0.0.1:5173，/api 代理到 8000
+# 終端機 2：背景 worker
+cd backend
+uv run python -m avelis.jobs
+
+# 終端機 3：前端，連接埠 5173，/api 代理至 8000
 cd frontend
-pnpm install
+pnpm install --frozen-lockfile
 pnpm dev
 ```
 
@@ -211,7 +214,7 @@ pnpm dev
 |---|---|
 | 使用者 | [介面導覽](docs/product-tour.zh-TW.md) |
 | 維運 | [部署指南](docs/deployment.zh-TW.md) · [Kubernetes 部署](docs/deploy-kubernetes.md)（簡體中文） · [設定參考](docs/configuration.zh-TW.md) · [可觀測性](docs/observability.zh-TW.md) |
-| 整合 | [治理事件與 Webhook](docs/events.zh-TW.md) · MCP 接入見[介面導覽](docs/product-tour.zh-TW.md#mcp-接入) |
+| 整合 | [治理事件與 Webhook](docs/events.zh-TW.md) · [MCP 接入](docs/product-tour.zh-TW.md#mcp-接入) · [共享看板（簡體中文）](docs/decisions/0025-shared-dashboards.md) |
 | 開發者 | [開發指南](docs/development.zh-TW.md) · [架構與治理說明](docs/architecture.zh-TW.md) · [開發路線圖](docs/roadmap.zh-TW.md) · [文件規範](docs/documentation-guide.zh-TW.md) |
 | 設計決策 | [架構決策記錄](docs/decisions/)（簡體中文） |
 
@@ -219,11 +222,11 @@ pnpm dev
 
 ## 版本
 
-點版本號查看該版本的發布說明，完整變更見[更新日誌](CHANGELOG.md)。
+版本號連至正式發布說明。從 `main` 建置也會包含尚未發布的變更，詳見[更新日誌](CHANGELOG.md)。
 
 | 系列 | 主題 | 版本 |
 |---|---|---|
-| 1.9 | 互動式分析卡片、回答依據與行動版改進 | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) |
+| 1.9 | 問數表達能力、Google A2UI、獨立看板卡片與行動版改進 | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 萬表規模與多副本高可用 | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | 圖表、表格與看板升級 | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | 共享看板 | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
@@ -236,7 +239,7 @@ pnpm dev
 
 ## 路線圖
 
-M1–M5 五個階段均已完成：驗證安全、介面與無障礙、代理能力、資料合規與可觀測性隨 v1.1.0 發布；分析依據、MCP 雙模式、經驗裁決與報告投遞、共享看板、圖表升級隨 v1.3–v1.7 發布；萬表規模與多副本高可用隨 v1.8.0 發布。問數表達能力增強（衍生指標巢狀、按週 / 月等時間分組的逐期環比與同比、佔比）隨 v1.9.0 發布。接下來的方向（不承諾日期），詳情與邊界約束見[開發路線圖](docs/roadmap.zh-TW.md)：
+M1–M5 已完成，涵蓋驗證安全、介面與無障礙、代理能力、資料合規及高可用。v1.9.0 擴充問數的時間分組、占比和衍生指標能力，v1.9.1 加入 Google A2UI 與可獨立編排的看板元件。 [開發路線圖](docs/roadmap.zh-TW.md)
 
 - **更多引擎的外部 Catalog 與物化檢視表**：持續擴充跨引擎外部表與物化檢視表的中繼資料採集和血緣解析。
 
