@@ -12,7 +12,7 @@ import { Banner, useMessage } from "../../components/ui";
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatClock, formatShortTime, formatTime } from "../../format";
 import { cellText, changeTone, columnLabel, columnRole, dateRange, PERIOD_LABEL, planPeriodLabel, planQueries, sqlSections, TIME_GRAIN_LABEL, type AskIntent, type AskResult, type DerivedMetric, type PlanQuery } from "./presentation";
-import { barRatio, barScales, columnTotals } from "./tableFormat";
+import { barRatio, barScales, columnTotals, isDimensionColumn } from "./tableFormat";
 import { t } from "../../i18n";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
@@ -551,7 +551,7 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
       role="region" aria-label={t("问数结果")} tabIndex={0}>
       <table className="av-table av-answer-table">
         <thead><tr>{columns.map((column, index) => {
-          const dimension = index < dimensions.length;
+          const dimension = isDimensionColumn(columnRole(result, column), index, dimensions.length);
           const order = sort?.index === index ? (sort.desc ? "descending" : "ascending") : "none";
           return <th key={`${column}-${index}`} scope="col" aria-sort={order}
             className={dimension ? "av-answer-table__dimension" : "av-answer-table__number"}>
@@ -563,7 +563,7 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
             {dimension ? <CommentDoc doc={result.column_docs?.[column]} /> : null}</th>;
         })}</tr></thead>
         <tbody>{rows.map((row, index) => <tr key={index}>{columns.map((column, columnIndex) => {
-          const dimension = columnIndex < dimensions.length;
+          const dimension = isDimensionColumn(columnRole(result, column), columnIndex, dimensions.length);
           const value = row[columnIndex];
           const role = columnRole(result, column);
           const changing = !dimension && (role === "change" || role === "rate");
@@ -580,7 +580,7 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
         {format.totals ? <tfoot><tr>{columns.map((column, index) => {
           const total = format.totals!.values[index];
           const label = index === format.totals!.label;
-          return <td key={index} className={label || index < dimensions.length ? "av-answer-table__dimension" : "av-answer-table__number"}>
+          return <td key={index} className={label || isDimensionColumn(columnRole(result, column), index, dimensions.length) ? "av-answer-table__dimension" : "av-answer-table__number"}>
             {label ? t("合计") : total != null ? cellText(result, column, total, false, style) : ""}</td>;
         })}</tr></tfoot> : null}
       </table>

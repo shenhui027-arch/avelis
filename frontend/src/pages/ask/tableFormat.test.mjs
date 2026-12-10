@@ -30,6 +30,9 @@ assert.deepEqual(barScales({ ...base, rows: [["A", 1, null, 1, 1], ["B", null, n
 
 // 合计：只加可加的量列（变化列即使登记可加也不加），“合计”放在第一列
 assert.deepEqual(columnTotals(base), { values: [null, 300, null, null, null], label: 0 });
+const metricFirst = { ...base, columns: ["amount", "member"], rows: [[2, "east"], [3, "west"]] };
+assert.deepEqual(barScales(metricFirst), [3, null]);
+assert.deepEqual(columnTotals(metricFirst), { values: [5, null], label: 1 });
 // 截断或只有一行时不出合计；没有可加列时不出合计
 assert.equal(columnTotals({ ...base, truncated: true }), null);
 assert.equal(columnTotals({ ...base, rows: base.rows.slice(0, 1) }), null);

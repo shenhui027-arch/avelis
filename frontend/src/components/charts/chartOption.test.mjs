@@ -207,6 +207,7 @@ const smallCard = { width: 300, height: 200 };
 const fixtureOf = (kind) => CHART_FIXTURES.find(f => f.spec.kind === kind).spec;
 const render = (kind, size = wide) => mod.chartOption(fixtureOf(kind), "cn", theme, size);
 const expectedSeries = {
+  pie: ["pie"], column: ["bar"], dot_plot: ["scatter"], histogram: ["bar"], step_line: ["line"], sunburst: ["sunburst"],
   kpi: [], line: ["line"], area: ["line"], bar: ["bar"], grouped_bar: ["bar"], stacked_bar: ["bar"],
   diverging_bar: ["bar"], donut: ["pie"], multiples: ["line"], combo: ["bar", "line"],
   pareto: ["bar", "line"], waterfall: ["bar"], heatmap: ["heatmap"], scatter: ["scatter"],
@@ -338,6 +339,15 @@ for (const size of [wide, narrow]) {
 }
 
 // 合计来自后端物化值；同一字段即使残留在不可加的规格里也不展示。
+assert.equal(render("pie").series[0].radius[0], 0);
+assert.equal(render("pie").series[0].label.show, false);
+assert.equal(render("pie").series[0].emphasis.label.show, false);
+assert.equal(render("pie").legend.textStyle.overflow, "truncate");
+assert.equal(render("step_line").series[0].step, "end");
+assert.equal(render("step_line").series[0].connectNulls, false);
+assert.equal(render("histogram").series[0].barCategoryGap, "0%");
+assert.equal(render("sunburst").series[0].nodeClick, "rootToNode");
+assert.deepEqual(render("dot_plot").series[0].data.map(d => d.value[0]), fixtureOf("dot_plot").series[0].values);
 const donut = fixtureOf("donut");
 function hasCenterTotal(opt) {
   return opt.series.some(s => s.label?.position === "center" && visible(s.label)

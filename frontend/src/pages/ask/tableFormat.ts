@@ -5,7 +5,7 @@
 export type TableInput = {
   columns: string[];
   rows: unknown[][];
-  /** 前几列是维度（与 ResultTable 的 dimensions 一致）。 */
+  /** 没有列角色的历史答案按前几列作维度。 */
   dimensions: number;
   roles: Record<string, string | undefined>;
   additive: Record<string, boolean | undefined>;
@@ -15,6 +15,10 @@ export type TableInput = {
 };
 
 const NOT_MAGNITUDE = new Set(["change", "rate", "time", "dimension"]);
+
+export function isDimensionColumn(role: string | undefined, index: number, legacyCount: number): boolean {
+  return role === undefined ? index < legacyCount : role === "dimension" || role === "time";
+}
 
 /** 有限数值；字符串数字可以，空串与文字不是（与 numbers.toNumber 一致）。 */
 function numeric(value: unknown): number | null {
@@ -29,7 +33,7 @@ function numeric(value: unknown): number | null {
 /** 每列的条形满格值：可以画条形的列给出本列最大值，其余为 null。少于两个数值时不画。 */
 export function barScales(input: TableInput): (number | null)[] {
   return input.columns.map((column, index) => {
-    if (index < input.dimensions || NOT_MAGNITUDE.has(input.roles[column] ?? "")) return null;
+    if (isDimensionColumn(input.roles[column], index, input.dimensions) || NOT_MAGNITUDE.has(input.roles[column] ?? "")) return null;
     const values = input.rows.map((row) => numeric(row[index])).filter((v): v is number => v != null);
     if (values.length < 2 || values.some((v) => v < 0)) return null;
     const max = Math.max(...values);
@@ -45,7 +49,7 @@ export function barRatio(value: unknown, max: number | null): number | null {
 
 /**
  * 合计行：只对登记为可加的列求和，其余为 null；没有任何可加列、少于两行或结果被截断时返回 null。
- * label 是放“合计”二字的列下标：第一列若不求和就放在第一列，否则不放（返回 -1）。
+ * label 是放“合计”二字的列下标，优先放在维度列。
  */
 export function columnTotals(input: TableInput): { values: (number | null)[]; label: number } | null {
   if (input.rows.length < 2 || input.truncated) return null;
@@ -58,11 +62,12 @@ export function columnTotals(input: TableInput): { values: (number | null)[]; la
     return aggregation === "sum" || (aggregation != null && onePeriod);
   };
   const values = input.columns.map((column, index) => {
-    if (index < input.dimensions || input.additive[column] !== true || NOT_MAGNITUDE.has(input.roles[column] ?? "")) return null;
+    if (isDimensionColumn(input.roles[column], index, input.dimensions) || input.additive[column] !== true || NOT_MAGNITUDE.has(input.roles[column] ?? "")) return null;
     if (!acrossTime(column)) return null;
     const present = input.rows.map((row) => numeric(row[index])).filter((v): v is number => v != null);
     return present.length ? present.reduce((sum, v) => sum + v, 0) : null;
   });
   if (!values.some((v) => v != null)) return null;
-  return { values, label: values[0] == null ? 0 : -1 };
+  const dimension = input.columns.findIndex((column, index) => isDimensionColumn(input.roles[column], index, input.dimensions));
+  return { values, label: dimension >= 0 ? dimension : values[0] == null ? 0 : -1 };
 }

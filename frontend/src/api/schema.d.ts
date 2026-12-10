@@ -5174,7 +5174,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "kpi" | "line" | "bar" | "grouped_bar" | "stacked_bar" | "diverging_bar" | "donut" | "multiples" | "area" | "combo" | "pareto" | "waterfall" | "heatmap" | "scatter" | "percent_stacked_bar" | "stacked_area" | "funnel" | "treemap" | "sankey" | "dumbbell" | "radar" | "gauge" | "calendar";
+            kind: "kpi" | "line" | "bar" | "grouped_bar" | "stacked_bar" | "diverging_bar" | "donut" | "pie" | "column" | "dot_plot" | "step_line" | "histogram" | "sunburst" | "multiples" | "area" | "combo" | "pareto" | "waterfall" | "heatmap" | "scatter" | "percent_stacked_bar" | "stacked_area" | "funnel" | "treemap" | "sankey" | "dumbbell" | "radar" | "gauge" | "calendar";
             /** Title */
             title?: string | null;
             /**
@@ -5186,7 +5186,7 @@ export interface components {
              * Reason
              * @enum {string}
              */
-            reason: "kpi" | "time_series" | "time_by_dimension" | "ranking" | "composition" | "comparison" | "change" | "multi_measure";
+            reason: "kpi" | "time_series" | "time_by_dimension" | "ranking" | "composition" | "comparison" | "change" | "multi_measure" | "distribution";
             x: components["schemas"]["ChartX"] | null;
             /** Categories */
             categories: unknown[];

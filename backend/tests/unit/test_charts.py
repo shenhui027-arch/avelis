@@ -50,6 +50,8 @@ def charts(columns, rows, *, dimensions=(), time=None, kinds=None, intent=None, 
         }
         expected_fields |= {
             "donut": {"shares", "total"},
+            "pie": {"shares", "total"},
+            "sunburst": {"tree"},
             "stacked_bar": {"shares", "totals"},
             "percent_stacked_bar": {"shares", "totals"},
             "stacked_area": {"shares", "totals"},
@@ -504,7 +506,7 @@ def test_unregistered_additivity_does_not_merge_others_or_offer_donut():
     rows = [[f"m{i:02d}", 25 - i] for i in range(25)]
     units = {"value": {"kind": "level", "unit": "元"}}  # 探索结果只有量纲，没有登记可加性（如 AVG）
     result = charts(["d", "value"], rows, dimensions=("d",), units=units)
-    assert [chart["kind"] for chart in result] == ["bar"]
+    assert [chart["kind"] for chart in result] == ["bar", "column", "dot_plot", "histogram"]
     assert result[0]["others"] is None and len(result[0]["categories"]) == 20
 
 
@@ -512,3 +514,41 @@ def test_duplicate_column_names_do_not_chart():
     roles = {"订单数": {"role": "measure", "label": "订单数"}}
     units = {"订单数": {"kind": "count", "additive": True}}
     assert recommend(["订单数", "订单数"], [[10, 25]], roles, units, {}) == []
+
+
+@pytest.mark.parametrize(
+    "unit,expected",
+    [
+        ({"kind": "ratio"}, ["[0%, 50%)", "[50%, 100%]"]),
+        ({"kind": "level", "scale": 1000, "unit": "kg"}, ["[0kg, 500kg)", "[500kg, 1000kg]"]),
+        ({"kind": "ratio", "scale": 1000, "unit": "m/s"}, ["[0m/s, 0.5m/s)", "[0.5m/s, 1m/s]"]),
+    ],
+)
+def test_histogram_bins_use_display_units_and_count_nonmissing_returned_groups(unit, expected):
+    rows = [["a", 0], ["b", 0.25], ["c", 0.5], ["d", 1], ["e", None]]
+    options = charts(["d", "value"], rows, dimensions=["d"], units={"value": unit})
+    histogram = next(c for c in options if c["kind"] == "histogram")
+    assert histogram["categories"] == expected
+    assert histogram["series"][0]["values"] == [2, 2]
+    assert histogram["series"][0]["name"] == "分组数"
+    assert histogram["series"][0]["unit"]["kind"] == "count"
+
+
+def test_pie_folds_long_tail_once_but_requires_all_original_rows_nonnegative():
+    rows = [[f"group{i}", 12 - i] for i in range(11)] + [["其他", 12]]
+    options = charts(["d", "value"], rows, dimensions=["d"])
+    pie = next(c for c in options if c["kind"] == "pie")
+    assert len(set(pie["categories"])) == 8
+    assert pie["categories"][-1] != "其他" and pie["others"] == {"count": 5}
+    assert sum(pie["series"][0]["values"]) == pie["total"] == sum(row[1] for row in rows)
+    assert sum(pie["shares"][0]) == pytest.approx(1)
+    rows.append(["group9", -1])
+    assert {"pie", "donut"}.isdisjoint(c["kind"] for c in charts(["d", "value"], rows, dimensions=["d"]))
+
+
+def test_step_line_orders_numeric_periods_and_retains_missing_observations():
+    options = charts(["t", "value"], [["10", 2], ["2", None], ["1", 1]], time="t")
+    step = next(c for c in options if c["kind"] == "step_line")
+    assert step["categories"] == ["1", "2", "10"] and step["series"][0]["values"] == [1.0, None, 2.0]
+    incomplete = charts(["t", "value"], [["1", 1], [None, 7]], time="t")
+    assert all(c["kind"] != "step_line" for c in incomplete)

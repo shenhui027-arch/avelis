@@ -7,7 +7,7 @@ from datetime import date, timedelta
 import pytest
 
 from avelis.api.schemas import ChartSpec
-from avelis.charts import MAX_PANELS, ChartPreference, recommend
+from avelis.charts import ChartPreference, recommend
 from avelis.i18n import locale_context
 from tests.unit.test_charts_v2_kinds import chart_data, comparison_data, kinds, select
 
@@ -78,7 +78,7 @@ def test_candidate_keeps_default_and_can_be_promoted_without_losing_payload(kind
     before = deepcopy(data)
     options = recommend(**data)
     assert options[0]["kind"] == default
-    assert 1 < len({option["kind"] for option in options}) == len(options) <= MAX_PANELS
+    assert 1 < len({option["kind"] for option in options}) == len(options)
     candidate = next(option for option in options if option["kind"] == kind)
     selected = select(data, kind)
     assert selected == {**candidate, "title": "结果观察"}

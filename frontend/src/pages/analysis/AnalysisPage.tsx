@@ -16,6 +16,8 @@ import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
 import { AnswerBasis, AnswerIntentMeta, AnswerReadout, AnswerValue, BasisState, ResultTable } from "../ask/AskPage";
+import { Ranking, RowComparison, RowFilter } from "../ask/ResultExplorer";
+import type { AnswerWidgets } from "../ask/AskSurface";
 import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
 import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
@@ -39,6 +41,46 @@ import { localizeNumberText } from "../../numbers";
 const AskSurface = lazy(() => import("../ask/AskSurface"));
 
 type Run = Schemas["AnalysisRunOut"];
+
+function ToolSurfaces({ run }: { run: Run }) {
+  const shown = new Set<string>();
+  return (run.steps ?? []).map(step => {
+    const messages = step.output?.ui;
+    if (step.tool !== "show_ui" || step.status !== "ok" || !Array.isArray(messages) || !messages.length) return null;
+    const d = run.datasets?.find(dataset => dataset.ref === step.dataset && !dataset.restricted);
+    if (!d) return null;
+    const layout = JSON.stringify([d.ref, step.args?.components, step.args?.chart_kind]);
+    if (shown.has(layout)) return null;
+    shown.add(layout);
+    const result = { ...d, truncated: d.truncated || d.row_count > d.rows.length } as AskResult;
+    const charts = result.charts ?? [];
+    const table = <ResultTable result={result} dimensions={d.columns.filter(c => ["dimension", "time"].includes(d.column_roles?.[c]?.role ?? ""))} />;
+    const kpi = charts.find(c => c.kind === "kpi");
+    const fallback = <EvidenceLink runId={run.id} refId={d.ref} />;
+    const [source, tone] = KIND_LABEL[d.kind] ?? [d.kind, "info"];
+    return <section className="av-tool-surface" key={step.seq} aria-label={d.title}>
+      <header><h3>{d.title}</h3><Pill tone={tone}>{source}</Pill>
+        {step.output?.preview === true ? <Pill tone="warn">{t("取值样本")}</Pill> : null}{fallback}</header>
+      {result.truncated ? <p className="av-caption">{t("已显示的行")} · {d.rows.length}</p> : null}
+      <ErrorBoundary resetKey={step.seq} fallback={table}>
+        <Suspense fallback={table}>
+          <AskSurface messages={messages} surfaceId={`analysis-ui-${step.seq}`} fallback={table} widgets={{
+            DatasetRanking: <Ranking result={result} expanded />,
+            DatasetCompare: <RowComparison result={result} expanded />,
+            DatasetTable: table,
+            DatasetKpi: kpi ? <KpiCards kpis={kpi.kpis} /> : null,
+          }} renderChart={kind => {
+            const plotCharts = charts.filter(c => c.kind !== "kpi");
+            const preferred = plotCharts.find(c => c.kind === kind);
+            const candidates = preferred ? [preferred, ...plotCharts.filter(c => c !== preferred)] : plotCharts;
+            return <ChartPanel charts={candidates} title={d.title}>{table}</ChartPanel>;
+          }} />
+        </Suspense>
+      </ErrorBoundary>
+    </section>;
+  });
+}
+
 type Task = Schemas["AnalysisTaskOut"];
 type Segment = { kind: "text" | "value" | "count" | "label" | "window" | "error"; text: string; ref?: string;
   path?: string; label?: string; precision?: number | null; raw?: string | string[]; measure?: string; unit?: string;
@@ -755,7 +797,10 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
               AnswerEvidence: <AnswerBasis a={a} />,
               AnswerActions: actions,
               AnswerNarrative: narrative,
-            }} />
+              ResultRanking: <Ranking result={result} expanded />,
+              RowComparison: <RowComparison result={result} />,
+              RowFilter: <RowFilter result={result} />,
+            } satisfies AnswerWidgets} />
           </Suspense>
         </ErrorBoundary>
       ) : fallback}
@@ -1055,6 +1100,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       {r.status === "waiting" && hitl.pending?.kind !== "clarify"
         ? <ConfirmPanel key={r.id} runId={r.id} items={withEvidence(hitl.proposal?.items ?? [], hitl.pending)} /> : null}
       {done ? <FilterAlignmentNote items={(r as Run & { filter_alignment?: Parameters<typeof FilterAlignmentNote>[0]["items"] }).filter_alignment} /> : null}
+      <ToolSurfaces run={r} />
       {done && lookup && answer ? <>
         <LookupAnswer a={answer} run={r} onContinue={onContinue} />
         <SourcesPanel skills={report.skill_versions} />

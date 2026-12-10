@@ -53,7 +53,32 @@ def test_grouped_result_uses_recommended_chart_and_legacy_rows_use_table():
     roles = {"area": {"role": "dimension"}, "value": {"role": "measure"}}
     typed = answer_view(answer({**result, "column_roles": roles}))
     assert any(chart["kind"] != "kpi" for chart in typed["result"]["charts"])
-    assert components(typed) == ["AnswerSummary", "AnswerEvidence", "AnswerActions", "MetricCards", "ResultChart"]
+    assert components(typed) == [
+        "AnswerSummary",
+        "AnswerEvidence",
+        "AnswerActions",
+        "MetricCards",
+        "ResultChart",
+        "ResultRanking",
+        "RowComparison",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("label_role", "count", "expected"),
+    [
+        ("dimension", 7, {"ResultRanking", "RowComparison"}),
+        ("dimension", 8, {"ResultRanking", "RowComparison", "RowFilter"}),
+        ("time", 8, {"RowComparison", "RowFilter"}),
+    ],
+)
+def test_explorers_follow_grouping_and_visible_row_count(label_role, count, expected):
+    result = {
+        "columns": ["value", "group"],
+        "rows": [[i, str(i)] for i in range(count)],
+        "column_roles": {"value": {"role": "measure"}, "group": {"role": label_role}},
+    }
+    assert set(components(answer_view(answer(result)))) & {"ResultRanking", "RowComparison", "RowFilter"} == expected
 
 
 @pytest.mark.parametrize(

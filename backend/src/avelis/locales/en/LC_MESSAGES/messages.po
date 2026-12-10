@@ -3730,3 +3730,6 @@ msgstr "The conclusion type differs from the result of the automatic attribution
 
 msgid "没有通过来源核验"
 msgstr "Did not pass source verification"
+
+msgid "分组数"
+msgstr "Group count"

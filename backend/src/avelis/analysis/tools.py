@@ -33,6 +33,7 @@ from sqlglot.errors import ParseError, TokenError
 from avelis.analysis import attribution, calc, exploration, explore, investigation, measures, retrieval, sandbox
 from avelis.analysis.grounding import Cause, NumberRef, Part, decode_parts, describe_scope, resolve, scope_key
 from avelis.analysis.measures import col, like
+from avelis.analysis.ui import ShowUiArgs, Widget, validate_widgets
 from avelis.ask import service
 from avelis.ask.intent import MAX_LIMIT, MAX_SHARE_DIMENSIONS, DimensionFilter, Intent, comparison_range
 from avelis.charts import ChartPreference, model_selectable_chart
@@ -1901,6 +1902,19 @@ class AnalysisToolbox:
             return out, None, "ok"
 
         return self._guard("view_dataset", {"ref": ref, "offset": offset, "limit": limit}, run)
+
+    def show_ui(self, dataset: str, components: list[Widget], chart_kind: str | None = None) -> str:
+        from avelis.analysis.dataset_access import can_read_dataset
+        from avelis.analysis.dataset_projection import dataset_meta
+
+        def run():
+            ds, _ = self._rows(dataset)
+            if not can_read_dataset(self.session, self.user, ds, self._datasets):
+                self._deny("你已没有该数据的访问权限", dataset=dataset)
+            validate_widgets(components, chart_kind, ds, dataset_meta(self.session, ds))
+            return {"ok": True, "dataset": dataset}, ds, "ok"
+
+        return self._guard("show_ui", {"dataset": dataset, "components": components, "chart_kind": chart_kind}, run)
 
     def chart(self, dataset: str, *args, **preference) -> str:
         # 兼容已有内部位置调用；工具 schema 及新增偏好均由同一契约决定。
@@ -4774,6 +4788,12 @@ class AnalysisToolbox:
             t(self.changes, Window, "时间窗口内的元数据变更与口径版本流转（排查“是不是口径或数据本身变了”）"),
             t(self.data_health, Health, "指标来源的数据源采集情况与新鲜度"),
             t(self.query_metric, QueryArgs, "受治理查询：按已发布口径取数，产生数据集 Dn（权限与执行前核对照常生效）"),
+            t(
+                self.show_ui,
+                ShowUiArgs,
+                "将本次已有数据集展示为交互卡片。组合 chart（图表）、ranking（分类排名）、compare（两行比较）、"
+                "table（明细表）、kpi（指标卡）。构成分析可指定 chart_kind=pie。工具按真实数据校验，不用抄写数值。",
+            ),
             t(
                 self.chart,
                 ChartArgs,

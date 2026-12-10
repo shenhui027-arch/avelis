@@ -17560,6 +17560,12 @@
        "stacked_bar",
        "diverging_bar",
        "donut",
+       "pie",
+       "column",
+       "dot_plot",
+       "step_line",
+       "histogram",
+       "sunburst",
        "multiples",
        "area",
        "combo",
@@ -17608,7 +17614,8 @@
        "composition",
        "comparison",
        "change",
-       "multi_measure"
+       "multi_measure",
+       "distribution"
       ],
       "title": "Reason"
      },

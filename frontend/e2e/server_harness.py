@@ -337,21 +337,30 @@ def _seed_a2ui_lookup(session, user_id: str, domain_id: str, asset_id: str) -> N
     session.add_all([metric, version])
 
     sample = (
-        "WITH sales(day, amount) AS (VALUES ('2026-12-01', 40), ('2026-12-01', 80), "
-        "('2026-12-02', 150), ('2026-12-03', 95))"
+        "WITH sales(day, region, amount) AS (VALUES ('2026-12-01', '华东', 40), ('2026-12-01', '华东', 80), "
+        "('2026-12-02', '华南', 150), ('2026-12-03', '华北', 95))"
     )
-    for name, question, query, roles in (
+    for name, question, query, dimensions, grouping in (
         (
             "lookup",
             "12 月前三天每日销售额是多少？",
             "SELECT day, SUM(amount) AS value FROM sales GROUP BY day ORDER BY day",
-            {"day": {"role": "time", "label": "日期"}, "value": {"role": "measure", "label": metric.name}},
+            {"day": {"role": "time", "label": "日期"}},
+            {"time_grain": "day"},
         ),
         (
             "scalar",
             "12 月前三天销售额合计是多少？",
             "SELECT SUM(amount) AS value FROM sales",
-            {"value": {"role": "measure", "label": metric.name}},
+            {},
+            {},
+        ),
+        (
+            "composition",
+            "12 月前三天各地区销售额构成如何？",
+            "SELECT region, SUM(amount) AS value FROM sales GROUP BY region ORDER BY value DESC",
+            {"region": {"role": "dimension", "label": "地区"}},
+            {"group_by": ["region"]},
         ),
     ):
         # 通过真实 SQLite 执行演示数据聚合，应用从保存的问数结果生成展示，不依赖外部模型。
@@ -365,7 +374,7 @@ def _seed_a2ui_lookup(session, user_id: str, domain_id: str, asset_id: str) -> N
             asked_by=user_id,
             status="answered",
             model_adapter="offline",
-            intent={"metric_codes": [metric.code], **({"time_grain": "day"} if trend else {})},
+            intent={"metric_codes": [metric.code], **grouping},
             metric_version_ids=[version.id],
             sql=sql,
             executed_at=utcnow(),
@@ -376,7 +385,7 @@ def _seed_a2ui_lookup(session, user_id: str, domain_id: str, asset_id: str) -> N
             result={
                 "columns": columns,
                 "rows": rows,
-                "column_roles": roles,
+                "column_roles": {**dimensions, "value": {"role": "measure", "label": metric.name}},
                 "units": {"value": {"kind": "level", "unit": "元", "additive": True}},
                 "time_aggregations": {"value": "sum"},
                 "row_count": len(rows),
@@ -394,6 +403,54 @@ def _seed_a2ui_lookup(session, user_id: str, domain_id: str, asset_id: str) -> N
             report={"kind": "lookup", "answer_id": answer.id, "title": question},
         )
         session.add_all([answer, run])
+
+
+def _seed_a2ui_report(session, user) -> None:
+    from avelis.analysis.tools import AnalysisToolbox, Budget
+    from avelis.ask.service import Catalog
+    from avelis.models import AnalysisRun, Answer
+
+    answer = session.get(Answer, "e2e-a2ui-answer-composition")
+    preview = session.execute(
+        text(
+            "WITH RECURSIVE series(n) AS (VALUES(1) UNION ALL SELECT n + 1 FROM series WHERE n < 51) "
+            "SELECT '地区' || n, n FROM series ORDER BY n"
+        )
+    )
+    for key, title, rows, components, kind in (
+        ("report", "地区销售额构成", answer.result["rows"], ["chart", "ranking", "compare", "table"], "pie"),
+        ("preview", "地区销售额预览", [list(row) for row in preview], ["ranking", "table"], None),
+    ):
+        run = AnalysisRun(
+            id=f"e2e-a2ui-{key}",
+            user_id=user.id,
+            question="分析各地区销售额的构成与差异",
+            trigger="manual",
+            status="running",
+            model_adapter="offline",
+        )
+        session.add(run)
+        toolbox = AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+        toolbox._dataset(
+            "governed",
+            "地区销售额",
+            answer.result["columns"],
+            rows,
+            answer_id=answer.id if key == "report" else None,
+            meta={
+                "intent": answer.intent,
+                "metric_version_ids": answer.metric_version_ids,
+                "column_roles": answer.result["column_roles"],
+                "column_labels": {column: role["label"] for column, role in answer.result["column_roles"].items()},
+                "units": answer.result["units"],
+            },
+        )
+        # 走正式模型工具分发和数据集授权，API 在读报告时生成 A2UI 消息。
+        shown = json.loads(toolbox.dispatch("show_ui", {"dataset": "D1", "components": components, "chart_kind": kind}))
+        if not shown.get("ok"):
+            raise RuntimeError(f"show_ui fixture failed: {shown}")
+        run.report = {"title": title, "summary": "各地区的销售额可在交互视图中比较。", "claims": []}
+        run.status = "succeeded"
 
 
 def _create_sqlite_db(db_path: Path, *, oidc_issuer: str):
@@ -547,6 +604,7 @@ def _create_sqlite_db(db_path: Path, *, oidc_issuer: str):
         session.add_all([oidc_steward, fw_steward, ds, asset])
         session.flush()
         _seed_a2ui_lookup(session, admin.id, domain.id, asset.id)
+        _seed_a2ui_report(session, admin)
         session.add_all(
             [
                 UserRole(user_id=oidc_steward.id, role="steward"),

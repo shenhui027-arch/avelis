@@ -1504,6 +1504,12 @@ class ChartSpec(Out):
         "stacked_bar",
         "diverging_bar",
         "donut",
+        "pie",
+        "column",
+        "dot_plot",
+        "step_line",
+        "histogram",
+        "sunburst",
         "multiples",
         "area",
         "combo",
@@ -1524,7 +1530,15 @@ class ChartSpec(Out):
     title: str | None = None
     orientation: Literal["vertical", "horizontal"]
     reason: Literal[
-        "kpi", "time_series", "time_by_dimension", "ranking", "composition", "comparison", "change", "multi_measure"
+        "kpi",
+        "time_series",
+        "time_by_dimension",
+        "ranking",
+        "composition",
+        "comparison",
+        "change",
+        "multi_measure",
+        "distribution",
     ]
     x: ChartX | None
     categories: list[Any]

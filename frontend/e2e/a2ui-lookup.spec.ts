@@ -10,12 +10,16 @@ function isRunApi(url: URL) {
   return url.pathname === `/api${lookupPath}`;
 }
 
-async function visitLookup(page: Page, path = lookupPath) {
+async function visitRun(page: Page, path: string) {
   const response = page.waitForResponse((res) => new URL(res.url()).pathname === `/api${path}`);
   await page.goto(path);
   const run = await response;
   expect(run.ok()).toBe(true);
-  return (await run.json()).answer;
+  return run.json();
+}
+
+async function visitLookup(page: Page, path = lookupPath) {
+  return (await visitRun(page, path)).answer;
 }
 
 test("A2UI renders a saved sales trend and keeps data and actions usable at 390px", async ({ page }) => {
@@ -69,6 +73,157 @@ test("A2UI displays the value for a scalar answer without a trend chart", async 
   const surface = page.locator(a2uiSurface);
   await expect(surface.locator('[data-a2ui-component="MetricCards"]')).toContainText("365");
   await expect(surface.locator('[data-a2ui-component="ResultChart"]')).toHaveCount(0);
+});
+
+test("A2UI switches between share charts and compares ranked regions on desktop and mobile", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setThemeAndLang(page);
+  await fastLogin(page);
+  const answer = await visitLookup(page, "/analysis/runs/e2e-a2ui-composition");
+  expect(answer.result.rows).toEqual([["华南", 150], ["华东", 120], ["华北", 95]]);
+  expect(answer.result.charts.map((chart: { kind: string }) => chart.kind)).toEqual(
+    expect.arrayContaining(["donut", "pie"]),
+  );
+
+  const surface = page.locator(a2uiSurface);
+  const chart = surface.locator('[data-a2ui-component="ResultChart"]');
+  for (const name of ["环形", "饼图"]) {
+    const mode = chart.getByRole("button", { name, exact: true });
+    await mode.click();
+    await expect(mode).toHaveAttribute("aria-pressed", "true");
+    await expect(chart.locator("canvas").first()).toBeVisible();
+  }
+
+  const ranking = surface.locator('[data-a2ui-component="ResultRanking"]');
+  const sort = ranking.getByRole("combobox", { name: "排序" });
+  await expect(ranking.getByRole("listitem").first()).toContainText("华南");
+  await sort.click();
+  await page.getByRole("listbox", { name: "排序" }).getByRole("option", { name: "从低到高" }).click();
+  await expect(ranking.getByRole("listitem").first()).toContainText("华北");
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const comparison = surface.locator('[data-a2ui-component="RowComparison"]');
+  await comparison.getByText("行间对比", { exact: true }).click();
+  await expect(comparison.getByRole("combobox", { name: "基准行" })).toContainText("华南");
+  await comparison.getByRole("combobox", { name: "对比行" }).click();
+  await page.getByRole("listbox", { name: "对比行" }).getByRole("option", { name: "华北" }).click();
+  await expect(comparison).toContainText(/55\s*元/);
+  await chart.getByRole("button", { name: "表格", exact: true }).click();
+  await expect(chart.getByRole("row", { name: /华北.*95/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await assertCleanRuntime(page, errors);
+});
+
+test("The analysis report renders the interactive layout recorded by show_ui", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setThemeAndLang(page);
+  await fastLogin(page);
+  const run = await visitRun(page, "/analysis/runs/e2e-a2ui-report");
+  expect(run.steps).toHaveLength(1);
+  expect(run.steps[0]).toMatchObject({
+    tool: "show_ui",
+    status: "ok",
+    dataset: "D1",
+    output: {
+      ui: [{
+        version: "1.0",
+        createSurface: {
+          surfaceId: "analysis-ui-1",
+          catalogId: "avelis:analysis:v1",
+          components: [
+            { component: "AnalysisColumn", children: ["chart", "ranking", "compare", "table"] },
+            { component: "DatasetChart", kind: "pie" },
+            { component: "DatasetRanking" },
+            { component: "DatasetCompare" },
+            { component: "DatasetTable" },
+          ],
+        },
+      }],
+    },
+  });
+
+  await expect(page.getByRole("heading", { name: "地区销售额构成" })).toBeVisible();
+  const surface = page.locator('[data-a2ui-surface="analysis-ui-1"]');
+  const widget = (name: string) => surface.locator(`[data-a2ui-component="${name}"]`);
+  const chart = widget("DatasetChart");
+  await expect(chart.locator("canvas").first()).toBeVisible();
+  await expect(chart.getByRole("button", { name: "饼图", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(widget("DatasetRanking").getByRole("listitem").first()).toContainText("华南");
+  await expect(widget("DatasetCompare")).toBeVisible();
+  const table = widget("DatasetTable");
+  await expect(table.getByRole("columnheader", { name: "地区" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "销售额" })).toBeVisible();
+  await expect(table.getByRole("row", { name: /华南.*150/ })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(table.getByRole("row", { name: /华北.*95/ })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  await assertCleanRuntime(page, errors);
+});
+
+test("A live show_ui step carries its dataset and labels the 50-row preview", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  const path = "/analysis/runs/e2e-a2ui-preview";
+  const apiPath = `/api${path}`;
+  const eventName = "e2e-a2ui-step";
+  let calls = 0;
+  let frame = "";
+  await setThemeAndLang(page);
+  await page.addInitScript(({ streamPath, eventName }) => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (new URL(url, location.origin).pathname !== streamPath) return originalFetch(input, init);
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          window.addEventListener(eventName, (event) => {
+            controller.enqueue(new TextEncoder().encode((event as CustomEvent<string>).detail));
+          }, { once: true });
+          document.documentElement.dataset.a2uiStreamReady = "true";
+        },
+      });
+      // Keep the browser stream open and omit done so only the actual step can supply the dataset.
+      return new Response(stream, { headers: { "Content-Type": "text/event-stream" } });
+    };
+  }, { streamPath: `${apiPath}/stream`, eventName });
+  await fastLogin(page);
+  await page.route((url) => url.pathname === apiPath, async (route) => {
+    const response = await route.fetch();
+    const run = await response.json();
+    if (++calls === 1) {
+      expect(run.datasets[0].row_count).toBe(51);
+      expect(run.datasets[0].rows).toHaveLength(50);
+      const streamUrl = new URL(`${apiPath}/stream?after_seq=0`, route.request().url());
+      const streamResponse = await route.fetch({ url: streamUrl.href });
+      expect(streamResponse.ok()).toBe(true);
+      const message = (await streamResponse.text()).split(/\r?\n\r?\n/).find((item) => /^event: step\r?$/m.test(item));
+      expect(message).toBeDefined();
+      frame = `${message}\n\n`;
+      const data = message?.split(/\r?\n/).find((line) => line.startsWith("data: "));
+      expect(JSON.parse(data?.slice(6) ?? "null")).toMatchObject({
+        step: { tool: "show_ui", status: "ok", dataset: "D1" },
+        dataset: { ref: "D1", row_count: 51 },
+      });
+    }
+    await jsonOk(route, { ...run, status: "running", steps: [], datasets: [] });
+  });
+  await page.goto(path);
+  await page.waitForFunction(() => document.documentElement.dataset.a2uiStreamReady === "true");
+  expect(calls).toBe(1);
+  await page.evaluate(({ eventName, frame }) => window.dispatchEvent(new CustomEvent(eventName, { detail: frame })), {
+    eventName, frame,
+  });
+  const surface = page.locator('[data-a2ui-surface="analysis-ui-1"]');
+  await expect(surface).toBeVisible();
+  expect(calls).toBe(1);
+  const table = surface.locator('[data-a2ui-component="DatasetTable"]');
+  await expect(table.getByRole("row", { name: /地区50.*50/ })).toBeVisible();
+  await expect(table.getByText("地区51", { exact: true })).toHaveCount(0);
+  await expect(table.getByText("合计", { exact: true })).toHaveCount(0);
+  const ranking = surface.locator('[data-a2ui-component="DatasetRanking"]');
+  await expect(ranking.getByText("仅比较已显示的 50 行")).toBeVisible();
+  await assertCleanRuntime(page, errors);
 });
 
 for (const compatibility of ["legacy", "unsupported", "unknown-widget", "missing-child"] as const) {

@@ -15,6 +15,7 @@ const EChart = lazy(() => import("./EChart"));
 
 export const KIND_LABEL: Record<ChartKind, string> = {
   kpi: t("指标卡"), line: t("折线"), bar: t("条形"), grouped_bar: t("分组柱"), stacked_bar: t("堆叠柱"),
+  pie: t("饼图"), column: t("柱形"), dot_plot: t("分类点图"), step_line: t("阶梯线"), histogram: t("直方图"), sunburst: t("旭日图"),
   diverging_bar: t("变化"), donut: t("环形"), multiples: t("分图"),
   area: t("面积"), combo: t("柱线"), pareto: t("帕累托"), waterfall: t("瀑布"), heatmap: t("热力"), scatter: t("散点"),
   percent_stacked_bar: t("百分比堆叠"), stacked_area: t("堆叠面积"), funnel: t("漏斗"), treemap: t("矩形树图"), sankey: t("桑基"),
@@ -118,7 +119,7 @@ export function SpecTable({ spec }: { spec: ChartSpec }) {
   const name = spec.series[0]?.name ?? "";
   const rows: [string, string, number | null][] | null = spec.kind === "sankey" && spec.flow
     ? spec.flow.links.map((l) => [l.source, l.target, l.value])
-    : spec.kind === "treemap" && spec.tree?.some((n) => n.children?.length)
+    : (spec.kind === "treemap" || spec.kind === "sunburst") && spec.tree?.some((n) => n.children?.length)
       ? spec.tree.flatMap((n) => n.children?.length ? n.children.map((c): [string, string, number] => [n.name, c.name, c.value]) : [[n.name, "", n.value]])
       : null;
   if (rows) {
@@ -171,7 +172,7 @@ function textMarks(spec: ChartSpec, style: ReturnType<typeof useNumberStyle>): s
       return t("{{name}} 平均 {{value}}", { name: s?.name ?? m.series, value: formatValue(m.value, s?.unit, style) });
     }).join(" · ");
   }
-  if (spec.kind !== "donut" || !spec.marks?.length) return "";
+  if ((spec.kind !== "donut" && spec.kind !== "pie") || !spec.marks?.length) return "";
   const unit = spec.series[0]?.unit;
   return spec.marks.filter((m) => m.value != null).map((m) => m.type === "average"
     ? t("平均 {{value}}", { value: formatValue(m.value, unit, style) })

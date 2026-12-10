@@ -5,9 +5,11 @@ from __future__ import annotations
 import json
 import math
 import re
+from bisect import bisect_right
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date
+from decimal import Decimal, localcontext
 from itertools import zip_longest
 from typing import Literal
 
@@ -18,6 +20,8 @@ from avelis.i18n import gettext
 
 MAX_PANELS = 8
 _FIXED_VIEWS = {
+    "histogram",
+    "sunburst",
     "percent_stacked_bar",
     "stacked_area",
     "funnel",
@@ -61,6 +65,12 @@ class ChartPreference(BaseModel):
         "stacked_bar",
         "diverging_bar",
         "donut",
+        "pie",
+        "column",
+        "dot_plot",
+        "step_line",
+        "histogram",
+        "sunburst",
         "multiples",
         "area",
         "combo",
@@ -86,6 +96,9 @@ class ChartPreference(BaseModel):
             "percent_stacked_bar 比较不同类目或期间内各成员对非负可加度量的占比。"
             "stacked_area 展示非负可加度量的总量和各成员贡献随时间的变化。"
             "funnel 按值降序比较二至八个成员的数值及相对上一项的比例。"
+            "pie 是实心饼图（pie chart），donut 是环形图（doughnut），都用于非负可加度量的占比。"
+            "column 为纵向柱形图，dot_plot 为分类点图，step_line 为时间阶梯线。"
+            "histogram 是各返回分组的度量值频数直方图，sunburst 是两层成员占比的旭日图。"
             "treemap 展示一至两层成员对非负可加度量的贡献。"
             "sankey 展示两个维度之间的非负可加流量。"
             "dumbbell 比较各成员上期和本期的两个水平值。"
@@ -138,11 +151,13 @@ class ChartPreference(BaseModel):
     def options(self, columns, rows, roles, units, polarity, intent=None) -> list[dict]:
         """严格校验展示偏好；工具调用失败时保留可选项，读取旧偏好时由 recommend 回退。"""
         selected_measures(columns, roles, self.measures)
-        options = _recommend(columns, rows, roles, units, polarity, intent, measures=self.measures)[:MAX_PANELS]
+        options = _recommend(columns, rows, roles, units, polarity, intent, measures=self.measures)
         selected = next((option for option in options if option["kind"] == self.kind), None)
         if selected is None:
             return options
-        if self.marks is not None and (self.kind in _FIXED_VIEWS or self.kind in ("heatmap", "scatter", "waterfall")):
+        if self.marks is not None and (
+            self.kind in _FIXED_VIEWS or self.kind in ("heatmap", "scatter", "waterfall", "dot_plot")
+        ):
             raise ValueError(gettext("{kind} 不支持 marks；请省略 marks。", kind=self.kind))
         if self.kind in _FIXED_VIEWS:
             if self.top_n is not None:
@@ -169,7 +184,7 @@ class ChartPreference(BaseModel):
         if self.top_n is not None and (
             (selected["orientation"] == "horizontal" and self.kind in ("bar", "grouped_bar", "diverging_bar"))
             or (self.kind == "multiples" and (selected.get("x") or {}).get("role") == "dimension")
-            or self.kind == "pareto"
+            or self.kind in ("pareto", "dot_plot", "column")
         ):
             limit = self.top_n
         else:
@@ -305,6 +320,42 @@ def _shares(values):
     scale = max(present)
     total = math.fsum(v / scale for v in present)
     return [v / scale / total if v is not None else None for v in values]
+
+
+def _histogram_bins(samples: list[float], unit: dict) -> tuple[list[str], list[int]] | None:
+    """对返回分组的度量值分箱；计数与可见区间共用换算后的边界。"""
+    if len(samples) < 4 or min(samples) == max(samples):
+        return None
+    kind = unit.get("kind")
+    suffix = unit.get("unit") or ""
+    scale = number(unit.get("scale")) or Decimal(1)
+    if kind in ("share", "rate_change") or (kind == "ratio" and not suffix):
+        scale, suffix = 100, "%"
+    elif kind == "delta" and unit.get("of_ratio") and not suffix:
+        scale, suffix = 100, gettext("个百分点")
+    elif kind == "ratio":
+        scale = 1
+    elif kind == "unknown":
+        suffix = ""
+    observations = [Decimal(str(v)) * scale for v in samples]
+    low, high = min(observations), max(observations)
+    n = min(12, math.ceil(math.sqrt(len(samples))))
+    # 界值取适合阅读的有效位数；窄区间保留更多位。末段含最大值。
+    with localcontext() as ctx:
+        ctx.prec = max(6, max(low.adjusted(), high.adjusted()) - (high - low).adjusted() + 5)
+        edges = [low, *(low + (high - low) * i / n for i in range(1, n)), high]
+    counts = [0] * n
+    for v in observations:
+        counts[min(bisect_right(edges, v) - 1, n - 1)] += 1
+
+    def boundary(v):
+        v = v.normalize()
+        return (format(v, "f") if -5 <= v.adjusted() < 12 else str(v)) + suffix
+
+    labels = [
+        f"[{boundary(a)}, {boundary(b)}{']' if b == high else ')'}" for a, b in zip(edges[:-1], edges[1:], strict=True)
+    ]
+    return labels, counts
 
 
 def _stack(chart):
@@ -484,7 +535,7 @@ def recommend(
     preference: dict | None = None,
 ) -> list[dict]:
     """校验可选展示偏好；非法偏好整体忽略，原始查询结果不变。"""
-    specs = _recommend(columns, rows, roles, units, polarity, intent)[:MAX_PANELS]
+    specs = _recommend(columns, rows, roles, units, polarity, intent)
     if not isinstance(preference, dict):
         return specs
     try:
@@ -628,7 +679,10 @@ def _recommend(
     def area_candidate(charts):
         line = next((chart for chart in charts if chart["kind"] == "line"), None)
         if line is not None and 1 <= len(line["series"]) <= 3:
-            return [alternate(line, "area", "line")]
+            result = [alternate(line, "area", "line")]
+            if len(by_role["time"]) == 1 and all(p is not None and str(p).strip() for p in line["categories"]):
+                result.append(alternate(line, "step_line", "line"))
+            return result
         return []
 
     def combo_candidate(x, categories, values):
@@ -975,7 +1029,7 @@ def _recommend(
         return [*charts, *extra]
 
     if time:
-        periods = sorted(dict.fromkeys(cell(row, time) for row in rows), key=str)
+        periods = sorted(dict.fromkeys(cell(row, time) for row in rows), key=_category_order)
         if len(periods) >= 2:
             if dimension:
                 if len(measures) > 1:
@@ -1186,6 +1240,7 @@ def _recommend(
             asc=sort == "value_asc" or (sort is None and intent.get("order") == "asc"),
         )
     )
+    ordered_members = categories
     tail = categories[limit:]
     categories = categories[:limit]
     materialized = [[values[category][index] for category in categories] for index in range(len(measures))]
@@ -1227,13 +1282,49 @@ def _recommend(
         omitted_categories=omitted(len(tail), merged),
     )
     result = [chart]
-    if additive(column, units) and len(categories) <= 8 and all(v is not None and v >= 0 for v in materialized[0]):
-        donut = alternate(chart, "donut", "bar")
-        donut["shares"] = [_shares(materialized[0])]
-        total = _sum(materialized[0])
-        if total is not None:
-            donut["total"] = total
-        result.append(donut)
+    if nonnegative_additive(column) and len(grouped) >= 2 and all(v[0] is not None for v in values.values()):
+        # 超过八个扇区时合并尾部，分母仍覆盖完整查询结果。
+        shown = ordered_members if len(ordered_members) <= 8 else ordered_members[:7]
+        remainder = ordered_members[len(shown) :]
+        names = _member_names(shown, lambda key: category_label(label(key)))
+        slices = [names[key] for key in shown]
+        amounts = [values[key][0] for key in shown]
+        if remainder:
+            slices.append(_unused_name(gettext("其他"), set(names.values())))
+            amounts.append(_sum(values[key][0] for key in remainder))
+        if all(amount is not None for amount in amounts) and any(amounts):
+            donut = spec(
+                "donut",
+                reason,
+                dimension,
+                slices,
+                [series(column, amounts)],
+                others={"count": len(remainder)} if remainder else None,
+            )
+            donut["shares"] = [_shares(amounts)]
+            if (total := _sum(amounts)) is not None:
+                donut["total"] = total
+            result.extend([donut, {**donut, "kind": "pie"}])
+    if len(categories) >= 2:
+        result.extend([{**chart, "kind": "column", "orientation": "vertical"}, {**chart, "kind": "dot_plot"}])
+    if (
+        len(dimensions) == 1
+        and not time
+        and all(len(items) == 1 or _summable(column, units) for items in grouped.values())
+    ):
+        bins = _histogram_bins([amount for (amount,) in values.values() if amount is not None], units.get(column) or {})
+        if bins:
+            labels, counts = bins
+            name = gettext("分组数")
+            frequency = {
+                **series(column, counts, name=name),
+                "label": name,
+                "unit": {"kind": "count", "additive": True},
+                "polarity": None,
+            }
+            histogram = spec("histogram", "distribution", dimension, labels, [frequency])
+            histogram["x"].update(column=column, label=roles[column].get("label") or column)
+            result.append(histogram)
     if (
         additive(column, units)
         and len(grouped) >= 4
@@ -1299,6 +1390,8 @@ def _recommend(
             others={"count": merged_count} if merged_count else None,
         )
         result.append({**treemap, "tree": tree})
+        if len(dimensions) == 2 and any(node.get("children") for node in tree):
+            result.append({**treemap, "kind": "sunburst", "tree": tree})
     if len(dimensions) == 2:
         flow_data = _flow(entries, other)
         if flow_data:

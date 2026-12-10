@@ -3,17 +3,19 @@ import { Catalog, ChildListSchema, MessageProcessor, STRICT_VALIDATION, type Age
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { z } from "zod";
 
-const SURFACE_ID = "ask-result";
 const componentNames = [
   "AnswerSummary", "MetricCards", "ResultChart", "ResultTable", "AnswerEvidence", "AnswerActions", "AnswerNarrative",
+  "ResultRanking", "RowComparison", "RowFilter",
 ] as const;
 export type AnswerWidgets = Record<(typeof componentNames)[number], ReactNode>;
-const Widgets = createContext<AnswerWidgets | null>(null);
+const Widgets = createContext<Record<string, ReactNode>>({});
+const SurfaceId = createContext("");
+const ChartRenderer = createContext<((kind?: string) => ReactNode) | undefined>(undefined);
 
-const Column = createComponentImplementation(
-  { name: "AskColumn", schema: z.object({ children: ChildListSchema }) },
+const column = (name: string) => createComponentImplementation(
+  { name, schema: z.object({ children: ChildListSchema }) },
   ({ props, buildChild }) => (
-    <div className="av-doc__section" data-a2ui-surface={SURFACE_ID}>
+    <div className="av-surface-grid" data-a2ui-surface={useContext(SurfaceId)}>
       {props.children.map((child) => typeof child === "string" ? buildChild(child) : buildChild(child.id, child.basePath))}
     </div>
   ),
@@ -21,43 +23,54 @@ const Column = createComponentImplementation(
 
 // The protocol chooses which widgets to mount. Their data and handlers come
 // from the existing permission-checked answer, without a second query.
-const catalog = new Catalog<ReactCatalogComponent>("avelis:ask:v1", "1.0", [
-  Column,
-  ...componentNames.map((name) => createComponentImplementation(
+const widget = (name: string) => createComponentImplementation(
     { name, schema: z.object({}) },
     function AnswerWidget() {
-      const content = useContext(Widgets)?.[name];
-      return content == null ? null : <div className="av-doc__section" data-a2ui-component={name}>{content}</div>;
+      const content = useContext(Widgets)[name];
+      return content == null ? null : <div data-a2ui-component={name}>{content}</div>;
     },
-  )),
+  );
+const askCatalog = new Catalog<ReactCatalogComponent>("avelis:ask:v1", "1.0", [
+  column("AskColumn"), ...componentNames.map(widget),
+]);
+const analysisCatalog = new Catalog<ReactCatalogComponent>("avelis:analysis:v1", "1.0", [
+  column("AnalysisColumn"), ...["DatasetRanking", "DatasetCompare", "DatasetTable", "DatasetKpi"].map(widget),
+  createComponentImplementation({ name: "DatasetChart", schema: z.object({ kind: z.string().optional() }) },
+    function DatasetChart({ props }) {
+      const renderChart = useContext(ChartRenderer);
+      return <div data-a2ui-component="DatasetChart">{renderChart?.(props.kind)}</div>;
+    }),
 ]);
 
-export default function AskSurface({ messages, widgets, fallback }: {
+export default function AskSurface({ messages, widgets, fallback, surfaceId = "ask-result", renderChart }: {
   messages: unknown[];
-  widgets: AnswerWidgets;
+  widgets: Record<string, ReactNode>;
   fallback: ReactNode;
+  surfaceId?: string;
+  renderChart?: (kind?: string) => ReactNode;
 }) {
   const [rendered, setRendered] = useState<{ messages: unknown[]; surface: SurfaceModel<ReactCatalogComponent> }>();
 
   useEffect(() => {
-    const processor = new MessageProcessor([catalog], undefined, { version: "1.0", validationConfig: STRICT_VALIDATION });
+    const isAsk = surfaceId === "ask-result";
+    const processor = new MessageProcessor([isAsk ? askCatalog : analysisCatalog], undefined, { version: "1.0", validationConfig: STRICT_VALIDATION });
     try {
       // MessageProcessor validates the untrusted wire payload at runtime.
       processor.processMessages(messages as AgentToRendererMessage[]);
-      const surface = processor.getSurfaces().get(SURFACE_ID);
-      if (surface?.componentsModel.get("root")?.type === "AskColumn") setRendered({ messages, surface });
+      const surface = processor.getSurfaces().get(surfaceId);
+      if (surface?.componentsModel.get("root")?.type === (isAsk ? "AskColumn" : "AnalysisColumn")) setRendered({ messages, surface });
     } catch {
       // A malformed or unsupported surface leaves the regular answer usable.
       processor.dispose();
       return;
     }
     return () => processor.dispose();
-  }, [messages]);
+  }, [messages, surfaceId]);
 
   if (rendered?.messages !== messages) return fallback;
   return (
-    <Widgets.Provider value={widgets}>
-      <A2uiSurface surface={rendered.surface} />
-    </Widgets.Provider>
+    <SurfaceId.Provider value={surfaceId}><Widgets.Provider value={widgets}>
+      <ChartRenderer.Provider value={renderChart}><A2uiSurface surface={rendered.surface} /></ChartRenderer.Provider>
+    </Widgets.Provider></SurfaceId.Provider>
   );
 }

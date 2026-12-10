@@ -1711,6 +1711,16 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         return projected
 
     def step_output(step) -> dict:
+        if step.tool == "show_ui" and step.status == "ok" and step.dataset_id in readable:
+            from avelis.analysis.ui import surface_messages
+
+            ref = step.args["dataset"]
+            ds = known[ref]
+            sources = [ref, *ds.inputs, *(ds.meta.get("closure") or [])]
+            output = {"dataset": ref, "ui": surface_messages(step.seq, step.args)}
+            if any(known[source].meta.get("preview") for source in sources if source in known):
+                output["preview"] = True
+            return output
         if not has_restricted or step.kind == "user" and not candidates_restricted:
             return step.output
         if step.kind == "clarify" and candidates_restricted and not restricted and not lookup_restricted:

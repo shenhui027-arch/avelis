@@ -31,6 +31,22 @@ def answer_surface(answer: dict) -> list[dict] | None:
         blocks.append(("chart", "ResultChart"))
     elif len(rows) > 1 or len(columns) > 1:
         blocks.append(("table", "ResultTable"))
+    roles = result.get("column_roles") or {}
+    visible_roles = (
+        {
+            role["role"]
+            for c, role in roles.items()
+            if c in columns and isinstance(role, dict) and isinstance(role.get("role"), str)
+        }
+        if isinstance(roles, dict)
+        else set()
+    )
+    if len(rows) > 1 and "measure" in visible_roles and visible_roles.intersection({"dimension", "time"}):
+        if "dimension" in visible_roles:
+            blocks.append(("ranking", "ResultRanking"))
+        blocks.append(("compare", "RowComparison"))
+    if len(rows) >= 8 and visible_roles.intersection({"dimension", "time"}):
+        blocks.append(("filter", "RowFilter"))
     # The catalog renders the existing answer payload. The surface contains layout only.
     return [
         {
