@@ -141,13 +141,18 @@ export function AuthSettingsPage() {
 
                   <div className="av-auth-settings__section">
                     <h3>{t("登录方式与反向代理")}</h3>
+                    {[localLogin, forwardEnabled, oidcEnabled].filter(Boolean).length === 1 ? (
+                      <p className="av-caption">{t("要关闭当前登录方式，请先启用另一种登录方式。")}</p>
+                    ) : null}
                     <div className="av-field av-field--inline">
                       <span className="av-label">{t("允许本地账号密码登录")}</span>
-                      <Switch label={t("允许本地账号密码登录")} checked={localLogin} onChange={setLocalLogin} />
+                      <Switch label={t("允许本地账号密码登录")} checked={localLogin} onChange={setLocalLogin}
+                        disabled={localLogin && !forwardEnabled && !oidcEnabled} />
                     </div>
                     <div className="av-field av-field--inline">
                       <span className="av-label">{t("启用反向代理 Forward Auth")}</span>
-                      <Switch label={t("启用反向代理 Forward Auth")} checked={forwardEnabled} onChange={setForwardEnabled} />
+                      <Switch label={t("启用反向代理 Forward Auth")} checked={forwardEnabled} onChange={setForwardEnabled}
+                        disabled={forwardEnabled && !localLogin && !oidcEnabled} />
                     </div>
                     {forwardEnabled ? (
                       <div className="av-auth-settings__grid">
@@ -189,7 +194,8 @@ export function AuthSettingsPage() {
                     <h3>{t("标准 OIDC 单点登录")}</h3>
                     <div className="av-field av-field--inline">
                       <span className="av-label">{t("启用 OIDC 单点登录（PKCE）")}</span>
-                      <Switch label={t("启用 OIDC 单点登录（PKCE）")} checked={oidcEnabled} onChange={setOidcEnabled} />
+                      <Switch label={t("启用 OIDC 单点登录（PKCE）")} checked={oidcEnabled} onChange={setOidcEnabled}
+                        disabled={oidcEnabled && !localLogin && !forwardEnabled} />
                     </div>
                     <div className="av-auth-settings__grid">
                       <label className="av-field">

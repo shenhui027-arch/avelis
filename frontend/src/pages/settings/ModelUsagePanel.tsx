@@ -44,6 +44,24 @@ function statusPill(status: string) {
   return <Pill>{status}</Pill>;
 }
 
+function modelErrorLabel(code: string) {
+  switch (code) {
+    case "AuthenticationError":
+    case "PermissionDeniedError": return t("模型提供方拒绝访问，请核对密钥与模型权限。");
+    case "NotFoundError": return t("模型或接口不存在，请核对提供方配置。");
+    case "RateLimitError": return t("模型提供方限流，请稍后重试。");
+    case "APITimeoutError":
+    case "TimeoutError":
+    case "ReadTimeout":
+    case "ConnectTimeout": return t("模型响应超时，请稍后重试。");
+    case "APIConnectionError":
+    case "ConnectionError":
+    case "ConnectError":
+    case "SSLError": return t("无法连接模型提供方，请检查连接。");
+    default: return t("模型调用失败，请检查提供方状态。");
+  }
+}
+
 export function ModelUsagePanel({
   providers,
   isAdmin,
@@ -473,7 +491,7 @@ export function ModelUsagePanel({
                             <td>
                               <div className="av-usage__cell-stack">
                                 {statusPill(item.status)}
-                                {item.error_code ? <span className="av-caption av-mono">{item.error_code}</span> : null}
+                                {item.error_code ? <span className="av-caption">{modelErrorLabel(item.error_code)}</span> : null}
                               </div>
                             </td>
                           </tr>

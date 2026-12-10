@@ -129,6 +129,7 @@ export const useJoinPaths = () => useQuery({ queryKey: ["join-paths"], queryFn: 
 export const useChangeSets = () => useQuery({ queryKey: ["change-sets"], queryFn: ({ signal }) => unwrap(api.GET("/api/change-sets", { signal })) });
 export const useChangeSet = (id?: string) => useQuery({
   queryKey: ["change-set", id], enabled: !!id,
+  retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status === 404),
   queryFn: ({ signal }) => unwrap(api.GET("/api/change-sets/{change_set_id}", { params: { path: { change_set_id: id! } }, signal })),
 });
 export const useTasks = (mine = false) => useQuery({

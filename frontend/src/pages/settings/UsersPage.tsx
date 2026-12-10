@@ -133,14 +133,6 @@ export function UsersPage() {
                                 >
                                   {t("强制下线")}
                                 </button>
-                                <button
-                                  type="button"
-                                  className="av-btn av-btn--ghost av-btn--sm"
-                                  disabled={isSelf || (!u.is_active && u.username.startsWith("anonymized_"))}
-                                  onClick={() => setAnonTarget(u)}
-                                >
-                                  {t("匿名化")}
-                                </button>
                               </span>
                             ) : null}
                           </td>
@@ -156,7 +148,9 @@ export function UsersPage() {
       </div>
 
       {adding ? <AddUser onClose={() => setAdding(false)} /> : null}
-      {editing ? <EditUser user={editing} onClose={() => setEditing(null)} /> : null}
+      {editing ? <EditUser user={editing} onClose={() => setEditing(null)}
+        onAnonymize={editing.id === me.data?.id || (!editing.is_active && editing.username.startsWith("anonymized_"))
+          ? undefined : () => setAnonTarget(editing)} /> : null}
 
       {resetTarget ? (
         <ConfirmDialog
@@ -220,6 +214,7 @@ export function UsersPage() {
           onConfirm={async () => {
             await anonymizeUser.mutateAsync(anonTarget.id);
             setAnonTarget(null);
+            setEditing(null);
             setMessage({ ok: true, text: t("已完成用户 {{username}} 匿名化注销", { username: anonTarget.username }) });
           }}
         />
@@ -290,7 +285,7 @@ function RoleChecks({ value, onChange }: { value: string[]; onChange: (v: string
   );
 }
 
-function EditUser({ user, onClose }: { user: User; onClose: () => void }) {
+function EditUser({ user, onClose, onAnonymize }: { user: User; onClose: () => void; onAnonymize?: () => void }) {
   const [form, setForm] = useState({ display_name: user.display_name, roles: user.roles, is_active: user.is_active });
   const [message, setMessage] = useMessage();
   const save = useAction(() => unwrap(api.PATCH("/api/users/{user_id}", { params: { path: { user_id: user.id } },
@@ -306,6 +301,8 @@ function EditUser({ user, onClose }: { user: User; onClose: () => void }) {
       <div className="av-field av-field--inline"><span className="av-label">{t("启用")}</span>
         <Switch label={t("启用")} checked={form.is_active} onChange={(v) => setForm({ ...form, is_active: v })} /></div>
       {!form.is_active && user.is_active ? <div className="av-banner av-banner--warn" role="alert">{t("停用后该用户的登录立即失效")}</div> : null}
+      {onAnonymize ? <div className="av-field"><button type="button" className="av-btn av-btn--danger av-btn--sm"
+        onClick={onAnonymize}>{t("匿名化注销用户")}</button></div> : null}
       <Banner message={message} />
     </Drawer>
   );

@@ -31,23 +31,20 @@ export function CommandPalette({ open, onClose, roles }: {
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
-  const openerRef = useRef<HTMLElement | null>(null);
   const listId = useId();
   const titleId = useId();
 
-  const handleClose = () => {
-    onClose();
-    window.setTimeout(() => openerRef.current?.focus?.(), 0);
-  };
+  const handleClose = onClose;
 
   useOverlay(open, handleClose);
 
   useEffect(() => {
     if (!open) return;
-    openerRef.current = document.activeElement as HTMLElement | null;
+    const opener = document.activeElement as HTMLElement | null;
     setQuery("");
     setActive(0);
-    window.setTimeout(() => inputRef.current?.focus(), 0);
+    inputRef.current?.focus();
+    return () => opener?.focus();
   }, [open]);
 
   const trimmed = query.trim();
@@ -73,7 +70,7 @@ export function CommandPalette({ open, onClose, roles }: {
       ...(isSteward ? [{ id: "act:import", group: t("快捷操作"), label: t("导入血缘 SQL / 脚本"), hint: "/lineage/import", icon: "upload", keywords: "import lineage sql", run: go("/lineage/import") }] : []),
       { id: "nav:workbench", group: t("页面导航"), label: t("工作台"), hint: "/", icon: "home", keywords: "workbench home", run: go("/") },
       { id: "nav:analysis", group: t("页面导航"), label: t("问数与分析"), hint: "/analysis", icon: "ask", keywords: "ask analysis", run: go("/analysis") },
-      { id: "nav:experiences", group: t("页面导航"), label: t("个人经验"), hint: "/analysis/experiences", icon: "chip", keywords: "experience", run: go("/analysis/experiences") },
+      { id: "nav:experiences", group: t("页面导航"), label: t("经验库"), hint: "/analysis/experiences", icon: "chip", keywords: "experience", run: go("/analysis/experiences") },
       { id: "nav:tasks", group: t("页面导航"), label: t("定时任务"), hint: "/analysis/tasks", icon: "refresh", keywords: "schedule cron tasks", run: go("/analysis/tasks") },
       { id: "nav:dashboards", group: t("页面导航"), label: t("看板"), hint: "/dashboards", icon: "chart", keywords: "dashboards boards share", run: go("/dashboards") },
       { id: "nav:lineage", group: t("页面导航"), label: t("血缘图"), hint: "/lineage", icon: "lineage", keywords: "lineage graph", run: go("/lineage") },
@@ -85,9 +82,9 @@ export function CommandPalette({ open, onClose, roles }: {
       { id: "nav:changes", group: t("页面导航"), label: t("变更集"), hint: "/changes", icon: "change", keywords: "changesets", run: go("/changes") },
       { id: "nav:records", group: t("页面导航"), label: t("变更记录"), hint: "/changes?view=records", icon: "change", keywords: "change records", run: go("/changes?view=records") },
       { id: "nav:skills", group: t("页面导航"), label: t("技能市场"), hint: "/skills/market", icon: "skill", keywords: "skills market", run: go("/skills/market") },
-      { id: "nav:datasources", group: t("页面导航"), label: t("数据源设置"), hint: "/settings/datasources", icon: "db", keywords: "datasource settings", run: go("/settings/datasources") },
+      { id: "nav:datasources", group: t("页面导航"), label: t("数据源"), hint: "/settings/datasources", icon: "db", keywords: "datasource settings", run: go("/settings/datasources") },
       ...(isSteward ? [{ id: "nav:models", group: t("页面导航"), label: t("模型配置"), hint: "/settings/models", icon: "chip", keywords: "model settings", run: go("/settings/models") }] : []),
-      ...(canViewUsers ? [{ id: "nav:users", group: t("页面导航"), label: t("用户管理"), hint: "/settings/users", icon: "users", keywords: "users settings", run: go("/settings/users") }] : []),
+      ...(canViewUsers ? [{ id: "nav:users", group: t("页面导航"), label: t("用户"), hint: "/settings/users", icon: "users", keywords: "users settings", run: go("/settings/users") }] : []),
       { id: "nav:calendar", group: t("页面导航"), label: t("业务日历"), hint: "/settings/calendar", icon: "calendar", keywords: "calendar", run: go("/settings/calendar") },
       ...(isAdmin ? [{ id: "nav:webhooks", group: t("页面导航"), label: t("通知订阅"), hint: "/settings/webhooks", icon: "bell", keywords: "webhooks", run: go("/settings/webhooks") }] : []),
       { id: "nav:mcp", group: t("页面导航"), label: t("MCP 接入"), hint: "/settings/mcp", icon: "link", keywords: "mcp", run: go("/settings/mcp") },
@@ -169,7 +166,8 @@ export function CommandPalette({ open, onClose, roles }: {
 
   return createPortal(
     <div className="av-root av-cmd-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) handleClose(); }}>
-      <div className="av-cmd" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div className="av-cmd" role="dialog" aria-modal="true" aria-labelledby={titleId}
+        onKeyDown={(e) => { if (e.key === "Tab") { e.preventDefault(); inputRef.current?.focus(); } }}>
         <h2 id={titleId} className="av-sr">{t("命令面板")}</h2>
         <div className="av-cmd__head">
           <Icon name="search" />
@@ -200,6 +198,7 @@ export function CommandPalette({ open, onClose, roles }: {
                 data-idx={i}
                 type="button"
                 role="option"
+                tabIndex={-1}
                 aria-selected={i === active}
                 className={`av-cmd__item${i === active ? " is-active" : ""}`}
                 onMouseEnter={() => setActive(i)}

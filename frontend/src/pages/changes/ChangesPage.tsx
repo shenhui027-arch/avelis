@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
-import { api, unwrap } from "../../api/client";
+import { ApiError, api, unwrap } from "../../api/client";
 import {
   errorText, useAction, useAssetNames, useChangeSet, useChangeSets, useDatasources, useMetrics, useTimeZone, useUsers, type ChangeSet, type Task,
 } from "../../api/hooks";
@@ -131,8 +131,10 @@ function Detail({ id }: { id: string }) {
   return (
     <section className="av-pane av-changes__detail" aria-label={t("变更详情")}>
       <div className="av-pane__body">
-        {/* 变更详情接入 QueryState，取代空白窗格 */}
-        <QueryState query={cs} rows={6}>
+        {cs.error instanceof ApiError && cs.error.status === 404 ? (
+          <Empty icon="change" text={t("此变更集已不可用，请选择其他变更集。")}
+            action={<Link className="av-btn av-btn--secondary" to="/changes">{t("返回变更列表")}</Link>} />
+        ) : <QueryState query={cs} rows={6}>
           {(c) => {
             const first = isFirstCollection(c);
             const events = c.events ?? [];
@@ -234,7 +236,7 @@ function Detail({ id }: { id: string }) {
               </>
             );
           }}
-        </QueryState>
+        </QueryState>}
       </div>
     </section>
   );
