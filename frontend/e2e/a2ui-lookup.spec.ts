@@ -191,6 +191,38 @@ test("The analysis report renders the interactive layout recorded by show_ui", a
   await assertCleanRuntime(page, errors);
 });
 
+test("A lookup with show_ui displays its chosen layout once and retains the answer evidence and SQL", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await setThemeAndLang(page);
+  await fastLogin(page);
+  const run = await visitRun(page, "/analysis/runs/e2e-a2ui-lookup-cards");
+  expect(run.datasets[0].answer_id).toBe(run.answer.id);
+  const chart = page.locator('[data-a2ui-component="DatasetChart"]');
+  await expect(chart.getByRole("button", { name: "饼图", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator('[data-a2ui-component="DatasetRanking"]')).toContainText("华南");
+  await expect(page.locator('[data-a2ui-component="ResultChart"], [data-a2ui-component="ResultRanking"]')).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "复制 SQL", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "深入分析", exact: true })).toBeVisible();
+  await chart.getByRole("button", { name: "表格", exact: true }).click();
+  await expect(chart.getByRole("row", { name: /华北.*95/ })).toBeVisible();
+  const transcript = page.getByRole("region", { name: "思考与过程" });
+  await transcript.getByRole("button", { name: /已完成，用时/ }).click();
+  await transcript.getByRole("button", { name: /已完成计算/ }).click();
+  await expect(transcript.getByText("展示交互卡片 · show_ui", { exact: true })).toBeVisible();
+
+  await page.route("**/api/analysis/runs/e2e-a2ui-lookup-cards", async route => {
+    const run = await (await route.fetch()).json();
+    run.steps[0].output.ui[0].version = "9.9";
+    await jsonOk(route, run);
+  });
+  await page.reload();
+  const fallbackChart = page.locator(".av-tool-surface").getByRole("region", { name: "图表" });
+  await fallbackChart.getByRole("button", { name: "表格", exact: true }).click();
+  await expect(fallbackChart.getByRole("row", { name: /华北.*95/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "复制 SQL", exact: true })).toBeVisible();
+  await assertCleanRuntime(page, errors);
+});
+
 test("A live show_ui step carries its dataset and labels the 50-row preview", async ({ page }) => {
   const errors = trackPageErrors(page);
   const path = "/analysis/runs/e2e-a2ui-preview";

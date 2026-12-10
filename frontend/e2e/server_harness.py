@@ -419,6 +419,7 @@ def _seed_a2ui_report(session, user) -> None:
     )
     for key, title, rows, components, kind in (
         ("report", "地区销售额构成", answer.result["rows"], ["chart", "ranking", "compare", "table"], "pie"),
+        ("lookup-cards", answer.question, answer.result["rows"], ["chart", "ranking"], "pie"),
         ("preview", "地区销售额预览", [list(row) for row in preview], ["ranking", "table"], None),
     ):
         run = AnalysisRun(
@@ -436,7 +437,7 @@ def _seed_a2ui_report(session, user) -> None:
             "地区销售额",
             answer.result["columns"],
             rows,
-            answer_id=answer.id if key == "report" else None,
+            answer_id=answer.id if key != "preview" else None,
             meta={
                 "intent": answer.intent,
                 "metric_version_ids": answer.metric_version_ids,
@@ -449,7 +450,10 @@ def _seed_a2ui_report(session, user) -> None:
         shown = json.loads(toolbox.dispatch("show_ui", {"dataset": "D1", "components": components, "chart_kind": kind}))
         if not shown.get("ok"):
             raise RuntimeError(f"show_ui fixture failed: {shown}")
-        run.report = {"title": title, "summary": "各地区的销售额可在交互视图中比较。", "claims": []}
+        if key == "lookup-cards":
+            run.report = {"kind": "lookup", "answer_id": answer.id, "title": title}
+        else:
+            run.report = {"title": title, "summary": "各地区的销售额可在交互视图中比较。", "claims": []}
         run.status = "succeeded"
 
 

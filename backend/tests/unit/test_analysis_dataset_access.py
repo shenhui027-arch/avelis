@@ -111,6 +111,96 @@ def dataset_db():
     engine.dispose()
 
 
+@pytest.mark.parametrize("choice", ["layout", "none", "wrong_tool", "invalid_layout"])
+def test_lookup_model_chooses_show_ui_from_metadata_only_and_reuses_answer(dataset_db, choice):
+    from avelis.analysis import conversation_context
+
+    session, user, run, previous, _, _, version = dataset_db
+    toolbox = AnalysisToolbox(session, user, run, Catalog([], {}), Budget())
+    toolbox._datasets["D1"] = previous
+    result = {
+        "columns": ["region", "指标", "指标·占比"],
+        "rows": [["private-member-east", 9001, "0.9000"], ["private-member-west", 1000, "0.1000"]],
+        "column_roles": {
+            "region": {"role": "dimension"},
+            "指标": {"role": "measure"},
+            "指标·占比": {"role": "measure", "label": "指标"},
+        },
+        "units": {"指标": {"kind": "level", "unit": "元", "additive": True}, "指标·占比": {"kind": "share"}},
+    }
+    answer = Answer(
+        asked_by=user.id,
+        status="answered",
+        question="各地区销售额占比是多少？",
+        model_adapter="test",
+        intent={"metric_codes": ["m"], "group_by": ["region"], "share_by": ["region"]},
+        metric_version_ids=[version.id],
+        result=result,
+    )
+    session.add(answer)
+    session.flush()
+
+    class Model:
+        def bind_tools(self, tools):
+            assert [t.name for t in tools] == ["show_ui"]
+            return self
+
+        def invoke(self, messages):
+            context = json.loads(messages[-1].content)
+            assert context["dataset"] == "D2" and context["question"] == answer.question
+            assert set(context) == {"question", "dataset", "columns", "chart_kinds", "components"}
+            assert "private-member" not in str(messages) and "9001" not in str(messages)
+            assert "ranking" in context["components"]
+            assert context["columns"]["指标·占比"]["label"] == "指标·占比"
+            assert "pie" in context["chart_kinds"]
+            if choice == "none":
+                return AIMessage(content="普通回答足够。")
+            if choice == "wrong_tool":
+                return AIMessage(content="", tool_calls=[{"name": "query_metric", "args": {}, "id": "wrong-tool"}])
+            if choice == "invalid_layout":
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"name": "show_ui", "args": {"dataset": "D2", "components": ["bogus"]}, "id": "invalid-layout"}
+                    ],
+                )
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "show_ui",
+                        "args": {"dataset": "D2", "components": ["ranking", "table"]},
+                        "id": "lookup-layout",
+                    }
+                ],
+            )
+
+    agent._offer_lookup_ui(toolbox, Model(), answer)
+    assert toolbox.budget.used_queries == 0 and toolbox.budget.used_tools == int(choice != "none")
+    if choice != "layout":
+        assert set(toolbox.datasets()) == {"D1"}
+        tool_steps = session.query(AnalysisStep).filter_by(run_id=run.id, kind="tool").all()
+        assert [(s.tool, s.status) for s in tool_steps] == {
+            "none": [],
+            "wrong_tool": [("query_metric", "denied")],
+            "invalid_layout": [("show_ui", "denied")],
+        }[choice]
+        return
+    run.report = {"kind": "lookup", "answer_id": answer.id}
+    session.commit()
+    view = service.run_view(session, run, user=user)
+    rendered = next(s for s in view["steps"] if s["tool"] == "show_ui")
+    assert rendered["dataset"] == "D2" and rendered["output"]["ui"]
+    assert next(d for d in view["datasets"] if d["ref"] == "D2")["rows"] == result["rows"]
+    child = AnalysisRun(user_id=user.id, question="调整一下", trigger="manual", status="running")
+    session.add(child)
+    session.flush()
+    conversation_context._copy_datasets(session, user, run, child)
+    copies = conversation_context._datasets(session, child.id)
+    assert len([d for d in copies.values() if d.answer_id == answer.id]) == 1
+    assert conversation_context._chart_targets(session, user, run, copies)[0]["dataset"] == "D2"
+
+
 def test_show_ui_model_retry_finish_and_replay_after_revocation(dataset_db):
     session, user, run, dataset, asset, _, _ = dataset_db
     dataset.columns = ["region", "value"]

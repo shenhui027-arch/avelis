@@ -33,7 +33,7 @@ class ShowUiArgs(BaseModel):
         return self
 
 
-def validate_widgets(components: list[Widget], chart_kind: str | None, dataset, meta: dict) -> None:
+def widget_options(dataset, meta: dict, *, include_charts: bool = True) -> tuple[set[str], set[str]]:
     roles = build_column_roles(dataset.columns, meta)
     role_names = {entry["role"] for entry in roles.values()}
     available = {"table"}
@@ -42,7 +42,8 @@ def validate_widgets(components: list[Widget], chart_kind: str | None, dataset, 
             available.add("ranking")
         if role_names & {"dimension", "time"}:
             available.add("compare")
-    if "chart" in components or "kpi" in components:
+    chart_kinds = set()
+    if include_charts:
         options = recommend(
             dataset.columns,
             dataset.rows,
@@ -57,8 +58,13 @@ def validate_widgets(components: list[Widget], chart_kind: str | None, dataset, 
         chart_kinds = kinds - {"kpi"}
         if chart_kinds:
             available.add("chart")
-        if chart_kind is not None and chart_kind not in chart_kinds:
-            raise ValueError(f"此数据集不支持 {chart_kind}。可选图表：{'、'.join(sorted(chart_kinds)) or '无'}")
+    return available, chart_kinds
+
+
+def validate_widgets(components: list[Widget], chart_kind: str | None, dataset, meta: dict) -> None:
+    available, chart_kinds = widget_options(dataset, meta, include_charts=bool(set(components) & {"chart", "kpi"}))
+    if chart_kind is not None and chart_kind not in chart_kinds:
+        raise ValueError(f"此数据集不支持 {chart_kind}。可选图表：{'、'.join(sorted(chart_kinds)) or '无'}")
     if missing := set(components) - available:
         raise ValueError(f"此数据集不支持所选组件：{'、'.join(sorted(missing))}")
 

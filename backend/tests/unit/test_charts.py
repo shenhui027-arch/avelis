@@ -552,3 +552,28 @@ def test_step_line_orders_numeric_periods_and_retains_missing_observations():
     assert step["categories"] == ["1", "2", "10"] and step["series"][0]["values"] == [1.0, None, 2.0]
     incomplete = charts(["t", "value"], [["1", 1], [None, 7]], time="t")
     assert all(c["kind"] != "step_line" for c in incomplete)
+
+
+@pytest.mark.parametrize(
+    ("fractions", "options", "allowed"),
+    [
+        ([0.6, 0.4], {}, True),
+        ([0.3, 0.2], {}, False),
+        ([0.5, 0.5], {}, False),
+        ([0.6, 0.4], {"filters": [{"dimension": "region", "values": ["East", "West"]}]}, False),
+        ([0.6, 0.4], {"limit": 2}, False),
+        ([0.6, 0.4], {"_truncated": True}, False),
+    ],
+)
+def test_share_result_only_offers_pie_when_wedges_match_governed_shares(fractions, options, allowed):
+    columns = ["region", "sales", "sales·占比"]
+    rows = [["East", 60, fractions[0]], ["West", 40, fractions[1]]]
+    roles = {"region": {"role": "dimension"}, "sales": {"role": "measure"}, "sales·占比": {"role": "measure"}}
+    units = {"sales": {"kind": "level", "additive": True}, "sales·占比": {"kind": "share"}}
+    from avelis.charts import recommend
+
+    specs = recommend(columns, rows, roles, units, {}, {"share_by": ["region"], **options})
+    pies = [s for s in specs if s["kind"] in {"donut", "pie"}]
+    assert bool(pies) == allowed
+    for pie in pies:
+        assert pie["shares"][0] == pytest.approx(fractions) and pie["total"] == 100

@@ -20,7 +20,7 @@ type Filter = { dimension?: string; values?: unknown[] };
 
 const CALC: Record<string, string> = { contribution: t("差额拆解"), factor_decompose: t("因子拆解"), derive: t("派生计算"),
   calendar_adjust: t("日历折算"), correlate: t("相关性"), segment_compare: t("分组对比"), outliers: t("异常值"), coverage: t("覆盖度"),
-  describe: t("描述统计"), chart: t("生成图表"), show_ui: t("展示交互卡片"), view_dataset: t("查看数据集"), sample_values: t("查看取值样例") };
+  describe: t("描述统计"), chart: t("生成图表"), show_ui: `${t("展示交互卡片")} · show_ui`, view_dataset: t("查看数据集"), sample_values: t("查看取值样例") };
 
 const filters = (f?: Filter[] | null) => (f ?? []).map((x) => `${x.dimension}=${(x.values ?? []).join("/")}`).join(t("，"));
 const period = (a: Record<string, unknown>) => a.start_date ? `${a.start_date} ~ ${a.end_date}${a.compare_start ? t(" 对比 {{compare_start}} ~ {{compare_end}}", { compare_start: a.compare_start, compare_end: a.compare_end }) : ""}` : "";

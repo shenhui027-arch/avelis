@@ -16,6 +16,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from avelis.analysis.grounding import number
+from avelis.ask.intent import SHARE_SUFFIX
 from avelis.i18n import gettext
 
 MAX_PANELS = 8
@@ -750,6 +751,31 @@ def _recommend(
         }
         return [chart]
 
+    def whole_share(column):
+        share_by = intent.get("share_by")
+        if not share_by:
+            return True
+        # A pie normalizes the displayed values. Only use it if every wedge agrees
+        # with the governed denominator queried separately by the ask engine.
+        if time or dimensions != share_by or len(dimensions) != 1 or intent.get("limit") or intent.get("_truncated"):
+            return False
+        if any(f.get("dimension") in share_by for f in intent.get("filters") or []):
+            return False
+        share_column = f"{column}·{SHARE_SUFFIX}"
+        if (units.get(share_column) or {}).get("kind") != "share" or share_column not in indices:
+            return False
+        amounts = [number(cell(row, column)) for row in rows]
+        if any(amount is None or amount < 0 for amount in amounts):
+            return False
+        total = sum(amounts)
+        if total == 0:
+            return False
+        # Match the Decimal rounding of the separately queried share denominator.
+        return all(
+            (amount / total).quantize(Decimal("0.0001")) == number(cell(row, share_column))
+            for row, amount in zip(rows, amounts, strict=True)
+        )
+
     def nonnegative_additive(column):
         return _summable(column, units) and all(
             (amount := value(row, column)) is not None and amount >= 0 for row in rows
@@ -1263,6 +1289,11 @@ def _recommend(
             and all(len(items) == 1 or all(_summable(c, units) for c in measures) for items in grouped.values())
         ):
             result.extend(radar_candidate(categories, materialized))
+        if intent.get("share_by") and len(measures) == 2 and whole_share(measures[0]):
+            single = _recommend(
+                columns, rows, roles, units, polarity, intent, top_n=top_n, measures=[measures[0]], sort=sort
+            )
+            result.extend(chart for chart in single if chart["kind"] in {"pie", "donut"})
         return [*result, *scatter_candidate()]
     column = measures[0]
     merged = None
@@ -1282,7 +1313,12 @@ def _recommend(
         omitted_categories=omitted(len(tail), merged),
     )
     result = [chart]
-    if nonnegative_additive(column) and len(grouped) >= 2 and all(v[0] is not None for v in values.values()):
+    if (
+        nonnegative_additive(column)
+        and len(grouped) >= 2
+        and all(v[0] is not None for v in values.values())
+        and whole_share(column)
+    ):
         # 超过八个扇区时合并尾部，分母仍覆盖完整查询结果。
         shown = ordered_members if len(ordered_members) <= 8 else ordered_members[:7]
         remainder = ordered_members[len(shown) :]

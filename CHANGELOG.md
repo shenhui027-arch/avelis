@@ -4,6 +4,8 @@
 
 ## [未发布]
 
+## [1.9.1] - 2026-12-10
+
 - 问数接入 Google A2UI 1.0，可按已授权的回答组合摘要、指标卡、模型解读、图表、明细表、查询依据和操作。图表与表格可切换，并保留查看 SQL、导出及继续分析。
 - 分析助手可调用内置工具 `show_ui`，选择已有数据集并编排图表、排名、两行对比、明细表和指标卡。打开历史会话时按当前权限恢复卡片。问数结果也支持切换排名、选择比较对象和筛选明细。
 - 数据适配的图表与指标视图从 23 种增至 29 种，新增饼图、纵向柱形图、分类点图、阶梯线图、直方图和旭日图。
@@ -745,7 +747,8 @@
 - 带时区列的业务时区换算只在编译出的 SQL 层面验证过，尚未在真实 ClickHouse / Oracle 上执行。
 - 首次启动从配置文件登记的模型服务名称（如“（来自配置）”）是数据，不随界面语言变化，可在“设置 → 模型配置”里修改。
 
-[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.9.0...HEAD
+[未发布]: https://github.com/shenhui027-arch/avelis/compare/v1.9.1...HEAD
+[1.9.1]: https://github.com/shenhui027-arch/avelis/compare/v1.9.0...v1.9.1
 [1.9.0]: https://github.com/shenhui027-arch/avelis/compare/v1.8.3...v1.9.0
 [1.8.3]: https://github.com/shenhui027-arch/avelis/compare/v1.8.2...v1.8.3
 [1.8.2]: https://github.com/shenhui027-arch/avelis/compare/v1.8.1...v1.8.2

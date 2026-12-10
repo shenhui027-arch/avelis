@@ -1517,6 +1517,9 @@ class AnalysisToolbox:
             "需要细节用 view_dataset 重新查看对应数据集，已有数据集未丢失，核验规则不变。"
         )
 
+    def next_dataset_seq(self) -> int:
+        return max(self._dataset_seq_floor, max((ds.seq for ds in self._datasets.values()), default=0)) + 1
+
     def _dataset(
         self,
         kind: str,
@@ -1551,7 +1554,7 @@ class AnalysisToolbox:
             truncated = bool(truncated or any(p.truncated for p in parents))
             if "metric_codes" not in meta:  # 原因按编码关联：计算结果继承输入的口径编码
                 meta["metric_codes"] = sorted({c for p in parents for c in (p.meta or {}).get("metric_codes") or []})
-            seq = max(self._dataset_seq_floor, max((ds.seq for ds in self._datasets.values()), default=0)) + 1
+            seq = self.next_dataset_seq()
             ds = AnalysisDataset(
                 run_id=self.run.id,
                 seq=seq,

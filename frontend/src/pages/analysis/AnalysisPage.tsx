@@ -42,29 +42,31 @@ const AskSurface = lazy(() => import("../ask/AskSurface"));
 
 type Run = Schemas["AnalysisRunOut"];
 
-function ToolSurfaces({ run }: { run: Run }) {
+function toolSurfaceViews(run: Run, lookupAnswer?: Answer | null) {
   const shown = new Set<string>();
-  return (run.steps ?? []).map(step => {
+  return (run.steps ?? []).flatMap(step => {
     const messages = step.output?.ui;
-    if (step.tool !== "show_ui" || step.status !== "ok" || !Array.isArray(messages) || !messages.length) return null;
+    if (step.tool !== "show_ui" || step.status !== "ok" || !Array.isArray(messages) || !messages.length) return [];
     const d = run.datasets?.find(dataset => dataset.ref === step.dataset && !dataset.restricted);
-    if (!d) return null;
+    if (!d) return [];
     const layout = JSON.stringify([d.ref, step.args?.components, step.args?.chart_kind]);
-    if (shown.has(layout)) return null;
+    if (shown.has(layout)) return [];
     shown.add(layout);
     const result = { ...d, truncated: d.truncated || d.row_count > d.rows.length } as AskResult;
     const charts = result.charts ?? [];
     const table = <ResultTable result={result} dimensions={d.columns.filter(c => ["dimension", "time"].includes(d.column_roles?.[c]?.role ?? ""))} />;
     const kpi = charts.find(c => c.kind === "kpi");
-    const fallback = <EvidenceLink runId={run.id} refId={d.ref} />;
+    const isLookupAnswer = !!lookupAnswer && d.answer_id === lookupAnswer.id;
+    const fallback = isLookupAnswer ? <ChartPanel charts={charts} title={d.title}>{table}</ChartPanel> : table;
+    const evidence = <EvidenceLink runId={run.id} refId={d.ref} />;
     const [source, tone] = KIND_LABEL[d.kind] ?? [d.kind, "info"];
-    return <section className="av-tool-surface" key={step.seq} aria-label={d.title}>
+    const view = <section className="av-tool-surface" key={step.seq} aria-label={d.title}>
       <header><h3>{d.title}</h3><Pill tone={tone}>{source}</Pill>
-        {step.output?.preview === true ? <Pill tone="warn">{t("取值样本")}</Pill> : null}{fallback}</header>
+        {step.output?.preview === true ? <Pill tone="warn">{t("取值样本")}</Pill> : null}{evidence}</header>
       {result.truncated ? <p className="av-caption">{t("已显示的行")} · {d.rows.length}</p> : null}
-      <ErrorBoundary resetKey={step.seq} fallback={table}>
-        <Suspense fallback={table}>
-          <AskSurface messages={messages} surfaceId={`analysis-ui-${step.seq}`} fallback={table} widgets={{
+      <ErrorBoundary resetKey={step.seq} fallback={fallback}>
+        <Suspense fallback={fallback}>
+          <AskSurface messages={messages} surfaceId={`analysis-ui-${step.seq}`} fallback={fallback} widgets={{
             DatasetRanking: <Ranking result={result} expanded />,
             DatasetCompare: <RowComparison result={result} expanded />,
             DatasetTable: table,
@@ -78,6 +80,7 @@ function ToolSurfaces({ run }: { run: Run }) {
         </Suspense>
       </ErrorBoundary>
     </section>;
+    return [{ isLookupAnswer, view }];
   });
 }
 
@@ -655,7 +658,7 @@ function deepenQuestion(a: Answer, result: AskResult, dimensions: string[]): str
 
 /** 取数类问题（ADR 0013 合并入口）：由问数引擎直接给出受治理查询结果，不展开多步分析。 */
 /** onContinue：对话级的续问入口（接在最新一轮之后）；最新一轮没结束或已有续问在途时为空，追问按钮随之禁用。 */
-function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?: (text: string) => void }) {
+function LookupAnswer({ a, run, hasToolSurface, onContinue }: { a: Answer; run: Run; hasToolSurface: boolean; onContinue?: (text: string) => void }) {
   const navigate = useNavigate();
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent;
@@ -764,14 +767,14 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
       ) : null}
     </div>
   );
-  const fallback = <>
+  const reading = <>
     <AnswerReadout a={a} />
     <AnswerIntentMeta a={a} />
     {actions}
     {insights}
     {narrative}
-    {!single ? chart : null}
   </>;
+  const fallback = <>{reading}{!single ? chart : null}</>;
   const kpi = result.charts?.find((c) => c.kind === "kpi");
   const onlyKpi = kpi && !result.charts?.some((c) => c.kind !== "kpi");
   const messages = a.a2ui;
@@ -786,7 +789,7 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           <AnswerEvidenceBadges a={a} />
         </div>
       ) : null}
-      {messages?.length ? (
+      {hasToolSurface ? reading : messages?.length ? (
         <ErrorBoundary resetKey={a.id} fallback={fallback}>
           <Suspense fallback={fallback}>
             <AskSurface messages={messages} fallback={fallback} widgets={{
@@ -947,6 +950,7 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
     skill_versions?: Parameters<typeof SourcesPanel>[0]["skills"] };
   const answer = (r as Run & { answer?: Answer | null }).answer;
   const lookup = (report as { kind?: string }).kind === "lookup";
+  const toolViews = toolSurfaceViews(r, lookup ? answer : null);
   // 对话改图的一轮：只换上一轮数据的画法，没有结论与依据，只显示说明与改好的图
   const chartEdit = (report as { kind?: string }).kind === "chart";
   const hitl = r as Run & { parent_run_id?: string | null; proposal?: { items: ProposalItem[] } | null;
@@ -1100,9 +1104,9 @@ function RunTurn({ r, turn, total, onContinue, autoFollow }: { r: Run; turn: num
       {r.status === "waiting" && hitl.pending?.kind !== "clarify"
         ? <ConfirmPanel key={r.id} runId={r.id} items={withEvidence(hitl.proposal?.items ?? [], hitl.pending)} /> : null}
       {done ? <FilterAlignmentNote items={(r as Run & { filter_alignment?: Parameters<typeof FilterAlignmentNote>[0]["items"] }).filter_alignment} /> : null}
-      <ToolSurfaces run={r} />
+      {toolViews.map(({ view }) => view)}
       {done && lookup && answer ? <>
-        <LookupAnswer a={answer} run={r} onContinue={onContinue} />
+        <LookupAnswer a={answer} run={r} hasToolSurface={toolViews.some(view => view.isLookupAnswer)} onContinue={onContinue} />
         <SourcesPanel skills={report.skill_versions} />
       </> : null}
       {done && chartEdit ? <>

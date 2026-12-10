@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.9.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)
+[![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
 
 [Features](#features) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Releases](#releases) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis answers business questions about your databases and shows where every num
 ![In-depth analysis in dark mode with a report, chart and evidence panel](docs/images/v1.9.1/en/analysis.png)
 
 > [!NOTE]
-> The latest release is **v1.9.0** (2026-12-05). Ask now handles period-by-period comparisons (period over period and year over year), shares and nested derived metrics, and server-generated text and page layouts have been corrected page by page in all three interface languages; see the [release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0). Earlier versions are listed under [Releases](#releases). The user interface and the documentation are available in English, Simplified Chinese and Traditional Chinese.
+> The latest release, **v1.9.1** (2026-12-10), integrates Google A2UI. The analysis assistant can use `show_ui` to present query results as charts, rankings and comparison cards. Ask and analysis answers link to the SQL, metric definition and access checks behind a result. The interface and documentation are available in English, Simplified Chinese and Traditional Chinese. [Release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [Past releases](#releases)
 
 ## A note from the author
 
@@ -47,7 +47,7 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 ### Q&A and analysis
 
-- **Grounded Q&A.** A LangGraph agent understands the question and asks follow-ups. The model only submits a structured intent; SQL is generated deterministically from published metrics, validated, and run with a read-only account after checking that the source schema still matches. Each answer includes model-independent highlights, the model's reading and a choice of charts suited to the result. The development build supports 29 chart and KPI views, including pie, donut and histogram charts. Answers also include a result table with conditional formatting and a totals row; “why” questions in the same box turn into a multi-step analysis.
+- **Grounded Q&A.** A LangGraph agent understands the question and asks follow-ups. The model only submits a structured intent; SQL is generated deterministically from published metrics, validated, and run with a read-only account after checking that the source schema still matches. Each answer includes model-independent highlights, the model's reading and a choice of charts suited to the result. Avelis supports 29 chart and KPI views, including pie, donut and histogram charts. Answers also include a result table with conditional formatting and a totals row; “why” questions in the same box turn into a multi-step analysis.
 - **Analysis agent.** Multi-step analysis of "why did this change, what is related, what should we do". Data is fetched only through governed queries, every number in the report is verified, and conclusions are labelled as fact, calculation, inference or recommendation; every piece of evidence shows where it came from and how it was found. The process is shown as a timeline of reasoning passages and tool calls; reports export to PDF, HTML or Markdown, and analyses can be scheduled.
 - **Experience and arbitration.** Questions the model raises are confirmed with the user and stored as governed experience that later questions and analyses reuse. Experiences that repeat each other or disagree are merged, kept both with stated conditions, or reduced to one by a person; business-domain experience takes effect after another maintainer approves.
 - **Skill marketplace.** Upload skill packages in the open [Agent Skills](https://agentskills.io) format; an admin reviews them before they are listed, and each user decides which ones to enable. Q&A and analysis pick relevant enabled skills automatically, or you can reference them explicitly with “+” or “/” in the input box. Scripts in a package are stored, never executed.
@@ -66,13 +66,13 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 ## Screenshots
 
-These screenshots show a development build with demo data.
+These screenshots use demo data.
 
-In the development build, the analysis assistant can call `show_ui` to compose charts, rankings, row comparisons, tables and KPI cards from an authorized dataset. Try asking “What share does each channel contribute? Show a pie chart and rank the channels.” You can change the chart, sort the ranking and select which rows to compare in the answer.
+The analysis assistant can call `show_ui` to compose charts, rankings, row comparisons, tables and KPI cards from an authorized dataset. Try asking “What share does each channel contribute? Show a pie chart and rank the channels.” You can change the chart, sort the ranking and select which rows to compare in the answer.
 
 ![Pie chart and ranking generated by show_ui in the analysis assistant (Simplified Chinese interface)](docs/images/show-ui-composition.jpg)
 
-[View the same report on mobile](docs/images/show-ui-mobile.jpg)
+[View the same report on mobile](docs/images/show-ui-mobile.jpg) · [See the live model’s tool call](docs/images/show-ui-tool-call.jpg)
 
 | Ask answer | Shared dashboard |
 |---|---|
@@ -217,7 +217,7 @@ Select a version to read its release notes; every change is recorded in the [cha
 
 | Series | Theme | Versions |
 |---|---|---|
-| 1.9 | Richer Ask expressions and trilingual polish | [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
+| 1.9 | Interactive analysis cards, answer evidence and mobile improvements | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) |
 | 1.8 | 10k-table scale and multi-replica HA | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | Chart, table and dashboard upgrade | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | Shared dashboards | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
