@@ -205,7 +205,7 @@ def test_an_unreadable_upstream_hides_sql_and_denies_pinning_after_revocation(wo
     card = _pin(w)
     [hidden] = service.dashboard_view(w.s, w.reader, w.board, "editor")["cards"]
     assert hidden["access"] == "forbidden"
-    assert set(hidden) == {"id", "kind", "title", "access", "x", "y", "width", "height"}
+    assert set(hidden) == {"id", "title", "access", "x", "y", "width", "height"}
     monkeypatch.setattr(exploration, "run_as", lambda *a, **kw: pytest.fail("An invisible card must not execute"))
     assert data.card_data(w.s, w.reader, w.board.id, card["id"]) == {"card_id": card["id"], "status": "forbidden"}
     assert w.cache_reads == []

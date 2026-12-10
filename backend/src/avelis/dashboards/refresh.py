@@ -14,7 +14,7 @@ from avelis import audit, cache, jobs
 from avelis.analysis import service as analysis
 from avelis.config import get_settings
 from avelis.dashboards import data, explore_cards, service
-from avelis.dashboards.presentation import card_kind
+from avelis.dashboards.presentation import card_component
 from avelis.db import session_scope, utcnow
 from avelis.events import EventType
 from avelis.governance.errors import Invalid
@@ -91,7 +91,7 @@ def _lock_active(session: Session, dashboard_id: str) -> Dashboard | None:
 
 
 def _refresh_cards(session: Session, owner: User, dashboard_id: str, version: int) -> dict[str, dict]:
-    cards = [card for card in service._version(session, dashboard_id, version).cards if card_kind(card) != "text"]
+    cards = [card for card in service._version(session, dashboard_id, version).cards if card_component(card) != "text"]
     versions = service._visible_versions(session, owner, cards)
     states: dict[str, dict] = {}
     invalidated: set[str] = set()

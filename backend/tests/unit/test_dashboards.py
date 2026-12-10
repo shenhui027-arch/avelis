@@ -172,7 +172,7 @@ def test_editor_merges_visible_fields_and_keeps_hidden_cards_opaque(board_api):
     db, http = board_api.db, board_api.http
     board = service.create_dashboard(db.session, db.owner, title="Original", description=None)
     answer = saved_answer(db.session, db.owner)
-    pin(db.session, db.owner, board, answer, kind="table", width=4, height=3)
+    pin(db.session, db.owner, board, answer, presentation={"components": ["table"]}, width=4, height=3)
     [card] = service._current(db.session, board).cards
     service.replace_shares(db.session, db.owner, board.id, [share("user", "editor", "editor")])
     db.session.commit()
@@ -182,7 +182,6 @@ def test_editor_merges_visible_fields_and_keeps_hidden_cards_opaque(board_api):
     view = http.get(path).json()
     placeholder = {
         "id": card["id"],
-        "kind": "table",
         "title": "Own answer",
         "x": 0,
         "y": 0,
@@ -196,8 +195,14 @@ def test_editor_merges_visible_fields_and_keeps_hidden_cards_opaque(board_api):
         "base_version": 2,
         "title": "Edited",
         "cards": [
-            {"id": "note", "kind": "text", "text": "Note"},
-            {"id": card["id"], "title": "Ignored", "kind": "kpi", "note": "Ignored", **layout},
+            {"id": "note", "presentation": {"components": ["text"]}, "text": "Note"},
+            {
+                "id": card["id"],
+                "title": "Ignored",
+                "presentation": {"components": ["kpi"]},
+                "note": "Ignored",
+                **layout,
+            },
         ],
     }
     edited = http.put(path, json=payload)
@@ -221,7 +226,12 @@ def test_update_limits_and_immutable_query_definition(board_db):
     board = service.create_dashboard(db.session, db.owner, title="Title", description=None)
     pin(db.session, db.owner, board, saved_answer(db.session, db.owner))
     [card] = service._current(db.session, board).cards
-    patch = {"id": card["id"], "title": "New", "kind": "kpi", "intent": {"metric_code": "injected"}}
+    patch = {
+        "id": card["id"],
+        "title": "New",
+        "presentation": {"components": ["kpi"]},
+        "intent": {"metric_code": "injected"},
+    }
     service.update_dashboard(
         db.session, db.owner, board.id, base_version=2, title="Title", description=None, cards=[patch]
     )
@@ -229,12 +239,17 @@ def test_update_limits_and_immutable_query_definition(board_db):
     assert merged == {**card, "title": "New", "presentation": {**card["presentation"], "components": ["kpi"]}}
     with pytest.raises(Invalid, match="卡片类型不能这样修改"):
         service.update_dashboard(
-            db.session, db.owner, board.id, base_version=3, title="Title", cards=[{"id": card["id"], "kind": "text"}]
+            db.session,
+            db.owner,
+            board.id,
+            base_version=3,
+            title="Title",
+            cards=[{"id": card["id"], "presentation": {"components": ["text"]}}],
         )
     for invalid_cards in (
-        [{"id": "new-data", "kind": "table"}],
-        [{"id": str(i), "kind": "text"} for i in range(31)],
-        [{"id": "duplicate", "kind": "text"}] * 2,
+        [{"id": "new-data", "presentation": {"components": ["table"]}}],
+        [{"id": str(i), "presentation": {"components": ["text"]}} for i in range(31)],
+        [{"id": "duplicate", "presentation": {"components": ["text"]}}] * 2,
     ):
         with pytest.raises(Invalid):
             service.update_dashboard(
@@ -243,55 +258,49 @@ def test_update_limits_and_immutable_query_definition(board_db):
     assert board.current_version == 3
 
 
-def test_edit_splits_requested_widgets_and_allows_each_to_move_or_be_removed(board_api):
+def test_dashboard_http_uses_presentation_for_pin_and_edit(board_api):
     db, http = board_api.db, board_api.http
     board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
-    pin(db.session, db.owner, board, saved_answer(db.session, db.owner))
-    [source] = service._current(db.session, board).cards
-    layout = {"components": ["chart", "table"], "chart_kind": "pie"}
-    update = {
-        "base_version": 2,
-        "title": "Board",
-        "cards": [
-            {"id": source["id"], "presentation": layout},
-            {"id": "text", "presentation": {"components": ["text"]}, "text": "Manual note"},
-        ],
-    }
-    result = http.put(f"/api/dashboards/{board.id}", json=update)
-    assert result.status_code == 200, result.text
-    data, note, table = result.json()["cards"]
-    assert data["a2ui"][0]["createSurface"]["surfaceId"] == f"dashboard-{source['id']}"
-    leaves = data["a2ui"][0]["createSurface"]["components"][1:]
-    assert [(leaf["component"], leaf.get("kind")) for leaf in leaves] == [("DatasetChart", "pie")]
-    assert table["a2ui"][0]["createSurface"]["components"][1]["component"] == "DatasetTable"
+    answer = saved_answer(db.session, db.owner)
+    db.session.commit()
+    path = f"/api/dashboards/{board.id}"
+    source = {"type": "answer", "answer_id": answer.id}
+
+    for field, value in (("kind", "chart"), ("preference", {"kind": "pie"})):
+        assert http.post(f"{path}/cards", json={"source": source, field: value}).status_code == 422
+    presentation = {"components": ["chart"], "chart_kind": "pie"}
+    pinned = http.post(f"{path}/cards", json={"source": source, "presentation": presentation})
+    assert pinned.status_code == 200, pinned.text
+    [card] = pinned.json()["cards"]
+    assert "kind" not in card and "preference" not in card
+    assert card["presentation"] == presentation
+    assert http.get(path).json()["cards"] == [card]
+
+    edit = {"base_version": 2, "title": "Board"}
+    for patch in (
+        {"kind": "table"},
+        {"preference": {"kind": "pie"}},
+        {"presentation": {"components": ["chart", "table"]}},
+    ):
+        assert http.put(path, json={**edit, "cards": [{"id": card["id"], **patch}]}).status_code == 422
+    updated = http.put(
+        path,
+        json={
+            **edit,
+            "cards": [
+                {"id": card["id"], "presentation": {"components": ["table"]}, "x": 1, "y": 2},
+                {"id": "text", "presentation": {"components": ["text"]}, "text": "Manual note"},
+            ],
+        },
+    )
+    assert updated.status_code == 200, updated.text
+    data, note = updated.json()["cards"]
+    assert data["source"] == source
+    assert (data["id"], data["x"], data["y"]) == (card["id"], 1, 2)
+    assert data["presentation"] == {"components": ["table"]}
+    assert data["a2ui"][0]["createSurface"]["components"][1]["component"] == "DatasetTable"
+    assert note["presentation"] == {"components": ["text"]}
     assert note["a2ui"][0]["createSurface"]["components"][1]["component"] == "DatasetText"
-    stored_data, stored_text, stored_table = service._current(db.session, board).cards
-    assert stored_table["id"] != source["id"] == stored_data["id"]
-    assert stored_data["source"] == stored_table["source"] == source["source"]
-    assert stored_data["presentation"] == {"components": ["chart"], "chart_kind": "pie"}
-    assert stored_table["presentation"] == {"components": ["table"]}
-    assert (data["x"], data["y"], data["width"], data["height"]) == (0, 0, 6, 6)
-    assert table["y"] >= note["y"] + note["height"]
-    assert stored_text["text"] == "Manual note" and stored_text["presentation"] == {"components": ["text"]}
-    assert all(
-        key not in card for card in (stored_data, stored_text, stored_table) for key in ("kind", "preference", "a2ui")
-    )
-    edit = {
-        "base_version": 3,
-        "title": "Board",
-        "cards": [{"id": table["id"], "x": 1, "y": 22, "width": 7, "height": 5}, {"id": note["id"]}],
-    }
-    result = http.put(f"/api/dashboards/{board.id}", json=edit)
-    assert result.status_code == 200, result.text
-    kept_note, moved_table = result.json()["cards"]
-    assert kept_note == note
-    assert (moved_table["id"], moved_table["x"], moved_table["y"], moved_table["width"], moved_table["height"]) == (
-        table["id"],
-        1,
-        22,
-        7,
-        5,
-    )
 
 
 def test_migrated_dashboard_above_limit_can_shrink_but_cannot_grow(board_api):
@@ -332,7 +341,7 @@ def test_edit_counts_every_requested_widget_before_appending_a_version(board_db)
     [card] = service._current(db.session, board).cards
     cards = [
         {"id": card["id"], "presentation": {"components": ["chart", "table"]}},
-        *[{"id": str(i), "kind": "text"} for i in range(service.MAX_CARDS - 1)],
+        *[{"id": str(i), "presentation": {"components": ["text"]}} for i in range(service.MAX_CARDS - 1)],
     ]
     with pytest.raises(Invalid):
         service.update_dashboard(db.session, db.owner, board.id, base_version=2, cards=cards)
@@ -349,7 +358,7 @@ def test_pin_uses_kind_defaults_and_appends_below_tallest_card(board_api):
     source = {"type": "answer", "answer_id": answer.id}
 
     for kind, expected in (("chart", (0, 0, 6, 6)), ("table", (0, 6, 6, 6))):
-        result = http.post(f"{path}/cards", json={"source": source, "kind": kind})
+        result = http.post(f"{path}/cards", json={"source": source, "presentation": {"components": [kind]}})
         assert result.status_code == 200, result.text
         card = result.json()["cards"][-1]
         assert (card["x"], card["y"], card["width"], card["height"]) == expected
@@ -364,7 +373,10 @@ def test_pin_uses_kind_defaults_and_appends_below_tallest_card(board_api):
         },
     )
     assert edited.status_code == 200, edited.text
-    for fields, expected in (({"kind": "kpi"}, (0, 14, 4, 4)), ({"width": 5, "height": 8}, (0, 18, 5, 8))):
+    for fields, expected in (
+        ({"presentation": {"components": ["kpi"]}}, (0, 14, 4, 4)),
+        ({"width": 5, "height": 8}, (0, 18, 5, 8)),
+    ):
         result = http.post(f"{path}/cards", json={"source": source, **fields})
         assert result.status_code == 200, result.text
         card = result.json()["cards"][-1]
@@ -381,9 +393,9 @@ def test_save_sorts_cards_by_row_then_column(board_db):
         base_version=1,
         title="Board",
         cards=[
-            {"id": "right", "kind": "text", "x": 7, "y": 4, "width": 5},
-            {"id": "top", "kind": "text", "x": 8, "y": 0, "width": 4},
-            {"id": "left", "kind": "text", "x": 0, "y": 4, "width": 8},
+            {"id": "right", "presentation": {"components": ["text"]}, "x": 7, "y": 4, "width": 5},
+            {"id": "top", "presentation": {"components": ["text"]}, "x": 8, "y": 0, "width": 4},
+            {"id": "left", "presentation": {"components": ["text"]}, "x": 0, "y": 4, "width": 8},
         ],
     )
     assert [card["id"] for card in service._current(db.session, board).cards] == ["top", "left", "right"]
@@ -407,38 +419,6 @@ def test_canvas_rejects_width_overflow_and_unplaceable_pins(board_db):
     with pytest.raises(Invalid, match="卡片超出画布高度"):
         pin(db.session, db.owner, board, answer)
     assert board.current_version == 3
-
-
-def test_view_fills_missing_positions_without_saving(board_db):
-    db = board_db
-    board = service.create_dashboard(db.session, db.owner, title="Board", description=None)
-    version = service._current(db.session, board)
-    original = [
-        {"id": "first", "presentation": {"components": ["text"]}, "title": "First", "width": 7, "height": 3},
-        {"id": "tall", "presentation": {"components": ["text"]}, "title": "Tall", "width": 5, "height": 8, "x": 3},
-        {"id": "next", "presentation": {"components": ["text"]}, "title": "Next", "width": 4, "height": 2},
-        {
-            "id": "placed",
-            "presentation": {"components": ["text"]},
-            "title": "Placed",
-            "width": 4,
-            "height": 2,
-            "x": 8,
-            "y": 20,
-        },
-    ]
-    version.cards = original
-    db.session.flush()
-    cards = service.dashboard_view(db.session, db.owner, board, "owner")["cards"]
-    assert [(card["id"], card["x"], card["y"]) for card in cards] == [
-        ("first", 0, 0),
-        ("tall", 7, 0),
-        ("next", 0, 8),
-        ("placed", 8, 20),
-    ]
-    db.session.flush()
-    db.session.refresh(version)
-    assert version.cards == original and board.current_version == 1
 
 
 def test_pin_only_owned_governed_sources(board_db):
@@ -498,7 +478,7 @@ def test_restore_creates_version_copy_filters_and_delete_is_final(board_db):
         description="Old",
         cards=[
             {"id": card["id"], "x": 2, "y": 3, "width": 8, "height": 7},
-            {"id": "note", "kind": "text", "x": 4, "y": 13, "width": 5, "height": 4},
+            {"id": "note", "presentation": {"components": ["text"]}, "x": 4, "y": 13, "width": 5, "height": 4},
         ],
     )
     original = service._current(db.session, board)

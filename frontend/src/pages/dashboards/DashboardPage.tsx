@@ -32,9 +32,8 @@ type Panel = "share" | "versions" | "refresh" | null;
 type Presentation = NonNullable<DashboardCard["presentation"]>;
 type CardComponent = Presentation["components"][number];
 
-function soleComponent(card: DashboardCard) {
-  const parts = card.presentation?.components;
-  return parts?.length === 1 ? parts[0] : undefined;
+function cardComponent(card: DashboardCard) {
+  return card.presentation?.components[0];
 }
 
 const componentNames: Record<CardComponent, string> = {
@@ -44,10 +43,12 @@ const componentNames: Record<CardComponent, string> = {
 
 /** An unsaved layout goes through the same catalog as a saved card. */
 function draftSurface(id: string, presentation: Presentation) {
-  return datasetMessages(`dashboard-${id}`, presentation.components.map(part => ({
+  const [part] = presentation.components;
+  const kind = presentation.chart_kind ?? presentation.preference?.kind;
+  return datasetMessages(`dashboard-${id}`, [{
     component: componentNames[part],
-    ...(part === "chart" && presentation.chart_kind ? { kind: presentation.chart_kind } : {}),
-  })));
+    ...(part === "chart" && typeof kind === "string" ? { kind } : {}),
+  }]);
 }
 
 export function DashboardPage() {
@@ -232,11 +233,11 @@ const STACK_BELOW = 720;
 // 每种卡片的最小尺寸（栏 × 行）：数据卡片不小于“矮”档，小节标题与分隔线可以只占一行
 const MIN_SIZE: Record<string, [number, number]> = { chart: [3, 3], table: [3, 3], kpi: [2, 4], text: [2, 1] };
 // 早先存下的卡片可能低于现在的最小高度（如 3 行的指标卡片），按最小高度显示，保存时随布局写回
-const minSize = (card: DashboardCard) => MIN_SIZE[soleComponent(card) ?? "chart"] ?? MIN_SIZE.chart;
+const minSize = (card: DashboardCard) => MIN_SIZE[cardComponent(card) ?? "chart"] ?? MIN_SIZE.chart;
 const cardHeight = (c: DashboardCard) => Math.max(c.height ?? 6, minSize(c)[1]);
 // 单列时数据卡片给定高度（图表按卡片高度伸缩），文字卡片随内容
 const stackStyle = (c: DashboardCard): CSSProperties | undefined =>
-  ["text", "ranking", "compare"].includes(soleComponent(c) ?? "") ? undefined
+  ["text", "ranking", "compare"].includes(cardComponent(c) ?? "") ? undefined
     : { height: Math.min(Math.max(c.height ?? 6, 5), 9) * (ROW + GAP) - GAP };
 const byPosition = (a: DashboardCard, b: DashboardCard) => (a.y ?? 0) - (b.y ?? 0) || (a.x ?? 0) - (b.x ?? 0);
 const bottomOf = (cards: DashboardCard[]) => cards.reduce((m, c) => Math.max(m, (c.y ?? 0) + (c.height ?? 6)), 0);
@@ -274,7 +275,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
   d: Dashboard; card: DashboardCard; editing?: boolean; selected?: boolean; onSelect?: () => void;
 }) {
   const forbidden = card.access === "forbidden";
-  const component = soleComponent(card);
+  const component = cardComponent(card);
   const isText = component === "text";
   const explore = isExplore(card);
   const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden);
@@ -327,7 +328,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
           </>}
         </span>
       </header>
-      <div className={`av-dash-card__bd${component ? " av-dash-card__single" : ""}`}>
+      <div className="av-dash-card__bd av-dash-widget">
         {forbidden || out?.status === "forbidden" ? <div className="av-dash-card__lock">
             <Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></div>
           : isText ? renderSurface()
@@ -348,7 +349,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
       {expanded && out?.status === "ok" ? <Drawer title={card.title} width={1120} onClose={() => setExpanded(false)}>
         <div className="av-dash-expand">
           {card.note ? <p className="av-dash-card__note">{card.note}</p> : null}
-          <div className={`av-dash-expand__body${component ? " av-dash-card__single" : ""}`}>{renderSurface()}</div>
+          <div className="av-dash-expand__body av-dash-widget">{renderSurface()}</div>
           <p className="av-caption">{windowText(out.window)}</p>
         </div>
       </Drawer> : null}
@@ -410,7 +411,7 @@ function newTextCard(y: number, variant: Block_ = "text"): DashboardCard {
   const id = `text-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const presentation: Presentation = { components: ["text"] };
   return {
-    id, kind: "text", presentation, a2ui: draftSurface(id, presentation), x: 0, y,
+    id, presentation, a2ui: draftSurface(id, presentation), x: 0, y,
     ...NEW_TEXT[variant](), access: "ok", metric_codes: [], pinned_versions: {},
   };
 }
@@ -432,7 +433,7 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
     const published = new Map(d.cards?.map(card => [card.id, card]));
     return draft.cards.flatMap(card => {
       const current = published.get(card.id);
-      if (!current) return soleComponent(card) === "text" ? [card] : [];
+      if (!current) return cardComponent(card) === "text" ? [card] : [];
       if (card.access === current.access) return [card];
       return [{ ...current, x: card.x, y: card.y, width: card.width, height: card.height }];
     });
@@ -450,7 +451,7 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
         if (c.access === "forbidden") return { id: c.id, ...layout };
         return {
           id: c.id, presentation: c.presentation, title: c.title, note: c.note || null, ...layout,
-          ...(soleComponent(c) === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed" }),
+          ...(cardComponent(c) === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed" }),
         };
       }),
     },
@@ -538,7 +539,7 @@ function CardSettings({ d, card, onChange, onRemove, inDrawer }: {
     </aside>
   );
   const forbidden = card.access === "forbidden";
-  const component = soleComponent(card);
+  const component = cardComponent(card);
   const standard = KIND_OPTIONS.find(o => o.value === component);
   const kindLabel = component === "text" ? t("文字卡片") : component === "ranking" ? t("排名")
     : component === "compare" ? t("行间对比") : standard?.label;

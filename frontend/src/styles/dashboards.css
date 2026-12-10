@@ -59,18 +59,18 @@
 .av-dash-card__bd { flex: 1; min-height: 0; overflow: auto; }
 /* 单卡的边框、滚动区和标题属于看板，数据表直接排在卡体里。 */
 .av-dash-card__bd .av-answer-result { padding: 0; border: 0; border-radius: 0; box-shadow: none; }
-.av-dash-card__single .av-answer-result { max-height: none; overflow: visible; }
-.av-dash-card__single .av-answer-table :is(th, td) {
+.av-dash-widget .av-answer-result { max-height: none; overflow: visible; }
+.av-dash-widget .av-answer-table :is(th, td) {
   height: var(--size-control-md); padding: 0 var(--space-2); vertical-align: middle;
 }
-.av-dash-card__single .av-answer-table th { color: var(--text-secondary); }
-.av-dash-card__single .av-answer-table th.av-answer-table__number { font-family: var(--font-sans); }
-.av-dash-card:has(.av-dash-card__single [data-a2ui-component="DatasetTable"]) {
+.av-dash-widget .av-answer-table th { color: var(--text-secondary); }
+.av-dash-widget .av-answer-table th.av-answer-table__number { font-family: var(--font-sans); }
+.av-dash-card:has(.av-dash-widget [data-a2ui-component="DatasetTable"]) {
   gap: var(--space-1); padding-block: var(--space-2);
 }
-.av-dash-card__single:has([data-a2ui-component="DatasetTable"]) { container: dashboard-table / size; }
+.av-dash-widget:has([data-a2ui-component="DatasetTable"]) { container: dashboard-table / size; }
 @container dashboard-table (max-height: 165px) {
-  .av-dash-card__single .av-answer-table :is(th, td) { height: var(--space-6); }
+  .av-dash-widget .av-answer-table :is(th, td) { height: var(--space-6); }
 }
 .av-dash-card__bd .av-result-card { border: 0; }
 .av-dash-card__bd .av-result-card__body { gap: var(--space-2); }
@@ -83,7 +83,7 @@
 }
 .av-dash-card__bd .av-result-ranking strong { font: var(--type-heading); font-variant-numeric: tabular-nums; }
 .av-dash-card__bd .av-result-ranking li:last-child { border-bottom: 0; }
-.av-dash-card__single:has([data-a2ui-component="DatasetRanking"]) { container: dashboard-ranking / size; }
+.av-dash-widget:has([data-a2ui-component="DatasetRanking"]) { container: dashboard-ranking / size; }
 @container dashboard-ranking (max-height: 165px) {
   .av-dash-card__bd .av-result-ranking li { min-height: var(--size-control-sm); padding-block: 0; }
 }
@@ -120,20 +120,20 @@
 .av-dash-card__bd .av-kpis { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
 .av-dash-card__bd .av-kpi { padding: 0; border: 0; background: none; }
 /* 单个关键数字按卡片高度排版：迷你走势占剩余高度；卡片矮到放不下时收起走势，主数值与涨跌完整显示，不出现卡内滚动条 */
-.av-dash-card__bd.av-dash-card__single:has(.av-kpis > .av-kpi:only-child) { container: dash-kpi / size; }
-.av-dash-card__single :has(.av-kpis > .av-kpi:only-child),
-.av-dash-card__single .av-kpis:has(> .av-kpi:only-child), .av-dash-card__single .av-kpis > .av-kpi:only-child { height: 100%; }
-.av-dash-card__single .av-kpis > .av-kpi:only-child > .av-kpi__spark { flex: 1 1 0; height: auto; min-height: 24px; max-height: 72px; }
+.av-dash-card__bd.av-dash-widget:has(.av-kpis > .av-kpi:only-child) { container: dash-kpi / size; }
+.av-dash-widget :has(.av-kpis > .av-kpi:only-child),
+.av-dash-widget .av-kpis:has(> .av-kpi:only-child), .av-dash-widget .av-kpis > .av-kpi:only-child { height: 100%; }
+.av-dash-widget .av-kpis > .av-kpi:only-child > .av-kpi__spark { flex: 1 1 0; height: auto; min-height: 24px; max-height: 72px; }
 @container dash-kpi (max-height: 150px) { .av-kpi__spark { display: none; } }
 
 /* 图表填满卡片：随卡片（或放大视图）的高度伸缩，卡片里不出现第二条滚动条 */
 .av-chartpanel--fill { display: flex; flex-direction: column; height: 100%; min-height: 0; }
 .av-chartpanel--fill > .av-echart--fill { flex: 1 1 0; min-height: 96px; }
-.av-dash-card__single :has(.av-chartpanel--fill) { height: 100%; min-height: 0; }
+.av-dash-widget :has(.av-chartpanel--fill) { height: 100%; min-height: 0; }
 
 /* 放大查看：抽屉里给图表固定的可视高度 */
 .av-dash-expand { display: flex; flex-direction: column; gap: var(--space-3); }
-.av-dash-expand__body.av-dash-card__single { height: min(70vh, 680px); min-height: 320px; }
+.av-dash-expand__body.av-dash-widget { height: min(70vh, 680px); min-height: 320px; }
 
 /* 拖动时的落点：用模块色，浅色深色主题都看得清 */
 .av-dash-canvas .react-grid-item.react-grid-placeholder {
@@ -191,7 +191,7 @@
 .av-dash-stack .av-dash-card { flex: 1; }
 .av-dash-stack .av-dash-card--text { height: auto; }
 .av-dash-stack .av-dash-card--bare { min-height: 36px; }
-.av-dash-stack .av-dash-card__single:has([data-a2ui-component="DatasetRanking"], [data-a2ui-component="DatasetCompare"]) {
+.av-dash-stack .av-dash-widget:has([data-a2ui-component="DatasetRanking"], [data-a2ui-component="DatasetCompare"]) {
   container-type: normal; flex: 0 1 auto; max-height: min(60dvh, 32rem);
 }
 

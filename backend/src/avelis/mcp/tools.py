@@ -167,7 +167,13 @@ class ToolService(ContextTools, DelegationTools):
         return self.get_dashboard(row.id)
 
     def add_dashboard_card(self, dashboard_id: str, answer_id: str) -> dict:
-        dashboards.pin_card(self.session, self.user, dashboard_id, source={"type": "answer", "answer_id": answer_id})
+        dashboards.pin_card(
+            self.session,
+            self.user,
+            dashboard_id,
+            source={"type": "answer", "answer_id": answer_id},
+            presentation={"components": ["chart"]},
+        )
         return self.get_dashboard(dashboard_id)
 
     def update_dashboard(

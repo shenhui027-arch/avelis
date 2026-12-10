@@ -129,6 +129,7 @@ def test_dashboard_history_migration_round_trip(history_schema, factory):
     command.upgrade(cfg, CURRENT)
     assert _snapshots(engine) == migrated
     assert _metadata(engine) == metadata
+    command.upgrade(cfg, "head")
 
     with Session(engine) as session:
         session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
@@ -151,6 +152,7 @@ def test_dashboard_history_migration_round_trip(history_schema, factory):
         assert restored.cards == [{**migrated["v1"][0], "x": 0, "y": 0}]
         session.commit()
 
+    command.downgrade(cfg, CURRENT)
     with Session(engine) as session, session.begin():
         session.add(
             DashboardVersion(

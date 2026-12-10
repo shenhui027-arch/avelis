@@ -30,7 +30,7 @@ from avelis.analysis.ui import ShowUiArgs, surface_messages
 from avelis.ask import service as ask
 from avelis.ask.intent import Intent, business_today, comparison_window
 from avelis.config import get_settings
-from avelis.dashboards.presentation import card_kind, card_preference, presentation_for
+from avelis.dashboards.presentation import card_component
 from avelis.dashboards.widget_layout import GRID_COLUMNS as _GRID_COLUMNS
 from avelis.dashboards.widget_layout import flow_layout as _flow_layout
 from avelis.dashboards.widget_layout import split_card, widget_size
@@ -236,7 +236,7 @@ def _can_read_card(session: Session, user: User, card: dict[str, Any], versions:
             and _can_query(session, user)
             and dataset_access.can_read_assets(session, user, ids | set(query["upstream_asset_ids"]))
         )
-    if card_kind(card) == "text":
+    if card_component(card) == "text":
         return True
     codes = card.get("metric_codes") or []
     if not codes or not all(code in versions for code in codes):
@@ -262,23 +262,13 @@ def _visible_versions(session: Session, user: User, cards: list[dict[str, Any]])
     return _visible_catalog(session, user).versions
 
 
-def _cards_with_layout(cards: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    if all("x" in card and "y" in card for card in cards):
-        return cards
-    positioned = [
-        card if "x" in card and "y" in card else fallback
-        for card, fallback in zip(cards, _flow_layout(cards), strict=True)
-    ]
-    return sorted(positioned, key=_CARD_POSITION)
-
-
 def _layout_bottom(cards: list[dict[str, Any]]) -> int:
     return max((card["y"] + card["height"] for card in cards if "y" in card), default=0)
 
 
 def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str) -> dict[str, Any]:
     """投影读者可见的卡片定义。分享名单和投递目标只给创建人。"""
-    cards = _cards_with_layout(_current(session, dashboard).cards)
+    cards = _current(session, dashboard).cards
     shares = _shares(session, dashboard.id)
     versions = _visible_versions(session, user, cards)
     projected = []
@@ -288,8 +278,6 @@ def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str
             public = {
                 **card,
                 "access": "ok",
-                "kind": card_kind(card),
-                "preference": card_preference(card),
                 "a2ui": surface_messages(0, card["presentation"], surface_id=f"dashboard-{card['id']}"),
             }
             if (card.get("source") or {}).get("type") == "explore":
@@ -309,9 +297,7 @@ def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str
                 refresh_cards[card["id"]] = state
         else:
             public_fields = ("id", "title", *_LAYOUT_FIELDS)
-            projected.append(
-                {**{key: card[key] for key in public_fields}, "kind": card_kind(card), "access": "forbidden"}
-            )
+            projected.append({**{key: card[key] for key in public_fields}, "access": "forbidden"})
     view = {
         **_summary(session, dashboard, role, len(cards), shared=bool(shares)),
         "cards": projected,
@@ -422,7 +408,7 @@ def update_dashboard(
     """合并卡片编辑字段，或按 MCP 提供的卡片编号保留和重排卡片。"""
     dashboard = _locked(session, user, dashboard_id, "editor")
     _check_base(dashboard, base_version)
-    original = _cards_with_layout(_current(session, dashboard).cards)
+    original = _current(session, dashboard).cards
     existing = {card["id"]: card for card in original}
     reorder = False
     if cards is None:
@@ -438,18 +424,16 @@ def update_dashboard(
         raise Invalid("看板卡片编号不能重复")
     visible = _visible_versions(session, user, original)
     merged = []
-    additional = []
     for patch in cards:
         card = existing.get(patch["id"])
         presentation = patch.get("presentation")
-        requested = card_kind({"presentation": presentation}) if presentation is not None else patch.get("kind")
         if card is None:
-            if requested != "text":
+            if presentation is None or presentation["components"] != ["text"]:
                 raise Invalid("新增数据卡片必须从回答或分析数据集固定")
             width, height = _DEFAULT_CARD_SIZE["text"]
             card = {
                 "id": patch["id"],
-                "presentation": presentation_for("text"),
+                "presentation": {"components": ["text"]},
                 "title": gettext("文字说明"),
                 "x": 0,
                 "width": width,
@@ -457,40 +441,24 @@ def update_dashboard(
             }
         card = {**card, **{key: patch[key] for key in _LAYOUT_FIELDS if patch.get(key) is not None}}
         if _can_read_card(session, user, card, visible):
-            kind = card_kind(card)
-            if requested is not None and requested != kind:
-                if requested not in _DEFAULT_CARD_SIZE or "text" in (kind, requested):
-                    raise Invalid("卡片类型不能这样修改")
-                kind = requested
-                if presentation is None:
-                    card["presentation"] = presentation_for(kind, card_preference(card))
+            is_text = card_component(card) == "text"
             if presentation is not None:
+                if len(presentation["components"]) != 1 or (presentation["components"] == ["text"]) != is_text:
+                    raise Invalid("卡片类型不能这样修改")
                 card["presentation"] = {key: value for key, value in presentation.items() if value is not None}
-            elif kind != "text" and "preference" in patch:
-                layout = dict(card["presentation"])
-                if patch["preference"] is None:
-                    layout.pop("preference", None)
-                else:
-                    layout["preference"] = patch["preference"]
-                card["presentation"] = layout
-            editable = ("title", "note", "text") if kind == "text" else ("title", "note")
+            editable = ("title", "note", "text") if is_text else ("title", "note")
             card.update(
                 {key: patch[key] for key in editable if key in patch and (key != "title" or patch[key] is not None)}
             )
-            if kind != "text" and (mode := patch.get("window_mode")):
+            if not is_text and (mode := patch.get("window_mode")):
                 window = dict(card["window"])
                 if mode != "fixed" and card["source"]["type"] == "explore":
                     raise Invalid("探索查询卡片只支持固定区间")
                 if mode == "rolling" and window.get("span_days") is None:
                     raise Invalid("滚动窗口需要有效的日期范围，结束日期不得晚于今天")
                 card["window"] = {**window, "mode": mode}
-        if len(card["presentation"]["components"]) > 1:
-            first, *siblings = split_card(card, translate=gettext, new_child_id=lambda _: new_id())
-            merged.append({**first, **{key: card[key] for key in _LAYOUT_FIELDS}})
-            additional.extend(siblings)
-        else:
-            merged.append(card)
-    _check_card_count(len(merged) + len(additional), previous=len(original))
+        merged.append(card)
+    _check_card_count(len(merged), previous=len(original))
     bottom = _layout_bottom(merged)
     for card in merged:
         if "y" not in card:
@@ -498,10 +466,6 @@ def update_dashboard(
             bottom += card["height"]
     if reorder:
         merged = _flow_layout(merged)
-        bottom = _layout_bottom(merged)
-    for card in additional:
-        merged.append({**card, "x": 0, "y": bottom})
-        bottom += card["height"]
     version = base_version + 1
     title = dashboard.title if title is None else title
     _append_version(session, user, dashboard, version=version, title=title, description=description, cards=merged)
@@ -667,10 +631,8 @@ def build_data_card(
     source: dict,
     show_ui_step: int | None = None,
     presentation: dict | None = None,
-    kind: str = "chart",
     title: str | None = None,
     note: str | None = None,
-    preference: dict | None = None,
     window_mode: str = "fixed",
     width: int | None = None,
     height: int | None = None,
@@ -679,10 +641,10 @@ def build_data_card(
     source_title, query, saved_preference = _pin_source(session, user, source, window_mode)
     if show_ui_step is not None:
         presentation = _show_ui_presentation(session, source, show_ui_step)
-    elif presentation is None:
-        presentation = presentation_for(kind, preference if preference is not None else saved_preference)
     else:
-        presentation = {key: value for key, value in presentation.items() if value is not None}
+        presentation = {
+            key: value for key, value in (presentation or {"components": ["chart"]}).items() if value is not None
+        }
         if "text" in presentation["components"]:
             raise Invalid("固定查询需要数据组件")
         if "chart" in presentation["components"] and not (
@@ -714,7 +676,7 @@ def pin_card(session: Session, user: User, dashboard_id: str, **fields: Any) -> 
     """校验调用者的来源，并将卡片追加到画布底部左侧。"""
     dashboard = _locked(session, user, dashboard_id, "editor")
     current = _current(session, dashboard)
-    cards = _cards_with_layout(current.cards)
+    cards = current.cards
     additions = split_card(build_data_card(session, user, **fields), translate=gettext)
     _check_card_count(len(cards) + len(additions))
     if len(additions) > 1 and (fields.get("width") is not None or fields.get("height") is not None):
@@ -752,7 +714,7 @@ def restore_version(session: Session, user: User, dashboard_id: str, version: in
         version=base_version + 1,
         title=target.title,
         description=target.description,
-        cards=_cards_with_layout(target.cards),
+        cards=target.cards,
         restored_from=version,
     )
     audit.record(
@@ -786,7 +748,7 @@ def copy_dashboard(session: Session, user: User, dashboard_id: str) -> tuple[Das
     dashboard, _ = get_dashboard(session, user, dashboard_id)
     current = _current(session, dashboard)
     versions = _visible_versions(session, user, current.cards)
-    cards = [card for card in _cards_with_layout(current.cards) if _can_read_card(session, user, card, versions)]
+    cards = [card for card in current.cards if _can_read_card(session, user, card, versions)]
     suffix = gettext("（副本）")
     copied = _create(session, user, current.title[: 200 - len(suffix)] + suffix, current.description, cards)
     skipped = len(current.cards) - len(cards)

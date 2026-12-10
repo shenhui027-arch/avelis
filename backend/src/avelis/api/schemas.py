@@ -2207,7 +2207,7 @@ class McpSettingsIn(BaseModel):
 # --- 共享看板（ADR 0025） -----------------------------------------------------------
 
 DashboardRole = Literal["owner", "editor", "viewer", "admin"]
-DashboardCardKind = Literal["chart", "kpi", "table", "text"]
+DashboardComponent = Literal["chart", "ranking", "compare", "table", "kpi", "text"]
 
 
 class DashboardCardWindow(BaseModel):
@@ -2260,7 +2260,7 @@ class DashboardCompareSettings(BaseModel):
 class DashboardPresentation(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    components: list[Literal["chart", "ranking", "compare", "table", "kpi", "text"]] = Field(min_length=1, max_length=5)
+    components: list[DashboardComponent] = Field(min_length=1, max_length=5)
     chart_kind: str | None = Field(default=None, max_length=64)
     preference: Json | None = None
     ranking: DashboardRankingSettings | None = None
@@ -2281,12 +2281,17 @@ class DashboardPresentation(BaseModel):
         return self
 
 
+class DashboardCardPresentation(DashboardPresentation):
+    components: list[DashboardComponent] = Field(min_length=1, max_length=1)
+
+
 class DashboardCardOut(Out):
-    """卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。"""
+    """卡片定义。无权读取时只公开编号、标题、访问状态和网格位置。"""
+
+    model_config = ConfigDict(extra="ignore")
 
     id: str
-    kind: DashboardCardKind
-    presentation: DashboardPresentation | None = None
+    presentation: DashboardCardPresentation | None = None
     a2ui: list[Json] = Field(default_factory=list)
     title: str
     access: Literal["ok", "forbidden"] = "ok"
@@ -2302,21 +2307,19 @@ class DashboardCardOut(Out):
     metric_codes: list[str] = Field(default_factory=list)
     pinned_versions: dict[str, str] = Field(default_factory=dict)  # 口径代码 → 固定时的版本编号
     window: DashboardCardWindow | None = None
-    preference: Json | None = None  # charts.ChartPreference
 
 
 class DashboardCardIn(BaseModel):
     """已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。
 
-    数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。
-    新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。
+    卡片的呈现方式和设置由 presentation 指定，来源、查询意图与口径由“固定到看板”设定。
+    新建文字卡片使用 presentation.components = ["text"]。坐标和宽高均以网格为单位。
     """
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=64)
-    presentation: DashboardPresentation | None = None
-    kind: DashboardCardKind | None = None
+    presentation: DashboardCardPresentation | None = None
     title: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=1000)
     x: int | None = Field(default=None, ge=0, le=11)
@@ -2325,7 +2328,6 @@ class DashboardCardIn(BaseModel):
     height: int | None = Field(default=None, ge=1, le=24)
     text: str | None = Field(default=None, max_length=4000)
     window_mode: Literal["fixed", "rolling"] | None = None
-    preference: Json | None = None
 
 
 class DashboardShareIn(BaseModel):
@@ -2415,10 +2417,8 @@ class DashboardPinIn(BaseModel):
     source: DashboardCardSource
     show_ui_step: int | None = Field(default=None, ge=1)
     presentation: DashboardPresentation | None = None
-    kind: Literal["chart", "kpi", "table"] = "chart"
     title: str | None = Field(default=None, max_length=200)
     window_mode: Literal["fixed", "rolling"] = "fixed"
-    preference: Json | None = None
     width: int | None = Field(default=None, ge=1, le=12)
     height: int | None = Field(default=None, ge=1, le=24)
 

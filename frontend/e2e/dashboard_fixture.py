@@ -18,7 +18,13 @@ def seed_dashboards(session, owner):
         "sections": [
             {
                 "title": "销售分布",
-                "cards": [{"dataset": "D1", "kind": "chart", "title": "地区构成", "chart_kind": "pie"}],
+                "cards": [
+                    {
+                        "dataset": "D1",
+                        "presentation": {"components": ["chart"], "chart_kind": "pie"},
+                        "title": "地区构成",
+                    }
+                ],
             }
         ],
     }

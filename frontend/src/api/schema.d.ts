@@ -5716,15 +5716,13 @@ export interface components {
          * DashboardCardIn
          * @description 已有卡片按 id 合并。占位卡只可调整布局，可见卡还可编辑标题、说明及对应种类的内容。
          *
-         *     数据卡可在 chart、kpi、table 间切换，来源、查询意图与口径由“固定到看板”设定。
-         *     新卡片须指定 kind 为 text（id 由前端生成）。坐标和宽高均以网格为单位。
+         *     卡片的呈现方式和设置由 presentation 指定，来源、查询意图与口径由“固定到看板”设定。
+         *     新建文字卡片使用 presentation.components = ["text"]。坐标和宽高均以网格为单位。
          */
         DashboardCardIn: {
             /** Id */
             id: string;
-            presentation?: components["schemas"]["DashboardPresentation"] | null;
-            /** Kind */
-            kind?: ("chart" | "kpi" | "table" | "text") | null;
+            presentation?: components["schemas"]["DashboardCardPresentation"] | null;
             /** Title */
             title?: string | null;
             /** Note */
@@ -5741,24 +5739,15 @@ export interface components {
             text?: string | null;
             /** Window Mode */
             window_mode?: ("fixed" | "rolling") | null;
-            /** Preference */
-            preference?: {
-                [key: string]: unknown;
-            } | null;
         };
         /**
          * DashboardCardOut
-         * @description 卡片定义。access = forbidden 时只公开 id、kind、title 与 x、y、width、height。
+         * @description 卡片定义。无权读取时只公开编号、标题、访问状态和网格位置。
          */
         DashboardCardOut: {
             /** Id */
             id: string;
-            /**
-             * Kind
-             * @enum {string}
-             */
-            kind: "chart" | "kpi" | "table" | "text";
-            presentation?: components["schemas"]["DashboardPresentation"] | null;
+            presentation?: components["schemas"]["DashboardCardPresentation"] | null;
             /** A2Ui */
             a2ui?: {
                 [key: string]: unknown;
@@ -5808,12 +5797,19 @@ export interface components {
                 [key: string]: string;
             };
             window?: components["schemas"]["DashboardCardWindow"] | null;
+        };
+        /** DashboardCardPresentation */
+        DashboardCardPresentation: {
+            /** Components */
+            components: ("chart" | "ranking" | "compare" | "table" | "kpi" | "text")[];
+            /** Chart Kind */
+            chart_kind?: string | null;
             /** Preference */
             preference?: {
                 [key: string]: unknown;
             } | null;
-        } & {
-            [key: string]: unknown;
+            ranking?: components["schemas"]["DashboardRankingSettings"] | null;
+            compare?: components["schemas"]["DashboardCompareSettings"] | null;
         };
         /** DashboardCardQueryOut */
         DashboardCardQueryOut: {
@@ -5954,12 +5950,6 @@ export interface components {
             /** Show Ui Step */
             show_ui_step?: number | null;
             presentation?: components["schemas"]["DashboardPresentation"] | null;
-            /**
-             * Kind
-             * @default chart
-             * @enum {string}
-             */
-            kind?: "chart" | "kpi" | "table";
             /** Title */
             title?: string | null;
             /**
@@ -5968,10 +5958,6 @@ export interface components {
              * @enum {string}
              */
             window_mode?: "fixed" | "rolling";
-            /** Preference */
-            preference?: {
-                [key: string]: unknown;
-            } | null;
             /** Width */
             width?: number | null;
             /** Height */

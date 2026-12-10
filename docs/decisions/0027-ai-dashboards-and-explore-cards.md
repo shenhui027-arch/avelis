@@ -66,7 +66,7 @@ v1.6 的看板（ADR 0025）由用户一张张“固定”出来：卡片只能�
   - 跳过快捷取数（lookup）与改图（chart_edit）节点。
   - 收尾工具由 `submit_report` 换成 `submit_dashboard`，参数如下：
     - 标题、说明；
-    - 小节：每个小节有标题、可选说明，以及若干卡片。卡片包含数据集编号、呈现方式（chart / kpi / table）、卡片标题、可选图种、尺寸（small / medium / large / full）和可选说明。
+    - 小节：每个小节有标题、可选说明，以及若干卡片。卡片包含数据集编号、`presentation.components`（包含一个 chart、kpi 或 table）、卡片标题、可选的 `presentation.chart_kind`、尺寸（small / medium / large / full）和可选说明。
   - 取数规则：
     - 优先受治理口径，没有口径覆盖时才用探索查询；
     - 不用计算数据集做卡片；

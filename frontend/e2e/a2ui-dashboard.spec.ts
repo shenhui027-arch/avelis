@@ -385,7 +385,7 @@ for (const change of ["definition-forbidden", "data-forbidden"] as const) {
     if (change === "definition-forbidden") {
       // Simulate the next application poll observing an ACL change without a content version change.
       const index = revoked.cards.findIndex((c: { id: string }) => c.id === cardId);
-      revoked.cards[index] = { id: cardId, kind: "table", title: "旧版地区明细", access: "forbidden", x: 0, y: 0, width: 12, height: 7 };
+      revoked.cards[index] = { id: cardId, title: "旧版地区明细", access: "forbidden", x: 0, y: 0, width: 12, height: 7 };
     } else {
       // A completed refresh makes the client re-read the card; the data API now denies that request.
       revoked.refresh.last_refreshed_at = "2026-12-10T20:00:00Z";

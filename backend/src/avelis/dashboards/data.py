@@ -25,7 +25,7 @@ from avelis.config import get_settings
 from avelis.connectors.base import QueryError
 from avelis.dashboards import service
 from avelis.dashboards.explore_cards import explore_card_data
-from avelis.dashboards.presentation import card_kind, card_preference
+from avelis.dashboards.presentation import card_component, chart_preference
 from avelis.db import utcnow
 from avelis.governance.errors import Invalid, NotFound
 from avelis.i18n import gettext
@@ -130,7 +130,7 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
     card = next((card for card in service._current(session, dashboard).cards if card["id"] == card_id), None)
     if card is None:
         raise NotFound("看板卡片不存在")
-    if card_kind(card) == "text":
+    if card_component(card) == "text":
         raise Invalid("文字卡片没有查询数据")
     if (card.get("source") or {}).get("type") == "explore":
         result = explore_card_data(session, user, dashboard, card, force=force)
@@ -200,7 +200,7 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
         "units": result.get("units") or {},
         "polarity": result.get("polarity") or {},
         "column_roles": display_column_roles(answer, result) or {},
-        "charts": _answer_charts(answer, result, card_preference(card)),
+        "charts": _answer_charts(answer, result, chart_preference(card)),
         "freshness": answer.freshness or {},
         "sources": (answer.evidence or {}).get("sources") or [],
     }

@@ -21,13 +21,16 @@ def dashboard_box(monkeypatch, *, max_cards=4):
 
 
 def section(refs):
-    return {"title": "甲组", "cards": [{"dataset": ref, "kind": "table", "title": f"结果 {ref}"} for ref in refs]}
+    return {
+        "title": "甲组",
+        "cards": [{"dataset": ref, "presentation": {"components": ["table"]}, "title": f"结果 {ref}"} for ref in refs],
+    }
 
 
 @pytest.mark.parametrize(
     "override",
     [
-        {"kind": "text"},
+        {"presentation": {"components": ["text"]}},
         {"size": "wide"},
         {"title": "甲" * 201},
         {"note": "乙" * 501},
@@ -35,7 +38,9 @@ def section(refs):
 )
 def test_card_parameters_reject_invalid_values(override):
     with pytest.raises(ValidationError):
-        DashboardCardSpec.model_validate({"dataset": "D1", "title": "甲", "kind": "kpi", **override})
+        DashboardCardSpec.model_validate(
+            {"dataset": "D1", "title": "甲", "presentation": {"components": ["kpi"]}, **override}
+        )
 
 
 @pytest.mark.parametrize("invalid", [section([]), {**section(["D1"]), "title": "甲" * 81}])
@@ -60,12 +65,12 @@ def test_dashboard_tool_reserve_and_snapshot(monkeypatch):
     assert "sections" in json.loads(box.dispatch("submit_dashboard", invalid))["error"]
     assert box.budget.used_reports == 1 and box.dashboard_spec is None
     data = {"title": "总览", "description": "概况", "sections": [section(["D1"])]}
-    data["sections"][0]["cards"][0]["chart_kind"] = "unknown-kind"
+    data["sections"][0]["cards"][0]["presentation"]["chart_kind"] = "unknown-kind"
     assert json.loads(box.dispatch("submit_dashboard", data)) == {"ok": True}
     assert box.budget.used_reports == 2
     assert box.session.added[-1].kind == "note" and box.session.added[-1].tool == "submit_dashboard"
     card = box.dashboard_spec["sections"][0]["cards"][0]
-    assert card.get("chart_kind") is None and card["size"] == "medium"
+    assert card["presentation"].get("chart_kind") is None and card["size"] == "medium"
     assert box.dashboard_spec["description"] == "概况"
     restored = dashboard_box(monkeypatch)
     restored.restore(box.snapshot(), check_permissions=False)

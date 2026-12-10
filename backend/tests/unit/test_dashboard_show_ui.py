@@ -76,7 +76,9 @@ def test_show_ui_pins_the_selected_dataset_and_replays_for_each_reader(board_db,
         assert [node["id"] for node in surface["components"]] == ["root", *card["presentation"]["components"]]
     assert public[0]["a2ui"][0]["createSurface"]["components"][1]["kind"] == "bar"
     other = saved_answer(s, owner, question="Second source")
-    service.pin_card(s, owner, board.id, source={"type": "answer", "answer_id": other.id}, kind="kpi")
+    service.pin_card(
+        s, owner, board.id, source={"type": "answer", "answer_id": other.id}, presentation={"components": ["kpi"]}
+    )
     assert service._current(s, board).cards[:3] == cards
     assert service._current(s, board).cards[3]["y"] == 12
     s.get(Asset, "asset").domain_id = "private"

@@ -1,19 +1,13 @@
-"""The dashboard stores one component layout per card. Legacy API fields are projections."""
+"""Read a dashboard card's component and chart settings from its presentation."""
 
 
-def presentation_for(kind: str, preference: dict | None = None) -> dict:
-    layout = {"components": [kind]}
-    if preference is not None:
-        layout["preference"] = preference
-    return layout
+def card_component(card: dict) -> str:
+    return card["presentation"]["components"][0]
 
 
-def card_kind(card: dict) -> str:
-    components = card["presentation"]["components"]
-    if len(components) == 1 and components[0] in {"kpi", "table", "text"}:
-        return components[0]
-    return "chart"
-
-
-def card_preference(card: dict) -> dict | None:
-    return card["presentation"].get("preference")
+def chart_preference(card: dict) -> dict | None:
+    presentation = card["presentation"]
+    preference = presentation.get("preference")
+    if kind := presentation.get("chart_kind"):
+        return {**(preference or {}), "kind": kind}
+    return preference

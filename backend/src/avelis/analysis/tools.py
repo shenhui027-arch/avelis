@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from html import escape
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import sqlglot
 from fastapi import HTTPException
@@ -909,20 +909,26 @@ class ReportArgs(BaseModel):
         return decode_parts(value)
 
 
-class DashboardCardSpec(BaseModel):
-    dataset: str = Field(description="本次运行的数据集编号，如 D3")
-    kind: Literal["chart", "kpi", "table"]
-    title: str = Field(max_length=200)
+class DashboardToolPresentation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    components: list[Literal["chart", "kpi", "table"]] = Field(min_length=1, max_length=1)
     chart_kind: str | None = None
-    size: Literal["small", "medium", "large", "full"] = "medium"
-    note: str | None = Field(default=None, max_length=500)
 
     @field_validator("chart_kind")
     @classmethod
     def known_chart_kind(cls, value: str | None) -> str | None:
-        from avelis.dashboards.generate import chart_preference
+        return value if value in get_args(ChartPreference.model_fields["kind"].annotation) else None
 
-        return value if chart_preference(value) else None
+
+class DashboardCardSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dataset: str = Field(description="本次运行的数据集编号，如 D3")
+    presentation: DashboardToolPresentation
+    title: str = Field(max_length=200)
+    size: Literal["small", "medium", "large", "full"] = "medium"
+    note: str | None = Field(default=None, max_length=500)
 
 
 class DashboardSectionSpec(BaseModel):
