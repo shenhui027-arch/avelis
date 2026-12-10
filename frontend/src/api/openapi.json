@@ -14977,6 +14977,21 @@
       "type": "object",
       "title": "Evidence"
      },
+     "a2ui": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "A2Ui"
+     },
      "filter_alignment": {
       "items": {
        "$ref": "#/components/schemas/FilterAlignmentOut"

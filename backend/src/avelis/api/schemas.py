@@ -853,6 +853,7 @@ class AnswerOut(Out):
     metric_version_ids: list[str]
     result: Json
     evidence: Json
+    a2ui: list[Json] | None = Field(default=None, exclude_if=lambda value: value is None)
     filter_alignment: list[FilterAlignmentOut] = Field(default_factory=list)
     freshness: Json
     executed_at: str | None = None

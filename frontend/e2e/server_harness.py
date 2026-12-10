@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlsplit
 import jwt
 import uvicorn
 from cryptography.hazmat.primitives.asymmetric import rsa
-from sqlalchemy import JSON, MetaData, create_engine, event
+from sqlalchemy import JSON, MetaData, create_engine, event, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
@@ -309,6 +309,93 @@ def _start_mock_oidc_server() -> tuple[str, ThreadingHTTPServer]:
     return issuer_url, srv
 
 
+def _seed_a2ui_lookup(session, user_id: str, domain_id: str, asset_id: str) -> None:
+    from avelis.db import utcnow
+    from avelis.models import AnalysisRun, Answer, Metric, MetricVersion
+
+    metric = Metric(
+        id="e2e-a2ui-sales",
+        code="a2ui_sales",
+        name="销售额",
+        domain_id=domain_id,
+        owner_id=user_id,
+        created_by=user_id,
+    )
+    version = MetricVersion(
+        id="e2e-a2ui-sales-v1",
+        metric_id=metric.id,
+        version_no=1,
+        status="published",
+        kind="base",
+        base_asset_id=asset_id,
+        description="演示订单金额合计",
+        expression="SUM(amount)",
+        time_column="day",
+        timezone="Asia/Shanghai",
+        created_by=user_id,
+    )
+    session.add_all([metric, version])
+
+    sample = (
+        "WITH sales(day, amount) AS (VALUES ('2026-12-01', 40), ('2026-12-01', 80), "
+        "('2026-12-02', 150), ('2026-12-03', 95))"
+    )
+    for name, question, query, roles in (
+        (
+            "lookup",
+            "12 月前三天每日销售额是多少？",
+            "SELECT day, SUM(amount) AS value FROM sales GROUP BY day ORDER BY day",
+            {"day": {"role": "time", "label": "日期"}, "value": {"role": "measure", "label": metric.name}},
+        ),
+        (
+            "scalar",
+            "12 月前三天销售额合计是多少？",
+            "SELECT SUM(amount) AS value FROM sales",
+            {"value": {"role": "measure", "label": metric.name}},
+        ),
+    ):
+        # 通过真实 SQLite 执行演示数据聚合，应用从保存的问数结果生成展示，不依赖外部模型。
+        sql = f"{sample}\n{query}"
+        result = session.execute(text(sql))
+        columns, rows = list(result.keys()), [list(row) for row in result]
+        trend = name == "lookup"
+        answer = Answer(
+            id=f"e2e-a2ui-answer-{name}",
+            question=question,
+            asked_by=user_id,
+            status="answered",
+            model_adapter="offline",
+            intent={"metric_codes": [metric.code], **({"time_grain": "day"} if trend else {})},
+            metric_version_ids=[version.id],
+            sql=sql,
+            executed_at=utcnow(),
+            evidence={
+                "metric_version": {"id": version.id, "metric_name": metric.name, "version_no": version.version_no},
+                "sources": [{"asset_id": asset_id, "qualified": "demo.public.sales", "kind": "table"}],
+            },
+            result={
+                "columns": columns,
+                "rows": rows,
+                "column_roles": roles,
+                "units": {"value": {"kind": "level", "unit": "元", "additive": True}},
+                "time_aggregations": {"value": "sum"},
+                "row_count": len(rows),
+            },
+            explanation="12 月 2 日的销售额为 150 元，在这三天中最高。" if trend else None,
+            explanation_source="model" if trend else None,
+            steps=[{"node": "govern", "status": "answered"}],
+        )
+        run = AnalysisRun(
+            id=f"e2e-a2ui-{name}",
+            user_id=user_id,
+            question=question,
+            trigger="manual",
+            status="succeeded",
+            report={"kind": "lookup", "answer_id": answer.id, "title": question},
+        )
+        session.add_all([answer, run])
+
+
 def _create_sqlite_db(db_path: Path, *, oidc_issuer: str):
     from avelis import db, security
     from avelis.models import AnalysisDataset, AnalysisRun, Asset, Datasource, Domain, DomainMember, User, UserRole
@@ -459,6 +546,7 @@ def _create_sqlite_db(db_path: Path, *, oidc_issuer: str):
         )
         session.add_all([oidc_steward, fw_steward, ds, asset])
         session.flush()
+        _seed_a2ui_lookup(session, admin.id, domain.id, asset.id)
         session.add_all(
             [
                 UserRole(user_id=oidc_steward.id, role="steward"),

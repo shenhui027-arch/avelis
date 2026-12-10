@@ -383,19 +383,39 @@ export function AnswerIntentMeta({ a }: { a: Answer }) {
   );
 }
 
-/** 从已返回的数据生成标题；旧回答缺少结果契约时保留原始说明。 */
 export function AnswerReadout({ a }: { a: Answer }) {
+  return <><AnswerValue a={a} /><AnswerBasis a={a} /></>;
+}
+
+/** 从已返回的数据生成标题；旧回答缺少结果契约时保留原始说明。 */
+export function AnswerValue({ a }: { a: Answer }) {
   const style = useNumberStyle();
+  const result = (a.result ?? {}) as AskResult;
+  const intent = (a.intent ?? {}) as AskIntent;
+  const columns = result.columns ?? [];
+  const rows = result.rows;
+  const first = rows?.[0];
+  const reading = a.status === "answered" ? headlineInsight(result, style) : null;
+  if (reading) return <p className="av-answer-readout"><span>{reading.label}</span><strong>{reading.value}</strong></p>;
+  if (a.status !== "answered" || !first || !columns.length) {
+    return <p className="av-doc__lead">{a.status === "answered" && rows?.length === 0 ? t("没有符合条件的数据") : a.message}</p>;
+  }
+  const firstMeasure = columns.find(col => columnRole(result, col) === "measure");
+  const preview = columns.map((col, index) => ({ col, index })).filter(({ col }) =>
+    !firstMeasure || rows.length <= 1 || col === firstMeasure || columnRole(result, col) === "time" || columnRole(result, col) === "dimension");
+  return <div className="av-answer-readout">
+    {rows.length > 1 ? <span>{t("首行")}</span> : null}
+    {preview.map(({ col, index }) => <span key={index}>{columnLabel(result, col)} <strong>{cellText(result, col, first[index], (intent.group_by ?? []).includes(col), style)}</strong></span>)}
+  </div>;
+}
+
+export function AnswerBasis({ a }: { a: Answer }) {
   const tz = useTimeZone();
   const [expanded, setExpanded] = useState(false);
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent & { start_date?: string; end_date?: string; filters?: { dimension: string; values: string[] }[] };
   const mv = a.evidence?.metric_version as { id?: string; metric_name?: string; metric_code?: string; version_no?: number } | undefined;
   const sources = (a.evidence?.sources ?? []) as { asset_id?: string; qualified: string }[];
-  const columns = result.columns ?? [];
-  const rows = result.rows;
-  const first = rows?.[0];
-  const reading = a.status === "answered" ? headlineInsight(result, style) : null;
   const metric = mv?.metric_name || mv?.metric_code;
   const metricLabel = metric && `${metric}${mv?.version_no != null ? ` V${mv.version_no}` : ""}`;
   const warning = a.evidence?.warning;
@@ -407,15 +427,7 @@ export function AnswerReadout({ a }: { a: Answer }) {
     restrictedTables.length ? `${t("行级权限")} · ${restrictedTables.join(t("、"))}` : "",
     maskedColumns.length ? `${t("脱敏列")} · ${maskedColumns.join(t("、"))}` : "",
   ].filter(Boolean);
-  const firstMeasure = columns.find(col => columnRole(result, col) === "measure");
-  const preview = columns.map((col, index) => ({ col, index })).filter(({ col }) =>
-    !firstMeasure || (rows?.length ?? 0) <= 1 || col === firstMeasure || columnRole(result, col) === "time" || columnRole(result, col) === "dimension");
   return <>
-    {reading ? <p className="av-answer-readout"><span>{reading.label}</span><strong>{reading.value}</strong></p>
-      : a.status === "answered" && first && columns.length ? <div className="av-answer-readout">
-        {(rows?.length ?? 0) > 1 ? <span>{t("首行")}</span> : null}
-        {preview.map(({ col, index }) => <span key={index}>{columnLabel(result, col)} <strong>{cellText(result, col, first[index], (intent.group_by ?? []).includes(col), style)}</strong></span>)}
-      </div> : <p className="av-doc__lead">{a.status === "answered" && rows?.length === 0 ? t("没有符合条件的数据") : a.message}</p>}
     <div className="av-answer-basis">
       {metricLabel ? <span>{t("口径")} · {mv?.id
         ? <Link to={`/catalog/metrics?version_id=${encodeURIComponent(mv.id)}`}>{metricLabel}</Link> : metricLabel}</span> : null}

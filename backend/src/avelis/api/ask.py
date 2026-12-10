@@ -20,6 +20,7 @@ from avelis.api import schemas as S
 from avelis.api.deps import current_user, get_session
 from avelis.api.sse import KEEPALIVE_FRAME, format_sse, sse_response
 from avelis.ask import agent
+from avelis.ask.a2ui import answer_surface
 from avelis.ask.insights import build as build_insights
 from avelis.ask.intent import SHARE_CHANGE_SUFFIX, SHARE_SUFFIX, Intent
 from avelis.ask.service import (
@@ -172,7 +173,7 @@ def answer_view(a: Answer, session: Session | None = None, *, user: User | None 
         evidence = {
             key: value for key, value in evidence.items() if key not in {"filter_alignment", "filter_alignment_unknown"}
         }
-    return {
+    view = {
         "id": a.id,
         "question": a.question,
         "asked_by": a.asked_by,
@@ -208,6 +209,9 @@ def answer_view(a: Answer, session: Session | None = None, *, user: User | None 
         "feedback_note": getattr(a, "feedback_note", None),
         "feedback_at": a.feedback_at.isoformat() if getattr(a, "feedback_at", None) else None,
     }
+    if (surface := answer_surface(view)) is not None:
+        view["a2ui"] = surface
+    return view
 
 
 def _stream_ask(body: Question, request: Request, user: User, session: Session):

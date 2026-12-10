@@ -4339,6 +4339,10 @@ export interface components {
             evidence: {
                 [key: string]: unknown;
             };
+            /** A2Ui */
+            a2ui?: {
+                [key: string]: unknown;
+            }[] | null;
             /** Filter Alignment */
             filter_alignment?: components["schemas"]["FilterAlignmentOut"][];
             /** Freshness */

@@ -1,7 +1,7 @@
 // 问数：对话（问题、过程、回答、追问）| 右侧证据（数据集、图表、SQL）；新建、最近对话、经验与定时任务在应用侧边栏。
 // 报告里的数字由后端按引用渲染（ADR 0009）：数字下划线可悬停看来源数据集、取值路径与原值；人机协作见 AnalysisInteractions（ADR 0013）。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, apiFetch, isMissingResource, unwrap, type Schemas } from "../../api/client";
@@ -15,9 +15,9 @@ import { formatTime, lastMonths } from "../../format";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
-import { AnswerIntentMeta, AnswerReadout, BasisState, ResultTable } from "../ask/AskPage";
+import { AnswerBasis, AnswerIntentMeta, AnswerReadout, AnswerValue, BasisState, ResultTable } from "../ask/AskPage";
 import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
-import { ChartPanel } from "../../components/charts/ChartPanel";
+import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
 import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
@@ -35,6 +35,8 @@ import { Interject, RunTranscript } from "./RunTranscript";
 import { useRunStream, useRunStreamState } from "./runStream";
 import { t, useLanguage } from "../../i18n";
 import { localizeNumberText } from "../../numbers";
+
+const AskSurface = lazy(() => import("../ask/AskSurface"));
 
 type Run = Schemas["AnalysisRunOut"];
 type Task = Schemas["AnalysisTaskOut"];
@@ -678,6 +680,59 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
 
   const { vqrRefs, grounding } = parseAnswerEvidence(a);
   const showModelNarrative = !!(a.explanation && a.explanation_source === "model");
+  const narrative = showModelNarrative
+    ? <Narrative text={a.explanation!} onPick={(text) => onContinue?.(text)} disabled={!onContinue} grounding={grounding} />
+    : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null;
+  const insights = !single && result.insights?.length ? <Insights result={result} /> : null;
+  const table = <ResultTable result={result} dimensions={intent.group_by ?? []} />;
+  const chart = result.rows?.length ? (
+    <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>{table}</ChartPanel>
+  ) : null;
+  const actions = (
+    <div className="av-actions av-lookup__actions">
+      {a.sql ? (
+        <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void copySql()}>
+          <Icon name={copiedSql ? "check" : "copy"} small />{copiedSql ? t("已复制") : t("复制 SQL")}
+        </button>
+      ) : null}
+      <span className="av-analysis__menu" ref={ref}>
+        <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
+          aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
+          <Icon name="download" small />{t("导出")}<Icon name="chevron" small />
+        </button>
+        {open ? (
+          <div ref={menuRef} className="av-menu" role="menu" tabIndex={-1} onKeyDown={onMenuKeyDown}>
+            <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportCsv(); }}>CSV</button>
+            <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportMd(); }}>Markdown</button>
+            <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportJson(); }}>JSON</button>
+          </div>
+        ) : null}
+      </span>
+      {a.status === "answered" ? (
+        <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={deepen.isPending}
+          onClick={() => {
+            setDeepenError(null);
+            deepen.mutate(undefined, {
+              onSuccess: (next) => navigate(`/analysis/runs/${next.id}`),
+              onError: (e) => setDeepenError(errorText(e)),
+            });
+          }}>
+          <Icon name="analysis" small />{deepen.isPending ? t("正在开始…") : t("深入分析")}
+        </button>
+      ) : null}
+    </div>
+  );
+  const fallback = <>
+    <AnswerReadout a={a} />
+    <AnswerIntentMeta a={a} />
+    {actions}
+    {insights}
+    {narrative}
+    {!single ? chart : null}
+  </>;
+  const kpi = result.charts?.find((c) => c.kind === "kpi");
+  const onlyKpi = kpi && !result.charts?.some((c) => c.kind !== "kpi");
+  const messages = a.a2ui;
 
   return (
     <section className="av-doc__section" aria-label={t("结果")}>
@@ -689,45 +744,21 @@ function LookupAnswer({ a, run, onContinue }: { a: Answer; run: Run; onContinue?
           <AnswerEvidenceBadges a={a} />
         </div>
       ) : null}
-      <AnswerReadout a={a} />
-      <AnswerIntentMeta a={a} />
-      <div className="av-actions av-lookup__actions">
-        {a.sql ? (
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void copySql()}>
-            <Icon name={copiedSql ? "check" : "copy"} small />{copiedSql ? t("已复制") : t("复制 SQL")}
-          </button>
-        ) : null}
-        <span className="av-analysis__menu" ref={ref}>
-          <button ref={triggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm"
-            aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
-            <Icon name="download" small />{t("导出")}<Icon name="chevron" small />
-          </button>
-          {open ? (
-            <div ref={menuRef} className="av-menu" role="menu" tabIndex={-1} onKeyDown={onMenuKeyDown}>
-              <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportCsv(); }}>CSV</button>
-              <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportMd(); }}>Markdown</button>
-              <button type="button" role="menuitem" className="av-menu__item" onClick={() => { setOpen(false); exportJson(); }}>JSON</button>
-            </div>
-          ) : null}
-        </span>
-        {a.status === "answered" ? (
-          <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={deepen.isPending}
-            onClick={() => {
-              setDeepenError(null);
-              deepen.mutate(undefined, {
-                onSuccess: (next) => navigate(`/analysis/runs/${next.id}`),
-                onError: (e) => setDeepenError(errorText(e)),
-              });
-            }}>
-            <Icon name="analysis" small />{deepen.isPending ? t("正在开始…") : t("深入分析")}
-          </button>
-        ) : null}
-      </div>
-      {!single && result.insights?.length ? <Insights result={result} /> : null}
-      {showModelNarrative ? <Narrative text={a.explanation!} onPick={(text) => onContinue?.(text)} disabled={!onContinue} grounding={grounding} />
-        : grounding?.ok === false ? <GroundingWarning grounding={grounding} /> : null}
-      {!single && result.rows?.length ? <ChartPanel charts={result.charts ?? []} title={a.message ?? a.question}>
-        <ResultTable result={result} dimensions={intent.group_by ?? []} /></ChartPanel> : null}
+      {messages?.length ? (
+        <ErrorBoundary resetKey={a.id} fallback={fallback}>
+          <Suspense fallback={fallback}>
+            <AskSurface messages={messages} fallback={fallback} widgets={{
+              AnswerSummary: <>{!single ? <AnswerValue a={a} /> : null}<AnswerIntentMeta a={a} /></>,
+              MetricCards: single ? <AnswerValue a={a} /> : <>{insights}{onlyKpi ? <KpiCards kpis={kpi.kpis} /> : null}</>,
+              ResultChart: chart,
+              ResultTable: table,
+              AnswerEvidence: <AnswerBasis a={a} />,
+              AnswerActions: actions,
+              AnswerNarrative: narrative,
+            }} />
+          </Suspense>
+        </ErrorBoundary>
+      ) : fallback}
       <div className="av-actions">
         <AnswerFeedback answer={a} />
         <SaveAsVqrButton answer={a} runId={run.id} />

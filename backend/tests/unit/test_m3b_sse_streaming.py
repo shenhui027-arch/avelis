@@ -156,7 +156,7 @@ def test_ask_sse_stream_and_json_fallback(monkeypatch):
                 plan={},
                 metric_version_ids=[],
                 evidence={},
-                result={},
+                result={"columns": ["value"], "rows": [[37]]},
                 freshness={},
                 cache_hit=False,
                 steps=[{"node": "explain", "source": "model"}],
@@ -174,6 +174,15 @@ def test_ask_sse_stream_and_json_fallback(monkeypatch):
         # Standard JSON POST /api/ask remains backward compatible
         r_json = client.post("/api/ask", json={"question": "昨日指标"})
         assert r_json.status_code == 200 and r_json.json()["id"] == "a1"
+        surface = r_json.json()["a2ui"][0]
+        assert surface["version"] == "1.0"
+        assert surface["createSurface"]["components"][0]["children"] == [
+            "metrics",
+            "summary",
+            "evidence",
+            "actions",
+            "narrative",
+        ]
 
         # POST /api/ask with Accept: text/event-stream streams SSE
         r_accept = client.post(
@@ -186,6 +195,7 @@ def test_ask_sse_stream_and_json_fallback(monkeypatch):
         evs = _parse_sse(r_accept.text)
         assert [e["event"] for e in evs] == ["status", "thinking", "delta", "done"]
         assert evs[-1]["data"]["explanation"] == "结论"
+        assert evs[-1]["data"]["a2ui"] == [surface]
 
         # POST /api/ask/stream also streams SSE
         r_stream = client.post("/api/ask/stream", json={"question": "昨日指标"})
