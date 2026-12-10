@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8C%81%E7%9A%84%E6%95%B0%E6%8D%AE%E5%BA%93)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
-[![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
+[![version](https://img.shields.io/badge/version-v1.9.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)
 
 [功能](#功能) · [截图](#截图) · [支持的数据库](#支持的数据库) · [快速开始](#快速开始) · [文档](#文档) · [版本](#版本) · [路线图](#路线图) · [参与贡献](CONTRIBUTING.md) · [安全](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis 用自然语言回答关于业务数据的问题，并说清每个数从�
 ![深度分析：报告、数据图表和右侧依据栏](docs/images/v1.9.1/zh-CN/analysis.png)
 
 > [!NOTE]
-> 最新版本 **v1.9.1**（2026-12-10）。问数回答可直接核对指标口径、来源和查询时的权限依据；手机导航、指标目录和业务日历也已更新。详见[发布说明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)和[历次版本](#版本)。界面与文档都提供简体中文、繁体中文与英文。
+> 最新版本 **v1.9.0**（2026-12-05）：问数支持逐期对比（环比、同比）、占比与派生指标嵌套；系统生成的文字与页面布局按三种界面语言逐页修正，见[发布说明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)；历次版本见[版本](#版本)。界面与文档都提供简体中文、繁体中文与英文。
 
 ## 写在前面
 
@@ -65,6 +65,8 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 - **万表规模与高可用**：采集只写有变化的资产，目录检索走 trigram 索引，历史哈希链分片存储、流式核验；后台作业带租约，多个 worker 并发执行、进程退出后互相接管，分析进度跨副本实时推送；提供 Kubernetes Helm Chart，技能包可存放在 S3 兼容对象存储。
 
 ## 截图
+
+以下截图来自开发版演示。
 
 | 问数回答 | 共享看板 |
 |---|---|
@@ -209,7 +211,7 @@ pnpm dev
 
 | 系列 | 主题 | 版本 |
 |---|---|---|
-| 1.9 | 问数表达能力与三语打磨 | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
+| 1.9 | 问数表达能力与三语打磨 | [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 万表规模与多副本高可用 | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | 图表、表格与看板升级 | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | 共享看板 | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
