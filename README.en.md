@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
+[![version](https://img.shields.io/badge/version-v1.9.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0)
 
 [Features](#features) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Quick start](#quick-start) · [Docs](#documentation) · [Releases](#releases) · [Roadmap](#roadmap) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
@@ -26,7 +26,7 @@ Avelis answers business questions about your databases and shows where every num
 ![In-depth analysis in dark mode with a report, chart and evidence panel](docs/images/v1.9.1/en/analysis.png)
 
 > [!NOTE]
-> The latest release is **v1.9.1** (2026-12-10). Ask answers now show the metric definition, source and permissions recorded for a query. This release also updates mobile navigation, the metric catalog and the business calendar. See the [release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) and [earlier releases](#releases). The interface and documentation are available in English, Simplified Chinese and Traditional Chinese.
+> The latest release is **v1.9.0** (2026-12-05). Ask now handles period-by-period comparisons (period over period and year over year), shares and nested derived metrics, and server-generated text and page layouts have been corrected page by page in all three interface languages; see the [release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0). Earlier versions are listed under [Releases](#releases). The user interface and the documentation are available in English, Simplified Chinese and Traditional Chinese.
 
 ## A note from the author
 
@@ -65,6 +65,8 @@ AI has let developers like us be among the first to taste the rewards of this wa
 - **10k-table scale and high availability.** Collection writes only changed assets, catalog search uses trigram indexes, and the history hash chain is sharded with streaming verification. Background jobs carry leases, several workers run concurrently and take over when a process exits, and analysis progress streams across replicas. A Kubernetes Helm chart is included, and skill packages can live in S3-compatible object storage.
 
 ## Screenshots
+
+These screenshots show a development build with demo data.
 
 | Ask answer | Shared dashboard |
 |---|---|
@@ -209,7 +211,7 @@ Select a version to read its release notes; every change is recorded in the [cha
 
 | Series | Theme | Versions |
 |---|---|---|
-| 1.9 | Richer Ask expressions and trilingual polish | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
+| 1.9 | Richer Ask expressions and trilingual polish | [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 10k-table scale and multi-replica HA | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | Chart, table and dashboard upgrade | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
 | 1.6 | Shared dashboards | [v1.6.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.6.0) |
