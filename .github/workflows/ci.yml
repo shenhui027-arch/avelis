@@ -251,14 +251,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.13.0"
-          cache: pnpm
-          cache-dependency-path: frontend/pnpm-lock.yaml
       - name: Python 依赖漏洞扫描
         working-directory: backend
         continue-on-error: true
         run: |
           uv export --frozen --no-hashes --no-emit-project > requirements-audit.txt
-          uvx pip-audit -r requirements-audit.txt --desc on
+          uvx --python "$(cat .python-version)" pip-audit -r requirements-audit.txt --desc on
       - name: 前端依赖漏洞扫描
         working-directory: frontend
         continue-on-error: true
