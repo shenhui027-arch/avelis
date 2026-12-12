@@ -468,6 +468,9 @@ def display(
         value = abs(value)
     elif kind in ("delta", "rate_change") and value > 0:
         sign = "+"  # 没写方向：显示带符号的值
+    # 沙箱结果没有量纲，不能擅自乘 100。小数按默认精度保留有效差异，避免 0.329 和 0.260 都显示成 0.3。
+    if kind == "unknown" and 0 < abs(value) < 1 and precision in (0, 1):
+        precision = None
     fixed = precision is not None
 
     def places(default: int) -> int:

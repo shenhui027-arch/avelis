@@ -106,7 +106,7 @@ The stack binds to `127.0.0.1` by default. Open `http://127.0.0.1:8080` in a bro
 ```bash
 docker compose logs -f app worker                                  # follow logs
 docker compose run --rm app python -m avelis.config check          # show the effective configuration (passwords masked)
-docker compose exec app python -m avelis.bootstrap migrate         # migrate manually (when auto_migrate = false)
+docker compose exec app python -m avelis.bootstrap migrate         # manual migration for a fresh install only, see section 8 for upgrades
 docker compose exec app python -m avelis.bootstrap init-admin      # create the first administrator manually
 docker compose exec app python -m avelis.bootstrap verify-history  # verify the change-history hash chain
 docker compose down                                                # stop (volumes are kept)
@@ -203,6 +203,8 @@ Run both processes under systemd or another process manager with automatic resta
 
 ## 7. Offline delivery (no internet on the server)
 
+> For an existing site, read sections 7.1 and 8 first. Stop writes and back up the site before starting the new image.
+
 The image is self-contained: the built frontend, all Python dependencies, CJK fonts and the tiktoken encodings are installed at build time. The runtime image has no uv or pnpm and downloads nothing when it starts or runs. If the server has no internet access, build and export the images on a connected machine, then copy and load them on the server:
 
 ```bash
@@ -223,6 +225,8 @@ docker compose up -d --no-build --pull never
 
 ### 7.1 Offline upgrade of an existing site
 
+**Schedule maintenance for an existing site as described in section 8.** The full-stack startup command in section 7 is for new installations only. When building different versions, use a unique image tag for each commit and keep the old image and its ID.
+
 When an existing site keeps its `deploy/docker` directory and `.env`, Compose uses a non-empty `AVELIS_IMAGE` from `.env` first. Samples from earlier versions (such as v1.0.11) pinned it to that version, and loading a new image does not change it: if the old image is still present, the services keep starting from it and the health check still passes; if the old image has been removed, startup fails with a missing image. Check once before stopping and once after starting:
 
 ```bash
@@ -232,8 +236,7 @@ docker compose config --images
 # The avelis image must match the version you loaded (for example avelis:1.9.1). If it does not, change only the AVELIS_IMAGE
 # line in .env (or remove it to use the Compose default); do not overwrite the whole .env or avelis.toml with the samples
 
-docker compose up -d --no-build --pull never
-
+# Follow section 8 to stop writes, back up, migrate, and start services in stages before running these checks
 # After starting: the image IDs that app and worker actually run must match the loaded image
 docker compose ps --format '{{.Service}} {{.Image}}'
 docker image inspect --format '{{.Id}}' avelis:1.9.1
@@ -244,31 +247,83 @@ Finally, collect a data source manually in the UI to confirm that the worker pic
 
 ## 8. Upgrade
 
+**Schedule a maintenance window for any upgrade across revision 0040 and prevent old and new processes from running at the same time.** Revision 0040 moves the top-level `kind` and `preference` fields of cards into `presentation` in every historical dashboard version. The v1.9.0 worker still reads `card["kind"]` when refreshing dashboards. Any such job it claims after the migration will fail. Compose startup dependencies and the migration lock leave an already running old worker active. For Kubernetes deployments, follow the [Kubernetes upgrade procedure](deploy-kubernetes.md).
+
+| Build | Alembic head | Changes from the previous row |
+|---|---|---|
+| v1.9.0 | `0039_analysis_request_key` | Legacy card format |
+| v1.9.1 | `0041_dashboard_widgets` | Applies `0040_dashboard_surfaces`, then splits cards with multiple components |
+| main (`c261c4c`) | `0042_dashboard_presentation` | Fills in missing coordinates on historical cards and converts analysis checkpoints |
+
+You can migrate directly from 0039 to the target head without starting v1.9.1 along the way. Upgrading from 0041 to the 0042 shown above applies only 0042 and requires the same steps to stop writes. Rehearse the upgrade and restore in an isolated environment from both starting revisions. Verify the actual target in the selected image's migration files. The default Compose tag `avelis:1.9.1` alone does not identify the build.
+
+### 8.1 Stop writes and drain jobs
+
+1. Save the old image, configuration, master key and scheduling settings, and prepare the target image. Block external traffic, including API and MCP access, while retaining operator access. Pause external triggers and scheduled collection, analyses and dashboard refreshes. Wait for in-flight requests to finish. The built-in scheduler runs with the worker and can still enqueue jobs after you block incoming traffic.
+2. Keep the old worker running to finish existing jobs. Run these read-only queries against the metadata database, record the revision and wait until the second query returns zero rows. Redis queue length and aggregate worker heartbeats cannot establish that the queue has drained.
+
+   ```sql
+   SELECT version_num FROM alembic_version;
+   SELECT id, kind, status, worker_id, lease_until FROM job WHERE status IN ('queued', 'running');
+   ```
+
+3. Stop every old app and worker connected to this database, including instances on other hosts, manually launched processes and replicas. Pause process managers that might restart them. Run the commands below in `deploy/docker`, confirm all old instances have stopped and rerun the SQL queries above. If jobs or old processes remain, pause the upgrade and investigate on the old version until the jobs have drained and the processes have stopped. Once writes have stopped, take a paired backup as described in section 9.
+
+   ```bash
+   docker compose stop app worker
+   docker compose ps --all app worker
+   ```
+
+### 8.2 Migrate and restore service
+
+Keep PostgreSQL and Redis available. Point `AVELIS_IMAGE` in `.env` at the prepared target image, and set `auto_migrate = false` under `[bootstrap]` in `avelis.toml` so that a single one-off container runs the migration. For external services, keep using the Compose overlay options from section 3. Continue only after each step succeeds. If a step fails, keep writes paused and follow the restore procedure in section 9.
+
 ```bash
-git pull
-cd deploy/docker
-docker compose up -d --build
+docker compose config --images
+docker compose run --rm --no-deps --pull never app python -m avelis.bootstrap migrate
+# Verify that alembic_version matches the target head before starting app
+docker compose up -d --no-deps --no-build --pull never --force-recreate --wait app
+curl -fsS http://127.0.0.1:8080/api/health/ready
 ```
 
-With `auto_migrate = true`, the new app migrates the metadata database on start (with several replicas, a PostgreSQL advisory lock serializes the migration); the worker restarts only after the migration finishes and the app is ready. Back up the metadata database and the skills volume as a pair before upgrading.
+Use the actual bind address and published port. Wait for HTTP 200 and verify that `current` and `head` both match the expected revision. The endpoint returns revisions only when automatic migration is disabled. Confirm that the app runs the expected image ID and that the old processes have exited, then start the worker.
+
+```bash
+docker compose up -d --no-deps --no-build --pull never --force-recreate worker
+```
+
+Verify the image IDs of all instances as described in section 7.1. As an administrator, use `GET /api/system/status` to check active workers. On test copies of both pre-existing and newly created dashboards, check that you can open, refresh and restore historical versions. Verify the layouts and data. If you leave `auto_migrate = false`, future upgrades also require an explicit migration.
+
+A refresh job can report `job.status = succeeded` even when some cards fail. Manually refresh a test dashboard with data cards and replace `<job_id>` below with the job ID returned by the refresh endpoint. Before resuming scheduling and traffic, verify that `worker_id` belongs to a new instance, both statuses are `succeeded`, `cards_total` is positive and `cards_failed` is zero.
+
+```sql
+SELECT worker_id, status, result->>'status' AS refresh_status,
+       result->>'cards_total' AS cards_total, result->>'cards_failed' AS cards_failed
+FROM job WHERE kind = 'dashboard_refresh' AND id = '<job_id>';
+```
 
 ## 9. Backup and restore
 
-Back up the metadata database, the skills volume, and `avelis.toml`. Data source passwords and model keys are stored encrypted in the database, so a restore needs the same `[security] secret`. Redis holds only rebuildable caches and wake-up signals.
+**If the upgrade fails, restore from the paired backups.** Switching back to the old image alone leaves the upgraded database in place. Revision 0039 cannot represent some of the new layouts, so the database can reject a direct downgrade of revision 0040. A restore loses writes made since the backup. Preserve the failed state and its logs before restoring.
 
-The database and skills volume must be backed up and restored as a pair. Pause writes from all app and worker instances before backing up the entire skills volume, including the hidden `.versions` directory. Restore the database and skills volume from the same backup set before restarting the app and worker.
+Once writes have stopped, back up the entire PostgreSQL metadata database (including `avelis_agent`), the skills volume (including the hidden `.versions` directory) and the configuration (`avelis.toml` and `.env`) as one set. If you use object storage, snapshot the entire skills prefix, including `versions/` and `published/`. Keep the original `[security] secret` secure so the restored system can decrypt saved credentials. Record the image ID, database revision and backup ID, and verify that the backup can be restored in an isolated environment.
 
 Only after verifying that the database is back at a revision before `0026` and that the skill tables are absent may you move the old skills volume out of the active storage path. Keep the entire old volume in a separate location.
 
 ```bash
-# Back up
-docker compose exec -T postgres pg_dump -U avelis -d avelis -Fc > avelis-$(date +%F).dump
-# Restore into an empty database (stop app and worker first)
-docker compose stop app worker
-docker compose exec -T postgres pg_restore -U avelis -d avelis --clean --if-exists < avelis-2026-10-31.dump
-# Restore the skills directory before starting app and worker
-docker compose start app worker
+# Example for the built-in PostgreSQL. Save the file in a protected directory dedicated to this backup set
+docker compose exec -T postgres pg_dump -U avelis -d avelis -Fc > avelis.dump
 ```
+
+During restore, keep incoming traffic and scheduling disabled and stop all old and new app, worker and migration processes. Restore the database backup into an empty database and the skills backup into an empty volume or a separate prefix. This example assumes you have already created an empty database named `avelis_restore`.
+
+```bash
+docker compose exec -T postgres pg_restore -U avelis -d avelis_restore --exit-on-error < avelis.dump
+```
+
+When restoring to a new Compose named volume, point the skills mounts for both app and worker at that volume in the Compose configuration. Changing `[skills] dir` alone does not switch volumes.
+
+Verify the original database revision and skills files. Restore the old configuration and master key, point the configuration at the restored database and skills storage, pin the original image and disable automatic migration. Skip the migration command and follow the order in section 8.2 to recreate the app, verify the revision and recreate the worker. Verify that the old dashboard data, dashboard history, skills and jobs work before resuming scheduling and traffic.
 
 ## 10. Troubleshooting
 

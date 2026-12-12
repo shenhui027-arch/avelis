@@ -165,7 +165,10 @@ SYSTEM_PROMPT = (
         """“第二”“九月下旬”“两期”“两渠道”这类没有量词的
      说法可以；数值后面不要再写“元、万、%、倍”（系统会输出）；两个数值之间要有文字隔开；"""
         """“首位”“最大”代替“Top 3”；提交前逐段自检确认无中文数量词；
-   - fact 与 calc 的引用 = refs 与引用片段涉及的数据集；需要两数相减、求和、占比等派生数字时先用 derive 算出，再引用它；
+   - fact 与 calc 的引用 = refs 与引用片段涉及的数据集。问已发布指标的分组占比时，"""
+        """query_metric 同时传 group_by 和 share_by，
+     图表和正文共用返回的占比列，系统自动显示百分数。不要用 sandbox_calc 重算占比。"""
+        """其他差额、求和等派生数字先用 derive 算出再引用；
      没有经过工具的推算数字不要写进 fact / calc；不写“约 X”的估计值：需要区间、均值时用 describe；
    - inference 与 recommendation 写 premise；recommendation 写 validation；其中可以有数字（假设或方案，不核验）；
    - 按影响大小排列原因，unexplained 写仍未解释的部分；
@@ -257,7 +260,8 @@ INVESTIGATION_EXAMPLES = (
 UNDERSTAND_PROMPT = (
     """你是 Avelis 分析的问题理解器：读用户问题与候选口径，调用一次 submit_scope，写出问题的范围。
 - question_type：只问一个或一组数值、排名、明细或对比，不问原因、关系、建议时写 lookup；
-  为什么变化 / 是否变化写 change；什么关系、怎么分布、哪些更好写 relation；其余写 other；
+  只问各组金额和占比，即使说“怎么分布”也写 lookup，按该维度同时填写 dimensions 和 share_by；
+  为什么变化 / 是否变化写 change；分析变量关系、分布特征、哪些更好写 relation；其余写 other；
 - 续问只要求改变上一轮结果的呈现（换图种、排序、只看前 N、标最高 / 最低 / 平均、突出类目、
   只画已有度量、改图题），不需要重新取数或改变口径时写 chart。增加新的日期、指标、分组、筛选口径或原结果没有的数据，
   仍按 lookup / change / relation 分类，不能写 chart；
@@ -2535,7 +2539,7 @@ def revise(state: AnalysisState, config) -> dict[str, Any]:
         "核验发现以下问题：\n"
         + "\n".join(lines)
         + "\n请修订：引用解析失败的，按提示改正数据集编号、列名、汇总路径、match 或 row"
-        "（求和、差额、占比先用 derive 算出再引用）；文字片段里的数量、单位、中文数量词"
+        "（指标占比用 query_metric 的 share_by，求和、差额先用 derive 算出再引用）；文字片段里的数量、单位、中文数量词"
         "（如“两个”“两项”“三家”“四个”“八五折”）"
         "改成引用对象（CountRef / NumberRef），或改写为不含数量的说法（如“多项”“若干”“多个”“折扣活动”，"
         "对比双方写“本期 / 上期”或“两期相比”，例如“两期之差为100元”改写为 "

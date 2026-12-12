@@ -227,6 +227,220 @@ test("edit, move, add a second query, and remove individual generated components
   await expect(regionFor(scalar)).toContainText("375");
 });
 
+test("linked filters send only affected card requests, survive rapid selection, and restore the saved definition", async ({ page, browser, baseURL }) => {
+  test.setTimeout(60_000);
+  await setThemeAndLang(page);
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await fastLogin(page);
+  const created = await page.request.post("/api/dashboards", { data: { title: `联动验收 ${Date.now()}` } });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json() as { id: string };
+  const path = `/api/dashboards/${id}`;
+  const pinned = await page.request.post(`${path}/cards`, { data: {
+    source: { type: "dataset", run_id: "e2e-a2ui-report", dataset_seq: 1 }, show_ui_step: 1,
+  } });
+  expect(pinned.status()).toBe(200);
+  type Card = { id: string; date_linked?: boolean; link_dimension?: string; link_targets?: string[] };
+  type Definition = { current_version: number; cards: Card[] };
+  const before = await pinned.json() as Definition;
+  expect(before.cards).toHaveLength(4);
+  const [chart, ranking, compare, table] = before.cards;
+  const readDefinition = async () => {
+    const response = await page.request.get(path);
+    expect(response.ok()).toBeTruthy();
+    return await response.json() as Definition;
+  };
+  const surfaceFor = (card: Card, viewer = page) => viewer.locator(`[data-a2ui-surface="dashboard-${card.id}"]`);
+  const dataPath = (card: Card) => `${path}/cards/${card.id}/data`;
+  const tablePath = dataPath(table);
+  const chartPath = dataPath(chart);
+  const tableRows = (viewer = page) => surfaceFor(table, viewer).locator("tbody").getByRole("row");
+  const expectRows = async (rows: Locator, ...expected: RegExp[]) => {
+    await expect(rows).toHaveCount(expected.length);
+    for (const entry of expected) await expect(rows.filter({ hasText: entry })).toBeVisible();
+  };
+  const south = /华南.*160/;
+  const east = /华东.*120/;
+  const north = /华北.*95/;
+  const source = surfaceFor(ranking);
+  const member = (name: string) => source.getByRole("button", { name, exact: true });
+  const memberFilter = page.getByTestId("board-member-filter");
+
+  await page.goto(`/dashboards/${id}`);
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const settings = page.getByRole("complementary", { name: "卡片设置" });
+  const editCard = (card: Card) => page.getByRole("region").filter({ has: surfaceFor(card) })
+    .getByRole("button", { name: "卡片设置" }).click();
+  await editCard(chart);
+  await settings.getByTestId("dashboard-date-linked").check();
+  await editCard(table);
+  await settings.getByTestId("dashboard-date-linked").check();
+  await editCard(ranking);
+  await settings.getByRole("combobox", { name: "联动维度" }).click();
+  await page.getByRole("option", { name: "region", exact: true }).click();
+  await settings.getByTestId(`dashboard-link-target-${table.id}`).check();
+  await page.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page.getByRole("button", { name: "编辑", exact: true })).toBeVisible();
+  const configured = await readDefinition();
+  expect(configured.current_version).toBe(before.current_version + 1);
+  expect(configured.cards.find(card => card.id === ranking.id)).toMatchObject({ link_dimension: "region", link_targets: [table.id] });
+  for (const card of [chart, table]) expect(configured.cards.find(item => item.id === card.id)?.date_linked).toBe(true);
+
+  const share = await page.request.put(`${path}/shares`, { data: { shares: [
+    { principal_type: "user", principal_id: "e2e-analyst-1", role: "viewer" },
+  ] } });
+  expect(share.ok()).toBeTruthy();
+
+  type CardFilter = { start_date?: string; end_date?: string; source_card_id?: string; dimension?: string; value?: string };
+  const filters: { path: string; body: CardFilter }[] = [];
+  let heldSouth: { status: number; rows: unknown } | undefined;
+  let releaseSouth!: () => void;
+  const southGate = new Promise<void>(resolve => { releaseSouth = resolve; });
+  await page.exposeFunction("observeLinkedCardFilter", (cardPath: string, body: CardFilter) => { filters.push({ path: cardPath, body }); });
+  await page.exposeFunction("holdLinkedSouthResponse", async (status: number, rows: unknown) => {
+    heldSouth = { status, rows };
+    await southGate;
+  });
+  await page.addInitScript(({ chartPath, tablePath }) => {
+    const hooks = window as unknown as {
+      observeLinkedCardFilter: (path: string, body: CardFilter) => Promise<void>;
+      holdLinkedSouthResponse: (status: number, rows: unknown) => Promise<void>;
+    };
+    let holding = false;
+    const send = window.fetch;
+    window.fetch = async (input, init) => {
+      const request = input instanceof Request ? input : undefined;
+      const path = new URL(request?.url ?? String(input), location.href).pathname;
+      if ((init?.method ?? request?.method) !== "POST" || (path !== chartPath && path !== tablePath)) return send(input, init);
+      // Chromium can omit streaming Request bodies from Playwright's network events.
+      const body = await (init?.body ? new Response(init.body).json() : request!.clone().json()) as CardFilter;
+      await hooks.observeLinkedCardFilter(path, body);
+      if (path !== tablePath || body.value !== "华南" || holding) return send(input, init);
+      holding = true;
+      // Buffer the real response so it can arrive late even if the application aborts its original request.
+      const response = await send(input, init);
+      const bytes = await response.arrayBuffer();
+      const result = JSON.parse(new TextDecoder().decode(bytes));
+      await hooks.holdLinkedSouthResponse(response.status, result.rows);
+      sessionStorage.setItem("e2e.linked-south-delivered", "true");
+      return new Response(bytes, response);
+    };
+  }, { chartPath, tablePath });
+
+  const reads: { path: string; method: string }[] = [];
+  page.on("request", request => {
+    const cardPath = new URL(request.url()).pathname;
+    if (cardPath.startsWith(`${path}/cards/`) && cardPath.endsWith("/data")) reads.push({ path: cardPath, method: request.method() });
+  });
+  const readsFor = (card: Card) => reads.filter(read => read.path === dataPath(card)).map(read => read.method);
+  const reader = await browser.newContext({ baseURL });
+  try {
+    await page.reload();
+    await expectRows(tableRows(), south, east, north);
+    await expect(surfaceFor(chart).getByRole("img", { name: /饼图/ })).toBeVisible();
+    await expect(surfaceFor(compare).getByRole("combobox", { name: "基准行" })).toBeVisible();
+    await expect(member("华北")).toBeVisible();
+    expect(readsFor(compare)).toEqual(["GET"]);
+    expect(readsFor(ranking)).toEqual(["GET"]);
+
+    const other = await reader.newPage();
+    await setThemeAndLang(other);
+    await fastLogin(other, "analyst_user", "Analyst-e2e-password-2026!");
+    await other.goto(`/dashboards/${id}`);
+    await expectRows(tableRows(other), south, east);
+
+    const toolbar = page.getByTestId("board-filters");
+    const setDate = async (name: string, date: string) => {
+      await toolbar.getByRole("button", { name, exact: true }).click();
+      const dialog = page.getByRole("dialog", { name, exact: true });
+      const input = dialog.getByRole("textbox", { name: "输入日期（YYYY-MM-DD）" });
+      await input.fill(date);
+      await input.press("Enter");
+      await expect(dialog).toHaveCount(0);
+    };
+    const dates = { start_date: "2026-12-01", end_date: "2026-12-02" };
+    await setDate("开始日期", dates.start_date);
+    await setDate("结束日期", dates.end_date);
+    const datedChart = page.waitForResponse(response => new URL(response.url()).pathname === chartPath && response.request().method() === "POST");
+    await toolbar.getByTestId("board-apply-date").click();
+    const chartResponse = await datedChart;
+    expect(chartResponse.ok()).toBeTruthy();
+    const chartRows = (await chartResponse.json()).rows;
+    expect(chartRows).toHaveLength(2);
+    expect(chartRows).toEqual(expect.arrayContaining([["华南", 160], ["华东", 120]]));
+    await expectRows(tableRows(), south, east);
+    const datedChartReads = readsFor(chart);
+
+    await member("华南").click();
+    await expect.poll(() => heldSouth).toEqual({ status: 200, rows: [["华南", 160]] });
+    await member("华东").click();
+    await expectRows(tableRows(), east);
+    await expect(memberFilter).toContainText("华东");
+    releaseSouth();
+    await page.waitForFunction(() => sessionStorage.getItem("e2e.linked-south-delivered") === "true");
+    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    await expectRows(tableRows(), east);
+    await expect(member("华北")).toBeVisible();
+    await other.reload();
+    await expectRows(tableRows(other), south, east);
+    await expect(other.getByTestId("board-member-filter")).toHaveCount(0);
+
+    const memberPayload = { ...dates, source_card_id: ranking.id, dimension: "region" };
+    expect(filters).toEqual(expect.arrayContaining([
+      { path: chartPath, body: expect.objectContaining(dates) },
+      { path: tablePath, body: expect.objectContaining(dates) },
+      { path: tablePath, body: expect.objectContaining({ ...memberPayload, value: "华南" }) },
+      { path: tablePath, body: expect.objectContaining({ ...memberPayload, value: "华东" }) },
+    ]));
+    expect(readsFor(chart)).toEqual(datedChartReads);
+
+    await toolbar.getByTestId("board-clear-filters").click();
+    await expect(memberFilter).toHaveCount(0);
+    await expectRows(tableRows(), south, east, north);
+    await member("华东").click();
+    await expectRows(tableRows(), east);
+    const eastReads = readsFor(table);
+    await member("华东").press("Enter");
+    await expectRows(tableRows(), east);
+    expect(readsFor(table)).toEqual(eastReads);
+    expect(readsFor(compare)).toEqual(["GET"]);
+    expect(readsFor(ranking)).toEqual(["GET"]);
+
+    for (const width of [768, 390]) {
+      await other.setViewportSize({ width, height: 844 });
+      const otherToolbar = other.getByTestId("board-filters");
+      await surfaceFor(ranking, other).getByRole("button", { name: "华南", exact: true }).press("Enter");
+      await expectRows(tableRows(other), south);
+      await expect(otherToolbar.getByTestId("board-member-filter")).toContainText("华南");
+      expect(await otherToolbar.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await otherToolbar.getByTestId("board-clear-member").press("Enter");
+      await expectRows(tableRows(other), south, east);
+    }
+
+    await page.getByRole("button", { name: "更多操作", exact: true }).click();
+    await page.getByRole("menuitem", { name: "版本历史" }).click();
+    const history = page.getByRole("dialog", { name: "版本历史" });
+    const originalVersion = `v${before.current_version}`;
+    await history.getByRole("listitem").filter({ has: page.getByText(originalVersion, { exact: true }) })
+      .getByRole("button", { name: "恢复", exact: true }).click();
+    await page.getByRole("alertdialog", { name: `恢复到 ${originalVersion}？` }).getByRole("button", { name: "恢复", exact: true }).click();
+    await expect(history).toHaveCount(0);
+    await expect(memberFilter).toHaveCount(0);
+    await expect(member("华东")).toHaveCount(0);
+    await expectRows(tableRows(), south, east, north);
+    const restored = await readDefinition();
+    expect(restored.current_version).toBe(configured.current_version + 1);
+    expect(restored.cards.map(card => card.id)).toEqual(before.cards.map(card => card.id));
+    for (const card of restored.cards) {
+      expect(card.date_linked ?? false).toBe(false);
+      expect(card.link_targets ?? []).toEqual([]);
+    }
+  } finally {
+    releaseSouth();
+    await reader.close();
+  }
+});
+
 test("a lookup pin started while the A2UI renderer loads keeps its generated layout and open drawer", async ({ page }) => {
   await setThemeAndLang(page);
   await fastLogin(page);

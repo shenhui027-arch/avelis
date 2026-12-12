@@ -73,7 +73,6 @@ def test_shift_date(day, offset, forward, expected):
         ("year", "previous_period", PeriodOffset(months=12)),
         ("month", "previous_calendar", PeriodOffset(months=1)),
         ("week", "previous_calendar", PeriodOffset(days=7)),
-        ("day", "previous_year", PeriodOffset(months=12)),
         ("week", "previous_year", PeriodOffset(days=364)),  # 52 周前的同一周
         ("month", "previous_year", PeriodOffset(months=12)),
         ("quarter", "previous_year", PeriodOffset(months=12)),
@@ -84,12 +83,20 @@ def test_period_offset_table(grain, compare, expected):
     assert period_offset(grain, compare, D("2024-01-01"), D("2024-03-31")) == expected
 
 
+@pytest.mark.parametrize("current,previous", [("2025-02-28", "2024-02-28"), ("2024-02-29", "2023-02-28")])
+def test_daily_year_over_year_offset(current, previous):
+    day = D(current)
+    offset = period_offset("day", "previous_year", day, day)
+    assert shift_date(day, offset) == D(previous)
+
+
 @pytest.mark.parametrize(
     "grain,window,compare_window,expected",
     [
         ("week", ("2024-01-08", "2024-01-21"), ("2024-01-01", "2024-01-14"), PeriodOffset(days=7)),
         ("day", ("2024-03-10", "2024-03-12"), ("2024-03-07", "2024-03-09"), PeriodOffset(days=3)),
         ("day", ("2024-03-01", "2024-03-31"), ("2024-02-01", "2024-02-29"), PeriodOffset(months=1)),
+        ("day", ("2025-02-01", "2025-02-28"), ("2024-02-01", "2024-02-29"), PeriodOffset(months=12)),
         ("month", ("2024-01-01", "2024-03-31"), ("2023-01-01", "2023-03-31"), PeriodOffset(months=12)),
         ("quarter", ("2024-07-01", "2024-09-30"), ("2024-01-01", "2024-03-31"), PeriodOffset(months=6)),
     ],
@@ -164,6 +171,22 @@ def intent(**kwargs) -> Intent:
 )
 def test_comparison_window(kwargs, expected):
     assert comparison_window(intent(**kwargs)) == (D(expected[0]), D(expected[1]))
+
+
+@pytest.mark.parametrize(
+    "grain,start,end,previous_start,previous_end",
+    [
+        ("day", "2025-02-28", "2025-02-28", "2024-02-28", "2024-02-28"),
+        ("day", "2025-02-27", "2025-02-28", "2024-02-27", "2024-02-28"),
+        ("day", "2024-02-29", "2024-02-29", "2023-02-28", "2023-02-28"),
+        ("day", "2025-02-28", "2025-03-01", "2024-02-28", "2024-03-01"),
+        ("month", "2025-02-01", "2025-02-28", "2024-02-01", "2024-02-29"),
+        (None, "2025-02-01", "2025-02-28", "2024-02-01", "2024-02-28"),
+    ],
+)
+def test_year_over_year_window_at_february_boundary(grain, start, end, previous_start, previous_end):
+    value = intent(start_date=D(start), end_date=D(end), time_grain=grain, compare="previous_year")
+    assert comparison_window(value) == (D(previous_start), D(previous_end))
 
 
 @pytest.mark.parametrize(
@@ -254,6 +277,28 @@ def test_subqueries_shared_keys_and_comparison_keys():
     assert service.comparison_key(("2024-01", "A"), grained) == ("2023-01", "A")
 
 
+@pytest.mark.parametrize(
+    "start,current,previous,forward",
+    [
+        ("2025-02-28", "2025-02-28", "2024-02-28", "2025-02-28"),
+        ("2024-02-28", "2024-02-28", "2023-02-28", "2024-02-28"),
+        ("2024-02-28", "2024-02-29", "2023-02-28", "2024-02-28"),
+        ("2024-02-29", "2024-02-29", "2023-02-28", "2024-02-29"),
+        ("2025-02-28", "2025-03-01", "2024-03-01", "2025-03-01"),
+    ],
+)
+def test_daily_year_over_year_comparison_keys(start, current, previous, forward):
+    value = intent(
+        start_date=D(start),
+        end_date=D(current),
+        time_grain="day",
+        group_by=["region"],
+        compare="previous_year",
+    )
+    assert service.comparison_key((current, "A"), value) == (previous, "A")
+    assert service.comparison_key((previous, "A"), value, forward=True) == (forward, "A")
+
+
 # --- 执行计划：用替身执行子查询 ------------------------------------------------------------------
 
 FACTS = [
@@ -288,6 +333,7 @@ def _period(day: date, grain: str | None) -> str | None:
 
 @pytest.fixture
 def plan(monkeypatch):
+    facts = FACTS.copy()
     store: dict[str, object] = {}
     versions: dict[str, tuple[Metric, MetricVersion]] = {}
 
@@ -351,7 +397,7 @@ def plan(monkeypatch):
         )
         dims = {"region": 1, "cat": 2}
         groups: dict[tuple, list] = {}
-        for fact in FACTS:
+        for fact in facts:
             day = D(fact[0])
             if not sub_intent.start_date <= day <= sub_intent.end_date:
                 continue
@@ -386,7 +432,7 @@ def plan(monkeypatch):
         service.fulfil(session, SimpleNamespace(id="u"), value, answer, service.Catalog([], versions))
         return answer
 
-    return SimpleNamespace(run=run, calls=calls, versions=versions, store=store, allowed=allowed)
+    return SimpleNamespace(run=run, calls=calls, versions=versions, store=store, allowed=allowed, facts=facts)
 
 
 def rows_by_key(answer, width=1):
@@ -477,6 +523,48 @@ def test_period_comparison_maps_comparison_only_members_forward(plan):
     assert rows[("2024-01", "C")]["收入"] is None
     approx(rows[("2024-01", "C")]["收入·去年同期"], 7)
     approx(rows[("2024-01", "A")]["收入·去年同期"], 5)
+
+
+def test_daily_year_over_year_comparison_across_february_end(plan):
+    plan.facts.extend(
+        [
+            ("2025-02-28", "A", "x", 30, 0, "u1"),
+            ("2024-02-28", "A", "x", 20, 0, "u1"),
+            ("2024-02-29", "A", "x", 99, 0, "u1"),
+            ("2024-02-29", "B", "x", 90, 0, "u2"),
+            ("2024-03-01", "A", "x", 10, 0, "u1"),
+        ]
+    )
+    answer = plan.run(
+        ["rev"],
+        start_date=D("2025-02-28"),
+        end_date=D("2025-03-01"),
+        time_grain="day",
+        group_by=["region"],
+        compare="previous_year",
+    )
+    assert answer.status == "answered", answer.message
+    assert ("rev", D("2024-02-28"), D("2024-03-01"), ("region",), (), "day") in plan.calls
+    _, rows = rows_by_key(answer, width=2)
+    assert set(rows) == {("2025-02-28", "A"), ("2025-03-01", "A")}
+    february = rows[("2025-02-28", "A")]
+    approx(february["收入·去年同期"], 20)
+    approx(february["收入·变化"], 10)
+    approx(february["收入·变化率"], "0.5")
+    march = rows[("2025-03-01", "A")]
+    assert march["收入"] is None
+    approx(march["收入·去年同期"], 10)
+
+
+def test_daily_year_over_year_comparison_maps_prior_only_row_to_leap_day(plan):
+    plan.facts.append(("2023-02-28", "A", "x", 20, 0, "u1"))
+    leap_day = D("2024-02-29")
+    answer = plan.run(["rev"], start_date=leap_day, end_date=leap_day, time_grain="day", compare="previous_year")
+    assert answer.status == "answered", answer.message
+    _, rows = rows_by_key(answer)
+    assert set(rows) == {("2024-02-29",)}
+    assert rows[("2024-02-29",)]["收入"] is None
+    approx(rows[("2024-02-29",)]["收入·去年同期"], 20)
 
 
 def test_previous_period_by_month(plan):

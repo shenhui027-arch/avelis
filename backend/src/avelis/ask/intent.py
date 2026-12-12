@@ -100,8 +100,10 @@ class PeriodOffset:
 
     days: int = 0
     months: int = 0
+    align_month_end: bool = True
 
 
+_DAY_YOY = PeriodOffset(months=12, align_month_end=False)
 _PERIOD_STEPS = {
     "day": PeriodOffset(days=1),
     "week": PeriodOffset(days=7),
@@ -113,14 +115,16 @@ _PERIOD_STEPS = {
 
 def shift_date(day: date, offset: PeriodOffset, *, forward: bool = False) -> date:
     """把日期向过去（默认）或向未来平移 offset。
-    按月平移：原日期是月末时落到目标月的月末；否则保留同日，超出目标月天数时取目标月月末
+    日同比保留同月同日，仅在目标年没有 2 月 29 日时回退到 28 日。
+    其余按月平移：原日期是月末时落到目标月的月末；否则保留同日，超出目标月天数时取目标月月末
     （例：3 月 31 日向过去 1 个月为 2 月末，3 月 30 日在闰年为 2 月 29 日，1 月 15 日为上年 12 月 15 日）。"""
     sign = 1 if forward else -1
     if not offset.months:
         return day + timedelta(days=sign * offset.days)
     year, month_index = divmod(day.year * 12 + day.month - 1 + sign * offset.months, 12)
     last = monthrange(year, month_index + 1)[1]
-    target_day = last if day.day == monthrange(day.year, day.month)[1] else min(day.day, last)
+    align_end = offset.align_month_end and day.day == monthrange(day.year, day.month)[1]
+    target_day = last if align_end else min(day.day, last)
     return date(year, month_index + 1, target_day)
 
 
@@ -134,7 +138,7 @@ def period_offset(
 ) -> PeriodOffset:
     """时间分组与对比同用时，对比窗口的整体平移量（ADR 0032 第 1 节的表）：
     - previous_period / previous_calendar：day 1 天，week 7 天，month 1 个月，quarter 3 个月，year 12 个月；
-    - previous_year：week 364 天（52 周前的同一周，保持周一对齐），其余 12 个月；
+    - previous_year：day 去年同日，week 364 天（52 周前的同一周，保持周一对齐），其余 12 个月；
     - custom：推断平移量——day、week 按天（week 须是 7 的倍数），month、quarter、year 按月（须是 1、3、12 的倍数），
       day 也接受整月平移；平移后的 start、end 必须恰好等于 compare_start、compare_end（按 shift_date 的月末规则），
       且平移量为正（对比期在本期之前）。不满足时抛 Invalid（说明对比窗口须是本期窗口整体平移整数个时间单位）。"""
@@ -142,6 +146,8 @@ def period_offset(
     if unit is None:
         raise Invalid(gettext("未知时间分组粒度 {grain}", grain=time_grain))
     if compare == "previous_year":
+        if time_grain == "day":
+            return _DAY_YOY
         return PeriodOffset(days=364) if time_grain == "week" else PeriodOffset(months=12)
     if compare in ("previous_period", "previous_calendar"):
         return unit
@@ -214,13 +220,7 @@ def comparison_range(start: date, end: date, compare: str) -> tuple[date, date]:
             return date(previous_month // 12, previous_month % 12 + 1, 1), start - timedelta(days=1)
         raise Invalid("previous_calendar 需要整月、整季或整年窗口，请用 previous_period 或 custom")
 
-    def last_year(d: date) -> date:
-        try:
-            return d.replace(year=d.year - 1)
-        except ValueError:
-            return d.replace(year=d.year - 1, day=28)
-
-    return last_year(start), last_year(end)
+    return shift_date(start, _DAY_YOY), shift_date(end, _DAY_YOY)
 
 
 COMPARE_WORDS = {

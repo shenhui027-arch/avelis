@@ -1444,6 +1444,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dashboards/{dashboard_id}/cards/{card_id}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Card Changes */
+        get: operations["card_changes_api_dashboards__dashboard_id__cards__card_id__changes_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/review-tasks": {
         parameters: {
             query?: never;
@@ -1667,6 +1684,40 @@ export interface paths {
         get: operations["history_status_api_history_status_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ask/selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Selection Basis */
+        post: operations["selection_basis_api_ask_selection_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/ask/drill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Selection Drill */
+        post: operations["selection_drill_api_ask_drill_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2527,7 +2578,8 @@ export interface paths {
         /** Card Data */
         get: operations["card_data_api_dashboards__dashboard_id__cards__card_id__data_get"];
         put?: never;
-        post?: never;
+        /** Filtered Card Data */
+        post: operations["filtered_card_data_api_dashboards__dashboard_id__cards__card_id__data_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2630,6 +2682,40 @@ export interface paths {
         put?: never;
         /** Request Refresh */
         post: operations["request_refresh_api_dashboards__dashboard_id__refresh_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboard-templates/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Dashboard Template Metrics */
+        get: operations["dashboard_template_metrics_api_dashboard_templates_metrics_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/dashboards/from-template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Dashboard From Template */
+        post: operations["create_dashboard_from_template_api_dashboards_from_template_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4761,6 +4847,63 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CardChangeOut */
+        CardChangeOut: {
+            /** Change Set Id */
+            change_set_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "blocked" | "pending_refresh" | "refreshed" | "error" | "retired";
+        };
+        /** CardImpactOut */
+        CardImpactOut: {
+            /** Dashboard Id */
+            dashboard_id: string;
+            /** Dashboard Title */
+            dashboard_title: string;
+            /** Card Id */
+            card_id: string;
+            /** Card Title */
+            card_title: string;
+            /** Owner Name */
+            owner_name: string;
+            /** Metric Code */
+            metric_code: string;
+            /** Metric Name */
+            metric_name: string;
+            /** Metric Version Id */
+            metric_version_id: string;
+            /** Version No */
+            version_no: number;
+            /** Pinned No */
+            pinned_no: number | null;
+            /** Task Id */
+            task_id: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "blocked" | "pending_refresh" | "refreshed" | "error" | "retired";
+            /**
+             * Level
+             * @enum {string}
+             */
+            level: "affected" | "possibly_affected";
+            /** Paths */
+            paths: components["schemas"]["CardImpactPathOut"][];
+        };
+        /** CardImpactPathOut */
+        CardImpactPathOut: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "value" | "filter" | "join" | "unknown";
+            /** Steps */
+            steps: string[];
+        };
         /** CatalogCountsOut */
         CatalogCountsOut: {
             /** Metrics */
@@ -4912,6 +5055,8 @@ export interface components {
             impacts?: components["schemas"]["ImpactOut"][] | null;
             /** Tasks */
             tasks?: components["schemas"]["TaskOut"][] | null;
+            /** Cards */
+            cards?: components["schemas"]["CardImpactOut"][] | null;
         } & {
             [key: string]: unknown;
         };
@@ -5634,6 +5779,8 @@ export interface components {
         DashboardCardDataOut: {
             /** Card Id */
             card_id: string;
+            /** Selectable Dimension */
+            selectable_dimension?: string | null;
             /** A2Ui */
             a2ui?: {
                 [key: string]: unknown;
@@ -5739,6 +5886,12 @@ export interface components {
             text?: string | null;
             /** Window Mode */
             window_mode?: ("fixed" | "rolling") | null;
+            /** Date Linked */
+            date_linked?: boolean | null;
+            /** Link Dimension */
+            link_dimension?: string | null;
+            /** Link Targets */
+            link_targets?: string[] | null;
         };
         /**
          * DashboardCardOut
@@ -5784,7 +5937,8 @@ export interface components {
             note?: string | null;
             /** Text */
             text?: string | null;
-            source?: components["schemas"]["DashboardCardSource"] | null;
+            /** Source */
+            source?: components["schemas"]["DashboardCardSource"] | components["schemas"]["TemplateSourceOut"] | null;
             query?: components["schemas"]["DashboardCardQueryOut"] | null;
             /** Intent */
             intent?: {
@@ -5797,6 +5951,18 @@ export interface components {
                 [key: string]: string;
             };
             window?: components["schemas"]["DashboardCardWindow"] | null;
+            /** Date Linkable */
+            date_linkable?: boolean | null;
+            /** Date Linked */
+            date_linked?: boolean | null;
+            /** Link Candidates */
+            link_candidates?: {
+                [key: string]: string[];
+            } | null;
+            /** Link Dimension */
+            link_dimension?: string | null;
+            /** Link Targets */
+            link_targets?: string[] | null;
         };
         /** DashboardCardPresentation */
         DashboardCardPresentation: {
@@ -5896,6 +6062,22 @@ export interface components {
         DashboardDeliveryIn: {
             /** Webhook Ids */
             webhook_ids?: string[];
+        };
+        /**
+         * DashboardFiltersIn
+         * @description 当前阅读会话的选择。仅按已保存的关联取数，不写入看板。
+         */
+        DashboardFiltersIn: {
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            /** Source Card Id */
+            source_card_id?: string | null;
+            /** Dimension */
+            dimension?: string | null;
+            /** Value */
+            value?: string | null;
         };
         /** DashboardOut */
         DashboardOut: {
@@ -6113,6 +6295,52 @@ export interface components {
             updated_at?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** DashboardTemplateIn */
+        DashboardTemplateIn: {
+            /** Title */
+            title: string;
+            /**
+             * Layout
+             * @enum {string}
+             */
+            layout: "ranking" | "trend";
+            /** Metric Code */
+            metric_code: string;
+            /** Secondary Metric Code */
+            secondary_metric_code?: string | null;
+            /** Dimension */
+            dimension: string;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /**
+             * End Date
+             * Format: date
+             */
+            end_date: string;
+            /**
+             * Rolling
+             * @default false
+             */
+            rolling?: boolean;
+        };
+        /** DashboardTemplateMetricOut */
+        DashboardTemplateMetricOut: {
+            /** Code */
+            code: string;
+            /** Name */
+            name: string;
+            /** Dimensions */
+            dimensions: string[];
+            /** Dimension Labels */
+            dimension_labels?: {
+                [key: string]: string;
+            };
+            /** Data Grain */
+            data_grain: string;
         };
         /** DashboardUpdateIn */
         DashboardUpdateIn: {
@@ -8680,6 +8908,25 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SelectionIn */
+        SelectionIn: {
+            /** Answer Id */
+            answer_id: string;
+            /** Dimension */
+            dimension: string;
+            /** Value */
+            value: string;
+            /**
+             * Time Grain
+             * @default day
+             * @constant
+             */
+            time_grain?: "day";
+            /** Run Id */
+            run_id?: string | null;
+            /** Step Seq */
+            step_seq?: number | null;
+        };
         /** SettingsBody */
         SettingsBody: {
             /** Assignments */
@@ -9263,6 +9510,17 @@ export interface components {
             /** Reason */
             reason?: string | null;
             delivery?: components["schemas"]["TaskDeliveryIn"] | null;
+        };
+        /**
+         * TemplateSourceOut
+         * @description 由服务端生成的受治理查询。仅用于看板输出，不能作为固定卡片的来源。
+         */
+        TemplateSourceOut: {
+            /**
+             * Type
+             * @constant
+             */
+            type: "template";
         };
         /** TestConnectionOut */
         TestConnectionOut: {
@@ -12883,6 +13141,38 @@ export interface operations {
             };
         };
     };
+    card_changes_api_dashboards__dashboard_id__cards__card_id__changes_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CardChangeOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_tasks_api_review_tasks_get: {
         parameters: {
             query?: {
@@ -13369,6 +13659,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryStatusOut"];
+                };
+            };
+        };
+    };
+    selection_basis_api_ask_selection_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    selection_drill_api_ask_drill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -15190,6 +15546,42 @@ export interface operations {
             };
         };
     };
+    filtered_card_data_api_dashboards__dashboard_id__cards__card_id__data_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                dashboard_id: string;
+                card_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardFiltersIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardCardDataOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_versions_api_dashboards__dashboard_id__versions_get: {
         parameters: {
             query?: never;
@@ -15376,6 +15768,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DashboardRefreshJobOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    dashboard_template_metrics_api_dashboard_templates_metrics_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardTemplateMetricOut"][];
+                };
+            };
+        };
+    };
+    create_dashboard_from_template_api_dashboards_from_template_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DashboardTemplateIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardOut"];
                 };
             };
             /** @description Validation Error */

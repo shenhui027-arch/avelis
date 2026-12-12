@@ -470,12 +470,14 @@ function donutOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, com
     emphasis: { focus: "self", scaleSize: 3, label: { show: ring, ...center,
       formatter: ({ dataIndex }: { dataIndex: number }) => centerText(formatValue(s?.values[dataIndex], s?.unit, style), names[dataIndex]) } },
     blur: { label: { show: false }, itemStyle: { opacity: 0.55 } } }];
+  // 极窄卡片将占比另起一行，避免数字尾部被省略。
+  const labelGap = box.width < 280 ? "\n" : "  ";
   // ECharts 饼图普通态与聚焦态共用同一个标签位置。独立、不可交互的透明层只排外部标签。
   series.push({ ...geometry, silent: true, tooltip: { show: false }, legendHoverLink: false, emphasis: { disabled: true },
     data: names.map((name, i) => ({ name, value: s?.values[i], itemStyle: { color: "transparent" } })),
     label: { show: true, position: "outside", color: theme.text, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11),
       ...(!sideLegend ? { alignTo: "edge", edgeDistance: compact ? 3 : 8, overflow: "truncate", ellipsis: "…" } : {}),
-      formatter: ({ dataIndex }: { dataIndex: number }) => sideLegend ? shareText(dataIndex) : `${names[dataIndex]}  ${shareText(dataIndex)}`.trim() },
+      formatter: ({ dataIndex }: { dataIndex: number }) => sideLegend ? shareText(dataIndex) : `${names[dataIndex]}${labelGap}${shareText(dataIndex)}`.trim() },
     labelLine: { show: true, length: compact ? 4 : 7, length2: compact ? 3 : 5, lineStyle: { color: theme.axis } },
     labelLayout: { hideOverlap: true } });
   return { tooltip: tooltip(spec, style, theme, "item"), series,

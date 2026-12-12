@@ -1,0 +1,50 @@
+{
+  "zh-CN": {
+    "ranking": {
+      "title": "销售经营",
+      "description": "查看分组排名和趋势，可加指标还会显示各组占比。",
+      "primary": "销售额",
+      "secondary": "订单量",
+      "dimension": "地区或渠道"
+    },
+    "trend": {
+      "title": "制造生产",
+      "description": "先看指标随时间的变化，再比较各组表现。",
+      "primary": "产量",
+      "secondary": "良率",
+      "dimension": "产线或产品"
+    }
+  },
+  "zh-TW": {
+    "ranking": {
+      "title": "銷售營運",
+      "description": "查看分組排名與趨勢，可加總的指標還會顯示各組占比。",
+      "primary": "銷售額",
+      "secondary": "訂單量",
+      "dimension": "地區或通路"
+    },
+    "trend": {
+      "title": "製造生產",
+      "description": "先看指標隨時間的變化，再比較各組表現。",
+      "primary": "產量",
+      "secondary": "良率",
+      "dimension": "產線或產品"
+    }
+  },
+  "en": {
+    "ranking": {
+      "title": "Sales performance",
+      "description": "See rankings and trends, plus each group’s share for additive metrics.",
+      "primary": "Sales revenue",
+      "secondary": "Order count",
+      "dimension": "Region or channel"
+    },
+    "trend": {
+      "title": "Manufacturing performance",
+      "description": "Review changes over time first, then compare rankings.",
+      "primary": "Production volume",
+      "secondary": "Yield rate",
+      "dimension": "Production line or product"
+    }
+  }
+}

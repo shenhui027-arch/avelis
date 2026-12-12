@@ -370,6 +370,8 @@ function hasCenterTotal(opt) {
 }
 assert.ok(hasCenterTotal(render("donut")));
 assert.ok(hasCenterTotal(render("donut", { width: 320, height: 180 })));
+const narrowLabel = render("donut", { width: 252, height: 202 }).series[1].label.formatter({ dataIndex: 0 });
+assert.match(narrowLabel, /\n[^\n]+%$/);
 const ratioDonut = { ...donut, series: donut.series.map(s => ({ ...s, unit: { kind: "ratio", additive: false } })) };
 assert.equal(hasCenterTotal(mod.chartOption(ratioDonut, "cn", theme, wide)), false);
 const relaxedPie = render("donut");

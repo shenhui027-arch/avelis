@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
+import { MemberSelection, type OnSelectMember } from "../../components/charts/MemberSelection";
 import { ResultTable } from "./AskPage";
 import AskSurface from "./AskSurface";
 import { Ranking, RowComparison, type RankingDefaults, type CompareDefaults } from "./ResultExplorer";
@@ -8,18 +9,19 @@ import type { AskResult } from "./presentation";
 
 /** Analysis results and dashboard cards bind the same catalog to the current reader's data. */
 export default function DatasetSurface({ result, title, surfaceId, messages, widgets, fallback, requiredComponent,
-  chartView, fill = false, toolbar, dimensions, ranking, compare, editing, standalone }: {
+  chartView, fill = false, toolbar, dimensions, ranking, compare, editing, standalone, onSelectMember }: {
   result: AskResult; title: string; surfaceId: string; messages: unknown[];
   widgets?: Record<string, ReactNode>; fallback?: ReactNode; requiredComponent?: string;
   chartView?: ReactNode; fill?: boolean; toolbar?: HTMLElement | null; dimensions?: string[];
   ranking?: RankingDefaults | null; compare?: CompareDefaults | null; editing?: boolean; standalone?: boolean;
+  onSelectMember?: OnSelectMember;
 }) {
   const groupBy = dimensions ?? (result.columns ?? []).filter(column =>
     ["dimension", "time"].includes(result.column_roles?.[column]?.role ?? ""));
   const table = <ResultTable result={result} dimensions={groupBy} />;
   const charts = result.charts ?? [];
   const kpi = charts.find(chart => chart.kind === "kpi");
-  return <AskSurface surfaceId={surfaceId} messages={messages} requiredComponent={requiredComponent}
+  const surface = <AskSurface surfaceId={surfaceId} messages={messages} requiredComponent={requiredComponent}
     fallback={fallback === undefined ? table : fallback}
     widgets={{
       DatasetTable: table, DatasetKpi: kpi ? <KpiCards kpis={kpi.kpis} /> : table,
@@ -30,10 +32,16 @@ export default function DatasetSurface({ result, title, surfaceId, messages, wid
     renderChart={(kind, hasTable) => {
       if (!kind && chartView !== undefined) return chartView;
       const choices = fill ? charts : charts.filter(chart => chart.kind !== "kpi");
-      const preferred = choices.find(chart => chart.kind === kind);
+      // 分母校验未通过时，保留同一次查询可用的分组条图，不把截断结果归一化成环图。
+      const preferred = choices.find(chart => chart.kind === kind)
+        ?? (fill && kind === "donut" && Object.values(result.units ?? {}).some(unit => unit.kind === "share")
+          ? choices.find(chart => chart.kind === "bar") : undefined);
       if (!choices.length || (kind && !preferred)) return hasTable ? null : table;
       const ordered = preferred ? [preferred, ...choices.filter(chart => chart !== preferred)] : choices;
       return <ChartPanel key={kind} charts={ordered} title={title} fill={fill} toolbar={toolbar}
         hideTable={hasTable && requiredComponent === "LookupActions"}>{table}</ChartPanel>;
     }} />;
+  return onSelectMember && !editing
+    ? <MemberSelection.Provider value={{ select: onSelectMember }}>{surface}</MemberSelection.Provider>
+    : surface;
 }

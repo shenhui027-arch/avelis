@@ -3751,3 +3751,30 @@ msgstr "Choose a data component to pin this query"
 
 msgid "找不到为该数据集生成卡片的成功工具调用"
 msgstr "No successful tool call created a card for this dataset"
+
+msgid "时间窗口最多为 3660 天"
+msgstr "Choose a time window of 3,660 days or less"
+
+msgid "主指标和辅助指标不能相同"
+msgstr "Choose a different secondary metric"
+
+msgid "请选择主指标支持的维度"
+msgstr "Choose a dimension supported by the primary metric"
+
+msgid "趋势"
+msgstr "Trend"
+
+msgid "该卡片不支持联动"
+msgstr "This card cannot be linked"
+
+msgid "该卡片不支持日期联动"
+msgstr "This card cannot follow dashboard dates"
+
+msgid "卡片联动设置无效"
+msgstr "The card link is invalid"
+
+msgid "看板筛选日期无效"
+msgstr "The dashboard date range is invalid"
+
+msgid "所选成员不可用，请重新选择"
+msgstr "The selected value is unavailable. Select another value."

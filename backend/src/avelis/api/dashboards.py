@@ -9,8 +9,9 @@ from sqlalchemy.orm import Session
 
 from avelis import jobs
 from avelis.api import schemas as S
+from avelis.api.dashboard_templates import DashboardTemplateIn, DashboardTemplateMetricOut
 from avelis.api.deps import current_user, get_session
-from avelis.dashboards import data, refresh, service
+from avelis.dashboards import data, refresh, service, templates
 from avelis.models import User
 
 router = APIRouter(prefix="/api", tags=["Dashboards"])
@@ -109,6 +110,23 @@ def card_data(
     return result
 
 
+@router.post(
+    "/dashboards/{dashboard_id}/cards/{card_id}/data",
+    response_model=S.DashboardCardDataOut,
+    response_model_exclude_unset=True,
+)
+def filtered_card_data(
+    dashboard_id: str,
+    card_id: str,
+    body: S.DashboardFiltersIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    result = data.card_data(session, user, dashboard_id, card_id, **body.model_dump())
+    session.commit()
+    return result
+
+
 @router.get("/dashboards/{dashboard_id}/versions", response_model=list[S.DashboardVersionOut])
 def list_versions(
     dashboard_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)
@@ -185,3 +203,22 @@ def request_refresh(
     session.commit()
     jobs._wake(job_id)
     return {"job_id": job_id}
+
+
+@router.get("/dashboard-templates/metrics", response_model=list[DashboardTemplateMetricOut])
+def dashboard_template_metrics(
+    user: User = Depends(current_user), session: Session = Depends(get_session)
+) -> list[dict]:
+    return templates.list_metrics(session, user)
+
+
+@router.post(
+    "/dashboards/from-template", response_model=S.DashboardOut, status_code=201, response_model_exclude_unset=True
+)
+def create_dashboard_from_template(
+    body: DashboardTemplateIn, user: User = Depends(current_user), session: Session = Depends(get_session)
+) -> dict:
+    dashboard = templates.create_from_template(session, user, **body.model_dump())
+    result = service.dashboard_view(session, user, dashboard, "owner")
+    session.commit()
+    return result

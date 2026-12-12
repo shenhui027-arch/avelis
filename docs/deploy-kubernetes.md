@@ -58,15 +58,37 @@ kubectl -n avelis port-forward service/avelis 8080:80
 
 在另一终端访问 `http://localhost:8080/api/health/ready`。依赖可用且数据库版本匹配时返回 200，响应中的 `current` 和 `head` 分别是数据库和镜像中的 Alembic 版本。首次安装在库内没有启用的管理员时创建 **admin / 123456**，首次登录后请修改口令。集群内能访问 Service 的任何来源都能用这组口令登录，启用 Ingress 或以其他方式让集群外访问之前，先登录修改口令。也可以在 Secret 中加入键 `AVELIS_INITIAL_ADMIN_PASSWORD`（12–128 个字符，至少 4 种不同字符，不含用户名），首个管理员改用这个口令创建，首次登录时须修改。
 
-升级前备份 PostgreSQL，更新 values 中的镜像版本，再执行：
+## 跨版本升级
+
+**跨 0040 前必须停掉旧 app 和 worker。** v1.9.0（`0039_analysis_request_key`）的 worker 依赖卡片顶层的 `kind`。`0040_dashboard_surfaces` 将其移入 `presentation`，旧 worker 继续领取看板刷新任务会失败。v1.9.1 的 head 是 `0041_dashboard_widgets`，main（`c261c4c`）是 `0042_dashboard_presentation`。从 0039 可直接升级到目标 head，从 0041 升到 0042 只执行最后一步。两条路径都应先在隔离环境演练升级与恢复。
+
+### 维护窗口内停写
+
+1. 记录 `helm history avelis -n avelis` 中的正常发布序号、镜像摘要、原副本数、values、Secret 版本及调度设置。在 `avelis-values.yaml` 中显式指定目标 `image.tag`，使用唯一构建标签。Chart 的默认 `appVersion` 为 `1.9.1`，无法区分同标签重建的镜像。
+2. 关闭外部入口和集群内业务调用，保留运维通道。暂停外部触发器和定时采集、分析、看板刷新，等在途请求结束。内置调度运行在 worker 中，保留旧 worker 排空存量任务时仍要检查是否有新任务。按[部署指南第 8.1 节](deployment.md#81-停写和排空)查询元数据库，记录版本，等 `queued` 和 `running` 任务都清零。
+3. 暂停会自动恢复副本的控制器（如 HPA 或 GitOps 同步）。按下列示例缩容，等待旧 Pod 全部退出，包括处于 `Terminating` 的 Pod。对连接同一元数据库的其他 release 和集群外进程也要停写。
+
+   ```sh
+   kubectl -n avelis scale deployment/avelis-app deployment/avelis-worker --replicas=0
+   kubectl -n avelis get pods -l 'app.kubernetes.io/instance=avelis,app.kubernetes.io/component in (app,worker)'
+   ```
+
+4. 再查任务和租约。若仍有任务或旧进程，先用原版排查并排空，暂停升级。确认停写后，同批备份完整 PostgreSQL 元数据库（含 `avelis_agent`）和 RWX 技能卷（含 `.versions`）或 S3 技能前缀（含 `versions/` 和 `published/`）。安全保存旧配置及原 `AVELIS_SECRET`，核对备份可还原。
+
+### 单次迁移与验证
+
+Chart 的 `pre-upgrade` 迁移 Job 在更新 Deployment **之前**运行，不会主动缩容或排空旧 Pod。即使旧 app 就绪探针变为 503，worker 仍可领取任务。确认上述步骤完成后，只从一个发布端执行升级，保持流量和调度关闭。values 中应填写要恢复的副本数。
 
 ```sh
 helm upgrade avelis ./deploy/helm/avelis -n avelis -f avelis-values.yaml --wait --timeout 15m
+kubectl -n avelis rollout status deployment/avelis-app
+kubectl -n avelis rollout status deployment/avelis-worker
+kubectl -n avelis get pods -l app.kubernetes.io/instance=avelis -o custom-columns='POD:.metadata.name,IMAGE:.status.containerStatuses[*].imageID'
 ```
 
-安装和升级时，Helm 先准备配置与凭据，再等待迁移 Job 执行 `python -m avelis.bootstrap migrate`。成功后删除 Job，再部署 app 和 worker。迁移失败时发布停止，可以用 `kubectl -n avelis logs job/avelis-migrate` 查看失败原因。三个进程从同一路径 `/etc/avelis/avelis.toml` 读取配置。
+安装和升级时，Helm 先准备配置与凭据，再等待一个迁移 Job 执行 `python -m avelis.bootstrap migrate`。成功后删除 Job，再部署 app 和 worker，两者可以同时启动。不要再手动并行迁移。三个进程从同一路径 `/etc/avelis/avelis.toml` 读取配置。迁移失败时用 `kubectl -n avelis logs job/avelis-migrate` 查看日志，超时后先确认 Job 是否还在运行。任一步失败都保持停写，按下文恢复。
 
-app 的存活探针访问 `/api/health`。就绪探针另行检查数据库、Redis 和 Alembic 版本。升级跨越 Alembic 版本时，旧 app Pod 在迁移完成后可能全部返回 503，直至新版副本就绪。请为这类升级安排维护窗口。worker 的心跳接口汇总多个实例，无法判断指定 Pod 是否存活，因此 worker 使用 Kubernetes 进程退出后的重启机制，不配置 HTTP 或心跳存活探针。
+核对所有 Pod 的实际镜像摘要，确认没有旧实例。按安装步骤转发端口，检查 `/api/health/ready` 返回 200 且 `current`、`head` 与目标版本一致。`/api/health` 仅用于 app 存活探针，`/api/health/worker` 仅汇总心跳。管理员通过 `GET /api/system/status` 核对活跃 worker，手动刷新测试看板，按[部署指南第 8.2 节](deployment.md#82-迁移和恢复服务)核对 `job.worker_id` 和逐卡刷新结果。用测试副本验证旧看板和新建看板的打开、刷新与版本恢复，核对布局与数据后再恢复自动控制、调度和流量。
 
 ## 主要 values
 
@@ -89,6 +111,10 @@ app 的存活探针访问 `/api/health`。就绪探针另行检查数据库、Re
 
 ## 回滚与卸载
 
-用 `helm history avelis -n avelis` 查找目标发布序号。如果升级进行了不可逆迁移，先安排停写、停止访问新库的 app 和 worker，再从升级前的备份恢复数据库。确认数据库版本与目标镜像的 head 一致，再执行 `helm rollback avelis <目标序号> -n avelis --wait`。Helm 回滚不执行数据库降级。
+**`helm rollback` 只恢复发布资源，不会降级数据库或还原技能文件。** 0039 无法表示部分新布局，不能依赖直接降级。恢复会丢失备份后的写入，请先保留失败现场和日志。
+
+1. 继续关闭入口和调度，按上文把所有新旧 app、worker 缩至零，确认迁移 Job、Pod 和集群外写入进程都已停止。
+2. 用升级前同一批备份还原元数据库和技能存储，核对 `alembic_version` 与旧镜像 head 一致，确认技能版本齐全。恢复原外部 Secret 和主密钥。检查旧 release 的 values 和连接信息确实指向已恢复的库及卷或前缀，且原镜像仍可按记录的摘要取得。
+3. 用 `helm history avelis -n avelis` 核对升级前的正常发布序号，再执行 `helm rollback avelis <目标序号> -n avelis --wait`。检查副本数、实际镜像、就绪版本和任务归属，复查旧看板数据、历史版本及技能，全部正常后再恢复自动控制、调度和流量。
 
 为供前置迁移 Job 使用，ConfigMap 和 Chart 自建的 Secret 都是早于 Job 创建的 hook 资源，卸载后可能保留。执行 `helm uninstall avelis -n avelis` 后，可按 release 名核对并清理其专属 ConfigMap 和自建 Secret。外部 Secret、RWX 卷、数据库和 S3 归档由各自所有者管理。

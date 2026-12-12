@@ -7,6 +7,7 @@ import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
 import { AnswerBasis, AnswerIntentMeta, AnswerValue, ResultTable } from "./AskPage";
 import type { AnswerWidgets } from "./AskSurface";
 import { Ranking, RowComparison, RowFilter } from "./ResultExplorer";
+import { MemberDrill } from "./MemberDrill";
 import type { AskIntent, AskResult } from "./presentation";
 
 const AskSurface = lazy(() => import("./AskSurface"));
@@ -15,9 +16,12 @@ export default function AnswerResultSurface({ a, actions, narrative, fallback }:
   a: Answer; actions: ReactNode; narrative: ReactNode; fallback: ReactNode;
 }) {
   const messages = a.a2ui;
-  if (a.status !== "answered" || !Array.isArray(messages) || !messages.length) return fallback;
+  if (a.status !== "answered") return fallback;
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent;
+  const source = intent.group_by?.length === 1 && (intent.metric_codes?.length ?? 1) === 1
+    && a.recheck_status !== "needs_recheck" ? { answer_id: a.id } : undefined;
+  if (!Array.isArray(messages) || !messages.length) return <MemberDrill source={source} result={result}>{fallback}</MemberDrill>;
   const single = result.rows?.length === 1 && result.columns?.length === 1;
   const table = <ResultTable result={result} dimensions={intent.group_by ?? []} />;
   const kpi = result.charts?.find(chart => chart.kind === "kpi");
@@ -37,9 +41,9 @@ export default function AnswerResultSurface({ a, actions, narrative, fallback }:
     RowComparison: <RowComparison result={result} />,
     RowFilter: <RowFilter result={result} />,
   } satisfies AnswerWidgets;
-  return <ErrorBoundary resetKey={a.id} fallback={fallback}>
+  return <MemberDrill source={source} result={result}><ErrorBoundary resetKey={a.id} fallback={fallback}>
     <Suspense fallback={fallback}>
       <AskSurface messages={messages} fallback={fallback} widgets={widgets} />
     </Suspense>
-  </ErrorBoundary>;
+  </ErrorBoundary></MemberDrill>;
 }

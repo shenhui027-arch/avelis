@@ -106,7 +106,7 @@ docker compose logs config
 ```bash
 docker compose logs -f app worker                                  # 檢視日誌
 docker compose run --rm app python -m avelis.config check          # 檢視生效設定（密碼脫敏）
-docker compose exec app python -m avelis.bootstrap migrate         # 手動遷移（auto_migrate = false 時）
+docker compose exec app python -m avelis.bootstrap migrate         # 全新安裝時手動遷移，既有站點見第 8 節
 docker compose exec app python -m avelis.bootstrap init-admin      # 手動建立首個管理員
 docker compose exec app python -m avelis.bootstrap verify-history  # 核驗變更留存的雜湊鏈
 docker compose down                                                # 停止（保留資料卷）
@@ -203,6 +203,8 @@ uv run python -m avelis.jobs                 # worker，另起一個程序
 
 ## 7. 離線交付（伺服器不能存取外網）
 
+> 既有站點請先參閱第 7.1 與第 8 節。完成停寫與備份後，才能啟動新映像。
+
 映像是自包含的：前端建置產物、全部 Python 依賴、中文字型與 tiktoken 編碼表都在建置時裝進映像，執行映像裡沒有 uv / pnpm，啟動與執行時不會下載任何依賴。伺服器不能存取外網時，在能聯網的機器上建置並匯出映像，拷到伺服器匯入：
 
 ```bash
@@ -223,6 +225,8 @@ docker compose up -d --no-build --pull never
 
 ### 7.1 離線升級既有站點
 
+**既有站點先依第 8 節安排維護。** 第 7 節的整套服務啟動命令僅用於全新安裝。跨版本建置時，請為每個提交使用獨立的映像標籤，並保留舊映像與其 ID。
+
 既有站點保留原本的 `deploy/docker` 目錄與 `.env` 時，Compose 優先使用 `.env` 裡非空的 `AVELIS_IMAGE`。早期版本的範例（如 v1.0.11）把它寫死成當時的版本號，匯入新映像不會改變這一項：舊映像還在本機時，服務會繼續用舊映像啟動，健康檢查照樣通過；舊映像已刪除時則因缺映像而報錯。停機前、啟動後各檢查一次：
 
 ```bash
@@ -232,8 +236,7 @@ docker compose config --images
 # 結果裡的 avelis 映像應與本次匯入的版本一致（如 avelis:1.9.1）。不一致時只改 .env 裡的 AVELIS_IMAGE 這一行
 # （或刪掉它，使用 Compose 的預設值），不要用範例覆蓋整個 .env 或 avelis.toml
 
-docker compose up -d --no-build --pull never
-
+# 依第 8 節完成停寫、備份、遷移與分批啟動後，再執行下列檢查
 # 啟動後：核對 app 與 worker 實際執行的映像 ID，應與匯入的映像相同
 docker compose ps --format '{{.Service}} {{.Image}}'
 docker image inspect --format '{{.Id}}' avelis:1.9.1
@@ -244,31 +247,83 @@ docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker
 
 ## 8. 升級
 
+**跨越 0040 時必須安排維護時段，禁止新舊程序混用。** 0040 將所有看板歷史版本中卡片最上層的 `kind` 和 `preference` 移入 `presentation`。v1.9.0 的 worker 重新整理看板時仍會讀取 `card["kind"]`，遷移後領取的任務會失敗。Compose 的啟動相依設定與遷移鎖均不會停止已在執行的舊 worker。Kubernetes 部署請依[專用步驟](deploy-kubernetes.md)操作。
+
+| 建置版本 | Alembic head | 從上一列升級的變更 |
+|---|---|---|
+| v1.9.0 | `0039_analysis_request_key` | 舊版卡片格式 |
+| v1.9.1 | `0041_dashboard_widgets` | 經過 `0040_dashboard_surfaces`，再拆分多元件卡片 |
+| main（`c261c4c`） | `0042_dashboard_presentation` | 補齊歷史卡片座標，轉換分析檢查點 |
+
+從 0039 可直接遷移至目標 head，無須在途中啟動 v1.9.1。從 0041 升級至表中的 0042 時只會執行 0042，仍須依下列步驟停寫。先在隔離環境分別從兩個起點演練升級與還原。實際目標以所選映像內的遷移檔案為準，Compose 預設標籤 `avelis:1.9.1` 無法識別映像對應的建置版本。
+
+### 8.1 停寫與排空任務
+
+1. 保存舊映像、設定、主金鑰與排程設定，備妥目標映像。關閉外部流量（含 API 與 MCP），保留維運管道。暫停外部觸發器與定時採集、分析、看板重新整理，等候處理中的請求完成。內建排程隨 worker 執行，關閉入口後仍可能有任務進入佇列。
+2. 保留舊 worker 處理既有任務。在中繼資料庫執行下列唯讀查詢，記錄版本，等候第二個查詢傳回零筆。Redis 佇列長度與彙總心跳均無法證明任務已排空。
+
+   ```sql
+   SELECT version_num FROM alembic_version;
+   SELECT id, kind, status, worker_id, lease_until FROM job WHERE status IN ('queued', 'running');
+   ```
+
+3. 停止連線至該資料庫的所有舊 app 和 worker（含其他主機上的執行個體、手動啟動的程序與副本），並暫停可能重新啟動它們的程序管理器。在 `deploy/docker` 執行下列命令，確認沒有舊執行個體仍在運作，再執行上面的 SQL 查詢。若仍有任務或舊程序，先暫停升級，在原版本上查明原因並排空任務。確認停寫後，依第 9 節製作成對備份。
+
+   ```bash
+   docker compose stop app worker
+   docker compose ps --all app worker
+   ```
+
+### 8.2 遷移與恢復服務
+
+保持 PostgreSQL 和 Redis 可用。將 `.env` 的 `AVELIS_IMAGE` 指向準備好的目標映像，在 `avelis.toml` 的 `[bootstrap]` 下設定 `auto_migrate = false`，由一次性容器執行遷移。使用外部服務時沿用第 3 節的疊加參數。每一步成功後再繼續，若失敗則保持停寫並依第 9 節還原。
+
 ```bash
-git pull
-cd deploy/docker
-docker compose up -d --build
+docker compose config --images
+docker compose run --rm --no-deps --pull never app python -m avelis.bootstrap migrate
+# 確認 alembic_version 與目標 head 一致後，再啟動 app
+docker compose up -d --no-deps --no-build --pull never --force-recreate --wait app
+curl -fsS http://127.0.0.1:8080/api/health/ready
 ```
 
-`auto_migrate = true` 時，新版本的 app 啟動時自動遷移中繼資料庫（多副本時用 PostgreSQL 諮詢鎖序列執行）；遷移完成並就緒後 worker 才會重啟。升級前先成對備份中繼資料庫與技能磁碟區。
+使用實際的監聽位址與連接埠檢查，等候 HTTP 200，並確認 `current` 和 `head` 均等於預期版本。此端點只在關閉自動遷移時傳回版本。確認 app 映像 ID 正確且舊程序均已退出後，再啟動 worker。
+
+```bash
+docker compose up -d --no-deps --no-build --pull never --force-recreate worker
+```
+
+依第 7.1 節核對所有執行個體的映像 ID。管理員透過 `GET /api/system/status` 檢視活躍的 worker。請在測試副本上確認升級前的看板與新建的看板都能開啟、重新整理及還原歷史版本，並核對版面配置與資料。若保留 `auto_migrate = false`，後續升級也須手動執行遷移。
+
+即使部分卡片失敗，重新整理任務仍可能傳回 `job.status = succeeded`。請手動重新整理含資料卡片的測試看板，將下方 `<job_id>` 換成重新整理端點傳回的任務 ID。確認 `worker_id` 屬於新版執行個體、兩個狀態均為 `succeeded`、`cards_total` 大於零且 `cards_failed` 為零，再恢復排程與流量。
+
+```sql
+SELECT worker_id, status, result->>'status' AS refresh_status,
+       result->>'cards_total' AS cards_total, result->>'cards_failed' AS cards_failed
+FROM job WHERE kind = 'dashboard_refresh' AND id = '<job_id>';
+```
 
 ## 9. 備份與恢復
 
-備份中繼資料庫、技能磁碟區與 `avelis.toml`。資料來源密碼與模型金鑰以加密形式存在庫裡，還原時需要同一個 `[security] secret`。Redis 只放可重建的快取與喚醒訊號。
+**升級失敗時，請勿只切回舊映像或直接將資料庫降版。** 0039 無法表示部分新版配置，0040 的降版可能被拒絕。還原會捨棄備份後的寫入，請先保留失敗時的狀態與日誌。
 
-資料庫與技能磁碟區必須成對備份、成對還原。備份前請先暫停所有 app 和 worker 的寫入，並備份完整技能磁碟區（包含隱藏的 `.versions`）。還原時請使用同一批次的資料庫與技能磁碟區備份，兩者都還原後再啟動 app 和 worker。
+停寫後，同批備份完整的 PostgreSQL 中繼資料庫（含 `avelis_agent`）、技能磁碟區（含隱藏的 `.versions`）與設定（`avelis.toml`、`.env`）。使用物件儲存時，請為整個技能前綴建立快照，包含 `versions/` 與 `published/`。妥善保存原有的 `[security] secret`，以便解密已儲存的密碼。記錄映像 ID、資料庫版本與備份編號，並在隔離環境驗證備份能否還原。
 
 只有確認資料庫已回到遷移 `0026` 之前且技能資料表均已不存在時，才可將舊技能磁碟區移出使用路徑，並另行保留整個磁碟區。
 
 ```bash
-# 備份
-docker compose exec -T postgres pg_dump -U avelis -d avelis -Fc > avelis-$(date +%F).dump
-# 恢復到空庫（先停 app 與 worker）
-docker compose stop app worker
-docker compose exec -T postgres pg_restore -U avelis -d avelis --clean --if-exists < avelis-2026-10-31.dump
-# 還原技能目錄後再啟動 app 與 worker
-docker compose start app worker
+# 內建 PostgreSQL 備份範例，請將檔案儲存在本批備份專用的受保護目錄
+docker compose exec -T postgres pg_dump -U avelis -d avelis -Fc > avelis.dump
 ```
+
+還原時保持入口與排程關閉，停止所有新舊 app、worker 和遷移程序。將資料庫備份還原至空的資料庫，將技能備份還原至空磁碟區或獨立前綴。以下範例假設已備妥名為 `avelis_restore` 的空資料庫。
+
+```bash
+docker compose exec -T postgres pg_restore -U avelis -d avelis_restore --exit-on-error < avelis.dump
+```
+
+還原至新的 Compose 具名磁碟區時，請在 Compose 設定中將 app 和 worker 的技能掛載都指向該磁碟區。只修改 `[skills] dir` 不會切換磁碟區。
+
+核對原資料庫版本與技能檔案後，還原舊設定與金鑰，指向已還原的資料庫和技能儲存空間，固定原映像並關閉自動遷移。略過遷移命令，依第 8.2 節的順序重建 app，核對版本後再重建 worker。確認舊看板資料、歷史版本、技能與任務都運作正常後，再恢復排程與流量。
 
 ## 10. 排障
 

@@ -1,5 +1,5 @@
 // 结果的图：后端给出默认图与可切换的候选（同一份数据），这里只负责切换、渲染与导出。KPI 用 HTML，其余懒加载 ECharts。
-import { lazy, Suspense, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { useNumberStyle } from "../../api/hooks";
@@ -10,6 +10,7 @@ import { t } from "../../i18n";
 import { formatValue } from "../../numbers";
 import { changeColorTone, textWidth, type ChartKind, type ChartKpi, type ChartSpec } from "./chartOption";
 import type { EChartHandle } from "./EChart";
+import { chartMember, MemberSelection } from "./MemberSelection";
 
 const EChart = lazy(() => import("./EChart"));
 
@@ -37,7 +38,11 @@ export function ChartPanel({ charts, title, children, fill = false, toolbar, hid
   const [index, setIndex] = useState(0);
   const [view, setView] = useState<"chart" | "table">("chart");
   const canvas = useRef<EChartHandle>(null);
-  const spec = charts[Math.min(index, charts.length - 1)];
+  const actions = useContext(MemberSelection);
+  const selected = actions?.selected;
+  const original = charts[Math.min(index, charts.length - 1)];
+  const spec = useMemo(() => selected && original?.x?.column === selected.dimension
+    ? { ...original, highlight: [selected.value] } : original, [original, selected]);
   if (!spec) return <>{children}</>;
   // 报告插图没有原始结果表：规格里只有画出来的类目，省略了的要去数据集里看
   const table = children ?? <>{spec.omitted_categories ? <p className="av-caption av-chartpanel__note">
@@ -89,7 +94,11 @@ export function ChartPanel({ charts, title, children, fill = false, toolbar, hid
       {view === "table" ? table : spec.kind === "kpi" ? <KpiCards kpis={spec.kpis} /> : <>
         <ErrorBoundary compact label={t("图表渲染失败")}>
           <Suspense fallback={<div className="av-chartpanel__loading" />}>
-            <EChart ref={canvas} spec={spec} style={style} label={title} fill={fill} />
+            <EChart ref={canvas} spec={spec} style={style} label={title} fill={fill}
+              onSelectIndex={actions ? index => {
+                const member = chartMember(spec, index);
+                if (member) actions.select(member.dimension, member.value);
+              } : undefined} />
           </Suspense>
         </ErrorBoundary>
         <ChartNote spec={spec} fullTable={children != null} />

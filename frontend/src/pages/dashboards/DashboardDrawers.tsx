@@ -1,12 +1,14 @@
 // 看板的抽屉：分享（创建人）、版本历史（恢复需可编辑）、刷新计划与投递（创建人）、卡片取数依据（读者本人的回答或探索查询）。
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import { Evidence } from "../ask/AskPage";
 import { CronPicker } from "../analysis/CronPicker";
-import { Code, ConfirmDialog, Drawer, Hint, Icon, QueryState, Select } from "../../components/ui";
+import { Code, ConfirmDialog, Drawer, Hint, Icon, Pill, QueryState, Select } from "../../components/ui";
+import { CARD_STATE } from "../changes/cardState";
 import { SearchSelect } from "../../components/controls";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
@@ -159,8 +161,30 @@ export function RefreshDrawer({ d, onClose }: { d: Dashboard; onClose: () => voi
   );
 }
 
+type CardRef = { dashboardId: string; cardId: string };
+
+/** 反查只接收当前卡片标识。无权读取详情时，保留原错误提示，不展示链接和数量。 */
+export function CardChangeLinks({ dashboardId, cardId, fallback }: CardRef & { fallback?: ReactNode }) {
+  const changes = useQuery({
+    queryKey: ["card-changes", dashboardId, cardId], retry: false, gcTime: 0, staleTime: 0,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/dashboards/{dashboard_id}/cards/{card_id}/changes", {
+      params: { path: { dashboard_id: dashboardId, card_id: cardId } }, signal,
+    })),
+  });
+  if (changes.isFetching || changes.isError || !changes.data?.length) return <>{fallback}</>;
+  const rows = changes.data;
+  return <div className="av-actions">
+    {rows.map((row) => <span key={row.change_set_id} className="av-actions">
+      <Pill tone={CARD_STATE[row.state].tone}>{CARD_STATE[row.state].label}</Pill>
+      <Link className="av-btn av-btn--secondary av-btn--sm" to={`/changes/${encodeURIComponent(row.change_set_id)}`}>
+        {t("查看相关变更")}{rows.length > 1 ? ` · ${row.change_set_id.slice(0, 8)}` : ""}
+      </Link>
+    </span>)}
+  </div>;
+}
+
 /** 卡片的取数依据：读者本人这次取数生成（或短时复用）的问数回答——口径版本、来源、SQL 与步骤。 */
-export function EvidenceDrawer({ answerId, title, onClose }: { answerId: string; title: string; onClose: () => void }) {
+export function EvidenceDrawer({ answerId, title, dashboardId, cardId, onClose }: CardRef & { answerId: string; title: string; onClose: () => void }) {
   const answer = useQuery({
     queryKey: ["answer", answerId],
     queryFn: ({ signal }) => unwrap(api.GET("/api/answers/{answer_id}", { params: { path: { answer_id: answerId } }, signal })),
@@ -168,6 +192,7 @@ export function EvidenceDrawer({ answerId, title, onClose }: { answerId: string;
   return (
     <Drawer title={t("取数依据：{{title}}", { title })} width={640} onClose={onClose}>
       <p className="av-caption">{t("这是你本人按自己的权限做的一次取数，与其他读者互不共用。")}</p>
+      <CardChangeLinks dashboardId={dashboardId} cardId={cardId} />
       <QueryState query={answer} rows={4}>{(a) => <Evidence a={a} />}</QueryState>
     </Drawer>
   );

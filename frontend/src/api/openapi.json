@@ -4767,6 +4767,66 @@
     }
    }
   },
+  "/api/dashboards/{dashboard_id}/cards/{card_id}/changes": {
+   "get": {
+    "tags": [
+     "口径与变更"
+    ],
+    "summary": "Card Changes",
+    "operationId": "card_changes_api_dashboards__dashboard_id__cards__card_id__changes_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     },
+     {
+      "name": "card_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Card Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/CardChangeOut"
+         },
+         "title": "Response Card Changes Api Dashboards  Dashboard Id  Cards  Card Id  Changes Get"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/review-tasks": {
    "get": {
     "tags": [
@@ -5829,6 +5889,98 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/HistoryStatusOut"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
+  "/api/ask/selection": {
+   "post": {
+    "tags": [
+     "问数与审计"
+    ],
+    "summary": "Selection Basis",
+    "operationId": "selection_basis_api_ask_selection_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SelectionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnswerOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
+  "/api/ask/drill": {
+   "post": {
+    "tags": [
+     "问数与审计"
+    ],
+    "summary": "Selection Drill",
+    "operationId": "selection_drill_api_ask_drill_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SelectionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnswerOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
         }
        }
       }
@@ -8987,6 +9139,70 @@
       }
      }
     }
+   },
+   "post": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Filtered Card Data",
+    "operationId": "filtered_card_data_api_dashboards__dashboard_id__cards__card_id__data_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "dashboard_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Dashboard Id"
+      }
+     },
+     {
+      "name": "card_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Card Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardFiltersIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardCardDataOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
    }
   },
   "/api/dashboards/{dashboard_id}/versions": {
@@ -9316,6 +9532,82 @@
       }
      }
     }
+   }
+  },
+  "/api/dashboard-templates/metrics": {
+   "get": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Dashboard Template Metrics",
+    "operationId": "dashboard_template_metrics_api_dashboard_templates_metrics_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "items": {
+          "$ref": "#/components/schemas/DashboardTemplateMetricOut"
+         },
+         "type": "array",
+         "title": "Response Dashboard Template Metrics Api Dashboard Templates Metrics Get"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
+  "/api/dashboards/from-template": {
+   "post": {
+    "tags": [
+     "Dashboards"
+    ],
+    "summary": "Create Dashboard From Template",
+    "operationId": "create_dashboard_from_template_api_dashboards_from_template_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/DashboardTemplateIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/DashboardOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
    }
   },
   "/api/model-providers/presets": {
@@ -16431,6 +16723,164 @@
     ],
     "title": "CandidateOut"
    },
+   "CardChangeOut": {
+    "properties": {
+     "change_set_id": {
+      "type": "string",
+      "title": "Change Set Id"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "blocked",
+       "pending_refresh",
+       "refreshed",
+       "error",
+       "retired"
+      ],
+      "title": "State"
+     }
+    },
+    "type": "object",
+    "required": [
+     "change_set_id",
+     "state"
+    ],
+    "title": "CardChangeOut"
+   },
+   "CardImpactOut": {
+    "properties": {
+     "dashboard_id": {
+      "type": "string",
+      "title": "Dashboard Id"
+     },
+     "dashboard_title": {
+      "type": "string",
+      "title": "Dashboard Title"
+     },
+     "card_id": {
+      "type": "string",
+      "title": "Card Id"
+     },
+     "card_title": {
+      "type": "string",
+      "title": "Card Title"
+     },
+     "owner_name": {
+      "type": "string",
+      "title": "Owner Name"
+     },
+     "metric_code": {
+      "type": "string",
+      "title": "Metric Code"
+     },
+     "metric_name": {
+      "type": "string",
+      "title": "Metric Name"
+     },
+     "metric_version_id": {
+      "type": "string",
+      "title": "Metric Version Id"
+     },
+     "version_no": {
+      "type": "integer",
+      "title": "Version No"
+     },
+     "pinned_no": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pinned No"
+     },
+     "task_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task Id"
+     },
+     "state": {
+      "type": "string",
+      "enum": [
+       "blocked",
+       "pending_refresh",
+       "refreshed",
+       "error",
+       "retired"
+      ],
+      "title": "State"
+     },
+     "level": {
+      "type": "string",
+      "enum": [
+       "affected",
+       "possibly_affected"
+      ],
+      "title": "Level"
+     },
+     "paths": {
+      "items": {
+       "$ref": "#/components/schemas/CardImpactPathOut"
+      },
+      "type": "array",
+      "title": "Paths"
+     }
+    },
+    "type": "object",
+    "required": [
+     "dashboard_id",
+     "dashboard_title",
+     "card_id",
+     "card_title",
+     "owner_name",
+     "metric_code",
+     "metric_name",
+     "metric_version_id",
+     "version_no",
+     "pinned_no",
+     "task_id",
+     "state",
+     "level",
+     "paths"
+    ],
+    "title": "CardImpactOut"
+   },
+   "CardImpactPathOut": {
+    "properties": {
+     "role": {
+      "type": "string",
+      "enum": [
+       "value",
+       "filter",
+       "join",
+       "unknown"
+      ],
+      "title": "Role"
+     },
+     "steps": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Steps"
+     }
+    },
+    "type": "object",
+    "required": [
+     "role",
+     "steps"
+    ],
+    "title": "CardImpactPathOut"
+   },
    "CatalogCountsOut": {
     "properties": {
      "metrics": {
@@ -16865,6 +17315,20 @@
        }
       ],
       "title": "Tasks"
+     },
+     "cards": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/CardImpactOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cards"
      }
     },
     "additionalProperties": true,
@@ -19090,6 +19554,17 @@
       "type": "string",
       "title": "Card Id"
      },
+     "selectable_dimension": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selectable Dimension"
+     },
      "a2ui": {
       "items": {
        "additionalProperties": true,
@@ -19380,6 +19855,47 @@
        }
       ],
       "title": "Window Mode"
+     },
+     "date_linked": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date Linked"
+     },
+     "link_dimension": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link Dimension"
+     },
+     "link_targets": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string",
+         "maxLength": 64,
+         "minLength": 1
+        },
+        "type": "array",
+        "maxItems": 100
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link Targets"
      }
     },
     "additionalProperties": false,
@@ -19479,9 +19995,13 @@
         "$ref": "#/components/schemas/DashboardCardSource"
        },
        {
+        "$ref": "#/components/schemas/TemplateSourceOut"
+       },
+       {
         "type": "null"
        }
-      ]
+      ],
+      "title": "Source"
      },
      "query": {
       "anyOf": [
@@ -19528,6 +20048,70 @@
         "type": "null"
        }
       ]
+     },
+     "date_linkable": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date Linkable"
+     },
+     "date_linked": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date Linked"
+     },
+     "link_candidates": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "items": {
+          "type": "string"
+         },
+         "type": "array"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link Candidates"
+     },
+     "link_dimension": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link Dimension"
+     },
+     "link_targets": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Link Targets"
      }
     },
     "type": "object",
@@ -19866,6 +20450,77 @@
     },
     "type": "object",
     "title": "DashboardDeliveryIn"
+   },
+   "DashboardFiltersIn": {
+    "properties": {
+     "start_date": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Start Date"
+     },
+     "end_date": {
+      "anyOf": [
+       {
+        "type": "string",
+        "format": "date"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "End Date"
+     },
+     "source_card_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Card Id"
+     },
+     "dimension": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dimension"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1024,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "DashboardFiltersIn",
+    "description": "当前阅读会话的选择。仅按已保存的关联取数，不写入看板。"
    },
    "DashboardOut": {
     "properties": {
@@ -20598,6 +21253,113 @@
      "card_count"
     ],
     "title": "DashboardSummaryOut"
+   },
+   "DashboardTemplateIn": {
+    "properties": {
+     "title": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Title"
+     },
+     "layout": {
+      "type": "string",
+      "enum": [
+       "ranking",
+       "trend"
+      ],
+      "title": "Layout"
+     },
+     "metric_code": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Metric Code"
+     },
+     "secondary_metric_code": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Secondary Metric Code"
+     },
+     "dimension": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Dimension"
+     },
+     "start_date": {
+      "type": "string",
+      "format": "date",
+      "title": "Start Date"
+     },
+     "end_date": {
+      "type": "string",
+      "format": "date",
+      "title": "End Date"
+     },
+     "rolling": {
+      "type": "boolean",
+      "title": "Rolling",
+      "default": false
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "title",
+     "layout",
+     "metric_code",
+     "dimension",
+     "start_date",
+     "end_date"
+    ],
+    "title": "DashboardTemplateIn"
+   },
+   "DashboardTemplateMetricOut": {
+    "properties": {
+     "code": {
+      "type": "string",
+      "title": "Code"
+     },
+     "name": {
+      "type": "string",
+      "title": "Name"
+     },
+     "dimensions": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Dimensions"
+     },
+     "dimension_labels": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "type": "object",
+      "title": "Dimension Labels"
+     },
+     "data_grain": {
+      "type": "string",
+      "title": "Data Grain"
+     }
+    },
+    "type": "object",
+    "required": [
+     "code",
+     "name",
+     "dimensions",
+     "data_grain"
+    ],
+    "title": "DashboardTemplateMetricOut"
    },
    "DashboardUpdateIn": {
     "properties": {
@@ -27924,6 +28686,67 @@
     ],
     "title": "ScopeAddOut"
    },
+   "SelectionIn": {
+    "properties": {
+     "answer_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Answer Id"
+     },
+     "dimension": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Dimension"
+     },
+     "value": {
+      "type": "string",
+      "maxLength": 2000,
+      "minLength": 1,
+      "title": "Value"
+     },
+     "time_grain": {
+      "type": "string",
+      "const": "day",
+      "title": "Time Grain",
+      "default": "day"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "step_seq": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Step Seq"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "answer_id",
+     "dimension",
+     "value"
+    ],
+    "title": "SelectionIn"
+   },
    "SettingsBody": {
     "properties": {
      "assignments": {
@@ -29728,6 +30551,21 @@
     },
     "type": "object",
     "title": "TaskPatch"
+   },
+   "TemplateSourceOut": {
+    "properties": {
+     "type": {
+      "type": "string",
+      "const": "template",
+      "title": "Type"
+     }
+    },
+    "type": "object",
+    "required": [
+     "type"
+    ],
+    "title": "TemplateSourceOut",
+    "description": "由服务端生成的受治理查询。仅用于看板输出，不能作为固定卡片的来源。"
    },
    "TestConnectionOut": {
     "properties": {

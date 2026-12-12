@@ -23,6 +23,7 @@ from avelis.ask import agent
 from avelis.ask.a2ui import answer_surface
 from avelis.ask.insights import build as build_insights
 from avelis.ask.intent import SHARE_CHANGE_SUFFIX, SHARE_SUFFIX, Intent
+from avelis.ask.selection import SelectionIn, select_member
 from avelis.ask.service import (
     PERIOD_LABEL,
     _result_contract,
@@ -294,6 +295,16 @@ def _stream_ask(body: Question, request: Request, user: User, session: Session):
     return sse_response(event_stream())
 
 
+@router.post("/ask/selection", response_model=S.AnswerOut)
+def selection_basis(body: SelectionIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    return answer_view(select_member(session, user, body, daily=False), session, user=user, include_surface=False)
+
+
+@router.post("/ask/drill", response_model=S.AnswerOut)
+def selection_drill(body: SelectionIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    return answer_view(select_member(session, user, body, daily=True), session, user=user, include_surface=False)
+
+
 @router.post("/ask", response_model=S.AnswerOut)
 def ask(
     body: Question,
@@ -374,7 +385,7 @@ def list_answers(
 @router.get("/answers/{answer_id}", response_model=S.AnswerOut)
 def get_answer(answer_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)) -> dict:
     a = session.get(Answer, answer_id)
-    if a is None or (a.asked_by != user.id and not access.is_admin(session, user)):
+    if a is None or a.origin == "selection" or (a.asked_by != user.id and not access.is_admin(session, user)):
         raise HTTPException(404, "答案不存在或无权访问")
     if a.status == "answered":
         audit.record(
@@ -398,7 +409,7 @@ def answer_feedback(
     session: Session = Depends(get_session),
 ) -> dict:
     a = session.get(Answer, answer_id)
-    if a is None or a.asked_by != user.id:
+    if a is None or a.origin == "selection" or a.asked_by != user.id:
         raise HTTPException(404, "答案不存在或无权访问")
     if a.status == "clarify":
         raise HTTPException(409, "追问中间状态不支持反馈")

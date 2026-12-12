@@ -37,16 +37,40 @@ from avelis.models import (
 RESOLUTIONS = ("restored", "new_version", "retired")
 
 
+def _open_review(
+    session: Session, change_set: ChangeSet, version: MetricVersion, owner_id: str, reason: str
+) -> ReviewTask:
+    """同一口径的连续变更共用未完成的复核；卡片数量不参与建单。"""
+    task = session.scalar(
+        select(ReviewTask).where(
+            ReviewTask.object_type == "metric_version", ReviewTask.object_id == version.id, ReviewTask.status == "open"
+        )
+    )
+    if task is None:
+        task = ReviewTask(
+            change_set_id=change_set.id,
+            object_type="metric_version",
+            object_id=version.id,
+            assignee_id=owner_id,
+            status="open",
+            note=reason,
+        )
+        session.add(task)
+    return task
+
+
+def references_versions(session: Session, version_ids: list[str]):
+    if session.get_bind().dialect.name == "sqlite":
+        elements = func.json_each(Answer.metric_version_ids).table_valued("value")
+        return select(1).select_from(elements).where(elements.c.value.in_(version_ids)).exists()
+    return or_(*(Answer.metric_version_ids.contains([vid]) for vid in version_ids))
+
+
 def _update_referencing_answers(session: Session, version_ids, *, restored: bool = False) -> None:
     ids = sorted(set(version_ids))
     for offset in range(0, len(ids), 500):
         batch = ids[offset : offset + 500]
-        if session.get_bind().dialect.name == "sqlite":
-            elements = func.json_each(Answer.metric_version_ids).table_valued("value")
-            refs = select(1).select_from(elements).where(elements.c.value.in_(batch)).exists()
-        else:
-            refs = or_(*(Answer.metric_version_ids.contains([vid]) for vid in batch))
-        stmt = update(Answer).where(refs)
+        stmt = update(Answer).where(references_versions(session, batch))
         if restored:
             stmt = stmt.where(Answer.recheck_status == "needs_recheck").values(recheck_status="reconfirmed")
         else:
@@ -71,6 +95,8 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
         )
     }
     affected_assets: dict[str, list[dict[str, Any]]] = {}
+    # 在采集时固定传播路径。此后上游 SQL 可能再变，不用今天的边反推过去的影响。
+    field_paths = _field_paths(session, set(changed), direct)
     for (asset_id, column), change in changed.items():
         if asset_id not in direct:
             affected_assets.setdefault(
@@ -112,7 +138,8 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
             level, reason = "affected", f"依赖字段 {cols} 的推导已变化"
         else:
             level, reason = "possibly_affected", f"依赖字段 {cols} 的推导证据不全，按受影响处理"
-        newly = mark_affected(session, version, reason)
+        mark_affected(session, version, reason)
+        task = _open_review(session, change_set, version, metric.owner_id, reason)
         session.add(
             Impact(
                 change_set_id=change_set.id,
@@ -125,32 +152,17 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
                         "asset_id": d["asset_id"],
                         "column": d["column"],
                         "before": d["fingerprint"],
-                        "after": d["current_fingerprint"],
-                        "status": d["current_status"],
+                        "after": changed[(d["asset_id"], d["column"])]["after"].get("fingerprint"),
+                        "status": changed[(d["asset_id"], d["column"])]["after"]["status"],
+                        "role": d.get("role"),
+                        "sources": field_paths.get((d["asset_id"], d["column"]), []),
+                        **({"task_id": task.id} if task.change_set_id != change_set.id else {}),
                     }
-                    for d in drift
+                    for d in hits
                 ],
             )
         )
         impacts += 1
-        open_task = session.scalar(
-            select(ReviewTask).where(
-                ReviewTask.object_type == "metric_version",
-                ReviewTask.object_id == version.id,
-                ReviewTask.status == "open",
-            )
-        )
-        if newly or open_task is None:
-            session.add(
-                ReviewTask(
-                    change_set_id=change_set.id,
-                    object_type="metric_version",
-                    object_id=version.id,
-                    assignee_id=metric.owner_id,
-                    status="open",
-                    note=reason,
-                )
-            )
         cache.invalidate_tag(f"metric_version:{version.id}")
         audit.record(
             session,
@@ -186,9 +198,9 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
     for derived in affected_derived:
         hit = [c for c in derived.components if c["version_id"] in affected_ids]
         reason = "组成指标受影响：" + "、".join(f"{c['metric_name']} V{c['version_no']}" for c in hit)
-        if not mark_affected(session, derived, reason):
-            continue
+        mark_affected(session, derived, reason)
         metric = session.get(Metric, derived.metric_id)
+        task = _open_review(session, change_set, derived, metric.owner_id, reason)
         session.add(
             Impact(
                 change_set_id=change_set.id,
@@ -196,17 +208,14 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
                 object_id=derived.id,
                 level="affected",
                 reason=reason,
-                path=[{"component": c["metric_code"], "version_id": c["version_id"]} for c in hit],
-            )
-        )
-        session.add(
-            ReviewTask(
-                change_set_id=change_set.id,
-                object_type="metric_version",
-                object_id=derived.id,
-                assignee_id=metric.owner_id,
-                status="open",
-                note=reason,
+                path=[
+                    {
+                        "component": c["metric_code"],
+                        "version_id": c["version_id"],
+                        **({"task_id": task.id} if task.change_set_id != change_set.id else {}),
+                    }
+                    for c in hit
+                ],
             )
         )
         cache.invalidate_tag(f"metric_version:{derived.id}")
@@ -258,6 +267,50 @@ def analyze_change_set(session: Session, change_set: ChangeSet, fp_changes: list
     if impacts == 0:
         change_set.status = "resolved"
         change_set.resolved_at = utcnow()
+
+
+def _field_paths(session: Session, changed: set[tuple[str, str]], direct: set[str]) -> dict:
+    """在本次指纹变化的字段间传播，分别保留取值、筛选、关联的最短证据。"""
+    targets: dict[str, set[str]] = {}
+    for asset_id, column in changed:
+        targets.setdefault(asset_id, set()).add(column)
+    if len(targets) < 2 or not direct:
+        return {}
+    edges: dict[tuple[str, str], list[LineageEdge]] = {}
+    for edge in session.scalars(
+        select(LineageEdge)
+        .where(
+            LineageEdge.status == "active",
+            LineageEdge.origin.in_(("parsed", "manual")),
+            LineageEdge.target_asset_id.in_(targets),
+            LineageEdge.source_asset_id.in_(targets),
+        )
+        .order_by(LineageEdge.id)
+    ):
+        if edge.source_column:
+            edges.setdefault((edge.source_asset_id, edge.source_column), []).append(edge)
+    pending = deque((key, key, "value", []) for key in sorted(changed) if key[0] in direct)
+    paths: dict[tuple[str, str], list] = {}
+    seen = set()
+    while pending:
+        source, key, role, path = pending.popleft()
+        if (source, key, role) in seen:
+            continue
+        seen.add((source, key, role))
+        if path:
+            paths.setdefault(key, []).append(path)
+        for edge in edges.get(key, []):
+            if edge.relation == "table":
+                continue
+            columns = [edge.target_column] if edge.target_column else sorted(targets[edge.target_asset_id])
+            relation = edge.relation
+            next_role = role if relation.startswith("value_") else relation
+            for column in columns:
+                nxt = (edge.target_asset_id, column)
+                if nxt != source and nxt in changed and (source, nxt, next_role) not in seen:
+                    step = {"asset_id": key[0], "column": key[1], "relation": relation}
+                    pending.append((source, nxt, next_role, [*path, step]))
+    return paths
 
 
 def downstream_assets(session: Session, start: set[tuple[str, str]]) -> dict[str, list[dict[str, str]]]:
@@ -344,7 +397,7 @@ def resolve_task(
         target_id=task.object_id,
         linked=linked_metric_version_id,
     )
-    _maybe_close_change_set(session, task.change_set_id)
+    _maybe_close_change_sets(session)
     return task
 
 
@@ -401,7 +454,7 @@ def _resolve_join_path(session: Session, task: ReviewTask, resolution: str) -> N
         path.status = "rejected"
 
 
-def _maybe_close_change_set(session: Session, change_set_id: str) -> None:
+def _maybe_close_change_sets(session: Session) -> None:
     """关闭没有未决复核的变更集：本组的任务都已处理，且本组影响的指标版本不再处于“受影响”。"""
     for cs in session.scalars(select(ChangeSet).where(ChangeSet.status == "open")):
         if session.scalar(
@@ -415,7 +468,7 @@ def _maybe_close_change_set(session: Session, change_set_id: str) -> None:
             )
             if (v := session.get(MetricVersion, i.object_id)) is not None and v.status == "affected"
         ]
-        if cs.id == change_set_id or not affected:
+        if not affected:
             cs.status = "resolved"
             cs.resolved_at = utcnow()
 
