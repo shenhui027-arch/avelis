@@ -427,10 +427,12 @@ def test_offsetting_selects_the_matching_direction_among_first_two_causes(change
 
 
 def test_disabled_system_prompt_and_nonempty_context_pack_match_original_bytes(monkeypatch):
-    # 交互查看走 show_ui，随报告导出的插图走 chart；锁定包含这两条指引的提示基线。
+    # 冻结交互展示、导出插图及图文共用受治理占比的提示基线。
+    assert "query_metric 同时传 group_by 和 share_by" in agent.SYSTEM_PROMPT
+    assert "图表和正文共用返回的占比列" in agent.SYSTEM_PROMPT
     assert (
         hashlib.sha256(agent.SYSTEM_PROMPT.encode()).hexdigest()
-        == "74a4c9adfb0cd6c829298358821b258bda01751cf6278d7f8fbf9f786ae20d0e"
+        == "87c5d8e2eebede855adc521bd52c41595b1ec025741bd36379dfca5bc904c35e"
     )
     assert agent.system_message().content.encode() == agent.SYSTEM_PROMPT.format(**agent.PLACEHOLDER_EXAMPLE).encode()
     box = make_box(monkeypatch=monkeypatch)
