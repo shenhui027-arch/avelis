@@ -107,7 +107,7 @@ docker compose logs config
 ```bash
 docker compose logs -f app worker                                  # 查看日志
 docker compose run --rm app python -m avelis.config check          # 查看生效配置（口令脱敏）
-docker compose exec app python -m avelis.bootstrap migrate         # 手动迁移（auto_migrate = false 时）
+docker compose exec app python -m avelis.bootstrap migrate         # 首次安装时手动迁移，已有站点见第 8 节
 docker compose exec app python -m avelis.bootstrap init-admin      # 手动创建首个管理员
 docker compose exec app python -m avelis.bootstrap verify-history  # 核验变更留底的哈希链
 docker compose down                                                # 停止（保留数据卷）
@@ -204,6 +204,8 @@ uv run python -m avelis.jobs                 # worker，另起一个进程
 
 ## 7. 离线交付（服务器不能访问外网）
 
+> 已有站点请先看第 7.1 和第 8 节，在备份和停写前不要启动新镜像。
+
 镜像是自包含的：前端构建产物、全部 Python 依赖、中文字体与 tiktoken 编码表都在构建时装进镜像，运行镜像里没有 uv / pnpm，启动与运行时不会下载任何依赖。服务器不能访问外网时，在能联网的机器上构建并导出镜像，拷到服务器导入：
 
 ```bash
@@ -224,6 +226,8 @@ docker compose up -d --no-build --pull never
 
 ### 7.1 离线升级已有站点
 
+**已有站点先按第 8 节安排维护。** 第 7 节整栈启动命令仅用于新装。跨版本构建请为每个提交使用独立镜像标签，保留旧镜像及其 ID。
+
 已有站点保留原来的 `deploy/docker` 目录与 `.env` 时，Compose 优先使用 `.env` 里非空的 `AVELIS_IMAGE`。早期版本的样例（如 v1.0.11）把它写死成当时的版本号，导入新镜像不会改变这一项：旧镜像还在本机时，服务会继续用旧镜像启动，健康检查照样通过；旧镜像已删除时则因缺镜像报错。停机前、启动后各检查一次：
 
 ```bash
@@ -233,8 +237,7 @@ docker compose config --images
 # 结果里的 avelis 镜像应与本次导入的版本一致（如 avelis:1.9.1）。不一致时只改 .env 里的 AVELIS_IMAGE 这一行
 # （或删掉它，使用 Compose 的默认值），不要用样例覆盖整个 .env 或 avelis.toml
 
-docker compose up -d --no-build --pull never
-
+# 按第 8 节完成停写、备份、迁移与分批启动后，再执行下列检查
 # 启动后：核对 app 与 worker 实际运行的镜像 ID，应与导入的镜像相同
 docker compose ps --format '{{.Service}} {{.Image}}'
 docker image inspect --format '{{.Id}}' avelis:1.9.1
@@ -245,31 +248,83 @@ docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker
 
 ## 8. 升级
 
+**跨 0040 必须安排维护窗口，禁止新旧进程混跑。** 0040 将全部看板历史版本中卡片顶层的 `kind` 和 `preference` 移入 `presentation`。v1.9.0 的 worker 刷新看板时仍会读取 `card["kind"]`，迁移后领取任务会失败。Compose 的启动依赖和迁移锁均不会停止已在运行的旧 worker。Kubernetes 部署请按[专用步骤](deploy-kubernetes.md)操作。
+
+| 构建 | Alembic head | 从上一行升级时的变化 |
+|---|---|---|
+| v1.9.0 | `0039_analysis_request_key` | 旧版卡片格式 |
+| v1.9.1 | `0041_dashboard_widgets` | 经过 `0040_dashboard_surfaces`，再拆分多组件卡片 |
+| main（`c261c4c`） | `0042_dashboard_presentation` | 补齐历史卡片坐标，转换分析检查点 |
+
+从 0039 可直接迁移到目标 head，无需中途启动 v1.9.1。从 0041 到上表的 0042 只执行 0042，仍按以下步骤停写。先在隔离环境分别从两种起点演练升级和恢复。实际目标以所选镜像内的迁移文件为准，Compose 默认标签 `avelis:1.9.1` 不能证明镜像来自哪次构建。
+
+### 8.1 停写和排空
+
+1. 保存旧镜像、配置、主密钥和调度设置，准备好目标镜像。关闭外部流量（包括 API 和 MCP），保留运维通道。暂停外部触发器和定时采集、分析、看板刷新，等在途请求结束。内置调度随 worker 运行，关闭入口后仍可能入队。
+2. 保留旧 worker 处理已有任务。在元数据库执行以下只读查询，记录版本，等第二条查询返回零行。Redis 队列长度和汇总心跳都不能证明已排空。
+
+   ```sql
+   SELECT version_num FROM alembic_version;
+   SELECT id, kind, status, worker_id, lease_until FROM job WHERE status IN ('queued', 'running');
+   ```
+
+3. 停掉连接该库的所有旧 app 和 worker（含其他主机、手动进程和副本），暂停可能拉起它们的进程管理器。在 `deploy/docker` 下执行下列命令，确认无旧实例，再复查上面的 SQL。若还有任务或旧进程，先在原版本上查清并排空，暂停升级。确认停写后按第 9 节做配对备份。
+
+   ```bash
+   docker compose stop app worker
+   docker compose ps --all app worker
+   ```
+
+### 8.2 迁移和恢复服务
+
+保持 PostgreSQL 和 Redis 可用。将 `.env` 的 `AVELIS_IMAGE` 指向准备好的目标镜像，在 `avelis.toml` 的 `[bootstrap]` 下设置 `auto_migrate = false`，由一个一次性容器执行迁移。外部服务沿用第 3 节的叠加参数。每一步成功后再继续，失败时保持停写并按第 9 节恢复。
+
 ```bash
-git pull
-cd deploy/docker
-docker compose up -d --build
+docker compose config --images
+docker compose run --rm --no-deps --pull never app python -m avelis.bootstrap migrate
+# 复查 alembic_version 与目标 head 一致，再启动 app
+docker compose up -d --no-deps --no-build --pull never --force-recreate --wait app
+curl -fsS http://127.0.0.1:8080/api/health/ready
 ```
 
-`auto_migrate = true` 时，新版本的 app 启动时自动迁移元数据库（多副本时用 PostgreSQL 咨询锁串行执行）；迁移完成并就绪后 worker 才会重启。升级前先成对备份元数据库和技能卷。
+按实际监听地址和端口检查，等待 HTTP 200 且 `current` 和 `head` 都等于预期版本。仅在关闭自动迁移时该接口才返回版本。确认 app 镜像 ID 正确且旧进程已退出，再启动 worker。
+
+```bash
+docker compose up -d --no-deps --no-build --pull never --force-recreate worker
+```
+
+按 7.1 核对所有实例的镜像 ID。管理员通过 `GET /api/system/status` 查看活跃 worker。用测试副本确认升级前的看板和新建看板均能打开、刷新、恢复历史版本，核对布局与数据。保留 `auto_migrate = false` 时，后续升级也需显式迁移。
+
+刷新任务可能在部分卡片失败时仍返回 `job.status = succeeded`。请手动刷新含数据卡片的测试看板，将下方 `<job_id>` 替换为刷新接口返回的任务 ID。核对 `worker_id` 属于新版实例，两个状态均为 `succeeded`，`cards_total` 大于零且 `cards_failed` 为零，再恢复调度和流量。
+
+```sql
+SELECT worker_id, status, result->>'status' AS refresh_status,
+       result->>'cards_total' AS cards_total, result->>'cards_failed' AS cards_failed
+FROM job WHERE kind = 'dashboard_refresh' AND id = '<job_id>';
+```
 
 ## 9. 备份与恢复
 
-备份元数据库、技能卷和 `avelis.toml`。数据源口令与模型密钥以加密形式存在库里，恢复时需要同一个 `[security] secret`。Redis 只放可重建的缓存与唤醒信号。
+**升级失败时，不要只切回旧镜像或直接降级数据库。** 0039 无法表示部分新布局，0040 的降级可能被拒绝。恢复会丢失备份后的写入，先保留失败现场和日志。
 
-数据库与技能卷必须成对备份、成对恢复。备份前先暂停所有 app 和 worker 的写入，备份完整技能卷（含隐藏的 `.versions`）。恢复时使用同一批次的数据库和技能卷备份，两者都恢复后再启动 app 和 worker。
+停写后，同批备份完整 PostgreSQL 元数据库（含 `avelis_agent`）、技能卷（含隐藏的 `.versions`）和配置（`avelis.toml`、`.env`）。使用对象存储时快照整个技能前缀，包含 `versions/` 和 `published/`。妥善保存原 `[security] secret`，否则无法解密已存口令。记录镜像 ID、数据库版本和备份编号，在隔离环境验证可恢复性。
 
 只有确认数据库已回到迁移 `0026` 之前且技能表均已不存在时，才可将旧技能卷移出使用路径，并另行保留整个卷。
 
 ```bash
-# 备份
-docker compose exec -T postgres pg_dump -U avelis -d avelis -Fc > avelis-$(date +%F).dump
-# 恢复到空库（先停 app 与 worker）
-docker compose stop app worker
-docker compose exec -T postgres pg_restore -U avelis -d avelis --clean --if-exists < avelis-2026-10-31.dump
-# 恢复技能目录后再启动 app 与 worker
-docker compose start app worker
+# 内置 PostgreSQL 备份示例，在本批专用的受保护目录保存文件
+docker compose exec -T postgres pg_dump -U avelis -d avelis -Fc > avelis.dump
 ```
+
+恢复时保持入口和调度关闭，停止所有新旧 app、worker 和迁移进程。将数据库备份还原到空库，技能备份还原到空卷或独立前缀。以下示例假设已准备好名为 `avelis_restore` 的空库。
+
+```bash
+docker compose exec -T postgres pg_restore -U avelis -d avelis_restore --exit-on-error < avelis.dump
+```
+
+恢复到新的 Compose 命名卷时，在 Compose 配置中将 app 和 worker 的技能挂载都指向该卷。仅修改 `[skills] dir` 不会切换卷。
+
+核对原数据库版本和技能文件后，恢复旧配置与密钥，指向已还原的库和技能存储，固定原镜像并关闭自动迁移。跳过迁移命令，按 8.2 的顺序重建 app、核对版本、再重建 worker。确认旧看板数据、历史版本、技能和任务正常后再恢复调度和流量。
 
 ## 10. 排障
 
