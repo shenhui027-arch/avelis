@@ -26,7 +26,7 @@ import sys
 import time
 from contextlib import closing
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from functools import cache
 from pathlib import Path
 
@@ -213,12 +213,20 @@ def _list(value) -> list:
     return value if isinstance(value, list) else []
 
 
-def _report_contents(report: dict) -> tuple[str, set[str]]:
-    """只看交付给读者的正文。引用优先取标题/摘要，其次取结论，不从 SQL、方法或问题中凑数。"""
+def _report_records(report: dict):
     fields = report.get("fields")
     fields = fields if isinstance(fields, dict) else {}
-    claims = [c for c in _list(report.get("claims")) if isinstance(c, dict) and not c.get("restricted")]
-    parts = [report.get("title"), report.get("summary"), *(c.get("text") for c in claims)]
+    for name in ("title", "summary"):
+        field = fields.get(name)
+        yield report.get(name), field if isinstance(field, dict) else {}
+    for claim in _list(report.get("claims")):
+        if isinstance(claim, dict) and not claim.get("restricted"):
+            yield claim.get("text"), claim
+
+
+def _report_contents(report: dict, *, include_claims: bool = False) -> tuple[str, set[str]]:
+    """只看交付给读者的正文。引用优先取标题/摘要，其次取结论，不从 SQL、方法或问题中凑数。"""
+    parts, records = zip(*_report_records(report))
 
     def refs(records):
         found = set()
@@ -233,8 +241,74 @@ def _report_contents(report: dict) -> tuple[str, set[str]]:
                         found.add(ref)
         return found
 
-    cited = refs([fields.get("title"), fields.get("summary")]) or refs(claims)
+    cited = refs(records) if include_claims else refs(records[:2]) or refs(records[2:])
     return "\n".join(p for p in parts if isinstance(p, str)), cited
+
+
+def _same_amount(segment: dict, part: dict, ds: dict, column: str) -> bool:
+    """依据 API 的 part.match 或 part.row（从 1 开始）重新定位单元格，再验原值和读者看到的金额。"""
+    columns = ds["columns"]
+    if column not in columns or part.get("dataset") != ds["ref"] or part.get("column") != column:
+        return False
+    match, index = part.get("match"), part.get("row")
+    if isinstance(match, dict) and match and all(k in columns for k in match):
+        rows = [row for row in ds["rows"] if all(str(row[columns.index(k)]) == str(v) for k, v in match.items())]
+        key = ",".join(f"{k}={v}" for k, v in match.items())
+    elif type(index) is int and 1 <= index <= len(ds["rows"]):
+        rows, key = [ds["rows"][index - 1]], f"#{index}"
+    else:
+        return False
+    path = f"{ds['ref']}.{column}[{key}]"
+    if len(rows) != 1 or segment.get("path", path) != path:
+        return False
+    try:
+        raw = Decimal(str(segment.get("raw")))
+        return (
+            raw.is_finite()
+            and raw == Decimal(str(rows[0][columns.index(column)]))
+            and number_present(float(raw), segment["text"], "amount")
+        )
+    except InvalidOperation:
+        return False
+
+
+def _amount_report(report: dict, evidence: dict, spec: dict) -> tuple[str, bool | None]:
+    """结构化报告排除天数、日均额、差额等其他指标。仍核对明文，不能用正确的底表掩盖报告中的错配。"""
+    lines = []
+    valid = None
+    for text, record in _report_records(report):
+        if not isinstance(text, str):
+            continue
+        segments, parts = _list(record.get("segments")), _list(record.get("parts"))
+        if not segments or not all(isinstance(s, dict) and isinstance(s.get("text"), str) for s in segments):
+            lines.append(text)
+            continue
+        if "".join(s["text"] for s in segments) != text:
+            return text, False
+        line = []
+        for segment in segments:
+            if segment.get("kind") not in ("count", "value"):
+                line.append(segment["text"])
+                continue
+            i = segment.get("part")
+            part = parts[i - 1] if type(i) is int and 1 <= i <= len(parts) else None
+            if not isinstance(part, dict):
+                line.append(segment["text"])  # 旧档没有 parts，不能据此排除任何数字。
+                continue
+            column = part.get("column")
+            if isinstance(column, str) and column.lower() in spec["value"]:
+                ref = segment.get("ref")
+                ds = evidence.get(ref) if isinstance(ref, str) else None
+                valid = valid is not False and ds is not None and _same_amount(segment, part, ds, column)
+                line.append(segment["text"])
+            elif re.search(r"(?:全年|年度).{0,6}(?:销售额|金额)(?:为|是|约|达|[:：])?\s*$", "".join(line)):
+                # 错把其他字段标作年度销售额也属于答案冲突。
+                valid = False
+                line.append(segment["text"])
+            else:
+                line.append(" ")
+        lines.append("".join(line))
+    return "\n".join(lines), valid
 
 
 def _labels(q: dict, truth: list) -> dict[str, str]:
@@ -284,7 +358,13 @@ def _answer_checks(q: dict, truth: list, mode: str, text: str) -> dict:
                 winners.add(None)
             elif after and re.fullmatch(r"(?:的[^，,、\d]{0,8})?(?:为|是|[:：])?[\s“「]*", suffix):
                 winners.add(labels[after[0].group().casefold()])
-            elif before:
+            elif before and (
+                pattern.search(prefix)
+                or (
+                    len(re.findall(r"[，,、]", sentence[before[-1].end() : top.start()])) == 1
+                    and re.fullmatch(r"(?:在)?(?:各|全)?(?:渠道|品类|月份)?中?", prefix)
+                )
+            ):
                 winners.add(labels[before[-1].group().casefold()])
         for i, mention in enumerate(mentions):
             end = mentions[i + 1].start() if i + 1 < len(mentions) else len(sentence)
@@ -335,7 +415,8 @@ def grade_v2(q: dict, truth: list, run: dict | None) -> dict:
     report = run.get("report")
     report = report if isinstance(report, dict) else {}
     state = outcome({**run, "report": report})
-    text, cited = _report_contents(report)
+    # 空集和占比的原始分子分母可能只在结论中引用，摘要仅引用邻近年份或计算结果。
+    text, cited = _report_contents(report, include_claims=mode == "empty" or spec.get("promo_share", False))
     datasets = [(ds, parse_query(ds.get("sql"))) for ds in _list(run.get("datasets")) if isinstance(ds, dict)]
     used = set().union(*(query_tables(query) for _, query in datasets))
     assets = {a.lower() for a in q["assets"]}
@@ -364,10 +445,9 @@ def grade_v2(q: dict, truth: list, run: dict | None) -> dict:
     if state != "answered" or not text.strip():
         return finish("failed", "report")
 
-    answer = {"no_data": refused} if mode == "empty" else _answer_checks(q, truth, mode, text)
-    checks.update(answer)
     best = {"source": False, "year": False, "group": False, "rows": False}
     confirmed = []
+    evidence_by_ref = {}
     for ds, query in datasets:
         ref = ds.get("ref")
         if not isinstance(ref, str) or not ref or (cited and ref not in cited):
@@ -380,6 +460,13 @@ def grade_v2(q: dict, truth: list, run: dict | None) -> dict:
             best = evidence
         if rows is not None:
             confirmed.append((ref, _rows_match(q, truth, mode, rows)))
+            evidence_by_ref[ref] = ds
+    if mode in ("pairs", "winner_amount"):
+        text, valid_references = _amount_report(report, evidence_by_ref, spec)
+        if valid_references is not None:
+            checks["references"] = valid_references
+    answer = {"no_data": refused} if mode == "empty" else _answer_checks(q, truth, mode, text)
+    checks.update(answer)
     checks.update(best)
     if not confirmed:
         return finish("unverified", "evidence")
@@ -388,7 +475,7 @@ def grade_v2(q: dict, truth: list, run: dict | None) -> dict:
     checks["values"] = all(ok for _, ok in confirmed)
     if not checks["values"]:
         return finish("failed", "evidence")
-    if not all(answer.values()) or (refused and mode != "empty"):
+    if not all(answer.values()) or not checks.get("references", True) or (refused and mode != "empty"):
         return finish("failed", "answer")
     return finish("passed")
 
