@@ -184,6 +184,15 @@ def test_unknown_numbers_share_compact_style_and_keep_small_value_precision(styl
     assert grounding.display(Decimal("1412.12555"), meta, precision=2) == "1412.13"
 
 
+def test_untyped_fractions_keep_distinct_values_without_inventing_a_percentage():
+    unknown = grounding._unit({"kind": "unknown"})
+    share = grounding._unit({"kind": "share"})
+    values = [Decimal(n) / 365 for n in (150, 120, 95)]
+    assert [grounding.display(v, unknown, precision=1) for v in values] == ["0.411", "0.3288", "0.2603"]
+    assert [grounding.display(v, share, precision=1) for v in values] == ["41.1%", "32.9%", "26.0%"]
+    assert grounding.display(Decimal("-0.125"), unknown, precision=0) == "-0.125"
+
+
 @pytest.mark.parametrize("style,expected", [("cn", "1.25万"), ("intl", "12.50K")])
 def test_display_applies_registered_scale_before_shared_number_format(style, expected, monkeypatch):
     monkeypatch.setattr(grounding, "get_settings", lambda: SimpleNamespace(number_style=style))
