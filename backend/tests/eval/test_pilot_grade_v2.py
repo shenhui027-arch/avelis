@@ -167,3 +167,128 @@ def test_p01_rescore_v2_preserves_original_artifacts(tmp_path, question, truth_r
     assert rescored["runs"] == saved["runs"]
     assert original.read_bytes() == original_bytes
     assert original_report.read_bytes() == b"# Original V1 report\n"
+
+
+def _structured_record(*items):
+    parts, segments = [], []
+    for part_number, item in enumerate(items, start=1):
+        if isinstance(item, str):
+            parts.append(item)
+            segments.append({"kind": "text", "part": part_number, "text": item})
+            continue
+        ref, column, channel, raw, display = item
+        parts.append({"dataset": ref, "column": column, "match": {"channel": channel}})
+        segments.append(
+            {
+                "kind": "value",
+                "part": part_number,
+                "ref": ref,
+                "path": f"{ref}.{column}[channel={channel}]",
+                "raw": raw,
+                "text": display,
+            }
+        )
+    return {
+        "text": "".join(segment["text"] for segment in segments),
+        "parts": parts,
+        "segments": segments,
+        "refs": list(dict.fromkeys(segment["ref"] for segment in segments if "ref" in segment)),
+        "errors": [],
+        "status": "verified",
+    }
+
+
+@pytest.fixture
+def structured_run(run, truth_rows):
+    raw = {channel: f"{amount:.2f}" for channel, amount in truth_rows}
+    summary = _structured_record(
+        "2001 年店铺渠道的销售额最高。店铺销售额为 ",
+        ("D1", "value", "store", raw["store"], "1.04亿"),
+        "元，目录销售额为 ",
+        ("D1", "value", "catalog", raw["catalog"], "7301万"),
+        "元，网站销售额为 ",
+        ("D1", "value", "web", raw["web"], "3569万"),
+        "元。",
+    )
+    avg_per_day = round(float(raw["store"]) / 364, 2)
+    daily_claim = _structured_record(
+        "2001 年店铺渠道有销量的天数为 ",
+        ("D2", "days_with_sales", "store", "364", "364"),
+        " 天，店铺渠道日均销售额为 ",
+        ("D2", "avg_per_day", "store", f"{avg_per_day:.2f}", "28.47万"),
+        "元。",
+    )
+    daily_sql = """
+        SELECT s.channel, COUNT(DISTINCT d.d_date_sk) AS days_with_sales,
+               SUM(s.ext_sales_price) / COUNT(DISTINCT d.d_date_sk) AS avg_per_day
+        FROM tpcds_dw.dwd_sales s JOIN tpcds.date_dim d ON d.d_date_sk = s.sold_date_sk
+        WHERE d.d_year = 2001 AND s.channel = 'store'
+        GROUP BY s.channel
+    """
+    run["datasets"].append(
+        AnalysisDatasetOut(
+            ref="D2",
+            seq=2,
+            kind="explore",
+            title="店铺渠道销售天数与日均销售额",
+            sql=daily_sql,
+            columns=["channel", "days_with_sales", "avg_per_day"],
+            rows=[["store", 364, avg_per_day]],
+            row_count=1,
+        ).model_dump(mode="json")
+    )
+    run["report"].update(
+        summary=summary["text"],
+        fields={"summary": summary},
+        claims=[{"type": "fact", **daily_claim}],
+    )
+    return run
+
+
+def test_p01_v2_accepts_grounded_annual_amounts_alongside_daily_metrics(question, truth_rows, structured_run):
+    result = eval_pilot.grade(question, truth_rows, structured_run, grader=V2)
+
+    assert result["verdict"] == "passed"
+    assert result["passed"] is True
+
+
+def test_p01_v2_rejects_wrong_channel_in_structured_amount_reference(question, truth_rows, structured_run):
+    summary = structured_run["report"]["fields"]["summary"]
+    summary["parts"][1]["match"]["channel"] = "catalog"
+    summary["segments"][1]["path"] = "D1.value[channel=catalog]"
+
+    result = eval_pilot.grade(question, truth_rows, structured_run, grader=V2)
+
+    assert result["passed"] is False
+
+
+def test_p01_v2_rejects_swapped_displayed_amounts_with_correct_structured_values(question, truth_rows, structured_run):
+    report = structured_run["report"]
+    summary = report["fields"]["summary"]
+    store, catalog = summary["segments"][1], summary["segments"][3]
+    store["text"], catalog["text"] = catalog["text"], store["text"]
+    summary["text"] = "".join(segment["text"] for segment in summary["segments"])
+    report["summary"] = summary["text"]
+
+    result = eval_pilot.grade(question, truth_rows, structured_run, grader=V2)
+
+    assert result["passed"] is False
+
+
+def test_p01_v2_rejects_incorrect_raw_amount_with_correct_display(question, truth_rows, structured_run):
+    summary = structured_run["report"]["fields"]["summary"]
+    summary["segments"][1]["raw"] = summary["segments"][3]["raw"]
+
+    result = eval_pilot.grade(question, truth_rows, structured_run, grader=V2)
+
+    assert result["passed"] is False
+
+
+def test_p01_v2_rejects_an_extra_plain_claim_with_wrong_annual_amount(question, truth_rows, structured_run):
+    structured_run["report"]["claims"].append(
+        {"type": "fact", "text": "2001 年店铺渠道的全年销售额为 7301 万元。", "refs": ["D1"]}
+    )
+
+    result = eval_pilot.grade(question, truth_rows, structured_run, grader=V2)
+
+    assert result["passed"] is False
