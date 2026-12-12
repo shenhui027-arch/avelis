@@ -2886,5 +2886,10 @@
   "默认对比行": "Default comparison rows",
   "前两行": "First two rows",
   "最高与最低": "Highest and lowest",
+  "选中维度": "Selected dimension",
+  "分母": "Denominator",
+  "按日趋势": "Daily trend",
+  "请重新确认口径、时间和筛选条件": "Check the metric definition, dates and filters before trying again.",
+  "当前权限范围内 · {{value}}": "Within your access · {{value}}",
   "每个组件各占一张卡片。你可以分别编辑、移动，也可以与看板上的其他卡片混排。": "Each component gets its own card. Edit or move them individually and arrange them alongside the other cards on your dashboard."
 }

@@ -3,6 +3,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { Schemas } from "../../api/client";
 import { useNumberStyle } from "../../api/hooks";
 import { Select } from "../../components/ui";
+import { MemberLabel } from "../../components/charts/MemberSelection";
 import { t } from "../../i18n";
 import { formatValue, toNumber } from "../../numbers";
 import { ResultTable } from "./AskPage";
@@ -62,7 +63,11 @@ export function Ranking({ result, expanded = false, defaults, editing = false, s
           {[5, 10, 20].map(n => <option key={n} value={String(n)}>{n}</option>)}</Select> : null}
       </div>}
       <ol className="av-result-ranking">{ranked.slice(0, Number(limit)).map((r, i) =>
-        <li key={r.id}><span aria-hidden="true">{i + 1}</span><span>{r.label}</span><strong>{cellText(result, column, r.raw, false, style)}</strong></li>)}</ol>
+        <li key={r.id}><span aria-hidden="true">{i + 1}</span><span>
+          {dims.length === 1 && columnRole(result, columns[dims[0]]) === "dimension"
+            ? <MemberLabel dimension={columns[dims[0]]} value={result.rows?.[r.id][dims[0]]}>{r.label}</MemberLabel>
+            : r.label}
+        </span><strong>{cellText(result, column, r.raw, false, style)}</strong></li>)}</ol>
       <PreviewNote result={result} />
   </ExplorerCard>;
 }

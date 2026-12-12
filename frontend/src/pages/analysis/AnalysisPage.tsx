@@ -17,6 +17,7 @@ import { ExperienceConflicts } from "./ExperienceConflicts";
 import { CandidatesPanel, ClarifyPanel, type ClarifyItem, ConfirmPanel, ExperienceList, type ExperienceScopeFilter, FollowupForm, SourcesPanel, useContinue, type ProposalItem } from "./AnalysisInteractions";
 import { AnswerBasis, AnswerIntentMeta, AnswerReadout, AnswerValue, BasisState, ResultTable } from "../ask/AskPage";
 import AnswerResultSurface from "../ask/AnswerResultSurface";
+import { MemberDrill } from "../ask/MemberDrill";
 import { columnLabel, PERIOD_LABEL, TIME_GRAIN_LABEL, type AskIntent, type AskResult } from "../ask/presentation";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { Insights, Narrative } from "../../components/AnswerInsights";
@@ -79,14 +80,18 @@ function ToolSurface({ runId, layout, lookupWidgets, fallback }: {
     {result.truncated ? <span className="av-caption">{t("已显示的行")} · {d.rows.length}</span> : null}
   </div>;
   const widgets = lookupWidgets && { ...lookupWidgets, LookupMeta: <>{provenance}{lookupWidgets.LookupMeta}</> };
+  const drill = d.kind === "governed" && typeof d.answer_id === "string" && !d.inputs?.length && !step.output?.preview
+    ? { answer_id: d.answer_id, run_id: runId, step_seq: step.seq } : undefined;
   return <section className="av-tool-surface" aria-label={lookupWidgets ? t("结果") : d.title}>
-    {lookupWidgets ? null : <header><h3>{d.title}</h3>{provenance}{toolPin(runId, layout)}</header>}
-    <ErrorBoundary resetKey={step.seq} fallback={fallbackView}>
-      <Suspense fallback={lookupWidgets ? null : fallbackView}>
-        <DatasetSurface result={result} title={d.title} surfaceId={`analysis-ui-${step.seq}`} messages={messages}
-          widgets={widgets} requiredComponent={lookupWidgets ? "LookupActions" : undefined} fallback={fallbackView} />
-      </Suspense>
-    </ErrorBoundary>
+    <MemberDrill source={drill} result={result}>
+      {lookupWidgets ? null : <header><h3>{d.title}</h3>{provenance}{toolPin(runId, layout)}</header>}
+      <ErrorBoundary resetKey={step.seq} fallback={fallbackView}>
+        <Suspense fallback={lookupWidgets ? null : fallbackView}>
+          <DatasetSurface result={result} title={d.title} surfaceId={`analysis-ui-${step.seq}`} messages={messages}
+            widgets={widgets} requiredComponent={lookupWidgets ? "LookupActions" : undefined} fallback={fallbackView} />
+        </Suspense>
+      </ErrorBoundary>
+    </MemberDrill>
   </section>;
 }
 

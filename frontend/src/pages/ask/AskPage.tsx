@@ -15,6 +15,7 @@ import { cellText, changeTone, columnLabel, columnRole, dateRange, PERIOD_LABEL,
 import { barRatio, barScales, columnTotals, isDimensionColumn } from "./tableFormat";
 import { t } from "../../i18n";
 import { ChartPanel } from "../../components/charts/ChartPanel";
+import { MemberLabel } from "../../components/charts/MemberSelection";
 import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { headlineInsight, Insights, Narrative } from "../../components/AnswerInsights";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
@@ -580,7 +581,8 @@ export function ResultTable({ result, dimensions }: { result: AskResult; dimensi
           const sign = changing ? (Number(value) > 0 ? "▲" : Number(value) < 0 ? "▼" : "") : "";
           const label = cellText(result, column, value, dimension, style);
           return <td key={columnIndex} className={`${dimension ? "av-answer-table__dimension" : "av-answer-table__number"}${tone ? ` av-answer-change--${tone}` : ""}`}>
-            {format.bars[columnIndex] != null ? <span className="av-answer-table__measure">
+            {role === "dimension" ? <MemberLabel dimension={column} value={value}>{label}</MemberLabel>
+              : format.bars[columnIndex] != null ? <span className="av-answer-table__measure">
               <span className="av-answer-table__value">{label}</span>
               {ratio != null ? <span className="av-answer-table__track" aria-hidden="true">
                 <span className="av-answer-table__bar" style={{ width: `${ratio * 100}%` }} />
