@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from avelis.api.dashboard_templates import TemplateSourceOut
 from avelis.charts import MAX_PANELS
 from avelis.i18n import gettext
 
@@ -2301,7 +2302,7 @@ class DashboardCardOut(Out):
     height: int = Field(default=6, ge=1, le=24)
     note: str | None = None
     text: str | None = None  # 文字卡片
-    source: DashboardCardSource | None = None
+    source: DashboardCardSource | TemplateSourceOut | None = None
     query: DashboardCardQueryOut | None = None
     intent: Json | None = None
     metric_codes: list[str] = Field(default_factory=list)

@@ -10,11 +10,13 @@ import { t } from "../../i18n";
 import { describeCron } from "../analysis/CronPicker";
 import { REFRESH_LABEL, ROLE_LABEL, useDashboards, type DashboardScope, type DashboardSummary } from "./dashboardApi";
 import { GenerateDashboardDrawer } from "./GenerateDashboard";
+import { TemplateDashboardDrawer } from "./TemplateDashboard";
 
 export function DashboardsPage() {
   const [scope, setScope] = useState<DashboardScope>("all");
   const [creating, setCreating] = useState(false);
   const [generating, setGenerating] = useState(false);
+  const [templating, setTemplating] = useState(false);
   const list = useDashboards(scope);
   return (
     <div className="av-page av-dash-list">
@@ -24,6 +26,8 @@ export function DashboardsPage() {
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setCreating(true)}>
             <Icon name="plus" small />{t("新建看板")}</button>
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setTemplating(true)}>
+            <Icon name="view" small />{t("从模板创建")}</button>
           <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
             <Icon name="sparkle" small />{t("AI 生成看板")}</button>
         </div>
@@ -35,6 +39,7 @@ export function DashboardsPage() {
         {(items) => <div className="av-dash-list__grid">{items.map((d) => <DashboardTile key={d.id} d={d} />)}</div>}
       </QueryState>
       {creating ? <CreateDashboardDrawer onClose={() => setCreating(false)} /> : null}
+      {templating ? <TemplateDashboardDrawer onClose={() => setTemplating(false)} /> : null}
       {generating ? <GenerateDashboardDrawer onClose={() => setGenerating(false)} /> : null}
     </div>
   );

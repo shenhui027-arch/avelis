@@ -30,7 +30,10 @@ export default function DatasetSurface({ result, title, surfaceId, messages, wid
     renderChart={(kind, hasTable) => {
       if (!kind && chartView !== undefined) return chartView;
       const choices = fill ? charts : charts.filter(chart => chart.kind !== "kpi");
-      const preferred = choices.find(chart => chart.kind === kind);
+      // 分母校验未通过时，保留同一次查询可用的分组条图，不把截断结果归一化成环图。
+      const preferred = choices.find(chart => chart.kind === kind)
+        ?? (fill && kind === "donut" && Object.values(result.units ?? {}).some(unit => unit.kind === "share")
+          ? choices.find(chart => chart.kind === "bar") : undefined);
       if (!choices.length || (kind && !preferred)) return hasTable ? null : table;
       const ordered = preferred ? [preferred, ...choices.filter(chart => chart !== preferred)] : choices;
       return <ChartPanel key={kind} charts={ordered} title={title} fill={fill} toolbar={toolbar}

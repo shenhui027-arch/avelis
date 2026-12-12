@@ -3751,3 +3751,15 @@ msgstr "Choose a data component to pin this query"
 
 msgid "找不到为该数据集生成卡片的成功工具调用"
 msgstr "No successful tool call created a card for this dataset"
+
+msgid "时间窗口最多为 3660 天"
+msgstr "Choose a time window of 3,660 days or less"
+
+msgid "主指标和辅助指标不能相同"
+msgstr "Choose a different secondary metric"
+
+msgid "请选择主指标支持的维度"
+msgstr "Choose a dimension supported by the primary metric"
+
+msgid "趋势"
+msgstr "Trend"

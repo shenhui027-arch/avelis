@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from datetime import date
 
 from sqlalchemy import select
 
@@ -117,6 +118,11 @@ def _seed_warehouse_metadata(session):
     )
 
 
+def _date_label(value: str, pattern: str) -> str:
+    """The Postgres compiler labels periods with TO_CHAR, absent from SQLite."""
+    return date.fromisoformat(value).strftime({"YYYY-MM-DD": "%Y-%m-%d", "YYYY-MM": "%Y-%m", "YYYY": "%Y"}[pattern])
+
+
 def install_sales_replay():
     from avelis.ask import service as ask
     from avelis.connectors.base import QueryResult
@@ -134,6 +140,7 @@ def install_sales_replay():
             # Run the app's compiled SQL, including any reader-specific WHERE clause.
             # The current warehouse has a newer southern sale than the saved report.
             with closing(sqlite3.connect(":memory:")) as conn:
+                conn.create_function("TO_CHAR", 2, _date_label)
                 conn.execute("ATTACH ':memory:' AS public")
                 conn.execute("CREATE TABLE public.sales (region text, amount integer, day text)")
                 conn.executemany(
