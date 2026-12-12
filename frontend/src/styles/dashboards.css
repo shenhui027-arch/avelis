@@ -49,11 +49,13 @@
 /* 标题与说明提示挨在一起；说明不占正文，悬停图标查看 */
 .av-dash-card__name { display: flex; flex: 1 1 auto; align-items: center; gap: var(--space-1); min-width: min(96px, 100%); max-width: 100%; }
 .av-dash-card__title { flex: 0 1 auto; min-width: 0; margin: 0; overflow: hidden; color: var(--text-primary); font: var(--type-body-strong); text-overflow: ellipsis; white-space: nowrap; }
-.av-dash-card__tools { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+.av-dash-card__tools { display: inline-flex; flex: none; max-width: 100%; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: var(--space-1); margin-left: auto; }
 /* 标题栏工具位：图表的图种切换与导出放在这里，卡片正文全部留给图 */
-.av-dash-card__slot { display: inline-flex; align-items: center; gap: var(--space-1); }
+/* 先收窄图种选择器，状态标记和操作按钮仍放不下时再换行。 */
+.av-dash-card__slot { display: inline-flex; flex: 1 1 108px; min-width: 0; max-width: 160px; }
 .av-dash-card__slot:empty { display: none; }
-.av-chartpanel__tools { display: inline-flex; align-items: center; gap: var(--space-1); }
+.av-chartpanel__tools { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-1); }
+.av-chartpanel__tools > .av-btn { flex: none; }
 .av-chartpanel__pick { width: 128px; }
 .av-dash-card__note { margin: 0; color: var(--text-tertiary); font: var(--type-caption); }
 .av-dash-card__bd { flex: 1; min-height: 0; overflow: auto; }
