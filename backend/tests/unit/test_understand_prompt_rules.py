@@ -5,6 +5,15 @@
 """
 
 from avelis.analysis.agent import UNDERSTAND_PROMPT
+from avelis.analysis.tools import Scope
+
+
+def test_grouped_shares_use_the_lookup_path_even_when_asked_as_a_distribution():
+    assert "即使说“怎么分布”也写 lookup" in UNDERSTAND_PROMPT
+    assert "同时填写 dimensions 和 share_by" in UNDERSTAND_PROMPT
+    description = Scope.model_fields["question_type"].description
+    assert "分组金额和占比" in description.split("change：")[0]
+    assert "分布特征" in description.split("relation：")[1]
 
 
 def test_empty_metric_codes_is_not_a_reason_to_clarify():

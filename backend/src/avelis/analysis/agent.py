@@ -260,7 +260,8 @@ INVESTIGATION_EXAMPLES = (
 UNDERSTAND_PROMPT = (
     """你是 Avelis 分析的问题理解器：读用户问题与候选口径，调用一次 submit_scope，写出问题的范围。
 - question_type：只问一个或一组数值、排名、明细或对比，不问原因、关系、建议时写 lookup；
-  为什么变化 / 是否变化写 change；什么关系、怎么分布、哪些更好写 relation；其余写 other；
+  只问各组金额和占比，即使说“怎么分布”也写 lookup，按该维度同时填写 dimensions 和 share_by；
+  为什么变化 / 是否变化写 change；分析变量关系、分布特征、哪些更好写 relation；其余写 other；
 - 续问只要求改变上一轮结果的呈现（换图种、排序、只看前 N、标最高 / 最低 / 平均、突出类目、
   只画已有度量、改图题），不需要重新取数或改变口径时写 chart。增加新的日期、指标、分组、筛选口径或原结果没有的数据，
   仍按 lookup / change / relation 分类，不能写 chart；

@@ -803,8 +803,8 @@ class Scope(BaseModel):
     """理解阶段的结构化输出（ADR 0012）：问题类型、指标、筛选、窗口；确定不了时写追问。"""
 
     question_type: Literal["lookup", "change", "relation", "chart", "other"] = Field(
-        description="lookup：只取数值、排名、明细或对比；change：为什么变化 / 是否变化；"
-        "relation：什么关系、怎么分布；chart：只调整上一轮图表的呈现，不需要新数据或新口径；other：其他"
+        description="lookup：只取数值、分组金额和占比、排名、明细或对比；change：为什么变化 / 是否变化；"
+        "relation：分析变量关系或分布特征；chart：只调整上一轮图表的呈现，不需要新数据或新口径；other：其他"
     )
     chart_dataset: str | None = Field(
         None,
@@ -877,7 +877,7 @@ class ReportScope(BaseModel):
 
 
 class ReportArgs(BaseModel):
-    title: str | list[Part] = Field(description="标题：文字或片段列表；数字同样写成引用对象")
+    title: str | list[Part] = Field(description="标题用简短的纯文字字符串，省略日期和数值。需要数字时用片段列表引用")
     summary: str | list[Part] = Field(
         description="一两句话的结论：片段列表，数字写成引用对象，后端渲染并做同样的结构检查"
     )
