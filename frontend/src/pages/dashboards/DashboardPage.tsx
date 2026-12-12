@@ -110,6 +110,21 @@ export function DashboardPage() {
 type Selection = { source_card_id: string; dimension: string; value: string };
 type DateRange = { start_date: string; end_date: string };
 
+type MemberBlock = "loading" | { message: string };
+
+function memberBlock(query: ReturnType<typeof useCardData>, selection: Selection): MemberBlock | undefined {
+  if (query.isPending || query.isFetching) return "loading";
+  const result = query.data;
+  const index = result?.columns?.indexOf(selection.dimension) ?? -1;
+  if (query.isError || result?.status !== "ok" ||
+    (result.rows?.length && (index < 0 || result.selectable_dimension !== selection.dimension))) {
+    return { message: t("暂时无法核对所选成员，请检查来源卡片") };
+  }
+  if (!result.rows?.some(row => row[index] != null && String(row[index]) === selection.value)) {
+    return { message: t("{{value}}在当前日期范围内无数据", { value: selection.value }) };
+  }
+}
+
 function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
   const [range, setRange] = useState<DateRange | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -117,6 +132,10 @@ function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
   const targets = cards.filter(c => source?.link_targets?.includes(c.id));
   const dateTargets = cards.filter(c => c.date_linked);
   const clearMember = () => setSelection(null);
+  // 只订阅来源卡当前日期的查询。来源卡负责请求，旧日期的回包不会解锁目标卡。
+  const watched = source?.date_linked ? source : undefined;
+  const current = useCardData(d.id, watched?.id ?? "", d.current_version, false, watched ? range ?? undefined : undefined);
+  const block = watched && selection ? memberBlock(current, selection) : undefined;
   return <>
     <BoardFilters dateTargets={dateTargets.map(c => c.title)} range={range} onRange={setRange}
       member={source && selection && targets.length ? { ...selection, source: source.title, targets: targets.map(c => c.title) } : null}
@@ -126,7 +145,7 @@ function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
       // 若日期只作用于来源，服务端仍需用对应日期校验选中值，不改目标卡原来的时间窗。
       const dates = card.date_linked || (member && source?.date_linked) ? range : null;
       const filters = dates || member ? { ...dates, ...member } : undefined;
-      return <CardView d={d} card={card} filters={filters}
+      return <CardView d={d} card={card} filters={filters} block={member ? block : undefined}
         onSelectMember={card.link_targets?.length ? (dimension, value) => {
           if (dimension === card.link_dimension) setSelection({ source_card_id: card.id, dimension, value });
         } : undefined}
@@ -301,7 +320,8 @@ function Canvas({ cards, editing = false, onLayout, children }: {
   );
 }
 
-function CardView({ d, card, editing = false, selected = false, onSelect, filters, onSelectMember, onUnavailable }: {
+function CardView({ d, card, editing = false, selected = false, onSelect, filters, block, onSelectMember, onUnavailable }: {
+  block?: MemberBlock;
   d: Dashboard; card: DashboardCard; editing?: boolean; selected?: boolean; onSelect?: () => void;
   filters?: CardFilters; onSelectMember?: (dimension: string, value: string) => void; onUnavailable?: () => void;
 }) {
@@ -317,9 +337,9 @@ function CardView({ d, card, editing = false, selected = false, onSelect, filter
   const component = cardComponent(card);
   const isText = component === "text";
   const explore = isExplore(card);
-  const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden, filters);
+  const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden && !block, filters);
   const [evidence, setEvidence] = useState(false);
-  const out = forbidden || data.isError || data.isFetching ? undefined : data.data;
+  const out = forbidden || block || data.isError || data.isFetching ? undefined : data.data;
   useEffect(() => {
     if (forbidden || out?.status === "forbidden" || (data.isError && [403, 404].includes((data.error as { status?: number }).status ?? 0))) {
       onUnavailable?.();
@@ -378,7 +398,8 @@ function CardView({ d, card, editing = false, selected = false, onSelect, filter
             <CardChangeLinks dashboardId={d.id} cardId={card.id}
               fallback={<><Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></>} /></div>
           : isText ? renderSurface()
-          : data.isPending || data.isFetching ? <Skeleton rows={3} height={24} />
+          : block && block !== "loading" ? <p role="status" className="av-caption av-dash-card__empty">{block.message}</p>
+          : block || data.isPending || data.isFetching ? <Skeleton rows={3} height={24} />
           : data.isError || out?.status === "error" ? <div className="av-dash-card__err">
             <span className="av-banner av-banner--danger" role="alert">{data.isError ? errorText(data.error) : out?.message || t("取数失败")}</span>
             {!explore ? <CardChangeLinks dashboardId={d.id} cardId={card.id} /> : null}
