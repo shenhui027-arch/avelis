@@ -23,6 +23,7 @@ class DashboardTemplateMetricOut(BaseModel):
     code: str
     name: str
     dimensions: list[str]
+    dimension_labels: dict[str, str] = Field(default_factory=dict)
     data_grain: str
 
 

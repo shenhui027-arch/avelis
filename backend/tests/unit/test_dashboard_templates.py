@@ -99,8 +99,20 @@ def test_metric_list_obeys_publication_and_source_permissions(template_api):
     response = template_api.http.get(METRICS)
     assert response.status_code == 200, response.text
     assert {metric["code"]: metric for metric in response.json()} == {
-        METRIC: {"code": METRIC, "name": "Metric", "dimensions": [DIMENSION], "data_grain": "month"},
-        SECONDARY: {"code": SECONDARY, "name": SECONDARY, "dimensions": [], "data_grain": "day"},
+        METRIC: {
+            "code": METRIC,
+            "name": "Metric",
+            "dimensions": [DIMENSION],
+            "dimension_labels": {DIMENSION: "Group"},
+            "data_grain": "month",
+        },
+        SECONDARY: {
+            "code": SECONDARY,
+            "name": SECONDARY,
+            "dimensions": [],
+            "dimension_labels": {},
+            "data_grain": "day",
+        },
     }
     template_api.actors["user"] = template_api.db.outsider
     assert template_api.http.get(METRICS).json() == []
@@ -158,6 +170,10 @@ def test_template_creates_a_private_first_version_with_independent_cards(templat
         assert [node["id"] for node in surface["components"]] == ["root", *card["presentation"]["components"]]
 
     breakdown, trend = (left, right) if layout == "ranking" else (right, left)
+    assert all(card["date_linked"] for card in cards)
+    assert breakdown["title"].startswith("Group · ")
+    assert breakdown["link_dimension"] == DIMENSION
+    assert breakdown["link_targets"] == [kpis[0]["id"], trend["id"]]
     assert all(card["intent"]["group_by"] == [] for card in kpis)
     assert breakdown["intent"]["group_by"] == [DIMENSION] and breakdown["intent"]["order"] == "desc"
     assert breakdown["intent"]["limit"] == (None if layout == "ranking" else 10)

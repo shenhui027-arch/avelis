@@ -50,7 +50,7 @@ jobs:
         env:
           AVELIS_SECRET: offline-unit-test-secret-0123456789
           AVELIS_ENV_FILE: /nonexistent
-        run: uv run --frozen python -m pytest tests/unit -q -p no:cacheprovider
+        run: uv run --frozen python -m pytest tests/unit tests/eval/test_pilot_*.py -q -p no:cacheprovider
 
   backend-integration:
     name: 后端数据库集成测试

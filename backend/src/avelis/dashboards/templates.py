@@ -9,7 +9,7 @@ from avelis import audit
 from avelis.analysis import dataset_access, measures
 from avelis.ask import service as ask
 from avelis.ask.compiler import TIME_GRAINS
-from avelis.dashboards import service
+from avelis.dashboards import links, service
 from avelis.dashboards.widget_layout import flow_layout
 from avelis.db import new_id
 from avelis.governance.errors import Forbidden, Invalid
@@ -32,6 +32,7 @@ def list_metrics(session: Session, user: User) -> list[dict]:
             "code": metric.code,
             "name": metric.name,
             "dimensions": _dimensions(version),
+            "dimension_labels": {d["name"]: d["label"] for d in version.dimensions if d.get("label")},
             "data_grain": version.data_grain,
         }
         for metric, version, _ in ask.metric_catalog_rows(session, user, published_only=True)
@@ -69,6 +70,7 @@ def create_from_template(
     metric, version = versions[metric_code]
     if dimension not in _dimensions(version):
         raise Invalid("请选择主指标支持的维度")
+    label = next(d.get("label") or dimension for d in version.dimensions if d["name"] == dimension)
     if version.data_grain not in TIME_GRAINS:
         raise Invalid("数据粒度未知，无法执行趋势预检")
 
@@ -84,6 +86,7 @@ def create_from_template(
         return {
             "id": new_id(),
             "source": {"type": "template"},
+            "date_linked": True,
             "title": label[:200],
             "presentation": presentation,
             **query,
@@ -98,7 +101,7 @@ def create_from_template(
     grouped = {"group_by": [dimension], "order": "desc"}
     breakdown = card(
         metric_code,
-        f"{dimension} · {gettext('占比') if share else gettext('排名')} · {metric.name}",
+        f"{label} · {gettext('占比') if share else gettext('排名')} · {metric.name}",
         "chart",
         chart_kind="donut" if share else "bar",
         limit=None if share else 10,
@@ -108,9 +111,12 @@ def create_from_template(
     trend = card(
         metric_code, f"{metric.name} · {gettext('趋势')}", "chart", chart_kind="line", time_grain=version.data_grain
     )
+    targets = links.candidates(session, breakdown, [cards[0], trend], versions).get(dimension)
+    if targets:
+        breakdown.update(link_dimension=dimension, link_targets=targets)
     first, second = (breakdown, trend) if layout == "ranking" else (trend, breakdown)
     cards.extend([dict(first, width=7, height=7), dict(second, width=5, height=7)])
-    detail = card(metric_code, f"{dimension} · {gettext('明细表')} · {metric.name}", "table", share_by=share, **grouped)
+    detail = card(metric_code, f"{label} · {gettext('明细表')} · {metric.name}", "table", share_by=share, **grouped)
     cards.append(dict(detail, width=12, height=7))
     dashboard = service._create(session, user, title, None, flow_layout(cards))
     audit.record(
