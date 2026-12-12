@@ -8,10 +8,10 @@ from fastapi import Depends, FastAPI, Header
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from avelis import cache
-from avelis.api import dashboards, governance
+from avelis import cache, db
+from avelis.api import dashboards, deps, governance
 from avelis.api.deps import current_user, get_session
 from avelis.dashboards import data, service
 from avelis.db import session_scope, utcnow
@@ -40,6 +40,20 @@ pytestmark = pytest.mark.db
 OLD_FP = "a" * 64
 NEW_FP = "b" * 64
 OWNER_NAME = "生产口径负责人"
+
+
+@pytest.fixture(autouse=True)
+def isolated_sessions(meta_db, monkeypatch):
+    """工厂、夹具和 API 请求各自提交保存点，每例结束统一回滚，避免留下合成指纹。"""
+    with db.get_engine().connect() as connection:
+        transaction = connection.begin()
+        sessions = sessionmaker(bind=connection, join_transaction_mode="create_savepoint", expire_on_commit=False)
+        monkeypatch.setattr(db, "session_factory", lambda: sessions)
+        monkeypatch.setattr(deps, "session_factory", lambda: sessions)
+        try:
+            yield
+        finally:
+            transaction.rollback()
 
 
 @pytest.fixture
