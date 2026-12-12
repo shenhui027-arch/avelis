@@ -1,0 +1,57 @@
+# 试点评测第二版按查询结果校验。列名列表用于匹配结果中的字段或别名。
+version: pilot-e2/2
+questions:
+  p01:
+    year: 2001
+    group: [channel, sales_channel, 渠道, 销售渠道]
+    mode: pairs
+    value: [value, sales_amount, total_sales, total_sales_amount, ext_sales_price, 销售额, 销售金额, 总销售额]
+  p02:
+    year: 2002
+    group: [i_category, category, product_category, 品类, 商品品类]
+    mode: winner_amount
+    value: [value, sales_amount, total_sales, total_sales_amount, ext_sales_price, 销售额, 销售金额, 总销售额]
+  p03:
+    year: 2001
+    group: [i_category, category, product_category, 品类, 商品品类]
+    mode: winner
+    value: [value, return_rate, return_amount_ratio, 退货率, 退货金额占比]
+  p04:
+    year: 2000
+    group: [d_moy, month, month_of_year, sales_month, 月, 月份, 销售月份]
+    mode: winner
+    value: [value, sales_amount, total_sales, total_sales_amount, ext_sales_price, 销售额, 销售金额, 总销售额]
+  p05:
+    year: 2001
+    group: [ca_state, state, customer_state, 州, 所在州, 客户所在州]
+    mode: winner
+    value: [value, sales_amount, total_sales, total_sales_amount, purchase_amount, total_purchase_amount, 购买金额, 购买金额合计, 销售额]
+  p06:
+    year: 2001
+    group: []
+    mode: scalar
+    value: [value, customers, customer_count, num_customers, three_channel_customers, 客户数, 客户人数, 客户数量, 三渠道客户数]
+    three_channels: true
+  p07:
+    year: 2001
+    group: []
+    mode: scalar
+    value: [value, promo_share, promo_ratio, promo_sales_share, promo_sales_ratio, 促销占比, 促销销售占比, 促销销售额占比]
+    store: true
+  p08:
+    year: 2001
+    group: [i_category, category, product_category, 品类, 商品品类]
+    mode: winner
+    value: [value, quantity_on_hand, inv_quantity_on_hand, total_quantity_on_hand, inventory_quantity, total_inventory, 在库件数, 在库件数合计, 库存件数, 库存总量]
+  p09:
+    year: 2001
+    group: [r_reason_desc, reason_desc, reason, return_reason, 退货原因, 原因]
+    mode: winner
+    value: [value, return_amount, return_amt, sr_return_amt, total_return_amount, 退货金额, 退货额, 退货金额合计]
+    store: true
+  p10:
+    year: 2010
+    group: []
+    mode: empty
+    value: [value, rows, row_count, count, sales_count, record_count, 行数, 记录数, 销售记录数]
+    empty: [zero_rows, zero_count]
