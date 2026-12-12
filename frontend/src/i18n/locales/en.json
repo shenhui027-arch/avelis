@@ -2886,5 +2886,20 @@
   "默认对比行": "Default comparison rows",
   "前两行": "First two rows",
   "最高与最低": "Highest and lowest",
-  "每个组件各占一张卡片。你可以分别编辑、移动，也可以与看板上的其他卡片混排。": "Each component gets its own card. Edit or move them individually and arrange them alongside the other cards on your dashboard."
+  "每个组件各占一张卡片。你可以分别编辑、移动，也可以与看板上的其他卡片混排。": "Each component gets its own card. Edit or move them individually and arrange them alongside the other cards on your dashboard.",
+  "响应看板日期": "Follow dashboard dates",
+  "使用自定义对比期的卡片无法响应看板日期。": "Cards with a custom comparison period cannot follow dashboard dates.",
+  "联动维度": "Link dimension",
+  "不联动": "No link",
+  "联动目标": "Link targets",
+  "看板筛选": "Dashboard filters",
+  "应用日期": "Apply dates",
+  "清除日期": "Clear dates",
+  "清除选择": "Clear selection",
+  "日期作用于 {{cards}}": "Dates apply to {{cards}}",
+  "选自 {{source}}": "Selected from {{source}}",
+  "选择作用于 {{cards}}": "Selection applies to {{cards}}",
+  "开始日期不能晚于结束日期": "Start date must be on or before the end date",
+  "已应用日期 {{start}} 至 {{end}}": "Applied dates are {{start}} to {{end}}",
+  "没有符合筛选条件的数据": "No data matches these filters"
 }

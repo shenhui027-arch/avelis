@@ -2307,6 +2307,11 @@ class DashboardCardOut(Out):
     metric_codes: list[str] = Field(default_factory=list)
     pinned_versions: dict[str, str] = Field(default_factory=dict)  # 口径代码 → 固定时的版本编号
     window: DashboardCardWindow | None = None
+    date_linkable: bool | None = None
+    date_linked: bool | None = None
+    link_candidates: dict[str, list[str]] | None = None
+    link_dimension: str | None = None
+    link_targets: list[str] | None = None
 
 
 class DashboardCardIn(BaseModel):
@@ -2328,6 +2333,21 @@ class DashboardCardIn(BaseModel):
     height: int | None = Field(default=None, ge=1, le=24)
     text: str | None = Field(default=None, max_length=4000)
     window_mode: Literal["fixed", "rolling"] | None = None
+    date_linked: StrictBool | None = None
+    link_dimension: str | None = Field(default=None, min_length=1, max_length=255)
+    link_targets: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(default=None, max_length=100)
+
+
+class DashboardFiltersIn(BaseModel):
+    """当前阅读会话的选择。仅按已保存的关联取数，不写入看板。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start_date: date | None = None
+    end_date: date | None = None
+    source_card_id: str | None = Field(default=None, min_length=1, max_length=64)
+    dimension: str | None = Field(default=None, min_length=1, max_length=255)
+    value: str | None = Field(default=None, min_length=1, max_length=1024)
 
 
 class DashboardShareIn(BaseModel):
@@ -2445,6 +2465,7 @@ class DashboardCardDataOut(Out):
     """读者本人按自己的权限查到的卡片数据。status = forbidden 时不返回任何数据与查询意图。"""
 
     card_id: str
+    selectable_dimension: str | None = None
     a2ui: list[Json] = Field(default_factory=list)
     status: Literal["ok", "forbidden", "error"]
     error_code: str | None = None
