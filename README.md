@@ -23,7 +23,7 @@
 
 Avelis 用自然语言查询和分析业务数据。受治理的回答可追溯到来源表、SQL、指标版本和查询时的权限依据。分析助手通过 Google A2UI 展示交互结果，可将重新取数的组件固定到共享看板。上游结构变化时，Avelis 会追踪受影响的指标并发起复核。
 
-![销售经营看板，查看销售额、订单数、地区占比与每日趋势](docs\images\v1.10.0\zh-CN/sales.jpg)
+![销售经营看板，查看销售额、订单数、地区占比与每日趋势](docs/images/v1.10.0/zh-CN/sales.jpg)
 
 > [!NOTE]
 > **[v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)** · 2026-12-12
@@ -78,7 +78,7 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 9 月下旬的产量曲线出现低谷。选中右侧排名中的一条产线，可查看该产线的产量走势。良率单独展示，避免把比率相加。每张卡片可独立调整大小和位置。
 
-![制造生产看板，查看产量、良率、每日趋势和产线排名](docs\images\v1.10.0\zh-CN/manufacturing.jpg)
+![制造生产看板，查看产量、良率、每日趋势和产线排名](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
 
 [地区对比、排序后的占比明细与金额分布](docs/images/show-ui-dashboard-detail.jpg) · [独立卡片的编辑设置](docs/images/show-ui-dashboard-edit.jpg)
 

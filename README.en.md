@@ -23,7 +23,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 
 Avelis answers business questions in natural language. Governed answers link to the source tables, SQL, metric version and access checks behind the query. The analysis assistant uses Google A2UI to display interactive results that can be pinned to a shared dashboard. When an upstream schema changes, Avelis traces the affected metrics and flags them for review.
 
-![Sales dashboard with revenue, order count, regional shares and daily sales (Simplified Chinese UI)](docs\images\v1.10.0\zh-CN/sales.jpg)
+![Sales dashboard with revenue, order count, regional shares and daily sales (Simplified Chinese UI)](docs/images/v1.10.0/zh-CN/sales.jpg)
 
 > [!NOTE]
 > **[v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)** · 2026-12-12
@@ -78,7 +78,7 @@ In this example, a live model responds to “What share of sales came from each 
 
 Output dipped in late September. Select a production line in the ranking to inspect its daily output. Yield appears separately because percentages cannot be summed across lines. You can resize and move each card independently.
 
-![Manufacturing dashboard with output, yield, daily trends and production line rankings (Simplified Chinese UI)](docs\images\v1.10.0\zh-CN/manufacturing.jpg)
+![Manufacturing dashboard with output, yield, daily trends and production line rankings (Simplified Chinese UI)](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
 
 [Regional comparison, sorted detail and sales distribution](docs/images/show-ui-dashboard-detail.jpg) · [Independent card editing](docs/images/show-ui-dashboard-edit.jpg)
 

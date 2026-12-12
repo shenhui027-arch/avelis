@@ -23,7 +23,7 @@
 
 Avelis 用自然語言查詢與分析業務資料。受治理的回答可追溯至來源表、SQL、指標版本和查詢時的權限依據。分析助理透過 Google A2UI 呈現互動結果，可將能重新查詢的元件固定到共享看板。上游結構變更時，Avelis 會追蹤受影響的指標並發起複核。
 
-![銷售經營看板，檢視銷售額、訂單數、地區占比與每日趨勢（簡體中文介面）](docs\images\v1.10.0\zh-CN/sales.jpg)
+![銷售經營看板，檢視銷售額、訂單數、地區占比與每日趨勢（簡體中文介面）](docs/images/v1.10.0/zh-CN/sales.jpg)
 
 > [!NOTE]
 > **[v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)** · 2026-12-12
@@ -78,7 +78,7 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 9 月下旬的產量曲線出現低谷。點選右側排名中的一條產線，可檢視該產線的產量趨勢。良率獨立顯示，避免將比率相加。每張卡片都能獨立調整大小和位置。
 
-![製造生產看板，檢視產量、良率、每日趨勢和產線排名（簡體中文介面）](docs\images\v1.10.0\zh-CN/manufacturing.jpg)
+![製造生產看板，檢視產量、良率、每日趨勢和產線排名（簡體中文介面）](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
 
 [地區比較、排序後的占比明細與金額分布](docs/images/show-ui-dashboard-detail.jpg) · [獨立卡片的編輯設定](docs/images/show-ui-dashboard-edit.jpg)
 
