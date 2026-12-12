@@ -1,0 +1,11 @@
+{
+  "name": "@avelis/openapi-codegen",
+  "private": true,
+  "scripts": {
+    "generate": "openapi-typescript ../../src/api/openapi.json -o ../../src/api/schema.d.ts --default-non-nullable false"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

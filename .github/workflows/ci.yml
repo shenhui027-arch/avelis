@@ -147,7 +147,16 @@ jobs:
         run: uv sync --frozen
       - name: 安装前端依赖并构建
         working-directory: frontend
-        run: pnpm install --frozen-lockfile && pnpm build
+        run: pnpm install --frozen-lockfile --strict-peer-dependencies && pnpm build
+      - name: 校验 OpenAPI 文档与生成类型
+        working-directory: frontend
+        env:
+          AVELIS_ENV_FILE: /nonexistent
+          AVELIS_SECRET: ci-openapi-only-0123456789abcdef
+          UV_LOCKED: "1"
+        run: |
+          pnpm gen:api
+          git diff --exit-code -- src/api/openapi.json src/api/schema.d.ts
       - name: 安装 Playwright Chromium
         working-directory: frontend
         run: pnpm exec playwright install --with-deps chromium
@@ -251,13 +260,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.13.0"
-      - name: Python 依赖漏洞扫描
-        working-directory: backend
-        continue-on-error: true
+      - name: 校验两份 Python 锁文件并审计 SQLGlot 自有分支
         run: |
-          uv export --frozen --no-hashes --no-emit-project > requirements-audit.txt
-          uvx --python "$(cat .python-version)" pip-audit -r requirements-audit.txt --desc on
-      - name: 前端依赖漏洞扫描
+          uv lock --check
+          uv lock --project backend --check
+          uv run --no-project --python 3.12 -m unittest scripts.test_audit_dependencies
+          uv run --no-project --python 3.12 scripts/audit_dependencies.py
+      - name: 前端与 OpenAPI 生成器依赖扫描
+        if: ${{ !cancelled() }}
         working-directory: frontend
-        continue-on-error: true
-        run: pnpm audit --audit-level=high
+        run: pnpm audit --audit-level=low

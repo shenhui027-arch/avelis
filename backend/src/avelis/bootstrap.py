@@ -416,7 +416,7 @@ def main(argv: list[str]) -> None:
             # 只覆盖本次导出的工厂参数，不改变运行配置，也不启动子应用 lifespan。
             schema_settings = replace(get_settings(), mcp_enabled=True, public_url="https://avelis.invalid")
             spec = json.dumps(create_app(settings=schema_settings).openapi(), ensure_ascii=False, indent=1)
-            target.write_text(spec + chr(10), encoding="utf-8")
+            target.write_text(spec + "\n", encoding="utf-8", newline="\n")
             print(f"已导出 {target}")
         elif cmd == "model":
             model_from_env()
