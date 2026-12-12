@@ -1,7 +1,8 @@
 import { A2uiSurface, createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 import { Catalog, ChildListSchema, MessageProcessor, STRICT_VALIDATION, type AgentToRendererMessage, type SurfaceModel } from "@a2ui/web_core/v1_0";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { z } from "zod";
+import { z } from "zod/v3";
+import { withinSurfaceBudget } from "./surfaceBudget";
 
 const componentNames = [
   "AnswerSummary", "MetricCards", "ResultChart", "ResultTable", "AnswerEvidence", "AnswerActions", "AnswerNarrative",
@@ -59,6 +60,10 @@ export default function AskSurface({ messages, widgets, fallback, surfaceId = "a
   const [rendered, setRendered] = useState<{ messages: unknown[]; surface?: SurfaceModel<ReactCatalogComponent> }>();
 
   useEffect(() => {
+    if (!withinSurfaceBudget(messages)) {
+      setRendered({ messages });
+      return;
+    }
     const isAsk = surfaceId === "ask-result";
     const processor = new MessageProcessor([isAsk ? askCatalog : analysisCatalog], undefined, { version: "1.0", validationConfig: STRICT_VALIDATION });
     try {

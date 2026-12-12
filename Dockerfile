@@ -17,7 +17,7 @@ ARG PNPM_VERSION=11.8.0
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=true
 RUN npm install -g pnpm@${PNPM_VERSION} --no-fund --no-audit
 WORKDIR /src/frontend
-COPY frontend/package.json frontend/pnpm-lock.yaml ./
+COPY frontend/package.json frontend/pnpm-lock.yaml frontend/pnpm-workspace.yaml ./
 RUN --mount=type=cache,id=avelis-pnpm,target=/pnpm/store pnpm install --frozen-lockfile --store-dir /pnpm/store
 COPY frontend/ ./
 RUN pnpm build

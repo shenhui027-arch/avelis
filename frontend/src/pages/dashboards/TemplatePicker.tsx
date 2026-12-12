@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import { Icon } from "../../components/Icon";
 import { currentLanguage, t } from "../../i18n";
