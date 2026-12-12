@@ -1,0 +1,4 @@
+# A2UI 0.17 consumes the v3 API shipped in zod 4 (see vite.config.ts and tsconfig.json).
+overrides:
+  '@a2ui/react@0.17.0>zod': 4.6.7
+  '@a2ui/web_core@0.17.0>zod': 4.6.7

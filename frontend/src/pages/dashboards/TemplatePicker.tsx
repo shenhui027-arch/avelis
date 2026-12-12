@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { z } from "zod";
+import { z } from "zod/v4";
 
 import { Icon } from "../../components/Icon";
 import { currentLanguage, t } from "../../i18n";
@@ -13,6 +13,9 @@ export type DashboardTemplate = {
   secondary: string;
   dimension: string;
 };
+
+// 必须在创建第一个对象模式前关闭 JIT，避免触发页面 CSP 的动态代码限制。
+z.config({ jitless: true });
 
 const templateCopy = z.object({
   title: z.string().trim().min(1),

@@ -5,6 +5,8 @@ import { defineConfig } from "vite";
 // 生产环境由后端单端口同时提供，不经过 Vite。
 export default defineConfig({
   plugins: [react()],
+  // A2UI 0.17 inspects Zod 3 schema internals. Match only bare imports, never zod/v4.
+  resolve: { alias: [{ find: /^zod$/, replacement: "zod/v3" }] },
   server: {
     host: "127.0.0.1",
     port: 5173,
