@@ -31,12 +31,12 @@ export async function loadDashboardTemplates(): Promise<DashboardTemplate[]> {
   return [{ layout: "ranking", ...ranking }, { layout: "trend", ...trend }];
 }
 
-function LayoutPreview({ first }: { first: DashboardTemplate["layout"] }) {
+function LayoutPreview({ first, withSecondary }: { first: DashboardTemplate["layout"]; withSecondary: boolean }) {
   const second = first === "ranking" ? "trend" : "ranking";
   return (
     <span className="av-template-preview" aria-hidden="true">
       <span className="av-template-preview__kpi" />
-      <span className="av-template-preview__kpi" />
+      {withSecondary ? <span className="av-template-preview__kpi" /> : null}
       {[first, second].map((kind) => (
         <span className={`av-template-preview__chart av-template-preview__chart--${kind}`} key={kind}>
           {kind === "trend" ? <Icon name="analysis" /> : first === "ranking"
@@ -48,9 +48,10 @@ function LayoutPreview({ first }: { first: DashboardTemplate["layout"] }) {
   );
 }
 
-export function TemplatePicker({ templates, value, onChange }: {
+export function TemplatePicker({ templates, value, withSecondary, onChange }: {
   templates: DashboardTemplate[];
   value: DashboardTemplate;
+  withSecondary: boolean;
   onChange: (template: DashboardTemplate) => void;
 }) {
   const id = useId();
@@ -63,7 +64,7 @@ export function TemplatePicker({ templates, value, onChange }: {
           const descriptionId = `${id}-${template.layout}-description`;
           return (
             <label className="av-panel av-panel--flat av-template-picker__card" key={template.layout}>
-              <LayoutPreview first={template.layout} />
+              <LayoutPreview first={template.layout} withSecondary={withSecondary} />
               <span className="av-template-picker__heading">
                 <span className="av-template-picker__title" id={titleId}>{template.title}</span>
                 <input type="radio" name={id} value={template.layout} checked={value.layout === template.layout}
