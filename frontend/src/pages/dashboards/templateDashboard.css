@@ -1,0 +1,7 @@
+.av-template-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: var(--space-3);
+}
+
+.av-template-fields > .av-field { min-width: 0; }
