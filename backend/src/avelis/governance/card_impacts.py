@@ -8,7 +8,6 @@ from typing import Any
 from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
-from avelis.analysis import dataset_access
 from avelis.ask import service as ask
 from avelis.ask.intent import business_today
 from avelis.config import get_settings
@@ -17,7 +16,6 @@ from avelis.dashboards.presentation import card_component
 from avelis.governance import access
 from avelis.governance.errors import Forbidden, NotFound
 from avelis.models import (
-    AnalysisDataset,
     Answer,
     Asset,
     ChangeEvent,
@@ -44,13 +42,7 @@ def _versions(session: Session, user: User) -> dict[str, tuple[Metric, MetricVer
 def _readable(session: Session, user: User, card: dict, versions: dict) -> bool:
     if (card.get("source") or {}).get("type") == "explore" or card_component(card) == "text":
         return False
-    if not service._can_read_card(session, user, card, versions):
-        return False
-    # _can_read_card 检查固定版本及原始回答。当前版本可能更换了来源，须独立复核。
-    current = {code: versions[code][1].id for code in card["metric_codes"]}
-    if current == card.get("pinned_versions"):
-        return True
-    return dataset_access.can_read_dataset(session, user, AnalysisDataset(kind="governed", meta={"versions": current}))
+    return service._can_read_card(session, user, card, versions)
 
 
 def _boards(session: Session, user: User) -> Iterator[tuple[Dashboard, list[dict]]]:

@@ -21,9 +21,11 @@ import { describeCron } from "../analysis/CronPicker";
 import { datasetMessages } from "../ask/datasetMessages";
 import { columnLabel, columnRole, type AskResult } from "../ask/presentation";
 import { CardChangeLinks, EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
+import { BoardFilters } from "./BoardFilters";
+import { LinkTargets } from "./LinkTargets";
 import {
   canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, KPI_HEIGHT_OPTIONS, REFRESH_LABEL, ROLE_LABEL, TEXT_HEIGHT_OPTIONS, useCardData, useDashboard, WIDTH_OPTIONS,
-  type CardData, type CardKind, type Dashboard, type DashboardCard,
+  type CardData, type CardFilters, type CardKind, type Dashboard, type DashboardCard,
 } from "./dashboardApi";
 import { bareBlock, textBlocks, type Block, type Inline } from "./textBlocks";
 
@@ -93,7 +95,7 @@ export function DashboardPage() {
       {editing && canEdit(d.role) ? <EditBoard d={d} onDone={() => setEditing(false)} /> : <>
         <BoardHeader d={d} onEdit={() => setEditing(true)} onPanel={setPanel}
           onCopied={(next, skipped) => navigate(`/dashboards/${next}`, { state: { copiedSkipped: skipped } })} />
-        {cards.length ? <Canvas cards={cards}>{(c) => <CardView d={d} card={c} />}</Canvas>
+        {cards.length ? <ReadingBoard key={JSON.stringify([d.id, d.current_version, cards.map(c => c.access)])} d={d} cards={cards} />
           : <Empty icon="chart" text={canEdit(d.role) ? t("看板还没有卡片：在问数回答或分析数据集上点“固定到看板”，也可以先加一张文字卡片")
             : t("看板还没有卡片")} action={canEdit(d.role) ? <button type="button" className="av-btn av-btn--secondary av-btn--sm"
               onClick={() => setEditing(true)}><Icon name="edit" small />{t("编辑看板")}</button> : undefined} />}
@@ -103,6 +105,34 @@ export function DashboardPage() {
       {panel === "refresh" ? <RefreshDrawer d={d} onClose={() => setPanel(null)} /> : null}
     </div>
   );
+}
+
+type Selection = { source_card_id: string; dimension: string; value: string };
+type DateRange = { start_date: string; end_date: string };
+
+function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
+  const [range, setRange] = useState<DateRange | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const source = cards.find(c => c.id === selection?.source_card_id && c.link_dimension === selection.dimension);
+  const targets = cards.filter(c => source?.link_targets?.includes(c.id));
+  const dateTargets = cards.filter(c => c.date_linked);
+  const clearMember = () => setSelection(null);
+  return <>
+    <BoardFilters dateTargets={dateTargets.map(c => c.title)} range={range} onRange={setRange}
+      member={source && selection && targets.length ? { ...selection, source: source.title, targets: targets.map(c => c.title) } : null}
+      onClearMember={clearMember} onClear={() => { setRange(null); clearMember(); }} />
+    <Canvas cards={cards}>{card => {
+      const member = targets.includes(card) ? selection : null;
+      // 若日期只作用于来源，服务端仍需用对应日期校验选中值，不改目标卡原来的时间窗。
+      const dates = card.date_linked || (member && source?.date_linked) ? range : null;
+      const filters = dates || member ? { ...dates, ...member } : undefined;
+      return <CardView d={d} card={card} filters={filters}
+        onSelectMember={card.link_targets?.length ? (dimension, value) => {
+          if (dimension === card.link_dimension) setSelection({ source_card_id: card.id, dimension, value });
+        } : undefined}
+        onUnavailable={card === source || member ? clearMember : undefined} />;
+    }}</Canvas>
+  </>;
 }
 
 const STATE_TONE = { succeeded: "ok", partial: "warn", failed: "danger" } as const;
@@ -271,8 +301,9 @@ function Canvas({ cards, editing = false, onLayout, children }: {
   );
 }
 
-function CardView({ d, card, editing = false, selected = false, onSelect }: {
+function CardView({ d, card, editing = false, selected = false, onSelect, filters, onSelectMember, onUnavailable }: {
   d: Dashboard; card: DashboardCard; editing?: boolean; selected?: boolean; onSelect?: () => void;
+  filters?: CardFilters; onSelectMember?: (dimension: string, value: string) => void; onUnavailable?: () => void;
 }) {
   const forbidden = card.access === "forbidden";
   const { search } = useLocation();
@@ -286,9 +317,14 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
   const component = cardComponent(card);
   const isText = component === "text";
   const explore = isExplore(card);
-  const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden);
+  const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden, filters);
   const [evidence, setEvidence] = useState(false);
-  const out = forbidden || data.isError ? undefined : data.data;
+  const out = forbidden || data.isError || data.isFetching ? undefined : data.data;
+  useEffect(() => {
+    if (forbidden || out?.status === "forbidden" || (data.isError && [403, 404].includes((data.error as { status?: number }).status ?? 0))) {
+      onUnavailable?.();
+    }
+  }, [forbidden, out?.status, data.isError, data.error, onUnavailable]);
   const state = (d.refresh?.cards?.[card.id] ?? null) as { status?: string } | null;
   // 标题栏里的工具位：图表卡片把图种切换与导出放进来（编辑时不放，标题栏用来拖动）
   const [slot, setSlot] = useState<HTMLElement | null>(null);
@@ -305,6 +341,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
       fill={component === "chart"} toolbar={component === "chart" ? toolbar : undefined}
       ranking={card.presentation?.ranking} compare={card.presentation?.compare} editing={editing} standalone={!!component}
       dimensions={(card.intent as { group_by?: string[] } | null)?.group_by}
+      onSelectMember={out?.selectable_dimension === card.link_dimension ? onSelectMember : undefined}
       fallback={null} widgets={isText ? { DatasetText: <DashboardText text={card.text ?? ""} bare={bare} editing={editing} /> } : undefined} />
   </Suspense>;
   if (bare && !forbidden) return (
@@ -341,13 +378,13 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
             <CardChangeLinks dashboardId={d.id} cardId={card.id}
               fallback={<><Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></>} /></div>
           : isText ? renderSurface()
-          : data.isPending ? <Skeleton rows={3} height={24} />
+          : data.isPending || data.isFetching ? <Skeleton rows={3} height={24} />
           : data.isError || out?.status === "error" ? <div className="av-dash-card__err">
             <span className="av-banner av-banner--danger" role="alert">{data.isError ? errorText(data.error) : out?.message || t("取数失败")}</span>
             {!explore ? <CardChangeLinks dashboardId={d.id} cardId={card.id} /> : null}
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void data.refetch()}><Icon name="refresh" small />{t("重试")}</button>
           </div>
-          : !out?.rows?.length ? <p className="av-caption av-dash-card__empty">{t("这段时间没有数据")}</p>
+          : !out?.rows?.length ? <p className="av-caption av-dash-card__empty">{filters ? t("没有符合筛选条件的数据") : t("这段时间没有数据")}</p>
           : renderSurface(editing ? null : slot)}
       </div>
       {out?.status === "ok" ? <footer className="av-dash-card__ft av-caption">
@@ -459,8 +496,12 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
       cards: cards.map((c) => {
         const layout = { x: c.x ?? 0, y: c.y ?? 0, width: c.width ?? 6, height: c.height ?? 6 };
         if (c.access === "forbidden") return { id: c.id, ...layout };
+        const targets = c.link_targets?.filter(id => cardComponent(c) !== "kpi"
+          && cards.some(t => t.id === id && t.access !== "forbidden"));
         return {
           id: c.id, presentation: c.presentation, title: c.title, note: c.note || null, ...layout,
+          ...(c.date_linked != null ? { date_linked: c.date_linked } : {}),
+          ...(targets ? { link_dimension: targets.length ? c.link_dimension : null, link_targets: targets } : {}),
           ...(cardComponent(c) === "text" ? { text: c.text ?? "" } : { window_mode: c.window?.mode ?? "fixed" }),
         };
       }),
@@ -498,7 +539,7 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
     });
   };
   const current = cards.find((c) => c.id === selected) ?? null;
-  const settings = <CardSettings d={d} card={current} inDrawer={mobile} onChange={patch => current && update(current.id, patch)}
+  const settings = <CardSettings d={d} cards={cards} card={current} inDrawer={mobile} onChange={patch => current && update(current.id, patch)}
     onRemove={() => current && remove(current.id)} />;
   return (
     <>
@@ -539,7 +580,8 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
   );
 }
 
-function CardSettings({ d, card, onChange, onRemove, inDrawer }: {
+function CardSettings({ d, cards, card, onChange, onRemove, inDrawer }: {
+  cards: DashboardCard[];
   d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void; inDrawer: boolean;
 }) {
   if (!card) return (
@@ -578,6 +620,7 @@ function CardSettings({ d, card, onChange, onRemove, inDrawer }: {
             <Seg<"fixed" | "rolling"> label={t("时间窗口")} value={card.window?.mode ?? "fixed"}
               options={[{ value: "fixed", label: t("固定区间") }, { value: "rolling", label: t("随日期滚动") }]}
               onChange={(mode) => onChange({ window: { ...(card.window ?? {}), mode } })} /></div>}
+          <LinkTargets card={card} cards={cards} onChange={onChange} />
           <label className="av-field"><span className="av-label">{t("卡片说明")}</span>
             <input className="av-input" value={card.note ?? ""} maxLength={1000} placeholder={t("可选")}
               onChange={(e) => onChange({ note: e.target.value })} /></label>

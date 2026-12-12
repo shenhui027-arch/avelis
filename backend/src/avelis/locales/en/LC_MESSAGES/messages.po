@@ -3763,3 +3763,18 @@ msgstr "Choose a dimension supported by the primary metric"
 
 msgid "趋势"
 msgstr "Trend"
+
+msgid "该卡片不支持联动"
+msgstr "This card cannot be linked"
+
+msgid "该卡片不支持日期联动"
+msgstr "This card cannot follow dashboard dates"
+
+msgid "卡片联动设置无效"
+msgstr "The card link is invalid"
+
+msgid "看板筛选日期无效"
+msgstr "The dashboard date range is invalid"
+
+msgid "所选成员不可用，请重新选择"
+msgstr "The selected value is unavailable. Select another value."

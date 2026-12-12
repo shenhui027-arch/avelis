@@ -110,6 +110,23 @@ def card_data(
     return result
 
 
+@router.post(
+    "/dashboards/{dashboard_id}/cards/{card_id}/data",
+    response_model=S.DashboardCardDataOut,
+    response_model_exclude_unset=True,
+)
+def filtered_card_data(
+    dashboard_id: str,
+    card_id: str,
+    body: S.DashboardFiltersIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    result = data.card_data(session, user, dashboard_id, card_id, **body.model_dump())
+    session.commit()
+    return result
+
+
 @router.get("/dashboards/{dashboard_id}/versions", response_model=list[S.DashboardVersionOut])
 def list_versions(
     dashboard_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)

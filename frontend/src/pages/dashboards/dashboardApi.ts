@@ -6,8 +6,13 @@ import { t } from "../../i18n";
 
 const fetchDashboard = (id: string, signal?: AbortSignal) =>
   unwrap(api.GET("/api/dashboards/{dashboard_id}", { params: { path: { dashboard_id: id } }, signal }));
-const fetchCardData = (dashboardId: string, cardId: string, signal?: AbortSignal) =>
-  unwrap(api.GET("/api/dashboards/{dashboard_id}/cards/{card_id}/data", { params: { path: { dashboard_id: dashboardId, card_id: cardId } }, signal }));
+export type CardFilters = Schemas["DashboardFiltersIn"];
+const fetchCardData = (dashboardId: string, cardId: string, filters?: CardFilters, signal?: AbortSignal) => {
+  const params = { path: { dashboard_id: dashboardId, card_id: cardId } };
+  return filters
+    ? unwrap(api.POST("/api/dashboards/{dashboard_id}/cards/{card_id}/data", { params, body: filters, signal }))
+    : unwrap(api.GET("/api/dashboards/{dashboard_id}/cards/{card_id}/data", { params, signal }));
+};
 
 export type Dashboard = Awaited<ReturnType<typeof fetchDashboard>>;
 export type DashboardSummary = Schemas["DashboardSummaryOut"];
@@ -58,8 +63,8 @@ export const useDashboard = (id: string | undefined, { live = false }: { live?: 
   retry: (count, error) => (error as { status?: number }).status !== 404 && count < 2,
 });
 
-/** 卡片数据：读者本人的一次问数；同一内容版本下短时间内复用，切换版本或刷新后重新取。 */
-export const useCardData = (dashboardId: string, cardId: string, version: number, enabled: boolean) => useQuery({
-  queryKey: ["dashboard-card", dashboardId, cardId, version], enabled, staleTime: 60_000,
-  queryFn: ({ signal }) => fetchCardData(dashboardId, cardId, signal),
+/** 只共享当前挂载的相同请求。更换条件时撤销旧请求，返回时也要经服务端复核当前权限。 */
+export const useCardData = (dashboardId: string, cardId: string, version: number, enabled: boolean, filters?: CardFilters) => useQuery({
+  queryKey: ["dashboard-card", dashboardId, cardId, version, filters], enabled, gcTime: 0, staleTime: 0, retry: false,
+  queryFn: ({ signal }) => fetchCardData(dashboardId, cardId, filters, signal),
 });

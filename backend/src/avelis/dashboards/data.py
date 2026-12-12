@@ -23,7 +23,7 @@ from avelis.ask import service as ask
 from avelis.ask.intent import Intent, business_today, comparison_range
 from avelis.config import get_settings
 from avelis.connectors.base import QueryError
-from avelis.dashboards import service
+from avelis.dashboards import links, service
 from avelis.dashboards.explore_cards import explore_card_data
 from avelis.dashboards.presentation import card_component, chart_preference
 from avelis.db import utcnow
@@ -53,8 +53,10 @@ def resolve_window(card: dict[str, Any], *, today: date) -> dict[str, Any]:
 
 
 def origin_key(dashboard: Dashboard, card: dict[str, Any], intent: dict[str, Any]) -> str:
-    """取看板、卡片、内容版本与解析后窗口的摘要。"""
+    """排序无关的查询条件摘要；不同读者另由 asked_by 隔离。"""
     parts = [dashboard.id, card["id"], dashboard.current_version, *(intent.get(key) for key in _DATES.values())]
+    if filters := intent.get("filters"):
+        parts.append(sorted((f["dimension"], sorted(set(f["values"]))) for f in filters))
     return hashlib.sha256(json.dumps(parts, default=str).encode()).hexdigest()[:32]
 
 
@@ -67,6 +69,7 @@ def _recent_answer(session: Session, user: User, key: str, seconds: int) -> Answ
             Answer.origin_key == key,
             Answer.asked_at >= utcnow() - timedelta(seconds=seconds),
             Answer.status == "answered",
+            Answer.recheck_status.is_(None),
         )
         .order_by(Answer.asked_at.desc(), Answer.id.desc())
         .limit(1)
@@ -124,15 +127,42 @@ def _fetch_answer(
     return ask.finish_answer(session, user, answer, started), False
 
 
-def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, force: bool = False) -> dict[str, Any]:
+def _selectable(answer: Answer, dimension: str) -> bool:
+    evidence = answer.evidence or {}
+    spec = (evidence.get("pii_column_specs") or {}).get(dimension) or {}
+    return (
+        answer.result.get("columns", []).count(dimension) == 1
+        and not spec.get("masked")
+        and not any(item.get("column") == dimension for item in evidence.get("pii_masking") or [])
+    )
+
+
+def card_data(
+    session: Session,
+    user: User,
+    dashboard_id: str,
+    card_id: str,
+    *,
+    force: bool = False,
+    start_date: date | None = None,
+    end_date: date | None = None,
+    source_card_id: str | None = None,
+    dimension: str | None = None,
+    value: str | None = None,
+) -> dict[str, Any]:
     """以读者身份取数，返回卡片结果或安全的错误状态。"""
     dashboard, _ = service.get_dashboard(session, user, dashboard_id, need="viewer")
-    card = next((card for card in service._current(session, dashboard).cards if card["id"] == card_id), None)
+    cards = {item["id"]: item for item in service._current(session, dashboard).cards}
+    card = cards.get(card_id)
     if card is None:
         raise NotFound("看板卡片不存在")
     if card_component(card) == "text":
         raise Invalid("文字卡片没有查询数据")
+    dates = start_date is not None or end_date is not None
+    member = any(item is not None for item in (source_card_id, dimension, value))
     if (card.get("source") or {}).get("type") == "explore":
+        if dates or member:
+            raise Invalid("该卡片不支持联动")
         result = explore_card_data(session, user, dashboard, card, force=force)
         if result["status"] == "ok":
             result["a2ui"] = surface_messages(0, card["presentation"], surface_id=f"dashboard-{card_id}")
@@ -141,8 +171,37 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
     if not service._can_read_card(session, user, card, catalog.versions):
         return {"card_id": card_id, "status": "forbidden"}
 
+    source = cards.get(source_card_id) if source_card_id else None
+    if member:
+        if (
+            not source
+            or not dimension
+            or not value
+            or source.get("link_dimension") != dimension
+            or card_id not in source.get("link_targets", [])
+            or not service._can_read_card(session, user, source, catalog.versions)
+            or card_id not in links.candidates(session, source, [card], catalog.versions).get(dimension, [])
+        ):
+            raise Invalid("卡片联动设置无效")
+    if dates and not (card.get("date_linked") or (source and source.get("date_linked"))):
+        raise Invalid("该卡片不支持日期联动")
+    if source:
+        # 只重放来源自身的日期，不递归传入成员。用读者此刻实际可见的行校验，拒绝猜值和脱敏值。
+        scope = {"start_date": start_date, "end_date": end_date} if source.get("date_linked") else {}
+        current = card_data(session, user, dashboard_id, source["id"], **scope)
+        if current.get("selectable_dimension") != dimension:
+            return {"card_id": card_id, "status": "forbidden"}
+        index = current["columns"].index(dimension)
+        if not any(row[index] is not None and str(row[index]) == value for row in current["rows"]):
+            raise Invalid("所选成员不可用，请重新选择")
+
     settings = get_settings()
     resolved = resolve_window(card, today=business_today(settings.business_timezone))
+    if dates or member:
+        scope = {"start_date": start_date, "end_date": end_date} if card.get("date_linked") else {}
+        resolved = links.apply_filters(resolved, dimension=dimension, value=value, **scope)
+        if resolved is None:
+            return {"card_id": card_id, "status": "ok", "rows": [], "row_count": 0}
     intent = Intent.model_validate(resolved)
     if (
         (card.get("window") or {}).get("mode") == "rolling"
@@ -189,6 +248,8 @@ def card_data(session: Session, user: User, dashboard_id: str, card_id: str, *, 
         return {**view, "status": "error", "error_code": answer.error_code, "message": answer.message}
 
     result = _answer_contract(answer, session)
+    if (selected := card.get("link_dimension")) and _selectable(answer, selected):
+        view["selectable_dimension"] = selected
     return {
         **view,
         "status": "ok",

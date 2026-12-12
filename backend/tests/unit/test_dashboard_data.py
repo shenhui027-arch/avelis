@@ -9,7 +9,8 @@ import pytest
 from sqlalchemy import select
 
 from avelis.ask import service as ask
-from avelis.dashboards import data, service
+from avelis.dashboards import data, links, service
+from avelis.governance.errors import Invalid
 from avelis.models import Answer, AuditEvent, Dashboard
 from tests.unit.test_dashboards import (
     METRIC,
@@ -62,6 +63,112 @@ def test_origin_key_changes_with_card_version_and_resolved_dates():
     assert data.origin_key(dashboard, card, {**intent, "compare_start": "2025-12-31"}) != key
     dashboard.current_version += 1
     assert data.origin_key(dashboard, card, intent) != key
+
+
+def test_linked_selection_intersects_all_existing_filters_without_mutating_intent():
+    intent = {
+        "filters": [
+            {"dimension": "region", "values": ["South", "East"]},
+            {"dimension": "product", "values": ["Hardware"]},
+            {"dimension": "region", "values": ["East", "North"]},
+        ]
+    }
+    original = deepcopy(intent)
+
+    selected = links.apply_filters(intent, dimension="region", value="East")
+
+    assert selected is not None
+    assert {(item["dimension"], tuple(item["values"])) for item in selected["filters"]} == {
+        ("region", ("East",)),
+        ("product", ("Hardware",)),
+    }
+    for disallowed in ("North", "South", "West"):
+        assert links.apply_filters(intent, dimension="region", value=disallowed) is None
+    assert intent == original
+
+
+def test_linked_selection_adds_a_predicate_for_an_unfiltered_dimension():
+    intent = {"filters": [{"dimension": "product", "values": ["Hardware"]}]}
+
+    selected = links.apply_filters(intent, dimension="region", value="East")
+
+    assert selected is not None
+    assert {item["dimension"]: item["values"] for item in selected["filters"]} == {
+        "product": ["Hardware"],
+        "region": ["East"],
+    }
+    assert intent == {"filters": [{"dimension": "product", "values": ["Hardware"]}]}
+
+
+def test_linked_date_range_rejects_reversed_endpoints():
+    with pytest.raises(Invalid):
+        links.apply_filters({}, start_date=date(2026, 1, 31), end_date=date(2026, 1, 1))
+
+
+def test_linked_date_range_intersects_existing_window_inclusively():
+    intent = {"start_date": "2028-02-27", "end_date": "2028-02-29"}
+
+    selected = links.apply_filters(intent, start_date=date(2028, 2, 29), end_date=date(2028, 3, 2))
+
+    assert selected is not None
+    assert (selected["start_date"], selected["end_date"]) == ("2028-02-29", "2028-02-29")
+    assert links.apply_filters(intent, start_date=date(2028, 3, 1), end_date=date(2028, 3, 2)) is None
+    assert intent == {"start_date": "2028-02-27", "end_date": "2028-02-29"}
+
+
+def test_origin_key_normalizes_filters_and_isolates_linked_selections():
+    dashboard, card = Dashboard(id="board", current_version=1), {"id": "card"}
+    region = {"dimension": "region", "values": ["South", "East"]}
+    product = {"dimension": "product", "values": ["Hardware"]}
+    intent = {"start_date": "2026-01-01", "end_date": "2026-01-31", "filters": [region, product]}
+    reordered = {**intent, "filters": [product, {**region, "values": ["East", "South"]}]}
+    key = data.origin_key(dashboard, card, intent)
+
+    assert data.origin_key(dashboard, card, reordered) == key
+    east = links.apply_filters(intent, dimension="region", value="East")
+    south = links.apply_filters(intent, dimension="region", value="South")
+    assert east is not None and south is not None
+    east_key = data.origin_key(dashboard, card, east)
+    assert len({key, east_key, data.origin_key(dashboard, card, south)}) == 3
+    assert data.origin_key(dashboard, card, {**east, "start_date": "2026-01-02"}) != east_key
+
+
+@pytest.mark.parametrize(
+    ("source", "component"),
+    [("explore", "chart"), ("answer", "text")],
+)
+def test_explore_and_text_cards_stay_out_of_linkage(source, component):
+    card = {
+        "source": {"type": source},
+        "presentation": {"components": [component]},
+        "metric_codes": [METRIC],
+        "intent": {"metric_codes": [METRIC]},
+    }
+
+    assert not links.governed(card)
+    assert not links.date_linkable(card)
+
+
+def test_custom_comparison_disables_date_linkage_for_a_governed_card():
+    card = {
+        "source": {"type": "answer"},
+        "presentation": {"components": ["chart"]},
+        "metric_codes": [METRIC],
+        "intent": {"metric_codes": [METRIC], "start_date": "2026-01-01", "end_date": "2026-01-31"},
+    }
+    custom = {
+        **card,
+        "intent": {
+            **card["intent"],
+            "compare": "custom",
+            "compare_start": "2025-12-07",
+            "compare_end": "2025-12-18",
+        },
+    }
+
+    assert links.date_linkable(card)
+    assert links.governed(custom)
+    assert not links.date_linkable(custom)
 
 
 @pytest.fixture
@@ -151,6 +258,27 @@ def test_version_change_requeries_and_forbidden_reader_has_no_data(board_db, pin
     hidden = data.card_data(db.session, db.outsider, dashboard.id, card["id"])
     assert hidden == {"card_id": card["id"], "status": "forbidden"}
     assert [user for user, _ in governed_query] == ["reader", "reader"]
+
+
+def test_linked_request_cannot_read_a_forbidden_target(board_db, pinned, governed_query):
+    db = board_db
+    dashboard, card, _ = pinned
+    assert data.card_data(db.session, db.owner, dashboard.id, card["id"])["status"] == "ok"
+
+    hidden = data.card_data(
+        db.session,
+        db.outsider,
+        dashboard.id,
+        card["id"],
+        start_date=date(2026, 1, 2),
+        end_date=date(2026, 1, 3),
+        source_card_id="hidden-source",
+        dimension="group",
+        value="restricted-filter",
+    )
+
+    assert hidden == {"card_id": card["id"], "status": "forbidden"}
+    assert governed_query == [("owner", VERSION)]
 
 
 def test_revocation_at_fulfil_does_not_serve_previous_rows(board_db, pinned, governed_query, monkeypatch):

@@ -30,6 +30,7 @@ from avelis.analysis.ui import ShowUiArgs, surface_messages
 from avelis.ask import service as ask
 from avelis.ask.intent import Intent, business_today, comparison_window
 from avelis.config import get_settings
+from avelis.dashboards import links
 from avelis.dashboards.presentation import card_component
 from avelis.dashboards.widget_layout import GRID_COLUMNS as _GRID_COLUMNS
 from avelis.dashboards.widget_layout import flow_layout as _flow_layout
@@ -241,12 +242,18 @@ def _can_read_card(session: Session, user: User, card: dict[str, Any], versions:
     codes = card.get("metric_codes") or []
     if not codes or not all(code in versions for code in codes):
         return False
+    current = {code: versions[code][1].id for code in codes}
+    pinned = card.get("pinned_versions") or current
     binding = AnalysisDataset(
         kind="governed",
         answer_id=(card.get("source") or {}).get("answer_id"),
-        meta={"versions": card.get("pinned_versions") or {code: versions[code][1].id for code in codes}},
+        meta={"versions": pinned},
     )
-    return dataset_access.can_read_dataset(session, user, binding)
+    # 固定时和本次解析的来源都须可见，在返回卡片意图、联动候选或治理拦截原因前检查。
+    return dataset_access.can_read_dataset(session, user, binding) and (
+        current == pinned
+        or dataset_access.can_read_dataset(session, user, AnalysisDataset(kind="governed", meta={"versions": current}))
+    )
 
 
 def _visible_catalog(session: Session, user: User) -> ask.Catalog:
@@ -298,6 +305,7 @@ def dashboard_view(session: Session, user: User, dashboard: Dashboard, role: str
         else:
             public_fields = ("id", "title", *_LAYOUT_FIELDS)
             projected.append({**{key: card[key] for key in public_fields}, "access": "forbidden"})
+    links.project(session, projected, versions, editing=role in ("owner", "editor"))
     view = {
         **_summary(session, dashboard, role, len(cards), shared=bool(shares)),
         "cards": projected,
@@ -333,13 +341,15 @@ def _append_version(
             raise Invalid("卡片超出画布宽度")
         if card["y"] > _MAX_CARD_Y:
             raise Invalid("卡片超出画布高度")
+    snapshot = deepcopy(sorted(cards, key=_CARD_POSITION))
+    links.prune(snapshot)
     session.add(
         DashboardVersion(
             dashboard_id=dashboard.id,
             version=version,
             title=title,
             description=description,
-            cards=deepcopy(sorted(cards, key=_CARD_POSITION)),
+            cards=snapshot,
             restored_from=restored_from,
             created_by=user.id,
         )
@@ -424,6 +434,7 @@ def update_dashboard(
         raise Invalid("看板卡片编号不能重复")
     visible = _visible_versions(session, user, original)
     merged = []
+    readable_ids = set()
     for patch in cards:
         card = existing.get(patch["id"])
         presentation = patch.get("presentation")
@@ -441,6 +452,7 @@ def update_dashboard(
             }
         card = {**card, **{key: patch[key] for key in _LAYOUT_FIELDS if patch.get(key) is not None}}
         if _can_read_card(session, user, card, visible):
+            readable_ids.add(card["id"])
             is_text = card_component(card) == "text"
             if presentation is not None:
                 if len(presentation["components"]) != 1 or (presentation["components"] == ["text"]) != is_text:
@@ -458,6 +470,7 @@ def update_dashboard(
                     raise Invalid("滚动窗口需要有效的日期范围，结束日期不得晚于今天")
                 card["window"] = {**window, "mode": mode}
         merged.append(card)
+    links.configure(session, merged, cards, readable_ids, visible)
     _check_card_count(len(merged), previous=len(original))
     bottom = _layout_bottom(merged)
     for card in merged:
