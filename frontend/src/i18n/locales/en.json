@@ -6,6 +6,7 @@
   "看板模板加载失败": "Could not load dashboard templates",
   "开始日期不能晚于结束日期": "Start date must be on or before the end date",
   "时间窗口最多为 3660 天": "Choose a time window of 3,660 days or less",
+  "滚动窗口的结束日期距今天不能超过 3660 天": "A rolling window cannot end more than 3660 days ago",
   "滚动窗口的结束日期不能晚于今天": "A rolling window must end today or earlier",
   "没有可用的主指标。请先发布带有分组维度的指标，并确认你有权访问其数据来源。": "No primary metrics are available. Publish a metric with a grouping dimension and check your access to its data sources.",
   "主指标": "Primary metric",

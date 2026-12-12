@@ -9,6 +9,7 @@ import { DateInput, Drawer, Hint, QueryState, Seg, Select } from "../../componen
 import { dayKey } from "../../format";
 import { currentLanguage, t } from "../../i18n";
 import { loadDashboardTemplates, TemplatePicker, type DashboardTemplate } from "./TemplatePicker";
+import { templateDateError } from "./templateDates";
 import "./templateDashboard.css";
 
 type Metric = Schemas["DashboardTemplateMetricOut"];
@@ -62,11 +63,7 @@ export function TemplateDashboardDrawer({ onClose }: { onClose: () => void }) {
   const start = startOverride ?? new Date(Date.parse(today) - 29 * 86400000).toISOString().slice(0, 10);
   const end = endOverride ?? today;
   const [mode, setMode] = useState<"fixed" | "rolling">("fixed");
-  const invalidDates = start && end && (
-    start > end ? t("开始日期不能晚于结束日期") :
-    (Date.parse(end) - Date.parse(start)) / 86400000 >= 3660 ? t("时间窗口最多为 3660 天") :
-    mode === "rolling" && end > today ? t("滚动窗口的结束日期不能晚于今天") : ""
-  );
+  const invalidDates = templateDateError(start, end, mode, today);
   const create = useAction(() => unwrap(api.POST("/api/dashboards/from-template", { body: {
     title: title.trim(), layout, metric_code: code, secondary_metric_code: secondary || null,
     dimension, start_date: start, end_date: end, rolling: mode === "rolling",
