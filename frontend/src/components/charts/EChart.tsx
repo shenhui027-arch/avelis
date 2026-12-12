@@ -10,7 +10,7 @@ import {
 import * as echarts from "echarts/core";
 import { LabelLayout, UniversalTransition } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
 
 import { chartHeight, chartOption, type ChartSpec, type ChartTheme } from "./chartOption";
 import { echartsLocale } from "./echartsLocale";
@@ -100,18 +100,29 @@ async function withNote(url: string, note: string, background: string, theme: Ch
 }
 
 // fill：高度由容器决定（看板卡片、放大查看），否则按规格的推荐高度
-const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; label: string; fill?: boolean }>(function EChart(
-  { spec, style, label, fill = false }, ref) {
+const EChart = forwardRef<EChartHandle, {
+  spec: ChartSpec;
+  style: NumberStyle;
+  label: string;
+  fill?: boolean;
+  onSelectIndex?: (index: number) => void;
+}>(function EChart({ spec, style, label, fill = false, onSelectIndex }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
   const theme = useTheme();
   const reducedMotion = useReducedMotion();
+  const selectIndex = useEffectEvent(({ componentType, dataIndex }: echarts.ECElementEvent) => {
+    if (componentType === "series" && Number.isInteger(dataIndex) && dataIndex >= 0) {
+      onSelectIndex?.(dataIndex);
+    }
+  });
 
   useEffect(() => {
     if (!host.current) return;
     const instance = echarts.init(host.current, undefined, { renderer: "canvas", locale: echartsLocale(currentLanguage()) });
     chart.current = instance;
+    instance.on("click", selectIndex);
     setSize({ width: instance.getWidth(), height: instance.getHeight() });
     let timer: ReturnType<typeof setTimeout>;
     const resize = new ResizeObserver(([entry]) => {
@@ -124,7 +135,13 @@ const EChart = forwardRef<EChartHandle, { spec: ChartSpec; style: NumberStyle; l
       }, 80);
     });
     resize.observe(host.current);
-    return () => { clearTimeout(timer); resize.disconnect(); instance.dispose(); chart.current = null; };
+    return () => {
+      clearTimeout(timer);
+      resize.disconnect();
+      instance.off("click", selectIndex);
+      instance.dispose();
+      chart.current = null;
+    };
   }, []);
 
   useEffect(() => {

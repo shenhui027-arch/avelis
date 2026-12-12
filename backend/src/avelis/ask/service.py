@@ -1423,6 +1423,10 @@ def _fulfil_plan(
         denominator = value(code, label, share_parent_key(key, intent), share_base=True)
         return numerator / denominator if numerator is not None and denominator else None
 
+    # 选中单维占比时保留实际查询的本期基数，不能从舍入后的占比或 Top N 反算。
+    if getattr(answer, "origin", None) == "selection" and intent.share_by == intent.group_by and intent.share_by:
+        answer.evidence["share_denominator"] = _jsonable(value(intent.metric_code, "current", (), share_base=True))
+
     metric_columns = []
     for _, metric, _ in requested:
         metric_columns.append(metric.name)

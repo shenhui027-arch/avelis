@@ -2920,5 +2920,10 @@
   "联动目标": "Link targets",
   "联动维度": "Link dimension",
   "选择作用于 {{cards}}": "Selection applies to {{cards}}",
-  "选自 {{source}}": "Selected from {{source}}"
+  "选自 {{source}}": "Selected from {{source}}",
+  "选中维度": "Selected dimension",
+  "分母": "Denominator",
+  "按日趋势": "Daily trend",
+  "请重新确认口径、时间和筛选条件": "Check the metric definition, dates and filters before trying again.",
+  "当前权限范围内 · {{value}}": "Within your access · {{value}}"
 }
