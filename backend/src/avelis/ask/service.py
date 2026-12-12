@@ -1057,13 +1057,17 @@ def share_parent_key(key: tuple, intent: Intent) -> tuple:
 
 def comparison_key(key: tuple, intent: Intent, *, forward: bool = False) -> tuple:
     """本期行键对应的对比期行键：有时间分组且有对比时，期间按 period_offset 向过去平移（shift_period_key），
-    其余位置不变；没有时间分组时原样返回。"""
+    其余位置不变；没有时间分组时原样返回。forward 时返回本期候选键，按日时限制在本期窗口内。"""
     if not intent.time_grain or not intent.compare:
         return key
     offset = period_offset(
         intent.time_grain, intent.compare, intent.start_date, intent.end_date, intent.compare_start, intent.compare_end
     )
-    return (shift_period_key(key[0], intent.time_grain, offset, forward=forward), *key[1:])
+    period = shift_period_key(key[0], intent.time_grain, offset, forward=forward)
+    if forward and intent.time_grain == "day" and period != key[0] and intent.start_date and intent.end_date:
+        # 上年 2 月 28 日优先配本期同日。如果窗口从闰日开始，候选日改为 2 月 29 日。
+        period = min(max(period, intent.start_date.isoformat()), intent.end_date.isoformat())
+    return (period, *key[1:])
 
 
 def _result_contract(
@@ -1358,12 +1362,9 @@ def _fulfil_plan(
             if not spec.share_base:
                 for k in rows:
                     mapped = k if label == "current" else comparison_key(k, intent, forward=True)
-                    if intent.time_grain == "day" and mapped != k:
-                        # 月末平移并非一一对应。只合并本期窗口内、确实会取到这个对比日的行。
-                        day = min(max(mapped[0], intent.start_date.isoformat()), intent.end_date.isoformat())
-                        mapped = (day, *mapped[1:])
-                        if comparison_key(mapped, intent) != k:
-                            continue
+                    # 跨闰日或月末可能无法往返。只补入本期确实会用到的对比行。
+                    if intent.time_grain == "day" and mapped != k and comparison_key(mapped, intent) != k:
+                        continue
                     keys.setdefault(mapped, None)
             truncated = truncated or bool(sub.result.get("truncated"))
             cache_hits.append(sub.cache_hit)
