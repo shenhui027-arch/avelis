@@ -75,6 +75,8 @@ pnpm gen:api        # regenerate types after backend API changes
 pnpm gen:tokens     # regenerate tokens.css after design token changes
 ```
 
+The app uses TypeScript 6.0.3. The `tools/openapi` pnpm workspace uses TypeScript 5.9.3 to satisfy the peer dependency of `openapi-typescript` 7.13.0. Set `AVELIS_SECRET` as described in the backend setup before running `pnpm gen:api`. CI regenerates the OpenAPI document and types and checks for differences.
+
 All styles come from the Avelis UI design system: `frontend/design/tokens.json` generates `src/styles/tokens.css`, component styles are in `src/styles/avelis-ui.css`, motion is in `src/styles/motion.css`, and the component kit (icon tiles, tags, meters, banners, empty states and other shared pieces) is in `src/styles/kit.css`; new components compose these pieces instead of introducing their own colors.
 
 ### Visuals and copy

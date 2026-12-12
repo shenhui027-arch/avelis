@@ -75,6 +75,8 @@ pnpm gen:api        # 后端接口变化后重新生成类型
 pnpm gen:tokens     # 设计令牌变化后重新生成 tokens.css
 ```
 
+应用使用 TypeScript 6.0.3。pnpm 工作区中的 `tools/openapi` 单独使用 TypeScript 5.9.3，以满足 `openapi-typescript` 7.13.0 的依赖要求。运行 `pnpm gen:api` 前请按后端开发说明配置 `AVELIS_SECRET`。CI 会重新生成 OpenAPI 文档和类型并检查差异。
+
 样式全部来自 Avelis UI 设计系统：`frontend/design/tokens.json` 生成 `src/styles/tokens.css`，组件样式在 `src/styles/avelis-ui.css`，动效在 `src/styles/motion.css`，组件套件（图标块、标签、进度轨、提示条、空态等共用件）在 `src/styles/kit.css`，新组件只组合这些件，不另起配色。
 
 ### 视觉与文案
