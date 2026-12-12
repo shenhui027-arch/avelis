@@ -7,12 +7,14 @@
       结果写到 .demo/eval/pilot-<时间>.json 与同名 .md
   uv run --project backend python scripts/eval_pilot.py rescore <结果 json> --grader pilot-e2/2
       按当前题集与真值离线复评，另存为 *-rescored-v2.json 和 .md
+  python scripts/pilot_diff.py <基线 json> <候选 json>
+      离线比较两份新版评分档案，见 backend/tests/eval/pilot_comparison.md
 
 run 和 rescore 默认沿用 pilot-e2/1。选择 pilot-e2/2 时核对报告与同一数据集的范围、粒度和结果行。
 缺少必要证据时记为未核验，不计入答对。只读取 API 已返回的数据，不向数仓补查。
 
 账号文件是 {用户名: 口令} 的 JSON，只发给 --base-url 指向的本机应用，不打印。
-费用取应用的模型用量账本（按内置参考单价估算的美元），累计达到 --max-usd 后不再发起新的运行。
+费用取应用的模型用量账本，累计达到 --max-usd 或无法确认美元估算时不再发起新的运行。
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import demo  # noqa: E402
 from pilot_evidence import dataset_evidence, parse_query, query_tables  # noqa: E402
+from pilot_records import ledger_usage, model_meta, run_fields, run_plan  # noqa: E402
 
 EVAL = ROOT / "backend" / "tests" / "eval"
 QUESTIONS = EVAL / "pilot_questions.yaml"
@@ -418,8 +421,8 @@ class App:
         resp.raise_for_status()
         return resp.json() if resp.content else None
 
-    def ask(self, headers, question: str) -> dict:
-        run = self.call(headers, "POST", "/api/analysis/runs", json={"question": question})
+    def ask(self, headers, question: str, **options) -> dict:
+        run = self.call(headers, "POST", "/api/analysis/runs", json={"question": question, **options})
         deadline = time.monotonic() + RUN_TIMEOUT
         while time.monotonic() < deadline:
             time.sleep(5)
@@ -435,91 +438,115 @@ class App:
             return run
         return {**run, "status": "timeout"}
 
-    def cost(self, headers, run_ids: set[str]) -> dict[str, float]:
-        """账本里这些运行的估算费用（美元）。"""
-        costs: dict[str, float] = {}
+    def usage(self, headers, run_id: str) -> tuple[float | None, list[str]]:
+        entries = {}
         offset = 0
         while True:
             params = {"days": 2, "limit": 200, "offset": offset}
             page = self.call(headers, "GET", "/api/llm-usage/ledger", params=params)
             for item in page["items"]:
-                if item.get("run_id") in run_ids:
-                    costs[item["run_id"]] = costs.get(item["run_id"], 0.0) + float(item.get("estimated_cost") or 0)
+                if item.get("run_id") == run_id:
+                    entries[item["id"]] = item
             offset += len(page["items"])
             if not page["items"] or offset >= page["total"]:
-                return costs
+                return ledger_usage(list(entries.values()))
 
 
 def run_eval(args) -> int:
-    questions = load_questions()
-    truth = json.loads(TRUTH.read_text(encoding="utf-8"))["questions"]
-    wanted = {x.strip() for x in args.only.split(",") if x.strip()}
-    questions = [q for q in questions if not wanted or q["id"] in wanted]
+    question_set = yaml.safe_load(QUESTIONS.read_text(encoding="utf-8"))
+    questions, plan = run_plan(args, question_set["questions"])
+    truth = json.loads(TRUTH.read_text(encoding="utf-8"))
+    if question_set["version"] != truth["version"] or not set(plan["question_ids"]) <= truth["questions"].keys():
+        raise ValueError("题集与冻结真值不匹配")
+    options = {}
+    if args.model_id:
+        options["model"] = {"provider_id": args.provider_id, "model_id": args.model_id}
+    if args.reasoning_effort:
+        options["reasoning_effort"] = args.reasoning_effort
     accounts = json.loads(Path(args.accounts).read_text(encoding="utf-8"))
     app = App(args.base_url, accounts)
     started = datetime.now()
-    partial = OUT / f"pilot-{started:%Y%m%d-%H%M%S}.partial.json"
+    stem = OUT / f"pilot-{started:%Y%m%d-%H%M%S-%f}"
+    partial = stem.with_suffix(".partial.json")
     partial.parent.mkdir(parents=True, exist_ok=True)
-    results, runs, spent = [], [], 0.0
+    meta = {
+        **plan,
+        "started": started.isoformat(timespec="seconds"),
+        "grader": args.grader,
+        "questions_version": question_set["version"],
+        "truth_frozen_at": truth.get("frozen_at"),
+        "user": args.user,
+        **model_meta([]),
+        "usd": 0.0,
+    }
+    results, runs = [], []
     for attempt in range(1, args.repeat + 1):
         for q in questions:
-            if spent >= args.max_usd:
-                print(f"累计估算费用 {spent:.4f} 美元已达上限，停止发起新运行")
-                break
+            if meta["usd"] is None or meta["usd"] >= args.max_usd:
+                print("美元估算未知或已达上限，停止发起新运行")
+                return write(meta, results, runs, stem)
             headers = app.login(args.user)
             began = time.monotonic()
             try:
-                run = app.ask(headers, q["question"])
+                run = app.ask(headers, q["question"], **options)
             except httpx.HTTPError as exc:
-                run = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+                run = {"status": "failed", "error": type(exc).__name__}
             seconds = round(time.monotonic() - began, 1)
-            usd = app.cost(headers, {run["id"]}).get(run["id"], 0.0) if run.get("id") else 0.0
-            spent += usd
+            try:
+                usd, models = app.usage(headers, run["id"]) if run.get("id") else (None, [])
+            except (httpx.HTTPError, KeyError, TypeError, ValueError):
+                usd, models = None, []
+            if run.get("status") == "timeout":
+                usd = None  # 服务端可能还在执行，不能把此刻的账本当成最终费用。
             result = {
-                **grade(q, truth[q["id"]], run, grader=args.grader),
+                **grade(q, truth["questions"][q["id"]], run, grader=args.grader),
+                **run_fields(run, models),
                 "repeat": attempt,
                 "run_id": run.get("id"),
                 "seconds": seconds,
-                "usd": round(usd, 6),
+                "usd": usd,
                 "model_requests": ((run.get("budget") or {}).get("used") or {}).get("model_requests"),
                 "error": run.get("error"),
             }
             results.append(result)
             runs.append({"id": q["id"], "repeat": attempt, "run": run})
+            meta.update(model_meta(results))
+            meta["usd"] = round(meta["usd"] + usd, 6) if usd is not None else None
             # 每跑完一题落盘一次：中途出错也保留已跑的运行与费用
-            partial.write_text(json.dumps({"results": results, "runs": runs}, ensure_ascii=False, default=str), "utf-8")
+            snapshot = {"meta": meta, "results": results, "runs": runs}
+            temp = partial.with_suffix(".tmp")
+            temp.write_text(json.dumps(snapshot, ensure_ascii=False, default=str), "utf-8")
+            temp.replace(partial)
             verdict = "未核验" if result.get("verdict") == "unverified" else "答对" if result["passed"] else "未答对"
             hit = "命中" if result["evidence_hit"] else "未命中"
+            estimate = f"{usd:.6f} 美元" if usd is not None else "费用未知"
             print(
                 f"[{attempt}/{args.repeat}] {q['id']}：{verdict}（{result['outcome']}，证据{hit}，"
-                f"{seconds}s，{usd:.4f} 美元）",
+                f"{seconds}s，{estimate}）",
                 flush=True,
             )
-    meta = {
-        "started": started.isoformat(timespec="seconds"),
-        "grader": args.grader,
-        "questions_version": yaml.safe_load(QUESTIONS.read_text(encoding="utf-8"))["version"],
-        "truth_frozen_at": json.loads(TRUTH.read_text(encoding="utf-8")).get("frozen_at"),
-        "base_url": args.base_url,
-        "user": args.user,
-        "repeat": args.repeat,
-        "planned_runs": len(questions) * args.repeat,
-        "usd": round(spent, 6),
-    }
-    return write(meta, results, runs, OUT / f"pilot-{started:%Y%m%d-%H%M%S}")
+    return write(meta, results, runs, stem)
 
 
 def rescore(path: Path, *, grader: str = GRADER) -> int:
     saved = json.loads(path.read_text(encoding="utf-8"))
     questions = {q["id"]: q for q in load_questions()}
-    truth = json.loads(TRUTH.read_text(encoding="utf-8"))["questions"]
+    frozen = json.loads(TRUTH.read_text(encoding="utf-8"))
+    source = saved["meta"]
+    if grader == GRADER_V2 and (
+        source.get("questions_version") != frozen["version"]
+        or source.get("truth_frozen_at") not in (None, frozen["frozen_at"])
+    ):
+        raise ValueError("原档的题集版本或真值冻结时间与当前真值不符，无法重判")
+    truth = frozen["questions"]
     old = {(r["id"], r["repeat"]): r for r in saved["results"]}
     results = []
     for item in saved["runs"]:
         prev = old[(item["id"], item["repeat"])]
         keep = {k: prev.get(k) for k in ("repeat", "run_id", "seconds", "usd", "model_requests", "error")}
+        keep.update(run_fields(item["run"], prev.get("models")))
         results.append({**grade(questions[item["id"]], truth[item["id"]], item["run"], grader=grader), **keep})
-    meta = {**saved["meta"], "grader": grader, "rescored_from": path.name}
+    meta = {**model_meta(results), **source, "grader": grader, "rescored_from": path.name}
     suffix = "-rescored-v2" if grader == GRADER_V2 else "-rescored"
     return write(meta, results, saved["runs"], path.with_name(path.stem + suffix))
 
@@ -539,7 +566,8 @@ def summarize(results: list[dict], meta: dict) -> dict:
     n = len(results)
     count = lambda pred: sum(1 for r in results if pred(r))  # noqa: E731
     answerable = [r for r in results if r["kind"] == "answer"]
-    usd = sum(r.get("usd") or 0 for r in results)
+    usd = sum(r["usd"] for r in results) if all(r.get("usd") is not None for r in results) else None
+    seconds = sorted(r["seconds"] for r in results if r.get("seconds") is not None)
     return {
         "runs": n,
         "planned_runs": meta.get("planned_runs", n),
@@ -553,9 +581,9 @@ def summarize(results: list[dict], meta: dict) -> dict:
         "incomplete": count(lambda r: r["outcome"] == "incomplete"),
         "failed": count(lambda r: r["outcome"] == "failed"),
         "refused": count(lambda r: r["refused"]),
-        "seconds_median": sorted(r["seconds"] for r in results)[n // 2] if n else None,
-        "usd": round(usd, 4),
-        "cny_estimate": float((Decimal(str(usd)) * USD_TO_CNY).quantize(Decimal("0.01"))),
+        "seconds_median": seconds[n // 2] if n and len(seconds) == n else None,
+        "usd": round(usd, 6) if usd is not None else None,
+        "cny_estimate": float((Decimal(str(usd)) * USD_TO_CNY).quantize(Decimal("0.01"))) if usd is not None else None,
     }
 
 
@@ -564,7 +592,7 @@ def markdown(meta: dict, summary: dict, results: list[dict]) -> str:
         f"# 试点 E2 结果（{meta['started']}）",
         "",
         f"题集 {meta['questions_version']}，判分 {meta['grader']}，真值冻结于 {meta.get('truth_frozen_at')}；"
-        f"账号 {meta['user']}，每题 {meta['repeat']} 次。",
+        f"每题 {meta['repeat']} 次。",
         "",
         "| 项 | 值 |",
         "| --- | --- |",
@@ -595,6 +623,13 @@ def main() -> int:
     p_run.add_argument("--base-url", default="http://127.0.0.1:8080")
     p_run.add_argument("--repeat", type=int, default=2)
     p_run.add_argument("--only", default="")
+    p_run.add_argument("--revision", help="实际部署的提交标识")
+    p_run.add_argument("--prompt-version", help="部署使用的提示版本")
+    p_run.add_argument("--scope", help="脱敏的业务范围标识")
+    p_run.add_argument("--holdout-ids", default="", help="开跑前划定的留出题号，逗号分隔")
+    p_run.add_argument("--provider-id", help="与 --model-id 同时指定，默认沿用服务配置")
+    p_run.add_argument("--model-id")
+    p_run.add_argument("--reasoning-effort")
     p_run.add_argument("--max-usd", type=float, default=2.5, help="累计估算费用上限（美元），达到后不再发起新运行")
     p_rescore = sub.add_parser("rescore", help="按当前题集与真值重新判分")
     p_rescore.add_argument("path", type=Path)
@@ -603,9 +638,12 @@ def main() -> int:
     args = parser.parse_args()
     if args.cmd == "truth":
         return freeze_truth()
-    if args.cmd == "rescore":
-        return rescore(args.path, grader=args.grader)
-    return run_eval(args)
+    try:
+        if args.cmd == "rescore":
+            return rescore(args.path, grader=args.grader)
+        return run_eval(args)
+    except ValueError as exc:
+        parser.error(str(exc))
 
 
 if __name__ == "__main__":
