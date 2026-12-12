@@ -14,6 +14,9 @@ export type DashboardTemplate = {
   dimension: string;
 };
 
+// 必须在创建第一个对象模式前关闭 JIT，避免触发页面 CSP 的动态代码限制。
+z.config({ jitless: true });
+
 const templateCopy = z.object({
   title: z.string().trim().min(1),
   description: z.string().trim().min(1),
