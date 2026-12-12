@@ -762,6 +762,36 @@ class ChangeEventOut(Out):
     attribution: Json = Field(default_factory=dict)
 
 
+class CardImpactPathOut(BaseModel):
+    role: Literal["value", "filter", "join", "unknown"]
+    steps: list[str]
+
+
+CardImpactState = Literal["blocked", "pending_refresh", "refreshed", "error", "retired"]
+
+
+class CardImpactOut(BaseModel):
+    dashboard_id: str
+    dashboard_title: str
+    card_id: str
+    card_title: str
+    owner_name: str
+    metric_code: str
+    metric_name: str
+    metric_version_id: str
+    version_no: int
+    pinned_no: int | None
+    task_id: str | None
+    state: CardImpactState
+    level: Literal["affected", "possibly_affected"]
+    paths: list[CardImpactPathOut]
+
+
+class CardChangeOut(BaseModel):
+    change_set_id: str
+    state: CardImpactState
+
+
 class ChangeSetOut(Out):
     id: str
     run_id: str
@@ -773,6 +803,7 @@ class ChangeSetOut(Out):
     events: list[ChangeEventOut] | None = None
     impacts: list[ImpactOut] | None = None
     tasks: list[TaskOut] | None = None
+    cards: list[CardImpactOut] | None = None
 
 
 class ChangeRecordOut(ChangeEventOut):

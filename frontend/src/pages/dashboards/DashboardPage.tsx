@@ -20,7 +20,7 @@ import { MEDIA } from "../../layout/breakpoints";
 import { describeCron } from "../analysis/CronPicker";
 import { datasetMessages } from "../ask/datasetMessages";
 import { columnLabel, columnRole, type AskResult } from "../ask/presentation";
-import { EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
+import { CardChangeLinks, EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
 import {
   canEdit, HEIGHT_OPTIONS, KIND_OPTIONS, KPI_HEIGHT_OPTIONS, REFRESH_LABEL, ROLE_LABEL, TEXT_HEIGHT_OPTIONS, useCardData, useDashboard, WIDTH_OPTIONS,
   type CardData, type CardKind, type Dashboard, type DashboardCard,
@@ -275,6 +275,14 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
   d: Dashboard; card: DashboardCard; editing?: boolean; selected?: boolean; onSelect?: () => void;
 }) {
   const forbidden = card.access === "forbidden";
+  const { search } = useLocation();
+  const targeted = !editing && new URLSearchParams(search).get("card") === card.id;
+  const region = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!targeted) return;
+    region.current?.focus({ preventScroll: true });
+    region.current?.scrollIntoView({ block: "center" });
+  }, [targeted, card.id]);
   const component = cardComponent(card);
   const isText = component === "text";
   const explore = isExplore(card);
@@ -309,7 +317,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
     </section>
   );
   return (
-    <section className={cls} aria-label={card.title} onClick={onSelect}>
+    <section ref={region} tabIndex={targeted ? -1 : undefined} className={cls} aria-label={card.title} onClick={onSelect}>
       <header className="av-dash-card__hd">
         {editing ? <span className="av-dash-card__grip" aria-hidden>⋮⋮</span> : null}
         <span className="av-dash-card__name"><h2 className="av-dash-card__title" title={card.title}>{card.title}</h2>
@@ -330,11 +338,13 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
       </header>
       <div className="av-dash-card__bd av-dash-widget">
         {forbidden || out?.status === "forbidden" ? <div className="av-dash-card__lock">
-            <Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></div>
+            <CardChangeLinks dashboardId={d.id} cardId={card.id}
+              fallback={<><Tile icon="lock" tone="neutral" /><span>{t("你没有这张卡片所用口径的查看权限")}</span></>} /></div>
           : isText ? renderSurface()
           : data.isPending ? <Skeleton rows={3} height={24} />
           : data.isError || out?.status === "error" ? <div className="av-dash-card__err">
             <span className="av-banner av-banner--danger" role="alert">{data.isError ? errorText(data.error) : out?.message || t("取数失败")}</span>
+            {!explore ? <CardChangeLinks dashboardId={d.id} cardId={card.id} /> : null}
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void data.refetch()}><Icon name="refresh" small />{t("重试")}</button>
           </div>
           : !out?.rows?.length ? <p className="av-caption av-dash-card__empty">{t("这段时间没有数据")}</p>
@@ -344,7 +354,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect }: {
         {windowText(out.window)}
         {out.row_count ? <span>{t("{{count}} 行", { count: out.row_count })}{out.truncated ? t("（已截断）") : ""}</span> : null}
       </footer> : null}
-      {evidence && out?.answer_id ? <EvidenceDrawer answerId={out.answer_id} title={card.title} onClose={() => setEvidence(false)} />
+      {evidence && out?.answer_id ? <EvidenceDrawer dashboardId={d.id} cardId={card.id} answerId={out.answer_id} title={card.title} onClose={() => setEvidence(false)} />
         : evidence && out?.explore ? <ExploreEvidenceDrawer evidence={out.explore as ExploreEvidence} title={card.title} onClose={() => setEvidence(false)} /> : null}
       {expanded && out?.status === "ok" ? <Drawer title={card.title} width={1120} onClose={() => setExpanded(false)}>
         <div className="av-dash-expand">

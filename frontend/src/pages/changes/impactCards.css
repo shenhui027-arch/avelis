@@ -1,0 +1,85 @@
+.av-impact-cards {
+  overflow-wrap: anywhere;
+}
+
+.av-impact-cards__heading.av-panel__hd {
+  min-height: 48px;
+  height: auto;
+  padding-block: var(--space-2);
+}
+
+.av-impact-cards__scope {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+}
+
+.av-impact-cards__dashboard {
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border-block: 1px solid var(--line-subtle);
+  background: var(--bg-raised);
+  font: var(--type-body-compact-strong);
+}
+
+.av-impact-cards__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.av-impact-cards__card {
+  padding: var(--space-3) var(--space-4);
+}
+
+.av-impact-cards__card + .av-impact-cards__card {
+  border-top: 1px solid var(--line-subtle);
+}
+
+.av-impact-cards__line,
+.av-impact-cards__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.av-impact-cards__line {
+  justify-content: space-between;
+}
+
+.av-impact-cards__title {
+  margin: 0;
+  font: var(--type-body-strong);
+}
+
+.av-impact-cards__metrics {
+  margin-top: var(--space-2);
+}
+
+.av-impact-cards__metric {
+  padding-block: var(--space-2);
+  border-top: 1px solid var(--line-subtle);
+}
+
+.av-impact-cards__definition {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font: var(--type-body-compact-strong);
+}
+
+.av-impact-cards__paths {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.av-impact-cards__evidence {
+  margin-top: var(--space-2);
+}
+
+.av-impact-cards__path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-2);
+}

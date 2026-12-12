@@ -126,9 +126,11 @@ export const useMetricVersion = (id?: string) => useQuery({
   queryFn: ({ signal }) => unwrap(api.GET("/api/metric-versions/{version_id}", { params: { path: { version_id: id! } }, signal })),
 });
 export const useJoinPaths = () => useQuery({ queryKey: ["join-paths"], queryFn: ({ signal }) => unwrap(api.GET("/api/join-paths", { signal })) });
-export const useChangeSets = () => useQuery({ queryKey: ["change-sets"], queryFn: ({ signal }) => unwrap(api.GET("/api/change-sets", { signal })) });
+// 回到变更页时按当前权限和读者最新一次卡片取数重查，离开后不保留影响清单。
+export const useChangeSets = () => useQuery({ queryKey: ["change-sets"], gcTime: 0, staleTime: 0,
+  queryFn: ({ signal }) => unwrap(api.GET("/api/change-sets", { signal })) });
 export const useChangeSet = (id?: string) => useQuery({
-  queryKey: ["change-set", id], enabled: !!id,
+  queryKey: ["change-set", id], enabled: !!id, gcTime: 0, staleTime: 0,
   retry: (failures, error) => failures < 1 && !(error instanceof ApiError && error.status === 404),
   queryFn: ({ signal }) => unwrap(api.GET("/api/change-sets/{change_set_id}", { params: { path: { change_set_id: id! } }, signal })),
 });
