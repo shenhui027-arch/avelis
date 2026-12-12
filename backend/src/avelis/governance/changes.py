@@ -59,16 +59,18 @@ def _open_review(
     return task
 
 
+def references_versions(session: Session, version_ids: list[str]):
+    if session.get_bind().dialect.name == "sqlite":
+        elements = func.json_each(Answer.metric_version_ids).table_valued("value")
+        return select(1).select_from(elements).where(elements.c.value.in_(version_ids)).exists()
+    return or_(*(Answer.metric_version_ids.contains([vid]) for vid in version_ids))
+
+
 def _update_referencing_answers(session: Session, version_ids, *, restored: bool = False) -> None:
     ids = sorted(set(version_ids))
     for offset in range(0, len(ids), 500):
         batch = ids[offset : offset + 500]
-        if session.get_bind().dialect.name == "sqlite":
-            elements = func.json_each(Answer.metric_version_ids).table_valued("value")
-            refs = select(1).select_from(elements).where(elements.c.value.in_(batch)).exists()
-        else:
-            refs = or_(*(Answer.metric_version_ids.contains([vid]) for vid in batch))
-        stmt = update(Answer).where(refs)
+        stmt = update(Answer).where(references_versions(session, batch))
         if restored:
             stmt = stmt.where(Answer.recheck_status == "needs_recheck").values(recheck_status="reconfirmed")
         else:

@@ -15,7 +15,7 @@ from avelis.api.deps import current_user, get_session
 from avelis.api.governance import change_set_view
 from avelis.config import get_settings
 from avelis.db import utcnow
-from avelis.governance import access
+from avelis.governance import access, changes
 from avelis.i18n import gettext
 from avelis.models import (
     Answer,
@@ -285,7 +285,7 @@ def workbench(user: User = Depends(current_user), session: Session = Depends(get
             session.scalar(
                 select(func.count())
                 .select_from(Answer)
-                .where(Answer.asked_at >= now - timedelta(days=7), Answer.metric_version_ids.contains([v.id]))
+                .where(Answer.asked_at >= now - timedelta(days=7), changes.references_versions(session, [v.id]))
             )
             if v
             else 0

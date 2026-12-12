@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { assertCleanRuntime, emptyWorkbench, fastLogin, jsonOk, setThemeAndLang, trackPageErrors } from "./m2-helpers";
+import { assertCleanRuntime, fastLogin, setThemeAndLang, trackPageErrors } from "./m2-helpers";
 
 // Exercise both layouts against the same published warehouse metric. A template
 // must work independently of the industry names suggested in its static copy.
@@ -11,8 +11,6 @@ for (const [title, layout, chartKinds] of [
     test.setTimeout(60_000);
     const errors = trackPageErrors(page);
     await setThemeAndLang(page);
-    // The SQLite harness cannot evaluate the PostgreSQL JSON operator on the landing page.
-    await page.route("**/api/workbench", (route) => jsonOk(route, emptyWorkbench()));
     await fastLogin(page);
     await page.goto("/dashboards");
     const label = layout === "ranking" ? "所属地区" : "region";
