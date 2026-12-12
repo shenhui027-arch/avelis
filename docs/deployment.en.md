@@ -143,15 +143,15 @@ A data source's host is resolved **from inside the container**:
 With an external PostgreSQL and Redis, you can run the image on its own:
 
 ```bash
-docker build -t avelis:1.9.1 .                       # build at the repository root
+docker build -t avelis:1.10.0 .                       # build at the repository root
 docker run -d --name avelis -p 8080:8000 \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.9.1
+  avelis:1.10.0
 docker run -d --name avelis-worker --no-healthcheck \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.9.1 python -m avelis.jobs
+  avelis:1.10.0 python -m avelis.jobs
 ```
 
 The image reads `/etc/avelis/avelis.toml` by default. Its built-in health check targets the API, so the worker container disables it with `--no-healthcheck`. Point `[database]` and `[redis]` at the external services; `[bootstrap] auto_migrate` and `auto_init_admin` both default to `true` and may be omitted. You can also skip the configuration file and pass everything as `-e AVELIS_*` environment variables.
@@ -209,13 +209,13 @@ The image is self-contained: the built frontend, all Python dependencies, CJK fo
 
 ```bash
 # Connected machine (repository root)
-docker build -t avelis:1.9.1 .
+docker build -t avelis:1.10.0 .
 docker pull postgres:18-alpine
 docker pull valkey/valkey:8-alpine
-docker save avelis:1.9.1 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.9.1-images.tar.gz   # about 260 MB
+docker save avelis:1.10.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.10.0-images.tar.gz   # about 260 MB
 
 # Server (copy the image archive and the deploy/docker directory)
-docker load -i avelis-1.9.1-images.tar.gz
+docker load -i avelis-1.10.0-images.tar.gz
 cd deploy/docker
 cp avelis.example.toml avelis.toml   # fill it in
 docker compose up -d --no-build --pull never
@@ -233,13 +233,13 @@ When an existing site keeps its `deploy/docker` directory and `.env`, Compose us
 cd deploy/docker
 # Before stopping: list the images that will actually be used, from the same directory, environment and arguments as the real start
 docker compose config --images
-# The avelis image must match the version you loaded (for example avelis:1.9.1). If it does not, change only the AVELIS_IMAGE
+# The avelis image must match the version you loaded (for example avelis:1.10.0). If it does not, change only the AVELIS_IMAGE
 # line in .env (or remove it to use the Compose default); do not overwrite the whole .env or avelis.toml with the samples
 
 # Follow section 8 to stop writes, back up, migrate, and start services in stages before running these checks
 # After starting: the image IDs that app and worker actually run must match the loaded image
 docker compose ps --format '{{.Service}} {{.Image}}'
-docker image inspect --format '{{.Id}}' avelis:1.9.1
+docker image inspect --format '{{.Id}}' avelis:1.10.0
 docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker)
 ```
 
@@ -253,9 +253,9 @@ Finally, collect a data source manually in the UI to confirm that the worker pic
 |---|---|---|
 | v1.9.0 | `0039_analysis_request_key` | Legacy card format |
 | v1.9.1 | `0041_dashboard_widgets` | Applies `0040_dashboard_surfaces`, then splits cards with multiple components |
-| main (`c261c4c`) | `0042_dashboard_presentation` | Fills in missing coordinates on historical cards and converts analysis checkpoints |
+| v1.10.0 | `0042_dashboard_presentation` | Fills in missing coordinates on historical cards and converts analysis checkpoints |
 
-You can migrate directly from 0039 to the target head without starting v1.9.1 along the way. Upgrading from 0041 to the 0042 shown above applies only 0042 and requires the same steps to stop writes. Rehearse the upgrade and restore in an isolated environment from both starting revisions. Verify the actual target in the selected image's migration files. The default Compose tag `avelis:1.9.1` alone does not identify the build.
+You can migrate directly from 0039 to the target head without starting v1.9.1 along the way. Upgrading from 0041 to the 0042 shown above applies only 0042 and requires the same steps to stop writes. Rehearse the upgrade and restore in an isolated environment from both starting revisions. Verify the actual target in the selected image's migration files. The default Compose tag `avelis:1.10.0` alone does not identify the build.
 
 ### 8.1 Stop writes and drain jobs
 

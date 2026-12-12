@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
+[![version](https://img.shields.io/badge/version-v1.10.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)
 
 [Quick start](#quick-start) · [Features](#features) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Architecture](#architecture) · [Development](#development) · [Docs](#documentation) · [Releases](#releases) · [Roadmap](#roadmap)
 
@@ -23,10 +23,11 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 
 Avelis answers business questions in natural language. Governed answers link to the source tables, SQL, metric version and access checks behind the query. The analysis assistant uses Google A2UI to display interactive results that can be pinned to a shared dashboard. When an upstream schema changes, Avelis traces the affected metrics and flags them for review.
 
-![A live model uses Google A2UI to show regional sales shares, a pie chart and a ranking in the Simplified Chinese interface](docs/images/show-ui-composition.jpg)
+![Sales dashboard with revenue, order count, regional shares and daily sales (Simplified Chinese UI)](docs/images/v1.10.0/zh-CN/sales.jpg)
 
 > [!NOTE]
-> The latest stable release, **v1.9.1** (2026-12-10), adds `show_ui` and independently configurable A2UI dashboard cards. The current `main` branch unifies the dashboard API and includes migration `0042_dashboard_presentation`. The interface and documentation are available in English, Simplified Chinese and Traditional Chinese. [Stable release notes](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [Unreleased changes](CHANGELOG.md#未发布)
+> **[v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)** · 2026-12-12
+> Build sales and manufacturing dashboards from published metrics. Filter by date and select a region or production line to update linked cards. The dashboard API now uses `presentation`. Read the [upgrade guide](docs/deployment.en.md) before migrating. [Changelog](CHANGELOG.md)
 
 ## A note from the author
 
@@ -55,7 +56,7 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 ### Collaboration and integration
 
-- **Shared dashboards.** Pin query results that can be fetched again. Each component of a `show_ui` result becomes its own card, with independent settings, position and size. Mix cards from multiple queries, restore earlier versions, schedule refreshes or generate a dashboard with AI. Readers query shared data using their own permissions.
+- **Shared dashboards.** Start with a sales or manufacturing template and link cards by date and dimension value. Jump from a change set to affected cards or check the review status from a card. Pin query results that can be fetched again. Each component of a `show_ui` result becomes its own card, with independent settings, position and size. Mix cards from multiple queries, restore earlier versions, schedule refreshes or generate a dashboard with AI. Readers query shared data using their own permissions.
 - **MCP dual mode.** After OAuth authorization, AI tools such as Claude and Cursor can search assets, metrics and experience and run governed read-only queries, or delegate a whole analysis to Avelis, follow its progress, answer confirmations and retrieve the report.
 - **Events and delivery.** Governance events such as metric publishing, collection failures, schema changes, dashboard refreshes and scheduled reports are pushed to webhook subscriptions, delivered concurrently per subscription with retries.
 - **Pluggable models.** Configure DeepSeek, OpenAI, Anthropic, Qwen or any OpenAI-compatible endpoint in the UI and assign models per purpose, with cost tracking and quotas. Without a model, a rule-based demo model is used and labelled as such.
@@ -69,13 +70,15 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 These screenshots use demo data.
 
-The cover shows a live model responding to “What share of sales came from each region from December 1 to 3?” The model called `show_ui` and selected a pie chart, a ranking and a table. [Mobile view](docs/images/show-ui-mobile.jpg) · [Tool arguments](docs/images/show-ui-tool-call.jpg) · [Answer with query evidence](docs/images/v1.9.1/en/ask-answer.png)
+In this example, a live model responds to “What share of sales came from each region from December 1 to 3?” The model called `show_ui` and selected a pie chart, a ranking and a table. [Mobile view](docs/images/show-ui-mobile.jpg) · [Tool arguments](docs/images/show-ui-tool-call.jpg) · [Answer with query evidence](docs/images/v1.9.1/en/ask-answer.png)
 
-### Shared dashboard
+![A live model uses Google A2UI to show regional sales shares, a pie chart and a ranking in the Simplified Chinese interface](docs/images/show-ui-composition.jpg)
 
-The regional sales example brings together a KPI, a daily trend, regional shares, a ranking, a comparison and a detailed table. Each card is independently configurable. Shared dashboards query data with the reader’s permissions. The dashboard API on `main` uses `presentation` to read and write components and their settings.
+### Manufacturing dashboard
 
-![Shared dashboard showing total sales, the daily trend, regional shares and ranking in the Simplified Chinese interface](docs/images/show-ui-dashboard.jpg)
+Output dipped in late September. Select a production line in the ranking to inspect its daily output. Yield appears separately because percentages cannot be summed across lines. You can resize and move each card independently.
+
+![Manufacturing dashboard with output, yield, daily trends and production line rankings (Simplified Chinese UI)](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
 
 [Regional comparison, sorted detail and sales distribution](docs/images/show-ui-dashboard-detail.jpg) · [Independent card editing](docs/images/show-ui-dashboard-edit.jpg)
 
@@ -122,7 +125,7 @@ TiDB borrows the MySQL dialect; its read-only transactions are a no-op, so read-
 
 ## Quick start
 
-Use Docker Engine 24+ with Compose v2.24+, or Docker Desktop. These commands use the default `main` branch. To install the latest stable release, run `git checkout v1.9.1` before copying the configuration.
+Use Docker Engine 24+ with Compose v2.24+, or Docker Desktop. These commands use the default `main` branch. To install the latest stable release, run `git checkout v1.10.0` before copying the configuration.
 
 ```bash
 git clone https://github.com/shenhui027-arch/avelis.git
@@ -163,7 +166,7 @@ flowchart LR
 
 - **Backend** (`backend/`): Python 3.12, FastAPI, SQLAlchemy + Alembic, SQLGlot, LangGraph.
 - **Frontend** (`frontend/`) uses React, Vite and TypeScript. It calls `/api` with types generated from OpenAPI. Google A2UI renders the results in the browser. Avelis handles queries, refreshes and permissions.
-- **Dashboard contract.** On `main`, each card stores its component and settings in `presentation`. Migrations `0040` and `0041` convert saved layouts and split grouped cards. Migration `0042` fills in historical grid coordinates and converts saved AI dashboard drafts. [Shared dashboard architecture, in Simplified Chinese](docs/decisions/0025-shared-dashboards.md)
+- **Dashboard contract.** Each card stores its component and settings in `presentation`. Migrations `0040` and `0041` convert saved layouts and split grouped cards. Migration `0042` fills in historical grid coordinates and converts saved AI dashboard drafts. [Shared dashboard architecture, in Simplified Chinese](docs/decisions/0025-shared-dashboards.md)
 - **Storage**: PostgreSQL is the only supported metadata database. Redis is used for job wake-ups, caching, locks and token revocation. Skill packages are stored on a local volume by default, or in S3-compatible object storage.
 - **Deployment**: in production the backend also serves the built frontend, so a single port is enough. The worker is a separate process from the same image, and both the app and the worker can run as multiple replicas.
 
@@ -226,6 +229,7 @@ Version links open the stable release notes. Builds from `main` also include unr
 
 | Series | Theme | Versions |
 |---|---|---|
+| 1.10 | Sales and manufacturing dashboards, linked filters, daily drill-down and change tracking | [v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0) |
 | 1.9 | Richer queries, Google A2UI, independent dashboard cards and mobile improvements | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 10k-table scale and multi-replica HA | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | Chart, table and dashboard upgrade | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
@@ -239,7 +243,7 @@ Version links open the stable release notes. Builds from `main` also include unr
 
 ## Roadmap
 
-Phases M1–M5 covered authentication, accessibility, agent capabilities, data compliance and high availability. v1.9.0 expanded time grouping, shares and derived metrics. v1.9.1 added Google A2UI and independently editable dashboard cards. [Development roadmap](docs/roadmap.en.md)
+Phases M1–M5 covered authentication, accessibility, agent capabilities, data compliance and high availability. v1.9.0 expanded time grouping, shares and derived metrics. v1.9.1 added Google A2UI and independently editable dashboard cards. v1.10.0 links change sets to affected dashboard cards and adds daily drill-down to query results. [Development roadmap](docs/roadmap.en.md)
 
 - **External catalogs and materialized views for more engines**: broader metadata collection and lineage for cross-engine external tables and materialized views.
 

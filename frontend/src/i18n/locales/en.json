@@ -2917,6 +2917,8 @@
   "没有符合筛选条件的数据": "No data matches these filters",
   "清除日期": "Clear dates",
   "清除选择": "Clear selection",
+  "{{value}}在当前日期范围内无数据": "No data for {{value}} in this date range",
+  "暂时无法核对所选成员，请检查来源卡片": "Cannot verify the selection. Check the source card.",
   "看板筛选": "Dashboard filters",
   "联动目标": "Link targets",
   "联动维度": "Link dimension",

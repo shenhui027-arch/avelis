@@ -75,7 +75,7 @@ def _strip_root_path(scope) -> str:
     return path
 
 
-API_VERSION = "1.9.1"
+API_VERSION = "1.10.0"
 
 
 class SecurityHeadersMiddleware:

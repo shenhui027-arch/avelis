@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.zh-TW.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8F%B4%E7%9A%84%E8%B3%87%E6%96%99%E5%BA%AB)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.zh-TW.md)
-[![version](https://img.shields.io/badge/version-v1.9.1-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1)
+[![version](https://img.shields.io/badge/version-v1.10.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)
 
 [快速開始](#快速開始) · [功能](#功能) · [截圖](#截圖) · [資料庫](#支援的資料庫) · [架構](#架構) · [開發](#開發) · [文件](#文件) · [版本](#版本) · [路線圖](#路線圖)
 
@@ -23,10 +23,11 @@
 
 Avelis 用自然語言查詢與分析業務資料。受治理的回答可追溯至來源表、SQL、指標版本和查詢時的權限依據。分析助理透過 Google A2UI 呈現互動結果，可將能重新查詢的元件固定到共享看板。上游結構變更時，Avelis 會追蹤受影響的指標並發起複核。
 
-![實際模型透過 Google A2UI 呈現地區銷售額占比、圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
+![銷售經營看板，檢視銷售額、訂單數、地區占比與每日趨勢（簡體中文介面）](docs/images/v1.10.0/zh-CN/sales.jpg)
 
 > [!NOTE]
-> 最新正式版 **v1.9.1**（2026-12-10）加入 `show_ui` 和可獨立編排的 A2UI 看板元件。目前的 `main` 統一了看板 API，並包含資料庫遷移 `0042_dashboard_presentation`。介面與文件提供繁體中文、簡體中文與英文。 [正式版說明](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [未發布變更](CHANGELOG.md#未发布)
+> **[v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)** · 2026-12-12
+> 銷售和製造團隊可以從已發布的指標建立看板，依日期篩選，點選地區或產線查看連動結果。升級前請閱讀[遷移說明](docs/deployment.zh-TW.md)，看板 API 已統一使用 `presentation`。 [更新紀錄](CHANGELOG.md)
 
 ## 寫在前面
 
@@ -55,7 +56,7 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 ### 協作與整合
 
-- **共享看板**。從問數或分析固定可重新查詢的資料。一次固定 `show_ui` 結果會建立多張獨立卡片，可分別設定、拖曳、調整大小，或與其他查詢混排。看板支援版本還原、排程重新整理與 AI 生成，可分享給使用者或業務域。每位讀者依自己的權限查詢資料。
+- **共享看板**。從銷售經營或製造生產範本開始，依日期和成員連動查詢。變更集可定位受影響的卡片，讀者也能從卡片查閱複核進度。從問數或分析固定可重新查詢的資料。一次固定 `show_ui` 結果會建立多張獨立卡片，可分別設定、拖曳、調整大小，或與其他查詢混排。看板支援版本還原、排程重新整理與 AI 生成，可分享給使用者或業務域。每位讀者依自己的權限查詢資料。
 - **MCP 雙模式**：Claude、Cursor 等 AI 工具經 OAuth 授權後，可檢索資產、口徑與經驗並執行受治理的唯讀查詢，也可以把整次分析委派給 Avelis，查詢進度、回答確認並取回報告。
 - **事件與投遞**：口徑發布、採集失敗、結構變化、看板重新整理、定時報告就緒等治理事件推送到 Webhook 訂閱，按訂閱並行投遞、失敗重試。
 - **模型可替換**：在頁面設定 DeepSeek、OpenAI、Anthropic、通義千問或任意 OpenAI 相容介面，按用途指定模型，帶費用統計與配額；未設定時使用規則匹配的示範模型，並在答案中標明。
@@ -69,13 +70,15 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 以下截圖使用示範資料。
 
-首頁的地區銷售占比範例來自一次實際模型呼叫。詢問「12 月 1 日至 3 日，各地區銷售額占比是多少？」後，模型主動透過 `show_ui` 選擇圓餅圖、排名和明細表。 [手機版配置](docs/images/show-ui-mobile.jpg) · [工具引數](docs/images/show-ui-tool-call.jpg) · [問數結果與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png)
+下方的地區銷售占比範例來自一次實際模型呼叫。詢問「12 月 1 日至 3 日，各地區銷售額占比是多少？」後，模型主動透過 `show_ui` 選擇圓餅圖、排名和明細表。 [手機版配置](docs/images/show-ui-mobile.jpg) · [工具引數](docs/images/show-ui-tool-call.jpg) · [問數結果與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png)
 
-### 共享看板
+![實際模型透過 Google A2UI 呈現地區銷售額占比、圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
 
-地區銷售範例在同一張看板中呈現關鍵數字、每日趨勢、地區占比、排名、兩地比較與明細。每張卡片可獨立設定，分享後依讀者權限重新查詢資料。現在 `main` 的看板 API 統一透過 `presentation` 讀寫元件及設定。
+### 製造生產看板
 
-![共享看板的銷售總額、每日趨勢、地區占比與排名（簡體中文介面）](docs/images/show-ui-dashboard.jpg)
+9 月下旬的產量曲線出現低谷。點選右側排名中的一條產線，可檢視該產線的產量趨勢。良率獨立顯示，避免將比率相加。每張卡片都能獨立調整大小和位置。
+
+![製造生產看板，檢視產量、良率、每日趨勢和產線排名（簡體中文介面）](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
 
 [地區比較、排序後的占比明細與金額分布](docs/images/show-ui-dashboard-detail.jpg) · [獨立卡片的編輯設定](docs/images/show-ui-dashboard-edit.jpg)
 
@@ -122,7 +125,7 @@ TiDB 借用 MySQL 方言；TiDB 的唯讀交易只有空實作，問數的唯讀
 
 ## 快速開始
 
-需要 Docker Engine 24+ 與 Compose v2.24+，也可以使用 Docker Desktop。以下命令使用預設分支 `main`。若要安裝最新正式版，請在複製設定檔前執行 `git checkout v1.9.1`。
+需要 Docker Engine 24+ 與 Compose v2.24+，也可以使用 Docker Desktop。以下命令使用預設分支 `main`。若要安裝最新正式版，請在複製設定檔前執行 `git checkout v1.10.0`。
 
 ```bash
 git clone https://github.com/shenhui027-arch/avelis.git
@@ -163,7 +166,7 @@ flowchart LR
 
 - **後端** `backend/`：Python 3.12、FastAPI、SQLAlchemy + Alembic、SQLGlot、LangGraph。
 - **前端** `frontend/` 使用 React、Vite 和 TypeScript，透過 `/api` 存取後端，型別由 OpenAPI 生成。Google A2UI 在瀏覽器內渲染結果，Avelis 負責查詢、重新整理與權限。
-- **看板契約**。目前的 `main` 每張卡片透過 `presentation` 儲存元件及設定。遷移 `0040`、`0041` 轉換歷史展示定義和組合卡片。遷移 `0042` 補齊歷史網格座標並轉換已儲存的 AI 看板草稿。 [共享看板架構紀錄（簡體中文）](docs/decisions/0025-shared-dashboards.md)
+- **看板契約**。每張卡片透過 `presentation` 儲存元件及設定。遷移 `0040`、`0041` 轉換歷史展示定義和組合卡片。遷移 `0042` 補齊歷史網格座標並轉換已儲存的 AI 看板草稿。 [共享看板架構紀錄（簡體中文）](docs/decisions/0025-shared-dashboards.md)
 - **儲存**：中繼資料庫只支援 PostgreSQL；Redis 用於任務喚醒、快取、鎖與權杖吊銷；技能包預設存本地卷，也可存 S3 相容物件儲存。
 - **部署**：生產模式下後端同時託管建置好的前端，一個埠即可存取；worker 用同一映像的獨立程序執行，app 與 worker 都可以多副本執行。
 
@@ -226,6 +229,7 @@ pnpm dev
 
 | 系列 | 主題 | 版本 |
 |---|---|---|
+| 1.10 | 銷售與製造看板、篩選連動、按日下鑽和變更追溯 | [v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0) |
 | 1.9 | 問數表達能力、Google A2UI、獨立看板卡片與行動版改進 | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 萬表規模與多副本高可用 | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
 | 1.7 | 圖表、表格與看板升級 | [v1.7.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.7.0) |
@@ -239,7 +243,7 @@ pnpm dev
 
 ## 路線圖
 
-M1–M5 已完成，涵蓋驗證安全、介面與無障礙、代理能力、資料合規及高可用。v1.9.0 擴充問數的時間分組、占比和衍生指標能力，v1.9.1 加入 Google A2UI 與可獨立編排的看板元件。 [開發路線圖](docs/roadmap.zh-TW.md)
+M1–M5 已完成，涵蓋驗證安全、介面與無障礙、代理能力、資料合規及高可用。v1.9.0 擴充問數的時間分組、占比和衍生指標能力，v1.9.1 加入 Google A2UI 與可獨立編排的看板元件。v1.10.0 支援從變更集定位看板卡片，也能從問數結果按日下鑽。 [開發路線圖](docs/roadmap.zh-TW.md)
 
 - **更多引擎的外部 Catalog 與物化檢視表**：持續擴充跨引擎外部表與物化檢視表的中繼資料採集和血緣解析。
 
