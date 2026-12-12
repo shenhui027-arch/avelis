@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -13,7 +14,7 @@ from avelis import events
 from avelis.api import schemas as S
 from avelis.api.catalog import qualified
 from avelis.api.deps import current_user, get_session
-from avelis.governance import access, changes, joins, metrics, vqr
+from avelis.governance import access, card_impacts, changes, joins, metrics, vqr
 from avelis.history.records import attribution_view
 from avelis.i18n import gettext
 from avelis.models import (
@@ -518,7 +519,8 @@ def impact_view(i: Impact) -> dict:
         "object_id": i.object_id,
         "level": i.level,
         "reason": i.reason,
-        "path": i.path,
+        # 采集时的传播边与跨批次复核引用只供服务端按当前权限投影。
+        "path": [{k: v for k, v in step.items() if k not in ("sources", "task_id")} for step in i.path],
         "created_at": i.created_at.isoformat(),
     }
 
@@ -591,18 +593,50 @@ def change_set_view(session: Session, cs: ChangeSet, full: bool, user: User | No
             }
             for e in events
         ]
-        data["impacts"] = [
-            impact_view(i)
-            for i in session.scalars(select(Impact).where(Impact.change_set_id == cs.id))
-            if user is None or access.can_see_object(session, user, i.object_type, i.object_id)
-        ]
-        data["tasks"] = [
-            task_view(session, t)
-            for t in session.scalars(select(ReviewTask).where(ReviewTask.change_set_id == cs.id))
-            if user is None
-            or t.assignee_id == user.id
-            or access.can_see_object(session, user, t.object_type, t.object_id)
-        ]
+        data["impacts"] = []
+        referenced = set()
+        redacted = set()
+        for impact in session.scalars(select(Impact).where(Impact.change_set_id == cs.id)):
+            if user and not access.can_see_object(session, user, impact.object_type, impact.object_id, allowed):
+                continue
+            view = impact_view(impact)
+            if user and any(
+                (step.get("asset_id") and not access.can_see_object(session, user, "asset", step["asset_id"], allowed))
+                or (
+                    step.get("version_id")
+                    and not access.can_see_object(session, user, "metric_version", step["version_id"], allowed)
+                )
+                for step in impact.path
+            ):
+                view.update(path=[], reason=gettext("你已没有该数据的访问权限"))
+                redacted.add((impact.object_type, impact.object_id))
+            data["impacts"].append(view)
+            referenced.update(h["task_id"] for h in impact.path if h.get("task_id"))
+        data["tasks"] = []
+        # 连续采集共用的复核可能来自另一批次。该批次不可见时不附带原始说明或编号。
+        if referenced and user and not access.is_admin(session, user):
+            referenced = set(
+                session.scalars(
+                    select(ReviewTask.id)
+                    .join(ChangeSet, ChangeSet.id == ReviewTask.change_set_id)
+                    .where(ReviewTask.id.in_(referenced), card_impacts.visible_events(session, user))
+                )
+            )
+        for task in session.scalars(
+            select(ReviewTask).where(or_(ReviewTask.change_set_id == cs.id, ReviewTask.id.in_(referenced)))
+        ):
+            if (
+                user
+                and task.assignee_id != user.id
+                and not access.can_see_object(session, user, task.object_type, task.object_id, allowed)
+            ):
+                continue
+            row = task_view(session, task)
+            if (task.object_type, task.object_id) in redacted:
+                row["note"] = None
+            data["tasks"].append(row)
+        if user and not access.is_admin(session, user):
+            data["summary"] = {**Counter(f"event:{e.kind}" for e in events), "impacts": len(data["impacts"])}
     return data
 
 
@@ -611,13 +645,15 @@ def list_change_sets(
     status: str | None = None, user: User = Depends(current_user), session: Session = Depends(get_session)
 ) -> list[dict]:
     stmt = select(ChangeSet).order_by(ChangeSet.created_at.desc()).limit(100)
+    admin = access.is_admin(session, user)
+    if not admin:
+        stmt = stmt.where(card_impacts.visible_events(session, user))
     if status:
         stmt = stmt.where(ChangeSet.status == status)
     out = []
     for cs in session.scalars(stmt):
-        if not access.is_admin(session, user) and not change_set_view(session, cs, full=True, user=user)["events"]:
-            continue  # 完全不涉及可见对象的变更集不列出
-        out.append(change_set_view(session, cs, full=False))
+        row = change_set_view(session, cs, full=not admin, user=user)
+        out.append({k: v for k, v in row.items() if k not in ("events", "impacts", "tasks")})
     return out
 
 
@@ -629,7 +665,19 @@ def get_change_set(change_set_id: str, user: User = Depends(current_user), sessi
     data = change_set_view(session, cs, full=True, user=user)
     if not data["events"] and not access.is_admin(session, user):
         raise HTTPException(404, "变更集不存在")
+    data["cards"] = card_impacts.affected_cards(session, user, cs.id)
+    task_ids = {t["id"] for t in data["tasks"]}
+    for card in data["cards"]:
+        if card["task_id"] not in task_ids:
+            card["task_id"] = None
     return data
+
+
+@router.get("/dashboards/{dashboard_id}/cards/{card_id}/changes", response_model=list[S.CardChangeOut])
+def card_changes(
+    dashboard_id: str, card_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)
+):
+    return card_impacts.changes_for_card(session, user, dashboard_id, card_id)
 
 
 @router.get("/review-tasks", response_model=list[S.TaskOut])

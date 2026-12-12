@@ -10,6 +10,7 @@ import { Banner, Count, Crumbs, DiffCode, Dot, Drawer, Empty, Hint, KIND_LABEL, 
 import { dayKey, formatClock, formatDate, formatTime } from "../../format";
 import { useMe } from "../../layout/Shell";
 import { Actor, ChangeRecords, EVENT_LABEL as EVENT } from "./ChangeRecords";
+import { ImpactCards } from "./ImpactCards";
 import { t } from "../../i18n";
 
 const OBJECT: Record<string, string> = { metric_version: t("指标版本"), asset: t("资产"), join_path: t("关联路径"), answer: t("历史回答") };
@@ -114,7 +115,7 @@ function Detail({ id }: { id: string }) {
   const datasourceName = useDatasourceName();
   const [expanded, setExpanded] = useState(false);
   // 复核面板不常驻：只有这组变化带复核任务时才给入口，点开后以抽屉显示
-  const [reviewing, setReviewing] = useState(false);
+  const [reviewing, setReviewing] = useState<string | null>(null);
   const assetName = (id: string) => shortName(assetNames.get(id)) || id.slice(0, 8);
   const metricName = (versionId: string) => {
     for (const m of metrics.data ?? []) {
@@ -145,6 +146,7 @@ function Detail({ id }: { id: string }) {
             // 身份映射变化（外部表与他库真实表的对应关系）单独成组，不能从列表中漏掉
             const identity = events.filter((e) => e.kind === "identity_link_changed");
             const task = (c.tasks ?? []).find((item) => item.status === "open") ?? (c.tasks ?? [])[0];
+            const selected = c.tasks?.find((item) => item.id === reviewing);
             const rows = [...direct, ...identity, ...derived];
             // 首次采集的登记清单通常很长且不需要处理，默认收起
             const shown = first && !expanded ? [] : rows;
@@ -158,7 +160,7 @@ function Detail({ id }: { id: string }) {
                         : (c.impacts ?? []).some((i) => i.object_type === "metric_version") ? <Pill tone="danger">{t("影响口径")}</Pill> : <Pill>{t("不影响口径")}</Pill>}
                       <Status value={c.status} /></>}>
                       <div className="av-actions">
-                        {task ? <button type="button" className={`av-btn av-btn--sm ${task.status === "open" ? "av-btn--primary" : "av-btn--secondary"}`} onClick={() => setReviewing(true)}>
+                        {task ? <button type="button" className={`av-btn av-btn--sm ${task.status === "open" ? "av-btn--primary" : "av-btn--secondary"}`} onClick={() => setReviewing(task.id)}>
                           {task.status === "open" ? t("处理复核") : t("复核结论")}</button> : null}
                         <Link className="av-btn av-btn--secondary av-btn--sm" to={`/settings/datasources/${c.datasource_id}`}>{t("打开数据源")}</Link>
                         {firstDef?.asset_id ? <><Link className="av-btn av-btn--secondary av-btn--sm" to={`/catalog/assets/${firstDef.asset_id}`}>{t("资产")}</Link>
@@ -227,10 +229,11 @@ function Detail({ id }: { id: string }) {
                       })}</tbody>
                     </table> : <Empty compact text={t("没有影响口径、关联路径或历史回答")} />}
                   </section>
+                  {c.cards ? <ImpactCards cards={c.cards} onReview={setReviewing} /> : null}
                 </div>
-                {task && reviewing ? (
-                  <Drawer title={t("复核")} width={400} onClose={() => setReviewing(false)}>
-                    <ReviewPanel key={task.id} task={task} />
+                {selected ? (
+                  <Drawer title={t("复核")} width={400} onClose={() => setReviewing(null)}>
+                    <ReviewPanel key={selected.id} task={selected} />
                   </Drawer>
                 ) : null}
               </>
@@ -274,7 +277,7 @@ function ReviewPanel({ task }: { task: Task }) {
   const [message, setMessage] = useMessage();
   const resolve = useAction(() => unwrap(api.POST("/api/review-tasks/{task_id}/resolve", {
     params: { path: { task_id: task.id } }, body: { resolution, note, linked_metric_version_id: linked || null } })),
-  ["change-sets", "change-set", "metrics", "metric-version", "tasks"]);
+  ["change-sets", "change-set", "metrics", "metric-version", "tasks", "dashboard", "dashboard-card", "card-changes"]);
   const assignee = users.data?.find((u) => u.id === task.assignee_id);
   const resolver = users.data?.find((u) => u.id === task.resolved_by);
   const mine = me.data?.id === task.assignee_id || me.data?.roles.includes("admin");

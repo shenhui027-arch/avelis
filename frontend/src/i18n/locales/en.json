@@ -2886,5 +2886,13 @@
   "默认对比行": "Default comparison rows",
   "前两行": "First two rows",
   "最高与最低": "Highest and lowest",
-  "每个组件各占一张卡片。你可以分别编辑、移动，也可以与看板上的其他卡片混排。": "Each component gets its own card. Edit or move them individually and arrange them alongside the other cards on your dashboard."
+  "每个组件各占一张卡片。你可以分别编辑、移动，也可以与看板上的其他卡片混排。": "Each component gets its own card. Edit or move them individually and arrange them alongside the other cards on your dashboard.",
+  "受影响的看板卡片": "Affected dashboard cards",
+  "没有可见的受影响卡片": "No visible affected cards",
+  "仅显示受治理的数据卡片。探索查询未纳入影响分析。": "Only governed data cards are shown. Exploratory queries are outside the scope of impact analysis.",
+  "待重新取数": "Pending refresh",
+  "已重新取数": "Refreshed",
+  "影响路径": "Impact paths",
+  "未知用途": "Unknown role",
+  "查看相关变更": "View related changes"
 }
