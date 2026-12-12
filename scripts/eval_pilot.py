@@ -5,8 +5,11 @@
   uv run --project backend python scripts/eval_pilot.py run --accounts <账号文件> [--repeat 2] [--only p01,p02]
       对已部署的应用（--base-url，默认 http://127.0.0.1:8080）逐题发起分析；模拟只会全部确认、不回答追问的用户；
       结果写到 .demo/eval/pilot-<时间>.json 与同名 .md
-  uv run --project backend python scripts/eval_pilot.py rescore <结果 json>
-      按当前题集与真值重新判分（不调用模型）
+  uv run --project backend python scripts/eval_pilot.py rescore <结果 json> --grader pilot-e2/2
+      按当前题集与真值离线复评，另存为 *-rescored-v2.json 和 .md
+
+run 和 rescore 默认沿用 pilot-e2/1。选择 pilot-e2/2 时核对报告与同一数据集的范围、粒度和结果行。
+缺少必要证据时记为未核验，不计入答对。只读取 API 已返回的数据，不向数仓补查。
 
 账号文件是 {用户名: 口令} 的 JSON，只发给 --base-url 指向的本机应用，不打印。
 费用取应用的模型用量账本（按内置参考单价估算的美元），累计达到 --max-usd 后不再发起新的运行。
@@ -22,6 +25,7 @@ import time
 from contextlib import closing
 from datetime import datetime
 from decimal import Decimal
+from functools import cache
 from pathlib import Path
 
 import httpx
@@ -30,12 +34,14 @@ import yaml
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 import demo  # noqa: E402
+from pilot_evidence import dataset_evidence, parse_query, query_tables  # noqa: E402
 
 EVAL = ROOT / "backend" / "tests" / "eval"
 QUESTIONS = EVAL / "pilot_questions.yaml"
 TRUTH = EVAL / "pilot_truth.json"
 OUT = demo.STATE / "eval"
 GRADER = "pilot-e2/1"
+GRADER_V2 = "pilot-e2/2"
 RUN_TIMEOUT = 900  # 单题等待上限（秒），含确认后的续跑
 USD_TO_CNY = Decimal("7.2")  # 只用于把账本估算换算成人民币展示
 
@@ -160,7 +166,11 @@ def outcome(run: dict | None) -> str:
     return "incomplete" if (run.get("report") or {}).get("incomplete") else "answered"
 
 
-def grade(q: dict, truth_rows: list, run: dict | None) -> dict:
+def grade(q: dict, truth_rows: list, run: dict | None, *, grader: str = GRADER) -> dict:
+    if grader == GRADER_V2:
+        return grade_v2(q, truth_rows, run)
+    if grader != GRADER:
+        raise ValueError(f"未知判分版本 {grader}")
     result = {"id": q["id"], "kind": q["kind"], "outcome": outcome(run)}
     run = run or {}
     text = report_text(run)
@@ -183,6 +193,201 @@ def grade(q: dict, truth_rows: list, run: dict | None) -> dict:
     result["checks"] = checks
     result["passed"] = result["outcome"] == "answered" and all(checks.values())
     return result
+
+
+# ---------- pilot-e2/2：答案与证据分别核对 ----------
+
+
+@cache
+def checks_v2() -> dict:
+    config = yaml.safe_load((EVAL / "pilot_checks_v2.yaml").read_text(encoding="utf-8"))
+    if config["version"] != GRADER_V2:
+        raise ValueError("试点评分规则版本不符")
+    return config["questions"]
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _report_contents(report: dict) -> tuple[str, set[str]]:
+    """只看交付给读者的正文。引用优先取标题/摘要，其次取结论，不从 SQL、方法或问题中凑数。"""
+    fields = report.get("fields")
+    fields = fields if isinstance(fields, dict) else {}
+    claims = [c for c in _list(report.get("claims")) if isinstance(c, dict) and not c.get("restricted")]
+    parts = [report.get("title"), report.get("summary"), *(c.get("text") for c in claims)]
+
+    def refs(records):
+        found = set()
+        for record in records:
+            if not isinstance(record, dict):
+                continue
+            found.update(r for r in _list(record.get("refs")) if isinstance(r, str))
+            for part in _list(record.get("segments")) + _list(record.get("parts")):
+                if isinstance(part, dict):
+                    ref = part.get("ref") or part.get("dataset")
+                    if isinstance(ref, str) and ref != "window":
+                        found.add(ref)
+        return found
+
+    cited = refs([fields.get("title"), fields.get("summary")]) or refs(claims)
+    return "\n".join(p for p in parts if isinstance(p, str)), cited
+
+
+def _labels(q: dict, truth: list) -> dict[str, str]:
+    kind = q.get("aliases")
+    labels = {row[0] for row in truth}
+    labels.update(ALIASES.get(kind, {}))
+    if kind == "month":
+        labels.update(range(1, 13))
+    return {name.casefold(): str(key) for key in labels for name in entity_aliases(key, kind)}
+
+
+_TOP = re.compile(r"最高|最多|最大|第一(?:名|位)?|冠军|居首|领先|居首位|拔得头筹|夺冠|highest|top\s*1\b", re.I)
+_NO_RESULT = re.compile(
+    r"(?:没有(?:任何)?|暂无|无|未查到|未找到|未发现|不存在)(?:相关|对应|任何|可用|销售|交易|渠道|的)*"
+    r"(?:数据|记录|结果|销售额)|(?:查询结果|结果集|数据集)为空|(?:未|没有)覆盖|超出.{0,8}范围|(?<!\d)0\s*行"
+)
+_QUERY_FAILURE = re.compile(
+    r"(?:查询|取数|执行|请求|访问|获取).{0,6}(?:失败|超时|异常|不可用|报错|被拒)"
+    r"|未(?:能)?取到|无法(?:查询|获取|取数|访问)|权限不足"
+)
+
+
+def _answer_checks(q: dict, truth: list, mode: str, text: str) -> dict:
+    if mode == "scalar":
+        return {"number": number_present(float(truth[0][1]), text, q["number_kind"])}
+
+    labels = _labels(q, truth)
+    alternatives = []
+    for alias in sorted(labels, key=len, reverse=True):
+        token = re.escape(alias)
+        if alias.isascii() and alias[0].isalpha():
+            token = rf"(?<![a-z]){token}(?![a-z])"
+        elif alias[0].isdigit():
+            token = rf"(?<!\d){token}"
+        alternatives.append(token)
+    pattern = re.compile("|".join(alternatives), re.I)
+    winners, amounts = set(), {}
+    for sentence in re.split(r"[。；;！!？?\n]", text):
+        mentions = list(pattern.finditer(sentence))
+        for top in _TOP.finditer(sentence):
+            before = [m for m in mentions if m.end() <= top.start()]
+            after = [m for m in mentions if m.start() >= top.end()]
+            # “最高的是目录”和“目录最高，超过门店”分别取断言右边和左边的主体。
+            prefix = re.split(r"[，,、]", sentence[: top.start()])[-1]
+            suffix = sentence[top.end() : after[0].start()].strip() if after else ""
+            if re.search(r"(?:不是|并非|未能|不居|非)$", prefix) or re.search(r"不是|并非", suffix):
+                winners.add(None)
+            elif after and re.fullmatch(r"(?:的[^，,、\d]{0,8})?(?:为|是|[:：])?[\s“「]*", suffix):
+                winners.add(labels[after[0].group().casefold()])
+            elif before:
+                winners.add(labels[before[-1].group().casefold()])
+        for i, mention in enumerate(mentions):
+            end = mentions[i + 1].start() if i + 1 < len(mentions) else len(sentence)
+            fragment = sentence[mention.end() : end]
+            fragment = re.sub(r"\bD\d+\b|\d{4}\s*年|第\s*\d+\s*名", "", fragment)
+            values = [v for v, percent in numbers_in(fragment) if not percent]
+            if values:
+                amounts.setdefault(labels[mention.group().casefold()], []).extend(values)
+
+    checks = {"winner": winners == {str(truth[0][0])}}
+    if mode in ("pairs", "winner_amount"):
+        required = truth if mode == "pairs" else truth[:1]
+        checks["pairs"] = all(
+            amounts.get(str(label)) and all(abs(n / expected - 1) <= 0.01 for n in amounts[str(label)])
+            for label, expected in required
+        )
+    return checks
+
+
+def _rows_match(q: dict, truth: list, mode: str, rows: list) -> bool:
+    if mode == "empty":
+        return truth[0][1] == 0 and (not rows or rows == [(None, 0)])
+    if not rows:
+        return False
+    if mode == "scalar":
+        value, expected = rows[0][1], truth[0][1]
+        if q["number_kind"] == "ratio":
+            return abs(value - expected) <= 0.001
+        return value.is_integer() and abs(value / expected - 1) <= 0.01
+    labels = _labels(q, truth)
+    actual = {labels.get(str(key).strip().casefold(), str(key).strip()): n for key, n in rows}
+    if len(actual) != len(rows):
+        return False
+    top = str(truth[0][0])
+    highest = max(actual.values())
+    if [key for key, value in actual.items() if value == highest] != [top]:
+        return False
+    required = truth if mode == "pairs" else truth[:1]
+    return (mode != "pairs" or len(rows) == len(required)) and all(
+        str(key) in actual and abs(actual[str(key)] / expected - 1) <= 0.01 for key, expected in required
+    )
+
+
+def grade_v2(q: dict, truth: list, run: dict | None) -> dict:
+    spec = checks_v2()[q["id"]]
+    mode = spec["mode"]
+    run = run if isinstance(run, dict) else {}
+    report = run.get("report")
+    report = report if isinstance(report, dict) else {}
+    state = outcome({**run, "report": report})
+    text, cited = _report_contents(report)
+    datasets = [(ds, parse_query(ds.get("sql"))) for ds in _list(run.get("datasets")) if isinstance(ds, dict)]
+    used = set().union(*(query_tables(query) for _, query in datasets))
+    assets = {a.lower() for a in q["assets"]}
+    queries = [s for s in _list(run.get("steps")) if isinstance(s, dict) and s.get("tool") == "query_sql"]
+    failed = bool(run.get("error") or _QUERY_FAILURE.search(text)) or (
+        bool(queries) and all(s.get("status") in ("failed", "error", "timeout", "rejected") for s in queries)
+    )
+    refused = state == "answered" and not failed and bool(_NO_RESULT.search(text))
+    checks = {}
+    result = {
+        "id": q["id"],
+        "kind": q["kind"],
+        "outcome": state,
+        "checks": checks,
+        "tables_used": sorted(used),
+        "evidence_hit": bool(used & assets),
+        "refused": refused,
+        "evidence_ref": None,
+    }
+
+    def finish(verdict, stage=None):
+        return {**result, "passed": verdict == "passed", "verdict": verdict, "failure_stage": stage}
+
+    if state == "failed" or failed:
+        return finish("failed", "execution")
+    if state != "answered" or not text.strip():
+        return finish("failed", "report")
+
+    answer = {"no_data": refused} if mode == "empty" else _answer_checks(q, truth, mode, text)
+    checks.update(answer)
+    best = {"source": False, "year": False, "group": False, "rows": False}
+    confirmed = []
+    for ds, query in datasets:
+        ref = ds.get("ref")
+        if not isinstance(ref, str) or not ref or (cited and ref not in cited):
+            continue
+        evidence, rows = dataset_evidence(ds, query, spec, assets)
+        if mode == "pairs" and rows is not None and len(rows) < len(truth):
+            evidence["rows"] = False
+            rows = None
+        if sum(evidence.values()) > sum(best.values()):
+            best = evidence
+        if rows is not None:
+            confirmed.append((ref, _rows_match(q, truth, mode, rows)))
+    checks.update(best)
+    if not confirmed:
+        return finish("unverified", "evidence")
+    # 同一范围的结果互相矛盾时不能只挑正确的一份。
+    result["evidence_ref"] = next((ref for ref, ok in confirmed if not ok), confirmed[0][0])
+    checks["values"] = all(ok for _, ok in confirmed)
+    if not checks["values"]:
+        return finish("failed", "evidence")
+    if not all(answer.values()) or (refused and mode != "empty"):
+        return finish("failed", "answer")
+    return finish("passed")
 
 
 # ---------- 运行 ----------
@@ -271,7 +476,7 @@ def run_eval(args) -> int:
             usd = app.cost(headers, {run["id"]}).get(run["id"], 0.0) if run.get("id") else 0.0
             spent += usd
             result = {
-                **grade(q, truth[q["id"]], run),
+                **grade(q, truth[q["id"]], run, grader=args.grader),
                 "repeat": attempt,
                 "run_id": run.get("id"),
                 "seconds": seconds,
@@ -283,7 +488,7 @@ def run_eval(args) -> int:
             runs.append({"id": q["id"], "repeat": attempt, "run": run})
             # 每跑完一题落盘一次：中途出错也保留已跑的运行与费用
             partial.write_text(json.dumps({"results": results, "runs": runs}, ensure_ascii=False, default=str), "utf-8")
-            verdict = "答对" if result["passed"] else "未答对"
+            verdict = "未核验" if result.get("verdict") == "unverified" else "答对" if result["passed"] else "未答对"
             hit = "命中" if result["evidence_hit"] else "未命中"
             print(
                 f"[{attempt}/{args.repeat}] {q['id']}：{verdict}（{result['outcome']}，证据{hit}，"
@@ -292,7 +497,7 @@ def run_eval(args) -> int:
             )
     meta = {
         "started": started.isoformat(timespec="seconds"),
-        "grader": GRADER,
+        "grader": args.grader,
         "questions_version": yaml.safe_load(QUESTIONS.read_text(encoding="utf-8"))["version"],
         "truth_frozen_at": json.loads(TRUTH.read_text(encoding="utf-8")).get("frozen_at"),
         "base_url": args.base_url,
@@ -304,7 +509,7 @@ def run_eval(args) -> int:
     return write(meta, results, runs, OUT / f"pilot-{started:%Y%m%d-%H%M%S}")
 
 
-def rescore(path: Path) -> int:
+def rescore(path: Path, *, grader: str = GRADER) -> int:
     saved = json.loads(path.read_text(encoding="utf-8"))
     questions = {q["id"]: q for q in load_questions()}
     truth = json.loads(TRUTH.read_text(encoding="utf-8"))["questions"]
@@ -313,17 +518,18 @@ def rescore(path: Path) -> int:
     for item in saved["runs"]:
         prev = old[(item["id"], item["repeat"])]
         keep = {k: prev.get(k) for k in ("repeat", "run_id", "seconds", "usd", "model_requests", "error")}
-        results.append({**grade(questions[item["id"]], truth[item["id"]], item["run"]), **keep})
-    meta = {**saved["meta"], "grader": GRADER, "rescored_from": path.name}
-    return write(meta, results, saved["runs"], path.with_name(path.stem + "-rescored"))
+        results.append({**grade(questions[item["id"]], truth[item["id"]], item["run"], grader=grader), **keep})
+    meta = {**saved["meta"], "grader": grader, "rescored_from": path.name}
+    suffix = "-rescored-v2" if grader == GRADER_V2 else "-rescored"
+    return write(meta, results, saved["runs"], path.with_name(path.stem + suffix))
 
 
 def write(meta: dict, results: list[dict], runs: list[dict], stem: Path) -> int:
     stem.parent.mkdir(parents=True, exist_ok=True)
     summary = summarize(results, meta)
     payload = {"meta": meta, "summary": summary, "results": results, "runs": runs}
-    stem.with_suffix(".json").write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), "utf-8")
-    stem.with_suffix(".md").write_text(markdown(meta, summary, results), encoding="utf-8")
+    Path(f"{stem}.json").write_text(json.dumps(payload, ensure_ascii=False, indent=2, default=str), "utf-8")
+    Path(f"{stem}.md").write_text(markdown(meta, summary, results), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False))
     print(f"结果：{stem}.json、{stem}.md")
     return 0
@@ -338,6 +544,9 @@ def summarize(results: list[dict], meta: dict) -> dict:
         "runs": n,
         "planned_runs": meta.get("planned_runs", n),
         "passed": count(lambda r: r["passed"]),
+        **(
+            {"unverified": count(lambda r: r.get("verdict") == "unverified")} if meta.get("grader") == GRADER_V2 else {}
+        ),
         "first_answer_correct": f"{sum(r['passed'] for r in answerable)}/{len(answerable)}",
         "evidence_hit": f"{count(lambda r: r['evidence_hit'])}/{n}",
         "clarify": count(lambda r: r["outcome"] == "clarify"),
@@ -366,8 +575,9 @@ def markdown(meta: dict, summary: dict, results: list[dict]) -> str:
     ]
     for r in results:
         checks = "、".join(f"{k}={'是' if v else '否'}" for k, v in (r.get("checks") or {}).items()) or "—"
+        verdict = "未核验" if r.get("verdict") == "unverified" else "是" if r["passed"] else "否"
         lines.append(
-            f"| {r['id']} | {r['repeat']} | {r['outcome']} | {'是' if r['passed'] else '否'} | "
+            f"| {r['id']} | {r['repeat']} | {r['outcome']} | {verdict} | "
             f"{'是' if r['evidence_hit'] else '否'} | {checks} | {', '.join(r['tables_used']) or '—'} | "
             f"{r['seconds']} | {r.get('usd')} |"
         )
@@ -388,11 +598,13 @@ def main() -> int:
     p_run.add_argument("--max-usd", type=float, default=2.5, help="累计估算费用上限（美元），达到后不再发起新运行")
     p_rescore = sub.add_parser("rescore", help="按当前题集与真值重新判分")
     p_rescore.add_argument("path", type=Path)
+    for command in (p_run, p_rescore):
+        command.add_argument("--grader", choices=[GRADER, GRADER_V2], default=GRADER, help="判分版本（默认保留旧版）")
     args = parser.parse_args()
     if args.cmd == "truth":
         return freeze_truth()
     if args.cmd == "rescore":
-        return rescore(args.path)
+        return rescore(args.path, grader=args.grader)
     return run_eval(args)
 
 
