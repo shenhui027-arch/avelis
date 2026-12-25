@@ -20,10 +20,13 @@ export interface LayoutNodeLike {
 export interface LayoutDatasetSummary {
   columns?: string[];
   rows?: unknown[][];
+  charts?: { kind?: string; series?: unknown[] }[];
 }
 
-const COMPACT_COMPONENTS = new Set(["KpiStrip", "ChoicePicker", "DateRangePicker"]);
+const COMPACT_COMPONENTS = new Set(["ChoicePicker", "DateRangePicker"]);
 const STACK_COMPONENTS = new Set([
+  "KpiStrip",
+  "WhatIfSimulator",
   "DataTable",
   "OperationView",
   "GovernanceImpactCard",
@@ -77,12 +80,22 @@ export function computeNodeFootprint(
   }
 
   if (node.component === "Chart") {
+    const plotted = ds?.charts?.find((c) => c.kind !== "kpi");
+    if (plotted?.series) {
+      return plotted.series.length > 4 ? "stack" : "plot";
+    }
     const colCount = ds?.columns?.length ?? 0;
-    // Wide multi-series datasets (>5 columns) benefit from full stack width.
+    // Wide multi-series datasets (>5 columns) without explicit chart specs benefit from full stack width.
     return colCount > 5 ? "stack" : "plot";
   }
 
-  if (node.component === "CompareMatrix" || node.component === "WhatIfSimulator" || node.component === "Timeline") {
+  if (
+    node.component === "CompareMatrix" ||
+    node.component === "Timeline" ||
+    node.component === "FormulaTree" ||
+    node.component === "CausalFlow" ||
+    node.component === "GovernedDiagram"
+  ) {
     return "plot";
   }
 
@@ -110,8 +123,27 @@ export function computeNodeFootprint(
 
 export interface GridPlan {
   columns: 1 | 2 | 3 | 4;
+  mode: LayoutFootprint;
   footprints: LayoutFootprint[];
   spanFull: boolean[];
+}
+
+/**
+ * Container-relative intrinsic flex-basis (mirrors Picus `layout.tsx::cellBasis`).
+ * Adapts to the actual row width (including 360px AskDrawer, 720px split chat, or 1040px wide canvas)
+ * without relying on viewport `@media` breakpoints.
+ */
+export function cellBasis(columns: number, mode?: LayoutFootprint): string {
+  if (mode === "stack") return "100%";
+  const n = Math.min(4, Math.max(1, Math.round(columns)));
+  if (n <= 1) return "100%";
+  const least =
+    mode === "compact"
+      ? "11rem"
+      : mode === "smallPlot"
+        ? "20rem"
+        : "24rem";
+  return `min(100%, max(${least}, calc((100% - ${n - 1} * var(--space-3)) / ${n})))`;
 }
 
 /**
@@ -141,11 +173,19 @@ export function planGridLayout(
     columns = 1;
   }
 
+  const mode: LayoutFootprint = footprints.every((f) => f === "compact")
+    ? "compact"
+    : footprints.every((f) => f === "smallPlot")
+      ? "smallPlot"
+      : footprints.some((f) => f === "plot" || f === "smallPlot")
+        ? "plot"
+        : "stack";
+
   const spanFull = footprints.map((fp, idx) => {
     if (columns <= 1) return false;
     if (fp === "stack") return true;
-    // Avoid lonely orphan plot at the end of an odd 2-column group when preceded by a full-span stack item.
-    if (columns === 2 && fp === "plot") {
+    // Avoid lonely orphan plot/smallPlot sandwiched between full-width stack blocks.
+    if (fp === "plot" || fp === "smallPlot") {
       const prevIsStack = idx === 0 || footprints[idx - 1] === "stack";
       const nextIsStack = idx === footprints.length - 1 || footprints[idx + 1] === "stack";
       if (prevIsStack && nextIsStack) return true;
@@ -153,5 +193,5 @@ export function planGridLayout(
     return false;
   });
 
-  return { columns, footprints, spanFull };
+  return { columns, mode, footprints, spanFull };
 }

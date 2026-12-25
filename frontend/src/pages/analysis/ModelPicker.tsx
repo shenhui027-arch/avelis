@@ -60,10 +60,19 @@ export function ModelPicker({ state }: { state: ReturnType<typeof useModelChoice
     reasoning_effort: m.efforts.some((x) => x.value === choice.reasoning_effort) ? choice.reasoning_effort : null });
   return (
     <div className="av-mbar" ref={ref}>
-      <button ref={triggerRef} type="button" className="av-mbar__btn" aria-haspopup="menu" aria-expanded={open}
-        onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown} title={t("切换模型与思考强度")}>
-        <span className="av-mbar__model">{model.model_id}</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="av-mbar__btn av-chip__btn rounded-full border border-line-subtle px-2.5 text-caption-strong transition-colors hover:border-line-strong hover:bg-raised hover:text-fg aria-expanded:border-line-strong aria-expanded:bg-raised aria-expanded:text-fg"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        onKeyDown={onTriggerKeyDown}
+        title={t("切换模型与思考强度")}
+      >
+        <span className="av-mbar__model text-fg">{model.model_id}</span>
         {effortLabel ? <span className="av-mbar__effort">{effortLabel}</span> : null}
+        <Icon name="chevronDown" small className="text-fg-tertiary" />
       </button>
       {open ? (
         <div ref={menuRef} className="av-menu av-menu--up av-mbar__menu" role="menu" tabIndex={-1} onKeyDown={onMenuKeyDown}>

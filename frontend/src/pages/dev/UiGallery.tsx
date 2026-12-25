@@ -3,6 +3,8 @@
 import { useMemo, useState } from "react";
 
 import { Icon } from "../../components/Icon";
+import { CATALOG_V2, SelectionProvider, SurfaceV2 } from "../../genui";
+import type { AskResult } from "../ask/presentation";
 import {
   Badge,
   Button,
@@ -137,6 +139,123 @@ function Section({ title, desc, children }: { title: string; desc?: string; chil
     </section>
   );
 }
+
+const GENUI_DEMO_DATASETS: Record<string, AskResult> = {
+  D1: {
+    columns: ["segment", "metric_total", "metric_delta", "component_a", "component_b"],
+    rows: [
+      ["分组甲", 4200, 680, 2600, 1600],
+      ["分组乙", 3150, -240, 1950, 1200],
+      ["分组丙", 2480, 390, 1480, 1000],
+      ["分组丁", 1820, -110, 1120, 700],
+    ],
+    row_count: 4,
+    truncated: false,
+    column_roles: {
+      segment: { role: "dimension", label: "分组" },
+      metric_total: { role: "measure", label: "核心指标" },
+      metric_delta: { role: "change", label: "较上期变动" },
+      component_a: { role: "measure", label: "构成项甲" },
+      component_b: { role: "measure", label: "构成项乙" },
+    },
+    units: {
+      metric_total: { kind: "count" },
+      metric_delta: { kind: "delta" },
+      component_a: { kind: "count" },
+      component_b: { kind: "count" },
+    },
+  },
+};
+
+const GENUI_DEMO_MESSAGES = [
+  {
+    version: "1.0",
+    createSurface: {
+      surfaceId: "gallery-genui-v2",
+      catalogId: CATALOG_V2,
+      components: [
+        { id: "root", component: "Grid", children: ["flt", "ftree", "cflow", "gdiag", "ops"] },
+        {
+          id: "flt",
+          component: "FilterBar",
+          title: "本地零往返筛选（驱动下方探索表与结构图）",
+          bind_path: "/filter/segment",
+          options: [
+            { label: "分组甲", value: "分组甲" },
+            { label: "分组乙", value: "分组乙" },
+            { label: "分组丙", value: "分组丙" },
+            { label: "分组丁", value: "分组丁" },
+          ],
+        },
+        {
+          id: "ftree",
+          component: "FormulaTree",
+          dataset: "D1",
+          title: "派生指标拆解树",
+          subtitle: "节点数值均源自受治理数据集 D1",
+          formula_nodes: [
+            { id: "root", label: "核心指标", column: "metric_total", operator: "=", tone: "accent", children: ["a", "b"] },
+            { id: "a", label: "构成项甲", column: "component_a", operator: "+", tone: "ok" },
+            { id: "b", label: "构成项乙", column: "component_b", operator: "+", tone: "neutral" },
+          ],
+        },
+        {
+          id: "cflow",
+          component: "CausalFlow",
+          dataset: "D1",
+          title: "归因因果流",
+          subtitle: "悬停驱动项可双向高亮下方探索表行",
+          dimension: "segment",
+          measure: "metric_delta",
+          directives: { $filter: { column: "segment", bind_path: "/filter/segment", op: "in" } },
+        },
+        {
+          id: "gdiag",
+          component: "GovernedDiagram",
+          dataset: "D1",
+          title: "受治理阶段流转图",
+          diagram_spec: {
+            kind: "stage",
+            direction: "LR",
+            nodes: [
+              { id: "n1", label: "分组甲", role: "阶段 1", metric_column: "metric_total", row_index: 0, tone: "accent" },
+              { id: "n2", label: "分组乙", role: "阶段 2", metric_column: "metric_total", row_index: 1, tone: "warn" },
+              { id: "n3", label: "分组丙", role: "阶段 3", metric_column: "metric_total", row_index: 2, tone: "ok" },
+            ],
+            edges: [
+              { source: "n1", target: "n2", label: "流转" },
+              { source: "n2", target: "n3", label: "转化" },
+            ],
+          },
+        },
+        {
+          id: "ops",
+          component: "OperationView",
+          dataset: "D1",
+          title: "响应式派生探索表",
+          measure: "metric_total",
+          dimension: "segment",
+          operation: { sort_by: "metric_total", order: "desc", limit: 10, derived_mode: "share" },
+          directives: { $filter: { column: "segment", bind_path: "/filter/segment", op: "in" } },
+        },
+      ],
+    },
+  },
+  {
+    version: "1.0",
+    updateDataModel: {
+      surfaceId: "gallery-genui-v2",
+      value: {
+        provenance: {
+          ftree: { dataset_ref: "D1", metric_version_ids: ["mv-demo-1"], kind: "governed", truncated: false, denominator_ok: true, row_count: 4 },
+          cflow: { dataset_ref: "D1", metric_version_ids: ["mv-demo-1"], kind: "governed", truncated: false, denominator_ok: true, row_count: 4 },
+          gdiag: { dataset_ref: "D1", metric_version_ids: ["mv-demo-1"], kind: "governed", truncated: false, denominator_ok: true, row_count: 4 },
+          ops: { dataset_ref: "D1", metric_version_ids: ["mv-demo-1"], kind: "governed", truncated: false, denominator_ok: true, row_count: 4 },
+        },
+      },
+    },
+  },
+];
 
 export function UiGallery() {
   const toast = useToast();
@@ -540,6 +659,21 @@ export function UiGallery() {
               <DiffCode title="口径版本对比（V2 → V3）" before={DIFF_BEFORE} after={DIFF_AFTER} language="sql" />
             </div>
           </Disclosure>
+        </Section>
+
+        {/* 9. GenUI v2（26 组件画布、响应式指令、结构图与 DevTools） */}
+        <Section
+          title="9. GenUI v2 响应式画布与运行时 DevTools"
+          desc="支持 FilterBar 零后端往返本地筛选（$filter）、FormulaTree / CausalFlow / GovernedDiagram 结构图与实时状态/SpecStream 检视器"
+        >
+          <SelectionProvider>
+            <SurfaceV2
+              messages={GENUI_DEMO_MESSAGES}
+              datasets={GENUI_DEMO_DATASETS}
+              surfaceId="gallery-genui-v2"
+              showDevtools
+            />
+          </SelectionProvider>
         </Section>
       </div>
 

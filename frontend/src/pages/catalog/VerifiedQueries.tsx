@@ -95,42 +95,45 @@ export function VerifiedQueries() {
           <div className="av-actions">{importButton}{!emptyLibrary && addButton}</div>
         </PageHeader>
 
-        <div className="av-vqr-toolbar">
-          <div className="av-search av-vqr-toolbar__search" role="search">
-            <Icon name="search" />
-            <input
-              type="search"
-              aria-label={t("搜索标准查询")}
-              placeholder={t("搜索标题、问题、指标或标签…")}
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
+        {!emptyLibrary ? (
+          <div className="av-vqr-toolbar">
+            <div className="av-search av-vqr-toolbar__search" role="search">
+              <Icon name="search" />
+              <input
+                type="search"
+                aria-label={t("搜索标准查询")}
+                placeholder={t("搜索标题、问题、指标或标签…")}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </div>
+            <div className="av-vqr-toolbar__domain">
+              <Select label={t("按业务域筛选")} value={domainFilter} onChange={setDomainFilter}>
+                <option value="">{t("全部业务域")}</option>
+                {(domains.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </Select>
+            </div>
+            <Seg<VqrStatusFilter>
+              label={t("按状态筛选")}
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: "", label: t("全部") },
+                { value: "approved", label: t("已批准") },
+                { value: "pending_review", label: t("待复核") },
+                { value: "draft", label: t("草稿") },
+                { value: "rejected", label: t("已驳回") },
+              ]}
             />
           </div>
-          <div className="av-vqr-toolbar__domain">
-            <Select label={t("按业务域筛选")} value={domainFilter} onChange={setDomainFilter}>
-              <option value="">{t("全部业务域")}</option>
-              {(domains.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-            </Select>
-          </div>
-          <Seg<VqrStatusFilter>
-            label={t("按状态筛选")}
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { value: "", label: t("全部") },
-              { value: "approved", label: t("已批准") },
-              { value: "pending_review", label: t("待复核") },
-              { value: "draft", label: t("草稿") },
-              { value: "rejected", label: t("已驳回") },
-            ]}
-          />
-        </div>
+        ) : null}
 
         <Banner message={message} />
 
         <QueryState
           query={list}
           isEmpty={(rows) => !rows.length}
+          emptyIcon="check"
           emptyText={filtered ? t("没有匹配的标准查询") : t("这里收录可供问数引用的标准查询。")}
           emptyAction={filtered ? <button type="button" className="av-btn av-btn--secondary" onClick={() => {
             setSearch(""); setDomainFilter(""); setStatusFilter("");

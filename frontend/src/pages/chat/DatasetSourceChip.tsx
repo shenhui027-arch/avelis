@@ -3,9 +3,10 @@
 import type { MouseEvent } from "react";
 
 import { Icon } from "../../components/Icon";
-import { useCrossHighlight, useGenUiSelection } from "../../genui";
+import { formatDatasetTitle, useCrossHighlight, useGenUiSelection } from "../../genui";
 import { t } from "../../i18n";
 import { Badge, Button, SourceChip } from "../../ui";
+import type { AskResult } from "../ask/presentation";
 import type { ChatRun } from "./chatApi";
 import { evidenceHighlight, useEvidenceHighlight } from "./evidenceHighlight";
 
@@ -52,6 +53,10 @@ export function DatasetSourceChip({
   const timeRange = win?.start && win?.end ? `${win.start} ~ ${win.end}` : undefined;
   const sqlFirstLine = dataset?.sql?.trim().split("\n")[0]?.slice(0, 96);
 
+  const displayTitle = dataset
+    ? formatDatasetTitle(dataset.title, dataset as unknown as AskResult, { stripDateRange: true })
+    : undefined;
+
   const handleClick = (e: MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();
     evidenceHighlight.focusDataset(runId, refId);
@@ -66,7 +71,7 @@ export function DatasetSourceChip({
       run_id: runId,
       dataset_ref: refId,
       kind: "dataset",
-      label: dataset?.title ? `${prefix} ${dataset.title}` : prefix,
+      label: displayTitle ? `${prefix} ${displayTitle}` : prefix,
       detail: dataset ? t("{{count}} 行", { count: dataset.row_count }) : undefined,
     });
   };
@@ -76,8 +81,8 @@ export function DatasetSourceChip({
       index={refId}
       size={size}
       active={isActive}
-      label={showLabel ? dataset?.title : undefined}
-      dataset={dataset?.title ?? refId}
+      label={showLabel ? displayTitle : undefined}
+      dataset={displayTitle ?? refId}
       definition={
         kindInfo ? (
           <span className="inline-flex items-center gap-1.5">

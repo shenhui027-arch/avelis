@@ -108,7 +108,7 @@ function render(Component, props) {
 }
 
 const before = render(page.MetricContent, { metric });
-assert.match(before, /<h2[^>]*>发布前检查 .*?通过/, "The original draft must start with a passed check");
+assert.match(before, /(?:<h2[^>]*>|<dt>)发布前检查<\/dt>[\s\S]*?通过|<h2[^>]*>发布前检查[\s\S]*?通过/, "The original draft must start with a passed check");
 client.setQueryData(["metric-version", original.id], saved);
 render(page.MetricContent, { metric });
 client.setQueryData(["metric-version", original.id], structuredClone(saved));

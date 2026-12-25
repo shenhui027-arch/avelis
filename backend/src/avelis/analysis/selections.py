@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
@@ -24,8 +24,108 @@ MAX_SELECTIONS = 32
 MAX_SELECTED_ROWS = 256
 MAX_SELECTION_MEMBERS = 64
 MAX_QUOTE_CHARS = 1200
+MAX_HOST_STATE_BYTES = 8192
 
 _DATASET_REF_RE = re.compile(r"^D[1-9]\d*$")
+_FORBIDDEN_HOST_KEY_RE = re.compile(
+    r"(?:^|_)(?:sql|query_sql|raw_sql|password|passwd|secret|token|api_key|apikey|access_key|private_key|credential|authorization|cookie)(?:$|_)",
+    re.IGNORECASE,
+)
+_RAW_SQL_VALUE_RE = re.compile(
+    r"\b(?:SELECT\s+.+\s+FROM|INSERT\s+INTO|UPDATE\s+\w+\s+SET|DELETE\s+FROM|DROP\s+TABLE|ALTER\s+TABLE|UNION\s+(?:ALL\s+)?SELECT)\b",
+    re.IGNORECASE | re.DOTALL,
+)
+_SECRET_VALUE_RE = re.compile(
+    r"(?:^|\s)(?:Bearer\s+[A-Za-z0-9._\-]{8,}|sk-[A-Za-z0-9]{16,}|ghp_[A-Za-z0-9]{16,}|"
+    r"pat_[A-Za-z0-9._\-]{12,}|-----BEGIN\s+[A-Z ]+KEY-----)",
+)
+
+
+def _assert_safe_host_payload(value: Any, path: str = "host_state") -> None:
+    """Reject raw SQL statements and secret/credential keys or values anywhere inside host_state."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            key_str = str(key)
+            if _FORBIDDEN_HOST_KEY_RE.search(key_str):
+                raise ValueError(f"{path} 不允许包含敏感或 SQL 字段：{key_str}")
+            _assert_safe_host_payload(item, f"{path}.{key_str}")
+    elif isinstance(value, list):
+        for idx, item in enumerate(value):
+            _assert_safe_host_payload(item, f"{path}[{idx}]")
+    elif isinstance(value, str):
+        if _RAW_SQL_VALUE_RE.search(value):
+            raise ValueError(f"{path} 不允许携带原始 SQL 语句")
+        if _SECRET_VALUE_RE.search(value):
+            raise ValueError(f"{path} 不允许携带密钥或令牌内容")
+
+
+class DashboardMemberFilterState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dimension: str = Field(min_length=1, max_length=128)
+    value: str = Field(min_length=1, max_length=200)
+    source_card_id: str | None = Field(default=None, max_length=128)
+
+
+class DashboardHostState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: Literal["dashboard"] = "dashboard"
+    dashboard_id: str = Field(min_length=1, max_length=128)
+    title: str | None = Field(default=None, max_length=200)
+    version: int | None = Field(default=None, ge=1)
+    date_from: str | None = Field(default=None, max_length=32)
+    date_to: str | None = Field(default=None, max_length=32)
+    member_filter: DashboardMemberFilterState | None = None
+    card_ids: list[str] | None = Field(default=None, max_length=40)
+    selected_card_id: str | None = Field(default=None, max_length=128)
+    editing: bool | None = None
+
+
+class LineageHostState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: Literal["lineage"] = "lineage"
+    view: Literal["graph", "table", "health"] | None = None
+    selected_asset_id: str | None = Field(default=None, max_length=128)
+    selected_column: str | None = Field(default=None, max_length=256)
+    direction: Literal["upstream", "downstream", "both"] | None = None
+    depth: int | None = Field(default=None, ge=1, le=10)
+    domain_ids: list[str] | None = Field(default=None, max_length=32)
+    focus_metric_id: str | None = Field(default=None, max_length=128)
+    ends_only: bool | None = None
+
+
+class CatalogHostState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: Literal["catalog"] = "catalog"
+    section: Literal["overview", "assets", "health", "metrics", "joins", "queries", "interchange", "domains"] | None = (
+        None
+    )
+    entity_id: str | None = Field(default=None, max_length=128)
+    search: str | None = Field(default=None, max_length=200)
+    status_filter: str | None = Field(default=None, max_length=64)
+    domain_id: str | None = Field(default=None, max_length=128)
+    datasource_id: str | None = Field(default=None, max_length=128)
+    selected_metric_ids: list[str] | None = Field(default=None, max_length=50)
+
+
+class ChangesHostState(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    page: Literal["changes"] = "changes"
+    view: Literal["sets", "tasks", "records"] | None = None
+    status_filter: Literal["open", "all", "resolved"] | None = None
+    active_change_set_id: str | None = Field(default=None, max_length=128)
+    active_task_id: str | None = Field(default=None, max_length=128)
+    selected_change_set_ids: list[str] | None = Field(default=None, max_length=50)
+
+
+HostState = Annotated[
+    DashboardHostState | LineageHostState | CatalogHostState | ChangesHostState,
+    Field(discriminator="page"),
+]
 
 
 class AvelisSelectionRef(BaseModel):
@@ -69,7 +169,7 @@ class AvelisSelectionRef(BaseModel):
 
 
 class PageContextIn(BaseModel):
-    """Current page object attached from the global assistant drawer (Ctrl+I)."""
+    """Current page object and structured host state attached from the global assistant drawer (Ctrl+I)."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -78,6 +178,18 @@ class PageContextIn(BaseModel):
     name: str | None = Field(default=None, max_length=200)
     from_date: str | None = Field(default=None, max_length=32)
     to_date: str | None = Field(default=None, max_length=32)
+    host_state: HostState | None = None
+
+    @model_validator(mode="after")
+    def validate_host_state(self):
+        if self.host_state is None:
+            return self
+        dumped = self.host_state.model_dump(exclude_none=True)
+        _assert_safe_host_payload(dumped)
+        encoded = json.dumps(dumped, ensure_ascii=False).encode("utf-8")
+        if len(encoded) > MAX_HOST_STATE_BYTES:
+            raise ValueError(f"host_state 序列化大小超过上限 {MAX_HOST_STATE_BYTES} 字节")
+        return self
 
 
 def validate_selection_budget(selections: list[AvelisSelectionRef]) -> None:

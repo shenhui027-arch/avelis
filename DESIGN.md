@@ -19,16 +19,16 @@ colors:
   status-danger-dark: "#ff8088"
   danger-solid: "#c0283f"
   danger-solid-hover: "#a3223a"
-  canvas-light: "#f3f4f6"
-  sidebar-light: "#fbfbfc"
-  base-light: "#f7f8fa"
+  canvas-light: "#f5f5f5"
+  sidebar-light: "#fafafa"
+  base-light: "#ffffff"
   surface-light: "#ffffff"
-  raised-light: "#f1f3f5"
+  raised-light: "#f4f4f5"
   active-light: "#eaedfb"
   field-light: "#ffffff"
-  line-subtle-light: "#eceef1"
-  line-default-light: "#e1e4e8"
-  line-strong-light: "#c8ccd3"
+  line-subtle-light: "#e8eaee"
+  line-default-light: "#dcdfe5"
+  line-strong-light: "#c5c9d1"
   line-input-light: "#8a909b"
   ink-primary-light: "#15171c"
   ink-secondary-light: "#4b5160"
@@ -223,7 +223,7 @@ components:
 Avelis v6 从 v5 的“Twitter 蓝 + 彩虹模块条 + 胶囊按钮”全面升级为面向企业级数据治理与商业智能问数的 **石墨·钴靛（Graphite Cobalt）** 设计系统：
 
 - **色彩克制、语义唯一**：石墨中性灰阶搭建结构骨架，**钴靛蓝（Cobalt）** 是唯一交互与品牌强调色；状态色（绿/琥珀/红）只表达健康与风险；多色只出现在数据图表与血缘节点语义中，**彻底退出导航框架与卡片装饰**（不再使用彩虹 `.av-modbar` 底边、目录 `nth-child` 彩色图标或饱和蓝渐变 Hero 卡）。
-- **表面层级清晰**：浅色主题通过“画布 `#f3f4f6` → 工作区 `#f7f8fa` → 侧栏 `#fbfbfc` → 卡面 `#ffffff`”与清晰 1px 描边建立层次；深色主题禁用纯黑 `#000`，采用“画布 `#0a0b0d` → 工作区/侧栏 `#0e0f12` → 卡面 `#15171b` → 浮起 `#1c1f24` → 浮层 `#202329`”五档石墨灰阶，并拆出深色实底主按钮 `#4558d8` 配纯白字。
+- **表面层级清晰**：浅色主题采用纯白工作区与无投影平铺语言——“画布 `#f5f5f5` / 浮起 `#f4f4f5` → 侧栏 `#fafafa` → 纯白主工作区与卡面 `#ffffff`”，统一通过 1px 细线描边（`#e8eaee` / `#dcdfe5`）建立轻盈边界（仅输入框聚焦光晕、合成器与菜单/对话框/抽屉保留层级阴影）；深色主题禁用纯黑 `#000`，采用“画布 `#0a0b0d` → 工作区/侧栏 `#0e0f12` → 卡面 `#15171b` → 浮起 `#1c1f24` → 浮层 `#202329`”五档石墨灰阶，并拆出深色实底主按钮 `#4558d8` 配纯白字。
 - **精准克制的商业形态**：圆角收敛为 `4 / 6 / 8 / 12px`；所有带文字的按钮一律矩形小圆角（`6px`），全圆胶囊仅保留给状态 `Badge`、溯源角标 `SourceChip`、头像与开关。
 - **双主题与三语同等**：所有 90 个颜色令牌在浅色与深色主题下均通过 `frontend/src/styles/contrast.test.mjs` 的 WCAG 2.2 AA 全矩阵与红绿色弱（CVD）校验；简体中文、繁体中文（自托管 `Noto Sans TC` 字形）、英文同等排版；支持舒适/紧凑两档界面密度（`<html data-density="compact">`）。
 
@@ -247,11 +247,11 @@ Avelis v6 从 v5 的“Twitter 蓝 + 彩虹模块条 + 胶囊按钮”全面升�
 
 | 语义角色 | 浅色 (`light`) | 深色 (`dark`) | 用途 |
 |---|---|---|---|
-| `bg-canvas` / `bg-base` | `#f3f4f6` / `#f7f8fa` | `#0a0b0d` / `#0e0f12` | 外框底 / 主工作区底（深色严禁纯黑） |
-| `bg-sidebar` / `bg-surface` | `#fbfbfc` / `#ffffff` | `#0e0f12` / `#15171b` | 左侧导航栏 / 卡片与面板 |
-| `bg-raised` / `bg-overlay` | `#f1f3f5` / `#ffffff` | `#1c1f24` / `#202329` | 表头、悬停、轨道 / 菜单、弹层、对话框 |
+| `bg-canvas` / `bg-base` | `#f5f5f5` / `#ffffff` | `#0a0b0d` / `#0e0f12` | 代码块与画布衬底 / 纯白主工作区底（深色严禁纯黑） |
+| `bg-sidebar` / `bg-surface` | `#fafafa` / `#ffffff` | `#0e0f12` / `#15171b` | 左侧导航栏 / 卡片与面板（浅色靠 1px 细线描边界定，去冗余投影） |
+| `bg-raised` / `bg-overlay` | `#f4f4f5` / `#ffffff` | `#1c1f24` / `#202329` | 表头、悬停、轨道 / 菜单、弹层、对话框 |
 | `bg-field` / `bg-active` | `#ffffff` / `#eaedfb` | `#111316` / `#1e2340` | 输入框底 / 选中行与当前导航项 |
-| `line-subtle` / `line-default` / `line-strong` | `#eceef1` / `#e1e4e8` / `#c8ccd3` | `#1f2227` / `#2a2e35` / `#3b4049` | 分隔线与卡片描边 / 控件描边 / 悬停强调 |
+| `line-subtle` / `line-default` / `line-strong` | `#e8eaee` / `#dcdfe5` / `#c5c9d1` | `#1f2227` / `#2a2e35` / `#3b4049` | 分隔线与卡片描边 / 控件描边 / 悬停强调 |
 | `line-input` | `#8a909b` | `#636a76` | 输入框与选择框轮廓（对比度 ≥3:1，WCAG 1.4.11） |
 | `text-primary` / `secondary` / `tertiary` | `#15171c` / `#4b5160` / `#5b6270` | `#eceef2` / `#b4bac5` / `#9ea6b3` | 三级墨色明确拉开（≥12 / ≥6 / 4.5–7.5） |
 | `accent` / `accent-text` / `focus-ring` | `#3a4fd0` | `#93a4ff` | 链接、选中项文字、图标、焦点环 |
@@ -287,6 +287,12 @@ Avelis v6 从 v5 的“Twitter 蓝 + 彩虹模块条 + 胶囊按钮”全面升�
 - **商业图表体系**：
   - `frontend/src/ui/chart`：`KpiCard`（读数 + 同比/环比 Δ + 极性着色 `up-good|down-good|neutral` + `Sparkline` + 目标线 + 来源槽）、`Sparkline`、`ChartFrame`
   - `frontend/src/components/charts/EChart.tsx` & `frontend/src/components/charts/chartOption.ts`：注册 `avelis-light` / `avelis-dark` 主题；2px 线宽、面积渐变 16%→0、3px 柱圆角、虚线网格、6 档顺序色阶、无衬线标签、浮层 Tooltip；支持 `brush`/`onBrush` 区间框选与 `events`（上游变更/口径发布）事件虚线标注。
+
+## Governed GenUI v2 (v1.12.0 Single-Source 26 Components) & MCP Apps
+
+- **单一真源目录**：`shared/genui/catalog.v2.json`（26 个受治理组件，含新增 `FormulaTree`、`CausalFlow`、`GovernedDiagram` 三类结构图原语）经 `scripts/gen_genui_catalog.py` 幂等生成 `backend/src/avelis/analysis/genui_catalog_generated.py` 与 `frontend/src/genui/catalog.generated.ts`（`--check` 防漂移）。
+- **运行时与检视器**：`frontend/src/genui/SurfaceV2` 采用路径订阅式响应式状态容器（`stateStore.ts`）与零 `eval` 指令（`directives.ts`），支持 JSONL 增量 `specStream.ts` 预览；开发画廊 `/dev/ui` 内置 `SurfaceDevtools`（`frontend/src/genui/Devtools.tsx`）实时检视节点 DAG、`dataModel` 变更日志、`ProvenanceBinding` 与 SpecStream 字符节省率。
+- **跨宿主 MCP Apps**：`frontend/src/mcp-app/` 经 `vite.mcp-app.config.ts`（`pnpm build:mcp-app`）构建为零外链自包含单文件 `backend/src/avelis/mcp/static/mcp-app.html`，复用 `SurfaceV2` 与 `tokens.css`，在受支持宿主内严格按 CSP 与 OAuth Scope 渲染只读指标答案、分析画布与血缘拓扑。
 
 ## Do's and Don'ts
 

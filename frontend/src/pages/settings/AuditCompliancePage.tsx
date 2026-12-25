@@ -60,13 +60,21 @@ export function AuditCompliancePage() {
     },
   });
 
+  const hasFilters = Boolean(actionFilter || actorFilter || requestIdFilter || ipFilter);
+  const resetFilters = () => {
+    setActionFilter("");
+    setActorFilter("");
+    setRequestIdFilter("");
+    setIpFilter("");
+  };
+
   return (
     <div className="av-fill">
       <SettingsHeader current="audit">
         <div className="av-actions">
           <button
             type="button"
-            className="av-btn av-btn--primary"
+            className="av-btn av-btn--secondary"
             disabled={!isAdmin || verifyMutation.isPending}
             onClick={() => verifyMutation.mutate()}
           >
@@ -77,13 +85,11 @@ export function AuditCompliancePage() {
 
       <div className="av-workspace">
         <section className="av-pane">
-          <PaneHeader title={t("历史记录完整性")}>
-            <Hint text={t("检查元数据和治理审计记录是否被改动。验证不会修改历史记录。")} />
-          </PaneHeader>
-          <div className="av-panel__bd av-asset-stack">
+          <PaneHeader title={<>{t("历史记录完整性")} <Hint text={t("检查元数据和治理审计记录是否被改动。验证不会修改历史记录。")} /></>} />
+          <div className="av-panel__bd av-asset-stack py-3">
             <QueryState query={historyStatus}>
               {(st) => (
-                <dl className="av-kv">
+                <dl className="av-kv gap-y-1.5">
                   <dt>{t("累计入链记录")}</dt>
                   <dd className="av-mono">{st.chained_rows ?? 0}</dd>
                   <dt>{t("历史保留期")}</dt>
@@ -115,8 +121,14 @@ export function AuditCompliancePage() {
             ) : null}
           </div>
 
-          <PaneHeader title={t("安全与治理审计日志")} count={auditList.isSuccess ? auditList.data.length : undefined} />
-          <div className="av-panel__bd av-audit-filters">
+          <PaneHeader title={t("安全与治理审计日志")} count={auditList.isSuccess ? auditList.data.length : undefined}>
+            {hasFilters ? (
+              <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={resetFilters}>
+                {t("重置筛选")}
+              </button>
+            ) : null}
+          </PaneHeader>
+          <div className="av-panel__bd av-audit-filters border-b border-line-subtle py-2.5">
             <input
               className="av-input"
               aria-label={t("按动作筛选")}
@@ -172,7 +184,7 @@ export function AuditCompliancePage() {
                       <tr key={row.id}>
                         <td className="av-mono">{formatTime(row.at, tz)}</td>
                         <td className="av-mono">{row.actor}</td>
-                        <td><button type="button" className="av-btn av-btn--ghost av-btn--sm" title={row.action}
+                        <td><button type="button" className="av-btn av-btn--ghost av-btn--sm -ml-2" title={row.action}
                           onClick={() => setActionFilter(row.action)}>{actionLabel(row.action)}</button></td>
                         <td>{OBJECT_LABEL[row.object_type] ?? row.object_type}</td>
                         <td className="av-mono">{row.client_ip ?? "—"}</td>

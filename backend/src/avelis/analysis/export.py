@@ -2457,3 +2457,29 @@ def to_html(
     from avelis.analysis.export_html import to_html as render_html
 
     return render_html(view, audience=audience, appendix=appendix, datasets=datasets)
+
+
+def surface_to_html(
+    messages: list[dict[str, Any]] | None,
+    datasets: dict[str, dict[str, Any]] | list[dict[str, Any]] | None,
+    provenance: dict[str, dict[str, Any]] | None = None,
+    *,
+    title: str | None = None,
+    subtitle: str | None = None,
+    public_url: str | None = None,
+    callback_path: str | None = None,
+    locale: str = "zh-CN",
+) -> str:
+    """将 `avelis:ui:v2` Surface AST + 已授权数据集统一渲染为 Graphite Cobalt v6 自包含 HTML 报告。"""
+    from avelis.delivery.report_renderer import render_surface_html
+
+    return render_surface_html(
+        messages,
+        datasets,
+        provenance,
+        title=title,
+        subtitle=subtitle,
+        public_url=public_url,
+        callback_path=callback_path,
+        locale=locale,
+    )

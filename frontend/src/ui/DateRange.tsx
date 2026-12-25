@@ -11,7 +11,7 @@ import {
 } from "react";
 import { currentLanguage, t } from "../i18n";
 import { cn, focusRing } from "./cn";
-import { CONTROL_HEIGHT, controlFrame, useFieldControl, type ControlSize } from "./Field";
+import { CONTROL_HEIGHT, controlFrame, useFieldContext, useFieldControl, type ControlSize } from "./Field";
 import { PopoverContent, PopoverRoot } from "./Popover";
 
 /* ---------------------------------- 日期工具 ---------------------------------- */
@@ -82,6 +82,8 @@ export interface RangeCalendarProps {
   max?: string;
   /** 「今天」，默认本机日期；测试或业务时区可传入。 */
   today?: string;
+  /** 是否撑满父容器宽度；在 Field 内默认 true，独立工具栏默认 false。 */
+  fullWidth?: boolean;
   className?: string;
 }
 
@@ -306,6 +308,8 @@ export interface DateRangeProps {
   align?: "start" | "center" | "end";
   /** 触发器上的日期格式化，默认 YYYY-MM-DD。 */
   formatValue?: (value: DateRangeValue) => ReactNode;
+  /** 是否撑满父容器宽度；在 Field 内默认 true，独立工具栏默认 false。 */
+  fullWidth?: boolean;
   className?: string;
   "aria-label"?: string;
   "aria-describedby"?: string;
@@ -315,11 +319,13 @@ export interface DateRangeProps {
 export const DateRange = forwardRef<HTMLButtonElement, DateRangeProps>(function DateRange(
   {
     value, onChange, presets, placeholder, size = "md", months = 2, weekStartsOn = 1, min, max, today, clearable = true,
-    disabled, invalid, id, align = "start", formatValue, className, ...aria
+    disabled, invalid, id, align = "start", formatValue, fullWidth, className, ...aria
   },
   ref,
 ) {
   const [open, setOpen] = useState(false);
+  const inField = useFieldContext() !== null;
+  const isFullWidth = fullWidth ?? inField;
   const wired = useFieldControl({ id, disabled, "aria-invalid": invalid || undefined, "aria-describedby": aria["aria-describedby"] });
   const list = presets ?? defaultDateRangePresets();
   const todayDate = today ? parseIsoDate(today) : today0();
@@ -348,11 +354,11 @@ export const DateRange = forwardRef<HTMLButtonElement, DateRangeProps>(function 
           aria-invalid={wired["aria-invalid"]}
           data-invalid={wired["aria-invalid"] ? "" : undefined}
           className={cn(
-            "avu-reset inline-flex min-w-0 cursor-pointer items-center gap-2 px-2.5 text-left",
+            "avu-reset inline-flex min-w-0 cursor-pointer items-center gap-2 px-2.5 text-left outline-none",
             controlFrame,
             CONTROL_HEIGHT[size],
-            "data-[state=open]:border-accent",
-            focusRing,
+            isFullWidth ? "w-full" : "w-auto shrink-0",
+            "data-[state=open]:border-accent data-[state=open]:shadow-ring",
             className,
           )}
         >

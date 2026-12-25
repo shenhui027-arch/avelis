@@ -74,7 +74,7 @@ function Hero({ a, d, onMessage }: { a: AssetDetail; d: AssetDossier; onMessage:
   return (
     <div className="av-hero-card av-dossier-hero">
       <div className="av-hero-card__hd av-dossier-hero__tags">
-        <span className="av-tag"><Plat kind={a.datasource.kind} /></span>
+        <Plat kind={a.datasource.kind} />
         {schema ? <span className="av-tag">{t("库 {{name}}", { name: schema.split(".").pop() })}</span> : null}
         {a.kind !== "table" ? <span className="av-tag">{KIND_LABEL[a.kind] ?? a.kind}</span> : null}
         {writeMode ? <span className="av-tag">{WRITE_MODE_LABEL[writeMode] ?? writeMode}<Hint text={t("从导入的脚本推断")} /></span> : null}

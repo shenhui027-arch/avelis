@@ -26,7 +26,7 @@
 .av-tile--lg .av-icon { width: 18px; height: 18px; }
 
 /* --- 标签与胶囊：方角中性标签 .av-tag 与全圆角语气胶囊 .av-pill ------------------------------------- */
-.av-tag { display: inline-flex; flex: none; align-items: center; height: 20px; padding: 0 6px; border: 1px solid var(--line-subtle);
+.av-tag { display: inline-flex; flex: none; align-items: center; gap: var(--space-1); height: 20px; padding: 0 6px; border: 1px solid var(--line-subtle);
   border-radius: var(--radius-xs); background: var(--bg-raised); color: var(--text-secondary); font: var(--type-micro); white-space: nowrap; }
 /* 标签默认无衬线；内容是编码、表名、版本号这类标识符时加 .av-mono 用等宽 */
 .av-tag.av-mono { font: var(--type-mono-micro); }
@@ -46,7 +46,7 @@
 
 /* --- 采集状态条：最近 N 次运行，一根一次（成功 / 失败 / 进行中 / 空） -------------------------------- */
 .av-strip { display: flex; align-items: stretch; gap: 2px; height: 14px; }
-.av-strip > i { flex: 1; min-width: 3px; max-width: 5px; border-radius: 1.5px; background: var(--bg-active); }
+.av-strip > i { flex: 1; min-width: 3px; max-width: 5px; border-radius: 1.5px; background: var(--line-default); }
 .av-strip > i.is-ok { background: color-mix(in srgb, var(--ok) 55%, var(--bg-surface)); }
 .av-strip > i.is-danger { background: color-mix(in srgb, var(--danger) 60%, var(--bg-surface)); }
 .av-strip > i.is-warn { background: color-mix(in srgb, var(--warn) 60%, var(--bg-surface)); }
@@ -54,12 +54,12 @@
 
 /* --- 提示条：信息 / 成功 / 注意 / 错误，左侧图标随语气（图标用遮罩画，所有 .av-banner 自动带上） -------- */
 .av-banner { display: flex; position: relative; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 36px; border: 1px solid color-mix(in srgb, var(--tone, var(--accent)) 22%, transparent);
-  border-radius: 10px; background: var(--tone-bg, var(--accent-subtle)); color: var(--text-primary); font: var(--type-body-compact); }
+  border-radius: var(--radius-md); background: var(--tone-bg, var(--accent-subtle)); color: var(--text-primary); font: var(--type-body-compact); }
 .av-banner::before { content: ""; position: absolute; left: 12px; top: 12px; width: 16px; height: 16px; background: var(--tone, var(--accent-text));
   -webkit-mask: var(--banner-icon) center / contain no-repeat; mask: var(--banner-icon) center / contain no-repeat; }
 .av-banner > .av-icon:first-child { display: none; }
-.av-banner--info { --tone: var(--accent-text); --tone-bg: var(--accent-subtle); }
-.av-banner--ok { --tone: var(--ok); --tone-bg: var(--ok-subtle); }
+.av-banner--info { --tone: var(--accent-text); --tone-bg: var(--bg-surface); border-color: var(--line-subtle); }
+.av-banner--ok { --tone: var(--ok); --tone-bg: var(--bg-surface); border-color: var(--line-subtle); }
 .av-banner--warn { --tone: var(--warn); --tone-bg: var(--warn-subtle); }
 .av-banner--danger { --tone: var(--danger); --tone-bg: var(--danger-subtle); }
 .av-banner, .av-banner--info { --banner-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M8 10.5V7.5M8 5.5v-.01'/%3E%3C/svg%3E"); }
@@ -68,7 +68,7 @@
 .av-banner--danger { --banner-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M6 6l4 4M10 6l-4 4'/%3E%3C/svg%3E"); }
 
 /* --- 空态容器：具体图标与排版由 src/ui/EmptyState 承接，保留 .av-empty 类名兼容旧布局 ---------------- */
-.av-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); min-height: 200px; height: 100%;
+.av-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); min-height: 200px;
   padding: var(--space-6); color: var(--text-secondary); text-align: center; font: var(--type-body-compact); }
 .av-empty--compact { height: auto; min-height: 140px; padding: var(--space-5); }
 .av-empty .av-actions { justify-content: center; }

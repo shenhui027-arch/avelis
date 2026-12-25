@@ -1,27 +1,35 @@
-// Frontend `avelis:ui:v2` renderer: handles createSurface, updateComponents, updateDataModel, and streaming ui_preview.
-// Enforces surface budget, DAG acyclicity & canvas security guardrails, adaptive footprint layout,
-// server-projected provenance & What-If baselines, Brushing & Linking, CrossHighlight, and HITL action dispatch.
+// Frontend `avelis:ui:v2` renderer: handles createSurface, updateComponents, updateDataModel, SpecStream JSONL,
+// and streaming ui_preview. Enforces surface budget, DAG acyclicity & canvas security guardrails,
+// path-subscribed reactive stateStore + zero-eval directives ($cond/$filter/$sort/$format/$math/$aggregate),
+// adaptive footprint layout, server-projected provenance & diagrams, Brushing & Linking, CrossHighlight, and DevTools.
 
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
 
 import { api, unwrap } from "../api/client";
 import { ErrorBoundary } from "../components/ErrorBoundary";
+import { Icon } from "../components/Icon";
 import { t } from "../i18n";
 import type { AskResult } from "../pages/ask/presentation";
 import { withinSurfaceBudget } from "../pages/ask/surfaceBudget";
 import { Badge } from "../ui";
 import { A2uiPlaceholder } from "./A2uiPlaceholder";
 import { validateSurfaceGraph } from "./canvasSecurity";
+import { CATALOG_V2_ID, CATALOG_V2_LIMITS } from "./catalog.generated";
 import { renderV2Node, type V2Node, type V2RenderContext } from "./components";
+import { SurfaceDevtools } from "./Devtools";
+import type { CausalFlowProjection, FormulaTreeProjection, GovernedDiagramSpec } from "./DiagramViews";
+import { applyDatasetDirectives } from "./directives";
 import "./genui.css";
 import { CrossHighlightProvider, LinkedProvider } from "./linked";
 import type { ProvenanceBinding } from "./ProvenanceNote";
+import { decodeSpecStream } from "./specStream";
+import { createSurfaceStateStore, type SurfaceStateStore } from "./stateStore";
 import { computeNodeFootprint, planGridLayout } from "./surfaceLayout";
 import type { WhatIfProjection } from "./WhatIfSimulator";
 
-export const CATALOG_V2 = "avelis:ui:v2";
-const MAX_V2_NODES = 64;
-const MAX_V2_DEPTH = 16;
+export const CATALOG_V2 = CATALOG_V2_ID;
+const MAX_V2_NODES = CATALOG_V2_LIMITS.maxNodes;
+const MAX_V2_DEPTH = CATALOG_V2_LIMITS.maxDepth;
 
 export interface UiPreviewFrame {
   catalogId?: string;
@@ -29,6 +37,7 @@ export interface UiPreviewFrame {
   pending?: string;
   components?: V2Node[];
   provenance?: Record<string, ProvenanceBinding>;
+  dataModel?: Record<string, unknown>;
 }
 
 /** Detect whether an A2UI message array targets `avelis:ui:v2`. */
@@ -49,6 +58,9 @@ interface ParsedV2Surface {
   provenance: Record<string, ProvenanceBinding>;
   whatifProjections: Record<string, WhatIfProjection>;
   operationCapabilities: Record<string, { allow_share?: boolean }>;
+  formulaTrees: Record<string, FormulaTreeProjection>;
+  causalFlows: Record<string, CausalFlowProjection>;
+  diagrams: Record<string, GovernedDiagramSpec>;
   initialDataModel: Record<string, unknown>;
 }
 
@@ -59,6 +71,9 @@ function parseV2Messages(messages: unknown[], fallbackSurfaceId: string): Parsed
   let provenance: Record<string, ProvenanceBinding> = {};
   let whatifProjections: Record<string, WhatIfProjection> = {};
   let operationCapabilities: Record<string, { allow_share?: boolean }> = {};
+  let formulaTrees: Record<string, FormulaTreeProjection> = {};
+  let causalFlows: Record<string, CausalFlowProjection> = {};
+  let diagrams: Record<string, GovernedDiagramSpec> = {};
   const initialDataModel: Record<string, unknown> = {};
 
   for (const raw of messages) {
@@ -94,6 +109,12 @@ function parseV2Messages(messages: unknown[], fallbackSurfaceId: string): Parsed
             ...operationCapabilities,
             ...(v as Record<string, { allow_share?: boolean }>),
           };
+        } else if (k === "formula_trees" && v && typeof v === "object") {
+          formulaTrees = { ...formulaTrees, ...(v as Record<string, FormulaTreeProjection>) };
+        } else if (k === "causal_flows" && v && typeof v === "object") {
+          causalFlows = { ...causalFlows, ...(v as Record<string, CausalFlowProjection>) };
+        } else if (k === "diagrams" && v && typeof v === "object") {
+          diagrams = { ...diagrams, ...(v as Record<string, GovernedDiagramSpec>) };
         } else {
           initialDataModel[k] = v;
         }
@@ -104,29 +125,24 @@ function parseV2Messages(messages: unknown[], fallbackSurfaceId: string): Parsed
   const graphCheck = validateSurfaceGraph(nodes, { maxNodes: MAX_V2_NODES, maxDepth: MAX_V2_DEPTH });
   if (!graphCheck.ok) return null;
 
-  return { surfaceId, nodes, provenance, whatifProjections, operationCapabilities, initialDataModel };
-}
-
-function setNestedPath(obj: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> {
-  const segs = path.split("/").filter(Boolean);
-  if (!segs.length || segs.some((s) => s === "__proto__" || s === "prototype" || s === "constructor")) {
-    return obj;
-  }
-  const clone = { ...obj };
-  let cur: Record<string, unknown> = clone;
-  for (let i = 0; i < segs.length - 1; i++) {
-    const key = segs[i];
-    const existing = cur[key];
-    cur[key] = existing && typeof existing === "object" && !Array.isArray(existing) ? { ...(existing as Record<string, unknown>) } : {};
-    cur = cur[key] as Record<string, unknown>;
-  }
-  cur[segs[segs.length - 1]] = value;
-  return clone;
+  return {
+    surfaceId,
+    nodes,
+    provenance,
+    whatifProjections,
+    operationCapabilities,
+    formulaTrees,
+    causalFlows,
+    diagrams,
+    initialDataModel,
+  };
 }
 
 export interface SurfaceV2Props {
   /** A2UI v1.0 wire messages targeting catalogId `avelis:ui:v2`. */
   messages?: unknown[];
+  /** Optional compact JSONL SpecStream payload (decoded directly into v2 nodes + state). */
+  specStream?: string | null;
   /** Optional live streaming `ui_preview` frame (renders read-only with FLIP entrance). */
   previewFrame?: UiPreviewFrame | null;
   /** Authorized datasets indexed by ref ("D1", "D2", or "answer:<id>"). */
@@ -135,6 +151,8 @@ export interface SurfaceV2Props {
   answerId?: string;
   surfaceId?: string;
   streamed?: boolean;
+  /** Show interactive runtime DevTools panel beneath the surface (e.g. in UiGallery). */
+  showDevtools?: boolean;
   lookupWidgets?: Record<string, ReactNode>;
   onAction?: V2RenderContext["onAction"];
   onActionResult?: (result: unknown) => void;
@@ -144,23 +162,49 @@ export interface SurfaceV2Props {
 
 export function SurfaceV2({
   messages,
+  specStream,
   previewFrame,
   datasets,
   runId,
   answerId,
   surfaceId = "avelis-v2",
   streamed = false,
+  showDevtools = false,
   lookupWidgets,
   onAction,
   onActionResult,
   onOpenDataset,
   fallback = null,
 }: SurfaceV2Props) {
-  const isPreview = Boolean(previewFrame && (!messages || !messages.length));
+  const isPreview = Boolean(previewFrame && (!messages || !messages.length) && !specStream);
 
   const parsed = useMemo<ParsedV2Surface | null>(() => {
     if (messages?.length) {
       return parseV2Messages(messages, surfaceId);
+    }
+    if (specStream?.trim()) {
+      try {
+        const decoded = decodeSpecStream(specStream, { allowPartial: false });
+        const map = new Map<string, V2Node>();
+        for (const node of decoded.nodes) {
+          map.set(node.id, node as unknown as V2Node);
+        }
+        const graphCheck = validateSurfaceGraph(map, { maxNodes: MAX_V2_NODES, maxDepth: MAX_V2_DEPTH });
+        if (!graphCheck.ok) return null;
+        return {
+          surfaceId,
+          nodes: map,
+          provenance: {},
+          whatifProjections: {},
+          operationCapabilities: {},
+          formulaTrees: {},
+          causalFlows: {},
+          diagrams: {},
+          initialDataModel: decoded.dataModel,
+        };
+      } catch {
+        return null;
+      }
     }
     if (previewFrame?.components?.length) {
       const map = new Map<string, V2Node>();
@@ -177,21 +221,37 @@ export function SurfaceV2({
         provenance: previewFrame.provenance ?? {},
         whatifProjections: {},
         operationCapabilities: {},
-        initialDataModel: {},
+        formulaTrees: {},
+        causalFlows: {},
+        diagrams: {},
+        initialDataModel: previewFrame.dataModel ?? {},
       };
     }
     return null;
-  }, [messages, previewFrame, surfaceId]);
+  }, [messages, specStream, previewFrame, surfaceId]);
 
-  const [dataModelOverrides, setDataModelOverrides] = useState<Record<string, unknown>>({});
-  const dataModel = useMemo(
-    () => ({ ...(parsed?.initialDataModel ?? {}), ...dataModelOverrides }),
-    [parsed?.initialDataModel, dataModelOverrides],
+  const initialKey = useMemo(
+    () => JSON.stringify([parsed?.surfaceId ?? "", parsed?.initialDataModel ?? {}]),
+    [parsed?.surfaceId, parsed?.initialDataModel],
   );
+  const storeRef = useRef<SurfaceStateStore | null>(null);
+  if (!storeRef.current) {
+    storeRef.current = createSurfaceStateStore(parsed?.initialDataModel ?? {});
+  }
+  const stateHolder = storeRef.current;
 
-  const setDataValue = useCallback((path: string, value: unknown) => {
-    setDataModelOverrides((prev) => setNestedPath(prev, path, value));
-  }, []);
+  useEffect(() => {
+    stateHolder.reset(parsed?.initialDataModel ?? {});
+  }, [stateHolder, initialKey, parsed?.initialDataModel]);
+
+  const dataModel = useSyncExternalStore(stateHolder.subscribeAll, stateHolder.getSnapshot, stateHolder.getSnapshot);
+
+  const setDataValue = useCallback(
+    (path: string, value: unknown) => {
+      stateHolder.set(path, value);
+    },
+    [stateHolder],
+  );
 
   const defaultAction = useCallback<NonNullable<V2RenderContext["onAction"]>>(
     async (req) => {
@@ -224,32 +284,64 @@ export function SurfaceV2({
     const nextVisited = new Set(visited);
     nextVisited.add(id);
 
+    const dsRef = node.dataset;
+    const applied = applyDatasetDirectives(
+      dsRef ? datasets[dsRef] : undefined,
+      node.directives,
+      dataModel,
+      parsed.provenance[id],
+    );
+    if (!applied.visible) return null;
+
+    const effectiveDatasets =
+      dsRef && (applied.locallyFiltered || applied.locallySorted)
+        ? { ...datasets, [dsRef]: applied.dataset }
+        : datasets;
+
     const ctx: V2RenderContext = {
       surfaceId: parsed.surfaceId,
       runId,
       answerId,
       preview: isPreview,
       streamed,
-      datasets,
+      datasets: effectiveDatasets,
       provenance: parsed.provenance,
       whatifProjections: parsed.whatifProjections,
       operationCapabilities: parsed.operationCapabilities,
+      formulaTrees: parsed.formulaTrees,
+      causalFlows: parsed.causalFlows,
+      diagrams: parsed.diagrams,
       dataModel,
       setDataValue,
       onAction: isPreview ? undefined : defaultAction,
       onOpenDataset,
       renderChild: (childId) => renderNodeSafe(childId, nextVisited, depth + 1),
-      footprintOf: (childId) => computeNodeFootprint(parsed.nodes.get(childId), parsed.nodes, datasets),
-      planGrid: (gridNode) => planGridLayout(gridNode, parsed.nodes, datasets),
+      footprintOf: (childId) => computeNodeFootprint(parsed.nodes.get(childId), parsed.nodes, effectiveDatasets),
+      planGrid: (gridNode) => planGridLayout(gridNode, parsed.nodes, effectiveDatasets),
       lookupWidgets,
     };
 
     return (
-      <div key={id} data-a2ui-node={id} data-a2ui-component={node.component}>
+      <div
+        key={id}
+        data-a2ui-node={id}
+        data-a2ui-component={node.component}
+        data-locally-filtered={applied.locallyFiltered ? "true" : undefined}
+      >
+        {applied.locallyFiltered && dsRef ? (
+          <div className="av-genui-local-filter-badge">
+            <Badge tone="accent" variant="soft" size="sm">
+              <Icon name="filter" small />
+              {t("本地筛选")} · {t("源自")} {dsRef} ({applied.filteredCount}/{applied.originalCount})
+            </Badge>
+          </div>
+        ) : null}
         {renderV2Node(node, ctx)}
       </div>
     );
   };
+
+  const nodeList = [...parsed.nodes.values()];
 
   return (
     <ErrorBoundary resetKey={parsed.surfaceId} fallback={fallback}>
@@ -268,6 +360,18 @@ export function SurfaceV2({
                   {t("实时预览中")}
                 </Badge>
               </div>
+            ) : null}
+            {showDevtools ? (
+              <SurfaceDevtools
+                surfaceId={parsed.surfaceId}
+                catalogId={CATALOG_V2}
+                nodes={nodeList}
+                provenance={parsed.provenance}
+                dataModel={dataModel}
+                stateHistory={stateHolder.getHistory()}
+                footprintOf={(nid) => computeNodeFootprint(parsed.nodes.get(nid), parsed.nodes, datasets)}
+                specStreamRaw={specStream}
+              />
             ) : null}
           </div>
         </LinkedProvider>

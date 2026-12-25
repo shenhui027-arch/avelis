@@ -15,9 +15,10 @@ import {
   type QuotaStatus,
 } from "../../api/hooks";
 import { Hint, Icon } from "../../components/Icon";
-import { Banner, ConfirmDialog, Drawer, Empty, Meter, Pill, QueryState, Select, SuggestInput, Switch } from "../../components/ui";
+import { Banner, ConfirmDialog, Drawer, Meter, Pill, QueryState, Select, SuggestInput, Switch } from "../../components/ui";
 import { formatCompact, formatTime } from "../../format";
 import { t } from "../../i18n";
+import { EmptyState } from "../../ui";
 
 type Message = { ok: boolean; text: string } | null;
 
@@ -353,7 +354,11 @@ export function ModelQuotasPanel({
                     </table>
                   </div>
                 ) : (
-                  <Empty compact text={t("尚未配置自定义模型定价，当前按内置参考单价估算费用")} />
+                  <EmptyState
+                    size="sm"
+                    className="min-h-0 py-5"
+                    title={t("尚未配置自定义模型定价，当前按内置参考单价估算费用")}
+                  />
                 )}
 
                 <details className="av-fold">
@@ -445,14 +450,11 @@ export function ModelQuotasPanel({
           {!isAdmin ? (
             <span className="av-caption">{t("仅管理员可查看和修改组织级配额规则")}</span>
           ) : (
-            <QueryState
-              query={quotas}
-              isEmpty={(items) => items.length === 0}
-              emptyText={t("尚未设置模型配额规则")}
-              rows={3}
-              compact
-            >
-              {(items) => (
+            <QueryState query={quotas} rows={3} compact>
+              {(items) =>
+                items.length === 0 ? (
+                  <EmptyState size="sm" className="min-h-0 py-5" title={t("尚未设置模型配额规则")} />
+                ) : (
                 <div className="av-table-wrap">
                   <table className="av-table">
                     <thead>
@@ -516,7 +518,8 @@ export function ModelQuotasPanel({
                     </tbody>
                   </table>
                 </div>
-              )}
+                )
+              }
             </QueryState>
           )}
         </div>

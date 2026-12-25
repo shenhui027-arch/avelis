@@ -116,6 +116,7 @@ export function useChatSession({ runId, onNavigateRun, onClearSelections }: UseC
             reasoning_effort: payload.reasoning_effort,
             selections: payload.selections,
             context: payload.context,
+            host_state: payload.host_state,
           });
         } else {
           created = await createChatRun({
@@ -127,6 +128,7 @@ export function useChatSession({ runId, onNavigateRun, onClearSelections }: UseC
             reasoning_effort: payload.reasoning_effort,
             selections: payload.selections,
             context: payload.context,
+            host_state: payload.host_state,
           });
         }
         if (opRef.current !== op) return;
@@ -191,15 +193,25 @@ export function useChatSession({ runId, onNavigateRun, onClearSelections }: UseC
     [latestRun, canFollowup, submitting, qc, invalidateLists, onNavigateRun],
   );
 
+  const isPlaceholderTitle = (s?: string | null) => {
+    const trimmed = s?.trim();
+    return !trimmed || trimmed === "分析未完成" || trimmed === "Analysis incomplete";
+  };
+  const rawConvTitle = convQuery.data?.display_title?.trim();
+  const latestReportTitle = (latestRun?.report as { title?: string } | null)?.title?.trim();
+  const firstRunQuestion = convQuery.data?.runs?.[0]?.question?.trim() || convQuery.data?.question?.trim();
+  const conversationTitle =
+    (!isPlaceholderTitle(rawConvTitle) ? rawConvTitle : undefined) ||
+    (!isPlaceholderTitle(latestReportTitle) ? latestReportTitle : undefined) ||
+    firstRunQuestion ||
+    latestRun?.question?.trim() ||
+    t("新对话");
+
   return {
     currentRunQuery,
     convQuery,
     conversationId: convId,
-    conversationTitle:
-      convQuery.data?.display_title ||
-      (latestRun?.report as { title?: string } | null)?.title ||
-      latestRun?.question ||
-      t("新对话"),
+    conversationTitle,
     latestRun,
     latestRunId,
     runIds,

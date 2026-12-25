@@ -48,9 +48,29 @@ export function useFollow(
     setAtBottom(false);
   }, []);
 
-  const interact = useCallback(() => {
+  const interact = useCallback((event?: { target?: EventTarget | null }) => {
     userInteractedRef.current = true;
+    // 点击消息区内的折叠/思考/操作控件时立即释放吸底，防止展开内容把视口拽到底部
+    const target = event?.target;
+    if (target instanceof Element && target.closest("button, summary, [role='button'], details")) {
+      stickingRef.current = false;
+    }
   }, []);
+
+  const prevActiveRef = useRef(active);
+  useEffect(() => {
+    const started = active && !prevActiveRef.current;
+    prevActiveRef.current = active;
+    if (started) {
+      const el = scrollRef.current;
+      if (!el || isNearBottom(el)) {
+        stickingRef.current = true;
+        userInteractedRef.current = false;
+        setAtBottom(true);
+        setUnread(false);
+      }
+    }
+  }, [active, scrollRef]);
 
   const onScroll = useCallback(() => {
     const el = scrollRef.current;
@@ -76,7 +96,8 @@ export function useFollow(
       const nextHeight = box.scrollHeight;
       const grew = nextHeight > lastHeight + 2;
       lastHeight = nextHeight;
-      if (stickingRef.current) {
+      // 仅流式输出进行中（active）才自动吸底；已完成对话点击展开思考/步骤时保持当前阅读位置不跳动
+      if (active && stickingRef.current) {
         scroller.scrollTop = scroller.scrollHeight;
       } else if (grew && active) {
         setUnread(true);

@@ -84,7 +84,7 @@ export function ChatPage({ basePath }: ChatPageProps = {}) {
   );
 
   return (
-    <div className="flex h-full min-w-0 overflow-hidden bg-canvas">
+    <div className="flex h-full min-w-0 overflow-hidden bg-base">
       {/* 桌面端可折叠左栏 */}
       {!narrow ? (
         <aside

@@ -98,15 +98,15 @@ export function GovernanceOverview() {
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-fg-secondary">
                       <StatusDot tone={scoreTone(hs.lineage)} />
-                      {t("血缘")} <strong className="text-fg tabular-nums">{hs.lineage == null ? "—" : `${hs.lineage}`}</strong>
+                      {t("血缘")} <strong className="text-fg tabular-nums">{fmtPct(hs.lineage)}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-fg-secondary">
                       <StatusDot tone={scoreTone(hs.semantic)} />
-                      {t("语义层")} <strong className="text-fg tabular-nums">{hs.semantic == null ? "—" : `${hs.semantic}`}</strong>
+                      {t("语义层")} <strong className="text-fg tabular-nums">{fmtPct(hs.semantic)}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-fg-secondary">
                       <StatusDot tone={scoreTone(hs.changes)} />
-                      {t("变更复核")} <strong className="text-fg tabular-nums">{hs.changes == null ? "—" : `${hs.changes}`}</strong>
+                      {t("变更复核")} <strong className="text-fg tabular-nums">{fmtPct(hs.changes)}</strong>
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-fg-secondary">
                       <StatusDot tone={!hs.security ? "neutral" : "accent"} />
@@ -126,7 +126,10 @@ export function GovernanceOverview() {
                   <Link className="av-gov-kpi-link" to="/catalog/health">
                     <KpiCard
                       title={t("血缘解析率")}
-                      value={fmtPct(d.lineage.parse_rate_pct)}
+                      value={fmtPct(
+                        d.lineage.parse_rate_pct
+                          ?? (d.lineage.broken_links_count === 0 && d.lineage.unparsed_definitions === 0 ? 100 : null),
+                      )}
                       footer={`${d.lineage.broken_links_count} ${t("处断链")} · ${d.lineage.unparsed_definitions} ${t("未解析")}`}
                     />
                   </Link>
@@ -141,7 +144,7 @@ export function GovernanceOverview() {
                     <KpiCard
                       title={t("待处理复核")}
                       value={String(d.changes.open_review_tasks)}
-                      footer={`${d.changes.open_change_sets} ${t("未关闭变更集")} · ${d.changes.affected_metric_versions} ${t("被拦截")}`}
+                      footer={`${d.changes.open_change_sets} ${t("变更集")} · ${d.changes.affected_metric_versions} ${t("被拦截")}`}
                     />
                   </Link>
                   <Link className="av-gov-kpi-link" to="/catalog/assets">
@@ -158,25 +161,48 @@ export function GovernanceOverview() {
                   <Panel>
                     <PanelHeader
                       title={<span className="inline-flex items-center gap-2">{t("待修复问题清单")} <Badge tone={d.top_issues.some((i) => i.severity === "danger") ? "danger" : "neutral"}>{d.top_issues.length}</Badge></span>}
-                      actions={<Link className="text-caption text-accent-text hover:underline" to="/catalog/health">{t("血缘体检")}</Link>}
+                      actions={
+                        d.top_issues.some((i) => i.kind === "missing_column" || i.kind === "definition_unparsed") ? (
+                          <Link className="text-caption text-accent-text hover:underline" to="/catalog/health">{t("血缘体检")}</Link>
+                        ) : (
+                          <span className="inline-flex items-center gap-3 text-caption">
+                            <Link className="text-accent-text hover:underline" to="/catalog/metrics">{t("指标目录")}</Link>
+                            <Link className="text-accent-text hover:underline" to="/catalog/assets">{t("资产目录")}</Link>
+                          </span>
+                        )
+                      }
                     />
-                    <PanelBody className="p-0">
-                      {d.top_issues.length ? d.top_issues.map((issue, idx) => (
-                        <div key={`${issue.kind}-${issue.target_id ?? idx}`} className="av-gov-issue-row">
-                          <div className="min-w-0 flex flex-col gap-0.5">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <Badge tone={issue.severity === "danger" ? "danger" : issue.severity === "warn" ? "warn" : "neutral"} variant="soft">
-                                {ISSUE_LABEL[issue.kind] ?? issue.kind}
-                              </Badge>
-                              <span className="truncate text-body-compact-strong text-fg">{issue.title}</span>
+                    <PanelBody padding="none">
+                      {d.top_issues.length ? d.top_issues.map((issue, idx) => {
+                        const cleanTitle = issue.title.replace(/^default_catalog\./i, "");
+                        const cleanDetail = issue.detail.replace(/default_catalog\./gi, "");
+                        const isTablePath = issue.target_type === "asset"
+                          || issue.kind === "comment_gap"
+                          || issue.kind === "missing_column"
+                          || issue.kind === "definition_unparsed"
+                          || /^[a-zA-Z0-9_]+\.[a-zA-Z0-9_.]+$/.test(cleanTitle);
+                        return (
+                          <div key={`${issue.kind}-${issue.target_id ?? idx}`} className="av-gov-issue-row">
+                            <div className="min-w-0 flex flex-col gap-0.5">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Badge tone={issue.severity === "danger" ? "danger" : issue.severity === "warn" ? "warn" : "neutral"} variant="soft">
+                                  {ISSUE_LABEL[issue.kind] ?? issue.kind}
+                                </Badge>
+                                <span
+                                  className={`truncate text-body-compact-strong text-fg${isTablePath ? " font-code text-mono" : ""}`}
+                                  title={issue.title}
+                                >
+                                  {cleanTitle}
+                                </span>
+                              </div>
+                              <span className="text-caption text-fg-tertiary truncate" title={issue.detail}>{cleanDetail}</span>
                             </div>
-                            <span className="text-caption text-fg-tertiary truncate">{issue.detail}</span>
+                            <Link className="av-btn av-btn--secondary av-btn--sm shrink-0" to={issue.action_href}>
+                              {t("查看")}
+                            </Link>
                           </div>
-                          <Link className="av-btn av-btn--secondary av-btn--sm shrink-0" to={issue.action_href}>
-                            {t("查看")}
-                          </Link>
-                        </div>
-                      )) : (
+                        );
+                      }) : (
                         <div className="p-6 text-center text-caption text-fg-tertiary">{t("当前范围没有待修复问题")}</div>
                       )}
                     </PanelBody>
@@ -187,8 +213,8 @@ export function GovernanceOverview() {
                       title={<span className="inline-flex items-center gap-2">{t("业务域概览")} <Badge tone="neutral">{d.domains.length}</Badge></span>}
                       actions={<Link className="text-caption text-accent-text hover:underline" to="/catalog/domains">{t("全部")}</Link>}
                     />
-                    <PanelBody className="p-0">
-                      <Table density="compact">
+                    <PanelBody padding="none">
+                      <Table variant="plain" density="compact">
                         <THead>
                           <Tr>
                             <Th>{t("业务域")}</Th>

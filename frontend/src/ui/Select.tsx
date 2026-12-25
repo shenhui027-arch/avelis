@@ -3,7 +3,7 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react";
 import { forwardRef, type ComponentPropsWithoutRef, type ElementRef, type ForwardedRef, type ReactNode, type Ref } from "react";
 import { t } from "../i18n";
 import { cn, focusRing } from "./cn";
-import { CONTROL_HEIGHT, controlFrame, useFieldControl, type ControlSize } from "./Field";
+import { CONTROL_HEIGHT, controlFrame, useFieldContext, useFieldControl, type ControlSize } from "./Field";
 import { PortalRoot } from "./PortalRoot";
 import { useControllableOpen, useOverlayBridge } from "./overlayBridge";
 
@@ -34,6 +34,8 @@ export interface SelectProps<V extends string = string> {
   size?: ControlSize;
   /** ghost：无边框，用于工具栏内联。 */
   variant?: "default" | "ghost";
+  /** 是否占满容器宽度；默认在 Field 内为 true，工具栏/独立使用为 false（按内容自适应，避免超长拉伸）。 */
+  fullWidth?: boolean;
   invalid?: boolean;
   disabled?: boolean;
   required?: boolean;
@@ -51,19 +53,24 @@ export interface SelectProps<V extends string = string> {
 
 function SelectImpl<V extends string = string>(
   {
-    value, defaultValue, onValueChange, options, groups, placeholder, size = "md", variant = "default",
+    value, defaultValue, onValueChange, options, groups, placeholder, size = "md", variant = "default", fullWidth,
     invalid, disabled, required, name, id, open, onOpenChange, prefix, className, contentClassName, ...aria
   }: SelectProps<V>,
   ref: ForwardedRef<HTMLButtonElement>,
 ) {
+  const inField = useFieldContext() !== null;
+  const isFullWidth = fullWidth ?? inField;
   const wired = useFieldControl({ id, disabled, "aria-invalid": invalid || undefined, "aria-describedby": aria["aria-describedby"] });
   const allGroups: SelectGroup<V>[] = groups ?? [{ options: options ?? [] }];
+  const hasEmptyOption = allGroups.some((g) => g.options.some((o) => o.value === ""));
+  const safeValue = value === "" && !hasEmptyOption ? undefined : value;
+  const safeDefaultValue = defaultValue === "" && !hasEmptyOption ? undefined : defaultValue;
   const [isOpen, setOpen] = useControllableOpen(open, undefined, onOpenChange);
   const bridge = useOverlayBridge({}, { active: isOpen, close: () => setOpen(false) });
   return (
     <SelectPrimitive.Root
-      value={value}
-      defaultValue={defaultValue}
+      value={safeValue}
+      defaultValue={safeDefaultValue}
       onValueChange={(v) => onValueChange?.(v as V)}
       disabled={wired.disabled}
       required={required}
@@ -81,10 +88,11 @@ function SelectImpl<V extends string = string>(
         className={cn(
           "avu-reset group inline-flex min-w-0 cursor-pointer items-center justify-between gap-2 px-2.5 text-left",
           CONTROL_HEIGHT[size],
-          variant === "default" ? controlFrame : "rounded-sm text-fg-secondary transition-colors hover:bg-raised hover:text-fg data-[disabled]:opacity-50",
-          variant === "default" && "w-full data-[state=open]:border-accent",
+          variant === "default"
+            ? cn(controlFrame, "outline-none data-[state=open]:border-accent data-[state=open]:shadow-ring")
+            : cn("rounded-sm text-fg-secondary transition-colors hover:bg-raised hover:text-fg data-[disabled]:opacity-50", focusRing),
+          variant === "default" && (isFullWidth ? "w-full" : "w-auto shrink-0"),
           "data-[placeholder]:text-fg-tertiary",
-          focusRing,
           className,
         )}
       >

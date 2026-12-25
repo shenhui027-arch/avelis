@@ -1,6 +1,6 @@
 // 工作台：按角色差异化首页（治理视角 admin/steward、复核视角 reviewer、分析视角 analyst），支持轻量化视图切换。
 import { useQuery } from "@tanstack/react-query";
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
 import { api, unwrap } from "../api/client";
@@ -13,11 +13,14 @@ import { formatClock, formatRelative } from "../format";
 import { t } from "../i18n";
 import { useRoles, useMe } from "../layout/Shell";
 import { useDashboards } from "./dashboards/dashboardApi";
-import { statusParts } from "./statusParts";
 import {
-  Badge, Button, buttonClass, EmptyState, KpiCard, PageHeader, Panel, PanelHeader,
-  Segmented, Sparkline, StatusDot, Table, TBody, Td, Th, THead, Tooltip, Tr,
+  Badge, Button, buttonClass, EmptyState, KpiCard, PageHeader, Panel, PanelBody, PanelFooter, PanelHeader,
+  Segmented, StatusDot, Table, TBody, Td, Th, THead, Tooltip, Tr,
 } from "../ui";
+
+function cleanBlockedQuestion(q: string): string {
+  return q.replace(/^\[(?:分析|Analysis)\s+[0-9a-f]{32}\]\s*/i, "");
+}
 
 type RoleView = "governance" | "reviewer" | "analyst";
 
@@ -101,7 +104,7 @@ export function Workbench() {
   const viewOptions = allowed.map((value) => ({ value, label: viewLabels[value] }));
 
   return (
-    <div className="av-fill flex h-full min-h-0 flex-col overflow-y-auto px-6 py-5">
+    <div className="av-fill flex h-full min-h-0 flex-col overflow-y-auto px-6 py-4">
       <PageHeader
         title={t("工作台")}
         meta={
@@ -149,7 +152,7 @@ export function Workbench() {
                 <Link to="/dashboards" className={buttonClass({ variant: "secondary", size: "sm" })}>
                   <Icon name="dashboard" small />{t("看板")}
                 </Link>
-                <Link to="/analysis" className={buttonClass({ variant: "primary", size: "sm" })}>
+                <Link to="/analysis" className={`${buttonClass({ variant: "secondary", size: "sm" })} hidden min-[640px]:inline-flex`}>
                   <Icon name="sparkle" small />{t("开始问数")}
                 </Link>
               </>
@@ -158,7 +161,7 @@ export function Workbench() {
         }
       />
 
-      <div key={view} className="avu-view-enter mt-4 flex flex-col gap-4">
+      <div key={view} className="avu-view-enter mt-3 flex flex-1 flex-col gap-3">
         {view === "governance" ? <GovernanceWorkbench canCreate={canCreate} />
           : view === "reviewer" ? <ReviewerWorkbench />
           : <AnalystWorkbench />}
@@ -177,6 +180,52 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
   const [dismissedGuide, setDismissedGuide] = useState(() => {
     try { return localStorage.getItem("avelis.onboarding.dismissed") === "1"; } catch { return false; }
   });
+  const [metricRows, setMetricRows] = useState(7);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+  const topRowRef = useRef<HTMLDivElement | null>(null);
+  const metricsPanelRef = useRef<HTMLElement | null>(null);
+  const dsPanelRef = useRef<HTMLElement | null>(null);
+  const cadenceInnerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const compute = () => {
+      const ws = workspaceRef.current;
+      const topRow = topRowRef.current;
+      const dsPanel = dsPanelRef.current;
+      const cadenceInner = cadenceInnerRef.current;
+      if (!ws || !topRow || !dsPanel || !cadenceInner) return;
+      // 仅桌面双栏（>=1280px）按右栏与视口剩余高度精确贴合行数，避免留白且不触发外层滚动
+      if (ws.clientWidth < 1000) {
+        setMetricRows(7);
+        return;
+      }
+      const gap = 12;
+      const rightNaturalH = dsPanel.offsetHeight + gap + cadenceInner.offsetHeight + 24;
+      const viewportAvailH = window.innerHeight - ws.getBoundingClientRect().top - 16;
+      const targetColH = Math.max(rightNaturalH, viewportAvailH);
+      const availPanelH = targetColH - topRow.offsetHeight - gap;
+      const panelEl = metricsPanelRef.current;
+      const headerH = panelEl?.querySelector("header")?.getBoundingClientRect().height ?? 47;
+      const footerH = panelEl?.querySelector("footer")?.getBoundingClientRect().height ?? 37;
+      const theadH = panelEl?.querySelector("thead")?.getBoundingClientRect().height ?? 34;
+      const firstRowH = panelEl?.querySelector("tbody tr")?.getBoundingClientRect().height ?? 38;
+      const bodyAvail = availPanelH - headerH - footerH - theadH;
+      const fit = Math.max(5, Math.min(20, Math.floor((bodyAvail + 2) / Math.max(32, firstRowH))));
+      setMetricRows((prev) => (prev === fit ? prev : fit));
+    };
+
+    compute();
+    const ro = new ResizeObserver(compute);
+    if (workspaceRef.current) ro.observe(workspaceRef.current);
+    if (topRowRef.current) ro.observe(topRowRef.current);
+    if (dsPanelRef.current) ro.observe(dsPanelRef.current);
+    if (cadenceInnerRef.current) ro.observe(cadenceInnerRef.current);
+    window.addEventListener("resize", compute);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", compute);
+    };
+  }, [wb.isSuccess, dismissedGuide]);
   const dismissGuide = () => {
     setDismissedGuide(true);
     try { localStorage.setItem("avelis.onboarding.dismissed", "1"); } catch { /* ignore */ }
@@ -185,7 +234,6 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
   return (
     <QueryState query={wb}>
       {(d) => {
-        const cadenceSeries = d.cadence.map((c) => (c.future ? null : Number(c.runs) || 0));
         const maxRuns = Math.max(1, ...d.cadence.map((c) => Number(c.runs) || 0));
         const todayRuns = d.cadence.reduce((sum, c) => sum + (Number(c.runs) || 0), 0);
         const changedHours = d.cadence.filter((c) => c.changed).length;
@@ -202,7 +250,12 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
           { key: "ask", done: hasAsk, title: t("4. 开始问数与分析"), desc: t("围绕已发布口径发起提问或归因分析"), to: "/analysis", cta: t("开始问数") },
         ];
         const doneCount = guideSteps.filter((s) => s.done).length;
-        const metricParts = statusParts(d.my_metrics.map((m) => String(m.status)), (status) => statusOf(status)[1], t("其他")).filter((p) => p.value > 0);
+        const visibleMetrics = d.my_metrics.slice(0, metricRows);
+        const metricNameCounts = new Map<string, number>();
+        for (const m of visibleMetrics) {
+          const name = String(m.name);
+          metricNameCounts.set(name, (metricNameCounts.get(name) ?? 0) + 1);
+        }
 
         return (
           <>
@@ -224,7 +277,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                   {guideSteps.map((step) => (
                     <li
                       key={step.key}
-                      className={`av-onboarding__step flex flex-col justify-between gap-3 rounded-md border p-3 ${step.done ? "border-ok/30 bg-ok-subtle/40" : "border-line-subtle bg-raised/40"}`}
+                      className="av-onboarding__step flex flex-col justify-between gap-3 rounded-md border border-line-subtle bg-raised/40 p-3"
                     >
                       <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-2">
@@ -255,7 +308,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                     className="block rounded-lg no-underline transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                   >
                     <KpiCard
-                      className="h-full hover:border-line-strong"
+                      className="h-full !p-3.5 hover:border-line-strong"
                       title={s.label}
                       value={String(s.value)}
                       unit={s.unit}
@@ -271,11 +324,11 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
               })}
             </nav>
 
-            {/* 主工作区：左列（待办+变更 + 我负责的指标），右列（数据源 + 采集节奏） */}
-            <section aria-label={t("工作区")} className="grid grid-cols-1 gap-4 desktop:grid-cols-[minmax(0,1fr)_320px]">
-              <div className="flex min-w-0 flex-col gap-4">
-                <div className="grid grid-cols-1 gap-4 wide:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
-                  <Panel padding="none" className="flex min-h-[260px] flex-col">
+            {/* 主工作区：左列（待办+变更 + 我负责的指标），右列（数据源 + 采集节奏），首屏完整铺开无小滚动 */}
+            <section ref={workspaceRef} aria-label={t("工作区")} className="grid flex-1 grid-cols-1 gap-3 desktop:grid-cols-[minmax(0,1fr)_320px]">
+              <div className="flex min-w-0 flex-col gap-3">
+                <div ref={topRowRef} className="grid grid-cols-1 gap-3 wide:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+                  <Panel padding="none" className="flex flex-col">
                     <PanelHeader
                       title={
                         <span className="inline-flex items-center gap-2">
@@ -292,12 +345,20 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                           size="sm"
                           options={[
                             { value: "todo", label: t("待我处理") },
-                            { value: "blocked", label: t("被拦截的提问") },
+                            {
+                              value: "blocked",
+                              label: d.blocked_answers.length > 0 ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                  {t("被拦截的提问")}
+                                  <Badge tone="danger" variant="soft" size="sm" numeric>{d.blocked_answers.length}</Badge>
+                                </span>
+                              ) : t("被拦截的提问"),
+                            },
                           ]}
                         />
                       }
                     />
-                    <div className="flex-1 overflow-y-auto px-2 pb-2">
+                    <div className="flex flex-1 flex-col overflow-y-auto px-2 pb-2">
                       {scope === "todo" ? (
                         d.todos.length ? (
                           <div className="flex flex-col divide-y divide-line-subtle">
@@ -325,6 +386,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                         ) : (
                           <EmptyState
                             size="sm"
+                            className="my-auto py-5"
                             icon={<Icon name="check" />}
                             title={t("没有待办")}
                           />
@@ -339,7 +401,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                             >
                               <Status value={a.status} />
                               <div className="min-w-0 flex-1">
-                                <div className="truncate text-body-compact-strong text-fg">{a.question}</div>
+                                <div className="truncate text-body-compact-strong text-fg">{cleanBlockedQuestion(a.question)}</div>
                                 <div className="truncate text-caption text-fg-tertiary">{a.message}</div>
                               </div>
                               <span className="shrink-0 font-code text-caption text-fg-tertiary">{formatClock(a.asked_at, tz)}</span>
@@ -349,6 +411,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                       ) : (
                         <EmptyState
                           size="sm"
+                          className="my-auto py-8"
                           title={t("没有被拦截的提问")}
                           actions={<Link to="/analysis" className={buttonClass({ variant: "secondary", size: "xs" })}>{t("开始问数")}</Link>}
                         />
@@ -356,23 +419,23 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                     </div>
                   </Panel>
 
-                  <Panel padding="none" className="flex min-h-[260px] flex-col">
+                  <Panel padding="none" className="flex flex-col">
                     <PanelHeader
                       title={t("最近变更")}
                       actions={
                         <Link to="/changes" className={buttonClass({ variant: "ghost", size: "xs" })}>{t("全部")}</Link>
                       }
                     />
-                    <div className="flex-1 overflow-y-auto px-3 pb-3">
+                    <div className="flex-1 overflow-y-auto px-3 py-1.5">
                       {d.recent_changes.length ? (
-                        <ol className="m-0 flex list-none flex-col gap-1 p-0">
-                          {d.recent_changes.slice(0, 6).map((c) => {
+                        <ol className="m-0 flex list-none flex-col gap-0.5 p-0">
+                          {d.recent_changes.slice(0, 5).map((c) => {
                             const impacts = Number(c.impacts);
                             return (
                               <li key={String(c.id)}>
                                 <Link
                                   to={`/changes/${String(c.id)}`}
-                                  className="flex items-start gap-2.5 rounded-md px-2 py-2 text-fg no-underline transition-colors hover:bg-raised"
+                                  className="flex items-start gap-2.5 rounded-md px-2 py-1.5 text-fg no-underline transition-colors hover:bg-raised"
                                 >
                                   <span className="mt-1.5 shrink-0">
                                     <StatusDot tone={impacts ? "danger" : c.status === "resolved" ? "ok" : "neutral"} size="sm" />
@@ -401,76 +464,89 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                   </Panel>
                 </div>
 
-                {/* 我负责的指标：固定行高 + 单行省略粒度（带 Tooltip），去除生硬全宽绿条 */}
-                <Panel padding="none">
+                {/* 我负责的指标：按右栏与视口高度动态填满，底栏贴底零留白、首屏零小滚动 */}
+                <Panel ref={metricsPanelRef} padding="none" className="flex-1">
                   <PanelHeader
                     title={
                       <span className="inline-flex flex-wrap items-center gap-2">
                         {t("我负责的指标")}
                         <Badge tone="neutral" variant="soft" size="sm" numeric>{d.my_metrics.length}</Badge>
-                        {metricParts.map((p) => (
-                          <Badge key={p.label} tone={STATUS_TONE[p.tone] ?? "neutral"} variant="outline" size="sm" numeric>
-                            {p.label} {p.value}
-                          </Badge>
-                        ))}
                       </span>
                     }
                     actions={<Link to="/catalog/metrics" className={buttonClass({ variant: "ghost", size: "xs" })}>{t("全部")}</Link>}
                   />
                   {d.my_metrics.length ? (
-                    <Table variant="plain" density="compact" stickyHeader maxHeight={340}>
-                      <THead>
-                        <Tr>
-                          <Th>{t("指标")}</Th>
-                          <Th width={72}>{t("版本")}</Th>
-                          <Th width={108}>{t("状态")}</Th>
-                          <Th>{t("粒度")}</Th>
-                          <Th numeric width={96}>{t("本周问数")}</Th>
-                        </Tr>
-                      </THead>
-                      <TBody>
-                        {d.my_metrics.map((m) => {
-                          const grainText = (m.grain as string[]).join(" × ");
-                          return (
-                            <Tr
-                              key={String(m.id)}
-                              interactive
-                              tabIndex={0}
-                              className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
-                              onClick={(e) => {
-                                if (!(e.target as Element).closest("a")) navigate(`/catalog/metrics/${String(m.id)}`);
-                              }}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter" || e.key === " ") {
-                                  if ((e.target as Element).closest("a")) return;
-                                  e.preventDefault();
-                                  navigate(`/catalog/metrics/${String(m.id)}`);
-                                }
-                              }}
-                            >
-                              <Td>
-                                <Link
-                                  to={`/catalog/metrics/${String(m.id)}`}
-                                  className="block max-w-[240px] truncate text-body-compact-strong text-fg no-underline hover:text-accent-text"
-                                >
-                                  {String(m.name)}
-                                </Link>
-                              </Td>
-                              <Td>{m.version_no ? <Badge tone="neutral" variant="outline" size="sm" className="font-code">V{String(m.version_no)}</Badge> : "—"}</Td>
-                              <Td><Status value={String(m.status)} /></Td>
-                              <Td>
-                                {grainText ? (
-                                  <Tooltip content={grainText}>
-                                    <span className="block max-w-[260px] truncate font-code text-caption text-fg-tertiary">{grainText}</span>
-                                  </Tooltip>
-                                ) : <span className="text-caption text-fg-tertiary">—</span>}
-                              </Td>
-                              <Td numeric>{String(m.asks_week)}</Td>
-                            </Tr>
-                          );
-                        })}
-                      </TBody>
-                    </Table>
+                    <>
+                      <PanelBody padding="none">
+                        <Table variant="plain" density="compact">
+                        <THead>
+                          <Tr>
+                            <Th>{t("指标")}</Th>
+                            <Th width={64}>{t("版本")}</Th>
+                            <Th width={96}>{t("状态")}</Th>
+                            <Th>{t("粒度")}</Th>
+                            <Th numeric width={88}>{t("本周问数")}</Th>
+                          </Tr>
+                        </THead>
+                        <TBody>
+                          {visibleMetrics.map((m) => {
+                            const grainText = (m.grain as string[]).join(" × ");
+                            const nameStr = String(m.name);
+                            const codeStr = typeof (m as { code?: unknown }).code === "string" ? (m as { code: string }).code : "";
+                            const showCode = (metricNameCounts.get(nameStr) ?? 0) > 1 && Boolean(codeStr);
+                            return (
+                              <Tr
+                                key={String(m.id)}
+                                interactive
+                                tabIndex={0}
+                                className="focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+                                onClick={(e) => {
+                                  if (!(e.target as Element).closest("a")) navigate(`/catalog/metrics/${String(m.id)}`);
+                                }}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    if ((e.target as Element).closest("a")) return;
+                                    e.preventDefault();
+                                    navigate(`/catalog/metrics/${String(m.id)}`);
+                                  }
+                                }}
+                              >
+                                <Td>
+                                  <Link
+                                    to={`/catalog/metrics/${String(m.id)}`}
+                                    className="inline-flex max-w-[260px] items-baseline gap-1.5 text-body-compact-strong text-fg no-underline hover:text-accent-text"
+                                  >
+                                    <span className="truncate">{nameStr}</span>
+                                    {showCode ? (
+                                      <span className="shrink-0 font-code text-caption text-fg-tertiary">{codeStr}</span>
+                                    ) : null}
+                                  </Link>
+                                </Td>
+                                <Td>{m.version_no ? <Badge tone="neutral" variant="outline" size="sm" className="font-code">V{String(m.version_no)}</Badge> : "—"}</Td>
+                                <Td><Status value={String(m.status)} /></Td>
+                                <Td>
+                                  {grainText ? (
+                                    <Tooltip content={grainText}>
+                                      <span className="block max-w-full truncate font-code text-caption text-fg-tertiary">{grainText}</span>
+                                    </Tooltip>
+                                  ) : <span className="text-caption text-fg-tertiary">—</span>}
+                                </Td>
+                                <Td numeric>{String(m.asks_week)}</Td>
+                              </Tr>
+                            );
+                          })}
+                        </TBody>
+                      </Table>
+                      </PanelBody>
+                      {d.my_metrics.length > visibleMetrics.length ? (
+                        <PanelFooter>
+                          <span className="tabular-nums">{visibleMetrics.length} / {d.my_metrics.length}</span>
+                          <Link to="/catalog/metrics" className="text-caption-strong text-accent-text no-underline hover:underline">
+                            {t("查看全部")} →
+                          </Link>
+                        </PanelFooter>
+                      ) : null}
+                    </>
                   ) : (
                     <EmptyState
                       size="sm"
@@ -488,8 +564,8 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
               </div>
 
               {/* 右侧 rail：数据源 + 采集节奏 */}
-              <div className="flex min-w-0 flex-col gap-4">
-                <Panel padding="none" className="flex flex-col">
+              <div className="flex min-w-0 flex-col gap-3">
+                <Panel ref={dsPanelRef} padding="none" className="flex flex-col">
                   <PanelHeader
                     title={
                       <span className="inline-flex items-center gap-2">
@@ -499,14 +575,16 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                     }
                     actions={<Link to="/settings/datasources" className={buttonClass({ variant: "ghost", size: "xs" })}>{t("管理")}</Link>}
                   />
-                  <div className="flex flex-col divide-y divide-line-subtle px-2 pb-2">
+                  <div className="flex flex-col divide-y divide-line-subtle px-2 pb-1.5">
                     {d.datasources.length ? d.datasources.map((s) => (
                       <Link
                         key={String(s.id)}
                         to={`/settings/datasources/${String(s.id)}`}
-                        className="av-workbench__source flex items-start gap-2.5 rounded-md px-2 py-2.5 text-fg no-underline transition-colors hover:bg-raised"
+                        className="av-workbench__source flex items-start gap-2.5 rounded-md px-2 py-2 text-fg no-underline transition-colors hover:bg-raised"
                       >
-                        <Plat kind={String(s.kind)} />
+                        <span className="inline-flex w-16 shrink-0 items-center">
+                          <Plat kind={String(s.kind)} />
+                        </span>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center justify-between gap-2">
                             <span className="truncate text-body-compact-strong text-fg">{String(s.name)}</span>
@@ -530,8 +608,9 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                   </div>
                 </Panel>
 
-                <Panel padding="md">
-                  <div className="mb-2 flex items-center justify-between">
+                <Panel padding="sm" className="flex-1 justify-between">
+                  <div ref={cadenceInnerRef} className="flex flex-col">
+                  <div className="mb-1.5 flex items-center justify-between">
                     <span className="text-caption-strong text-fg-secondary">{t("采集节奏")}</span>
                     <Badge tone="neutral" variant="soft" size="sm">{t("今日")}</Badge>
                   </div>
@@ -539,12 +618,9 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                     <span className="text-figure tabular-nums text-fg">{todayRuns}</span>
                     <span className="text-caption text-fg-tertiary">{t("次采集")}</span>
                   </div>
-                  <p className="m-0 mt-1 text-caption text-fg-tertiary">
+                  <p className="m-0 mt-0.5 text-caption text-fg-tertiary">
                     {changedHours ? t("{{count}} 个小时发现变化", { count: changedHours }) : t("今日没有发现变化")}
                   </p>
-                  <div className="mt-3">
-                    <Sparkline values={cadenceSeries} tone={changedHours ? "warn" : "accent"} area height={36} />
-                  </div>
                   <div className="mt-3 flex items-center gap-0.5" role="img" aria-label={t("今日每小时的采集")}>
                     {d.cadence.map((c) => {
                       const runs = Number(c.runs) || 0;
@@ -572,6 +648,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                   </div>
                   <div className="mt-1 flex justify-between font-code text-micro text-fg-tertiary">
                     <span>00</span><span>06</span><span>12</span><span>18</span><span>24</span>
+                  </div>
                   </div>
                 </Panel>
               </div>
@@ -604,26 +681,72 @@ function ReviewerWorkbench() {
         return (
           <>
             <div className="grid grid-cols-2 gap-3 wide:grid-cols-4">
-              <KpiCard
-                title={t("待我复核任务")}
-                value={String(pendingTasks.length)}
-                source={pendingTasks.length ? <Badge tone="warn" variant="soft" size="sm">{t("待处理")}</Badge> : <StatusDot tone="ok" size="sm" />}
-              />
-              <KpiCard
-                title={t("待批准与待复核变更")}
-                value={String(reviewTodos.length)}
-                source={reviewTodos.length ? <Badge tone="danger" variant="soft" size="sm">{t("优先")}</Badge> : <StatusDot tone="ok" size="sm" />}
-              />
-              <KpiCard
-                title={t("被拦截的提问")}
-                value={String(d.blocked_answers.length)}
-                source={d.blocked_answers.length ? <Badge tone="danger" variant="soft" size="sm">{t("已阻止")}</Badge> : <StatusDot tone="ok" size="sm" />}
-              />
-              <KpiCard
-                title={t("经验冲突候选")}
-                value={conflicts.isSuccess ? String(conflictCount) : "—"}
-                source={conflictCount ? <Badge tone="warn" variant="soft" size="sm">{t("需裁决")}</Badge> : undefined}
-              />
+              <Link
+                to="/changes?view=tasks"
+                className="block rounded-lg no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                <KpiCard
+                  className="h-full hover:border-line-strong"
+                  title={t("待我复核任务")}
+                  value={String(pendingTasks.length)}
+                  source={pendingTasks.length ? <Badge tone="warn" variant="soft" size="sm">{t("待处理")}</Badge> : <StatusDot tone="ok" size="sm" />}
+                  footer={
+                    <span className={`inline-flex items-center gap-1.5 text-caption ${pendingTasks.length ? "text-warn" : "text-ok"}`}>
+                      {pendingTasks.length ? t("待处理") : t("无待处理项")}
+                    </span>
+                  }
+                />
+              </Link>
+              <Link
+                to="/changes"
+                className="block rounded-lg no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                <KpiCard
+                  className="h-full hover:border-line-strong"
+                  title={t("待批准与待复核变更")}
+                  value={String(reviewTodos.length)}
+                  source={reviewTodos.length ? <Badge tone="danger" variant="soft" size="sm">{t("优先")}</Badge> : <StatusDot tone="ok" size="sm" />}
+                  footer={
+                    <span className={`inline-flex items-center gap-1.5 text-caption ${reviewTodos.length ? "text-danger" : "text-ok"}`}>
+                      {reviewTodos.length ? t("待处理") : t("已全部处理")}
+                    </span>
+                  }
+                />
+              </Link>
+              <Link
+                to="/analysis"
+                className="block rounded-lg no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                <KpiCard
+                  className="h-full hover:border-line-strong"
+                  title={t("被拦截的提问")}
+                  value={String(d.blocked_answers.length)}
+                  source={d.blocked_answers.length ? <Badge tone="danger" variant="soft" size="sm">{t("已阻止")}</Badge> : <StatusDot tone="ok" size="sm" />}
+                  footer={
+                    <span className={`inline-flex items-center gap-1.5 text-caption ${d.blocked_answers.length ? "text-danger" : "text-ok"}`}>
+                      {d.blocked_answers.length ? t("已阻止") : t("无待处理项")}
+                    </span>
+                  }
+                />
+              </Link>
+              <Link
+                to="/analysis/experiences"
+                className="block rounded-lg no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+              >
+                <KpiCard
+                  className="h-full hover:border-line-strong"
+                  title={t("经验冲突候选")}
+                  value={conflicts.isSuccess ? String(conflictCount) : "—"}
+                  source={conflictCount ? <Badge tone="warn" variant="soft" size="sm">{t("需裁决")}</Badge> : conflicts.isSuccess ? <StatusDot tone="ok" size="sm" /> : undefined}
+                  footer={
+                    conflicts.isSuccess ? (
+                      <span className={`inline-flex items-center gap-1.5 text-caption ${conflictCount ? "text-warn" : "text-ok"}`}>
+                        {conflictCount ? t("需裁决") : t("已全部处理")}
+                      </span>
+                    ) : undefined
+                  }
+                />
+              </Link>
             </div>
 
             <div className="grid grid-cols-1 gap-4 desktop:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
@@ -683,9 +806,10 @@ function ReviewerWorkbench() {
                         >
                           <Status value={a.status} />
                           <div className="min-w-0 flex-1">
-                            <div className="truncate text-body-compact text-fg">{a.question}</div>
+                            <div className="truncate text-body-compact text-fg">{cleanBlockedQuestion(a.question)}</div>
                             <div className="truncate text-caption text-fg-tertiary">{a.message}</div>
                           </div>
+                          <span className="shrink-0 font-code text-caption text-fg-tertiary">{formatClock(a.asked_at, tz)}</span>
                         </Link>
                       ))}
                     </div>
@@ -694,7 +818,7 @@ function ReviewerWorkbench() {
                   )}
                 </Panel>
 
-                <Panel padding="md" className="flex items-center justify-between gap-3">
+                <Panel padding="md" className="flex-row items-center justify-between gap-3">
                   <div>
                     <h3 className="m-0 text-title text-fg">{t("经验冲突裁决")}</h3>
                     <p className="m-0 mt-0.5 text-caption text-fg-tertiary">
@@ -745,15 +869,15 @@ function AnalystWorkbench() {
       return pub ? { metric: m, version: pub } : null;
     })
     .filter((entry): entry is NonNullable<typeof entry> => entry !== null)
-    .slice(0, 8);
-  const recentRuns = (runs.data ?? []).slice(0, 6);
+    .slice(0, 5);
+  const recentRuns = (runs.data ?? []).slice(0, 5);
   const boardList = (dashboards.data ?? []).slice(0, 4);
   const promptItems = (examples.data?.questions ?? []).slice(0, 4);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-3.5">
       {/* 直接问数入口 */}
-      <Panel padding="lg">
+      <Panel padding="md">
         <div className="flex flex-col gap-3">
           <div>
             <h2 className="m-0 text-title-md text-fg">{t("直接问数与归因分析")}</h2>
@@ -774,31 +898,37 @@ function AnalystWorkbench() {
             </Button>
           </form>
           {promptItems.length ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-col gap-2">
               <span className="text-caption text-fg-tertiary">{t("示例提问")}</span>
-              {promptItems.map((item, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => navigate(`/analysis?q=${encodeURIComponent(item.text)}`)}
-                  className="cursor-pointer rounded-full border border-line-subtle bg-raised/60 px-3 py-1 text-caption text-fg-secondary transition-colors hover:border-line-strong hover:text-fg"
-                >
-                  {item.text}
-                </button>
-              ))}
+              <div className="grid grid-cols-1 gap-2 tablet:grid-cols-2">
+                {promptItems.map((item, idx) => {
+                  const display = /[\u4e00-\u9fff]/.test(item.text) ? item.text.replace(/\?/g, "？") : item.text;
+                  return (
+                    <button
+                      key={idx}
+                      type="button"
+                      onClick={() => navigate(`/analysis?q=${encodeURIComponent(item.text)}`)}
+                      className="avu-reset flex min-w-0 cursor-pointer items-start gap-2 rounded-md border border-line-subtle bg-raised/60 px-3 py-2 text-left text-caption text-fg-secondary transition-colors hover:border-line-strong hover:bg-raised hover:text-fg"
+                    >
+                      <Icon name="sparkle" small className="mt-0.5 shrink-0 text-fg-tertiary" />
+                      <span className="line-clamp-2 min-w-0 flex-1">{display}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           ) : null}
         </div>
       </Panel>
 
       {/* 常用共享看板 */}
-      <section className="flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <h2 className="m-0 text-heading text-fg">{t("常用共享看板")}</h2>
-          <Link to="/dashboards" className={buttonClass({ variant: "ghost", size: "xs" })}>{t("全部看板")}</Link>
-        </div>
+      <Panel padding="none">
+        <PanelHeader
+          title={t("常用共享看板")}
+          actions={<Link to="/dashboards" className={buttonClass({ variant: "ghost", size: "xs" })}>{t("全部看板")}</Link>}
+        />
         {boardList.length ? (
-          <div className="grid grid-cols-1 gap-3 tablet:grid-cols-2 wide:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 p-3 tablet:grid-cols-2 wide:grid-cols-4">
             {boardList.map((b) => (
               <Link
                 key={b.id}
@@ -823,16 +953,15 @@ function AnalystWorkbench() {
             ))}
           </div>
         ) : (
-          <Panel>
-            <EmptyState
-              size="sm"
-              icon={<Icon name="dashboard" />}
-              title={t("暂无共享看板")}
-              actions={<Link to="/dashboards" className={buttonClass({ variant: "secondary", size: "xs" })}>{t("前往看板")}</Link>}
-            />
-          </Panel>
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 text-caption text-fg-tertiary">
+            <span className="inline-flex items-center gap-2">
+              <Icon name="dashboard" small className="shrink-0" />
+              <span>{t("暂无共享看板")}</span>
+            </span>
+            <Link to="/dashboards" className={buttonClass({ variant: "secondary", size: "xs" })}>{t("前往看板")}</Link>
+          </div>
         )}
-      </section>
+      </Panel>
 
       {/* 最近分析对话 + 已发布常用指标 */}
       <div className="grid grid-cols-1 gap-4 desktop:grid-cols-2">
@@ -900,7 +1029,7 @@ function AnalystWorkbench() {
                     <Td align="right">
                       <Link
                         to={`/analysis?metric_id=${encodeURIComponent(m.id)}&version_id=${encodeURIComponent(pub.id)}`}
-                        className={buttonClass({ variant: "ghost", size: "xs" })}
+                        className={buttonClass({ variant: "secondary", size: "xs" })}
                       >
                         {t("问数")}
                       </Link>

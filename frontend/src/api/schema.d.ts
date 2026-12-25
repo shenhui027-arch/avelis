@@ -2172,7 +2172,7 @@ export interface paths {
          *
          *     - protocol=v1（默认，向后兼容）：step / status / thinking / delta / error / done
          *     - protocol=v2（Picus 对齐标准事件流）：start / step_start / step_end / thinking / text /
-         *       dataset / ui_preview / notice / retry / done
+         *       dataset / ui_preview / client_action / notice / retry / done
          */
         get: operations["stream_run_api_analysis_runs__run_id__stream_get"];
         put?: never;
@@ -2317,6 +2317,26 @@ export interface paths {
          * @description 处理受治理 HITL 控件白名单动作（澄清选择、窗口重跑、确定性下钻、筛选追问、提议确认、固定看板）。
          */
         post: operations["run_a2ui_action_api_analysis_runs__run_id__a2ui_action_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/client-action-result": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Submit Client Action Result
+         * @description 记录前端白名单协同动作的执行/拒绝/撤销回执并写入审计轨迹。
+         */
+        post: operations["submit_client_action_result_api_analysis_runs__run_id__client_action_result_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5500,6 +5520,28 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CatalogHostState */
+        CatalogHostState: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            page: "catalog";
+            /** Section */
+            section?: ("overview" | "assets" | "health" | "metrics" | "joins" | "queries" | "interchange" | "domains") | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Search */
+            search?: string | null;
+            /** Status Filter */
+            status_filter?: string | null;
+            /** Domain Id */
+            domain_id?: string | null;
+            /** Datasource Id */
+            datasource_id?: string | null;
+            /** Selected Metric Ids */
+            selected_metric_ids?: string[] | null;
+        };
         /** ChainIssueOut */
         ChainIssueOut: {
             /** Kind */
@@ -5693,6 +5735,24 @@ export interface components {
             cards?: components["schemas"]["CardImpactOut"][] | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ChangesHostState */
+        ChangesHostState: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            page: "changes";
+            /** View */
+            view?: ("sets" | "tasks" | "records") | null;
+            /** Status Filter */
+            status_filter?: ("open" | "all" | "resolved") | null;
+            /** Active Change Set Id */
+            active_change_set_id?: string | null;
+            /** Active Task Id */
+            active_task_id?: string | null;
+            /** Selected Change Set Ids */
+            selected_change_set_ids?: string[] | null;
         };
         /** ChartCalendar */
         ChartCalendar: {
@@ -6096,6 +6156,51 @@ export interface components {
             error?: string | null;
             /** Checked At */
             checked_at?: string | null;
+        };
+        /**
+         * ClientActionResultIn
+         * @description Receipt sent by the frontend after applying, rejecting, undoing, or failing a client tool.
+         */
+        ClientActionResultIn: {
+            /** Action Id */
+            action_id: string;
+            /**
+             * Tool
+             * @enum {string}
+             */
+            tool: "navigate_to" | "set_dashboard_filter" | "focus_lineage_node" | "open_version_diff" | "draft_dashboard_card" | "stage_batch_review";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "applied" | "rejected" | "undone" | "failed";
+            /** Message */
+            message?: string | null;
+            /** Metadata */
+            metadata?: {
+                [key: string]: unknown;
+            } | null;
+        };
+        /** ClientActionResultOut */
+        ClientActionResultOut: {
+            /** Run Id */
+            run_id: string;
+            /** Action Id */
+            action_id: string;
+            /**
+             * Tool
+             * @enum {string}
+             */
+            tool: "navigate_to" | "set_dashboard_filter" | "focus_lineage_node" | "open_version_diff" | "draft_dashboard_card" | "stage_batch_review";
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "applied" | "rejected" | "undone" | "failed";
+            /** Step Seq */
+            step_seq: number;
+            /** Recorded At */
+            recorded_at: string;
         };
         /** ClientOut */
         ClientOut: {
@@ -6712,6 +6817,40 @@ export interface components {
             dimension?: string | null;
             /** Value */
             value?: string | null;
+        };
+        /** DashboardHostState */
+        DashboardHostState: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            page: "dashboard";
+            /** Dashboard Id */
+            dashboard_id: string;
+            /** Title */
+            title?: string | null;
+            /** Version */
+            version?: number | null;
+            /** Date From */
+            date_from?: string | null;
+            /** Date To */
+            date_to?: string | null;
+            member_filter?: components["schemas"]["DashboardMemberFilterState"] | null;
+            /** Card Ids */
+            card_ids?: string[] | null;
+            /** Selected Card Id */
+            selected_card_id?: string | null;
+            /** Editing */
+            editing?: boolean | null;
+        };
+        /** DashboardMemberFilterState */
+        DashboardMemberFilterState: {
+            /** Dimension */
+            dimension: string;
+            /** Value */
+            value: string;
+            /** Source Card Id */
+            source_card_id?: string | null;
         };
         /** DashboardOut */
         DashboardOut: {
@@ -8537,6 +8676,30 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LineageHostState */
+        LineageHostState: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            page: "lineage";
+            /** View */
+            view?: ("graph" | "table" | "health") | null;
+            /** Selected Asset Id */
+            selected_asset_id?: string | null;
+            /** Selected Column */
+            selected_column?: string | null;
+            /** Direction */
+            direction?: ("upstream" | "downstream" | "both") | null;
+            /** Depth */
+            depth?: number | null;
+            /** Domain Ids */
+            domain_ids?: string[] | null;
+            /** Focus Metric Id */
+            focus_metric_id?: string | null;
+            /** Ends Only */
+            ends_only?: boolean | null;
+        };
         /** LineageNoteGenerateIn */
         LineageNoteGenerateIn: {
             /** Columns */
@@ -9170,7 +9333,7 @@ export interface components {
         };
         /**
          * PageContextIn
-         * @description Current page object attached from the global assistant drawer (Ctrl+I).
+         * @description Current page object and structured host state attached from the global assistant drawer (Ctrl+I).
          */
         PageContextIn: {
             /**
@@ -9186,6 +9349,8 @@ export interface components {
             from_date?: string | null;
             /** To Date */
             to_date?: string | null;
+            /** Host State */
+            host_state?: (components["schemas"]["DashboardHostState"] | components["schemas"]["LineageHostState"] | components["schemas"]["CatalogHostState"] | components["schemas"]["ChangesHostState"]) | null;
         };
         /** ParamsBody */
         ParamsBody: {
@@ -15797,6 +15962,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalysisA2uiActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_client_action_result_api_analysis_runs__run_id__client_action_result_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientActionResultIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientActionResultOut"];
                 };
             };
             /** @description Validation Error */

@@ -14,17 +14,17 @@ from mcp.server.auth.handlers.metadata import ProtectedResourceMetadataHandler
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.routes import build_resource_metadata_url, cors_middleware
 from mcp.server.mcpserver import MCPServer
-from mcp.server.mcpserver.exceptions import ToolError
+from mcp.server.mcpserver.exceptions import ResourceError, ToolError
 from mcp.server.transport_security import RequestBodyLimitMiddleware, TransportSecuritySettings
 from mcp.shared.auth import ProtectedResourceMetadata
 from pydantic import AnyHttpUrl, Field, ValidateAs
 from starlette.middleware import Middleware
 from starlette.routing import Route
 
-from avelis import db
+from avelis import audit, db
 from avelis.governance.errors import GovernanceError
 from avelis.i18n import gettext, translate
-from avelis.mcp import modes
+from avelis.mcp import apps, modes
 from avelis.mcp.auth import (
     MAX_BODY_BYTES,
     SCOPES,
@@ -100,11 +100,12 @@ DESCRIPTIONS = {
 
 
 class ModeAwareServer(MCPServer):
-    """tools/list 只列出当前已开启模式的工具（ADR 0023）。"""
+    """tools/list 与 resources/list 只列出当前已开启模式的工具与 MCP Apps 资源（ADR 0023）。"""
 
-    def __init__(self, *args, session_maker, **kwargs):
+    def __init__(self, *args, session_maker, apps_enabled: bool = True, **kwargs):
         super().__init__(*args, **kwargs)
         self._session_maker = session_maker
+        self._apps_enabled = apps_enabled
 
     async def list_tools(self):
         def enabled():
@@ -113,6 +114,18 @@ class ModeAwareServer(MCPServer):
 
         names = await anyio.to_thread.run_sync(enabled)
         return [tool for tool in await super().list_tools() if tool.name in names]
+
+    async def list_resources(self):
+        if not self._apps_enabled:
+            return []
+
+        def enabled_modes():
+            with self._session_maker() as session:
+                return modes.load(session)
+
+        active = await anyio.to_thread.run_sync(enabled_modes)
+        allowed_uris = {spec.uri for spec in apps.APP_RESOURCES if active.get(spec.mode, False)}
+        return [resource for resource in await super().list_resources() if str(resource.uri) in allowed_uris]
 
 
 def _rate_limit_error(exc: HTTPException) -> ToolError:
@@ -150,13 +163,62 @@ def protected_resource_routes(settings):
 
 def create_mcp_app(settings, session_maker=None):
     session_maker = session_maker or (lambda: db.session_factory()())
+    apps_enabled = bool(getattr(settings, "mcp_apps_enabled", True))
     server = ModeAwareServer(
         "Avelis",
-        version="1.11.0",
+        version="1.12.0",
         subscriptions=False,
         session_maker=session_maker,
+        apps_enabled=apps_enabled,
     )
     tool_arguments = {}
+
+    def register_app_resource(spec: apps.McpAppResourceSpec) -> None:
+        def read_ui() -> str:
+            token = get_access_token()
+            if token is None:
+                raise ResourceError("OAuth authentication context missing")
+            if spec.required_scope not in token.scopes:
+                raise ResourceError(
+                    json.dumps(
+                        {
+                            "error": "insufficient_scope",
+                            "error_description": f"Required scope: {spec.required_scope}",
+                        }
+                    )
+                )
+            with session_maker() as session:
+                if not modes.tool_enabled(session, spec.tool_name):
+                    raise ResourceError(gettext("此模式未启用"))
+                user = session.get(User, token.subject)
+                if user is None or not user.is_active:
+                    raise ResourceError(gettext("用户不存在或已停用"))
+                if user.must_change_password:
+                    raise ResourceError(gettext("首次登录或密码重置后必须修改密码"))
+                audit.record(
+                    session,
+                    user,
+                    "mcp.resource.read",
+                    "mcp_resource",
+                    spec.uri,
+                    client_id=token.client_id,
+                    token_id=token.claims.get("token_id"),
+                )
+                session.commit()
+            return apps.render_app_html(spec.uri)
+
+        server.resource(
+            spec.uri,
+            name=spec.name,
+            title=spec.title,
+            description=spec.description,
+            mime_type=apps.MCP_APP_MIME_TYPE,
+            meta=apps.resource_meta(prefers_border=spec.prefers_border),
+        )(read_ui)
+
+    if apps_enabled:
+        for spec in apps.APP_RESOURCES:
+            register_app_resource(spec)
 
     def register(name):
         method = getattr(ToolService, name)
@@ -178,6 +240,7 @@ def create_mcp_app(settings, session_maker=None):
                 raise ToolError(
                     json.dumps({"error": "insufficient_scope", "error_description": f"Required scope: {required}"})
                 )
+            app_payload = None
             with session_maker() as session:
                 if not modes.tool_enabled(session, name):
                     raise ToolError(gettext("此模式未启用"))
@@ -191,6 +254,8 @@ def create_mcp_app(settings, session_maker=None):
                 service = ToolService(session, user, settings, web_base=web_base)
                 try:
                     result = getattr(service, name)(**arguments)
+                    if apps_enabled and name in apps.TOOL_UI_RESOURCES and isinstance(result, dict):
+                        app_payload = service.project_mcp_app(name, arguments, result)
                     session.commit()
                 except GovernanceError as exc:
                     session.rollback()
@@ -201,6 +266,8 @@ def create_mcp_app(settings, session_maker=None):
             # 唤醒 worker、实时通知必须在提交之后，否则 worker 可能读不到刚提交的运行
             for callback in service.after_commit:
                 callback()
+            if apps_enabled and name in apps.TOOL_UI_RESOURCES and isinstance(result, dict):
+                return apps.build_tool_call_result(name, result, app_payload)
             return result
 
         invoke.__signature__ = signature.replace(parameters=parameters)
@@ -210,7 +277,8 @@ def create_mcp_app(settings, session_maker=None):
             if name in modes.WRITE_TOOLS
             else {"readOnlyHint": True}
         )
-        server.add_tool(invoke, name=name, description=DESCRIPTIONS[name], annotations=annotations)
+        tool_meta = apps.tool_ui_meta(name) if apps_enabled else None
+        server.add_tool(invoke, name=name, description=DESCRIPTIONS[name], annotations=annotations, meta=tool_meta)
 
     for name in TOOL_SCOPES:
         register(name)

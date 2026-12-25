@@ -14,7 +14,7 @@ import {
 } from "../../api/hooks";
 import { Hint, Icon } from "../../components/Icon";
 import { Banner, ConfirmDialog, Drawer, Empty, QueryState, Switch } from "../../components/ui";
-import { Badge, Button, KpiCard, StatusDot, Tabs, TabsList, TabsTrigger } from "../../ui";
+import { Badge, Button, Tabs, TabsList, TabsTrigger } from "../../ui";
 import { formatTime } from "../../format";
 import { SettingsHeader, useMe } from "../../layout/Shell";
 import { t } from "../../i18n";
@@ -37,6 +37,17 @@ const PRESET_LABEL: Record<string, string> = {
   custom: t("自定义"),
 };
 const VALID_TABS = new Set<ModelTab>(["providers", "routing", "quotas", "usage"]);
+
+export function formatProviderName(p: { name: string; code?: string | null; preset?: string | null }): string {
+  const raw = p.name.trim();
+  const lower = raw.toLowerCase();
+  if (lower === "env-default") return t("环境变量预设");
+  if (lower in PRESET_LABEL) return PRESET_LABEL[lower];
+  if (p.preset && lower === p.preset.toLowerCase() && PRESET_LABEL[p.preset]) {
+    return PRESET_LABEL[p.preset];
+  }
+  return raw;
+}
 
 function errorText(e: unknown) {
   return e instanceof ApiError ? e.message : e instanceof Error ? e.message : t("操作失败");
@@ -137,28 +148,7 @@ export function ModelSettings() {
         </div>
       </SettingsHeader>
 
-      <div className="mb-3 grid grid-cols-2 gap-3 desktop:grid-cols-4">
-        <KpiCard
-          title={t("接入提供方")}
-          value={providers.isSuccess ? String(list.length) : "—"}
-          source={unhealthyCount ? <Badge tone="danger" variant="soft" size="sm">{t("{{count}} 异常", { count: unhealthyCount })}</Badge> : undefined}
-        />
-        <KpiCard
-          title={t("可用模型")}
-          value={providers.isSuccess ? String(enabledModels) : "—"}
-        />
-        <KpiCard
-          title={t("缺少密钥")}
-          value={providers.isSuccess ? String(missingKeyCount) : "—"}
-          source={missingKeyCount ? <Badge tone="warn" variant="soft" size="sm">{t("需补全")}</Badge> : <StatusDot tone="ok" size="sm" />}
-        />
-        <KpiCard
-          title={t("运行模式")}
-          value={settings.isSuccess ? (settings.data.mode === "configured" ? t("已配置") : t("演示模型")) : "—"}
-        />
-      </div>
-
-      <div className="mb-3">
+      <div className="mb-1">
         <Tabs value={tab} onValueChange={(v) => setTab(v as ModelTab)} variant="line">
           <TabsList>
             <TabsTrigger value="providers" count={providers.isSuccess ? list.length : undefined}>
@@ -178,7 +168,30 @@ export function ModelSettings() {
       </div>
 
       {tab === "providers" ? (
-        providers.isSuccess && list.length === 0 ? (
+        <>
+          <div className="mb-1 flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-line-subtle bg-surface px-4 py-2 text-body-compact">
+            <span className="inline-flex items-center gap-2">
+              <span className="text-caption text-fg-tertiary">{t("接入提供方")}</span>
+              <span className="text-body-compact-strong tabular-nums text-fg">{providers.isSuccess ? list.length : "—"}</span>
+              {unhealthyCount ? <Badge tone="danger" variant="soft" size="sm">{t("{{count}} 异常", { count: unhealthyCount })}</Badge> : null}
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="text-caption text-fg-tertiary">{t("可用模型")}</span>
+              <span className="text-body-compact-strong tabular-nums text-fg">{providers.isSuccess ? enabledModels : "—"}</span>
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="text-caption text-fg-tertiary">{t("缺少密钥")}</span>
+              <span className="text-body-compact-strong tabular-nums text-fg">{providers.isSuccess ? missingKeyCount : "—"}</span>
+              {missingKeyCount ? <Badge tone="warn" variant="soft" size="sm">{t("需补全")}</Badge> : null}
+            </span>
+            <span className="inline-flex items-center gap-2">
+              <span className="text-caption text-fg-tertiary">{t("运行模式")}</span>
+              <span className="text-body-compact-strong text-fg">
+                {settings.isSuccess ? (settings.data.mode === "configured" ? t("已配置") : t("演示模型")) : "—"}
+              </span>
+            </span>
+          </div>
+          {providers.isSuccess && list.length === 0 ? (
           <div className="flex flex-1 items-center justify-center rounded-lg border border-line-subtle bg-surface p-10">
             <Empty
               icon="plug"
@@ -196,7 +209,9 @@ export function ModelSettings() {
                 {(items) =>
                   items.map((p) => {
                     const status = providerStatus(p);
-                    const presetName = p.preset ? PRESET_LABEL[p.preset] ?? p.preset : null;
+                    const displayName = formatProviderName(p);
+                    const codeIsEnvDefault = p.code === "env-default";
+                    const showHumanCode = codeIsEnvDefault && p.name.trim().toLowerCase() !== "env-default";
                     return (
                       <button
                         key={p.id}
@@ -206,14 +221,15 @@ export function ModelSettings() {
                         onClick={() => setSelectedId(p.id)}
                       >
                         <span className="av-row__main">
-                          <span className="av-row__title">{p.name}</span>
-                          <span className="av-row__meta av-mono">
-                            {t("{{count}} 个模型 ·", { count: p.models.filter((m) => m.enabled).length })} {p.code}
+                          <span className="av-row__title" title={codeIsEnvDefault ? p.code : undefined}>{displayName}</span>
+                          <span className="av-row__meta" title={p.code}>
+                            {t("{{count}} 个模型 ·", { count: p.models.filter((m) => m.enabled).length })}{" "}
+                            <span className={showHumanCode ? undefined : "av-mono"}>
+                              {showHumanCode ? t("环境变量预设") : p.code}
+                            </span>
                           </span>
                         </span>
                         <span className="av-models__provider-status">
-                          <span className="av-plat">{PLAT[p.kind]}</span>
-                          {presetName ? <span className="av-tag">{presetName}</span> : null}
                           <span className={`av-status ${status.cls}`}>{status.text}</span>
                         </span>
                       </button>
@@ -225,28 +241,25 @@ export function ModelSettings() {
           </section>
 
           <section className="av-pane av-models__main" aria-label={t("模型配置")}>
-            <div className="av-scroll av-models__sections">
-              <section className="av-panel" aria-label={t("连接与模型")}>
-                <QueryState query={providers} rows={5} compact>
-                  {() =>
-                    selected ? (
-                      <ProviderDetail
-                        key={selected.id}
-                        provider={selected}
-                        pricing={pricing.data}
-                        timeZone={timeZone}
-                        isAdmin={isAdmin}
-                        onChanged={refresh}
-                        onGoPricing={() => setTab("quotas")}
-                      />
-                    ) : null
-                  }
-                </QueryState>
-              </section>
-            </div>
+            <QueryState query={providers} rows={5} compact>
+              {() =>
+                selected ? (
+                  <ProviderDetail
+                    key={selected.id}
+                    provider={selected}
+                    pricing={pricing.data}
+                    timeZone={timeZone}
+                    isAdmin={isAdmin}
+                    onChanged={refresh}
+                    onGoPricing={() => setTab("quotas")}
+                  />
+                ) : null
+              }
+            </QueryState>
           </section>
         </div>
-        )
+        )}
+        </>
       ) : (
         <div className="av-models__tab-scroll">
           <div className="av-models__tab-body">
@@ -379,18 +392,24 @@ function ProviderDetail({
   const last = provider.last_check;
   const connectionDirty = baseUrl.trim() !== provider.base_url || !!newKey.trim();
 
+  const displayName = formatProviderName(provider);
+  const codeIsEnvDefault = provider.code === "env-default";
+
   return (
     <>
       <div className="av-pane-hd av-models__object-header">
-        <h2>
-          {provider.name}
+        <h2 title={codeIsEnvDefault ? provider.code : undefined}>
+          {displayName}
+          {codeIsEnvDefault && provider.name.trim().toLowerCase() !== "env-default" ? (
+            <span className="av-tag" title={provider.code}>{t("环境变量预设")}</span>
+          ) : null}
           <span className="av-plat">{PLAT[provider.kind]}</span>
           {provider.preset ? <span className="av-tag">{PRESET_LABEL[provider.preset] ?? provider.preset}</span> : null}
         </h2>
         <div className="av-actions">
           <span className="av-caption">{t("启用")}</span>
           <Switch
-            label={t("启用提供方 {{name}}", { name: provider.name })}
+            label={t("启用提供方 {{name}}", { name: displayName })}
             checked={provider.enabled}
             disabled={disabled}
             onChange={(v) => {
@@ -400,7 +419,7 @@ function ProviderDetail({
           <button
             type="button"
             className="av-btn av-btn--ghost av-btn--sm av-btn--icon"
-            aria-label={t("删除提供方 {{name}}", { name: provider.name })}
+            aria-label={t("删除提供方 {{name}}", { name: displayName })}
             disabled={disabled}
             onClick={() => {
               if (!disabled) setConfirmDelete(true);
@@ -412,7 +431,7 @@ function ProviderDetail({
       </div>
       {confirmDelete ? (
         <ConfirmDialog
-          title={t("删除提供方 {{name}}？", { name: provider.name })}
+          title={t("删除提供方 {{name}}？", { name: displayName })}
           danger
           confirm={t("删除")}
           onCancel={() => setConfirmDelete(false)}
@@ -422,7 +441,8 @@ function ProviderDetail({
           }}
         />
       ) : null}
-      <div className="av-stack">
+      <div className="av-scroll">
+        <div className="av-models__detail-body">
         <ModelFeedback message={message} busy={patch.isPending || remove.isPending} />
         <form
           className="av-models__connection"
@@ -695,6 +715,7 @@ function ProviderDetail({
             {last.error ? <><dt>{t("原因")}</dt><dd className="av-mono">{last.error}</dd></> : null}
           </dl>
         ) : null}
+        </div>
       </div>
     </>
   );

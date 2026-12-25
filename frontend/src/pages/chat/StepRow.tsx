@@ -17,6 +17,7 @@ const CALC_LABEL: Record<string, string> = {
   contribution: t("差额拆解"),
   factor_decompose: t("因子拆解"),
   derive: t("派生计算"),
+  sandbox_calc: t("沙箱计算"),
   calendar_adjust: t("日历折算"),
   correlate: t("相关性"),
   segment_compare: t("分组对比"),
@@ -24,7 +25,7 @@ const CALC_LABEL: Record<string, string> = {
   coverage: t("覆盖度"),
   describe: t("描述统计"),
   chart: t("生成图表"),
-  show_ui: `${t("展示交互卡片")} · show_ui`,
+  show_ui: t("展示交互卡片"),
   view_dataset: t("查看数据集"),
   sample_values: t("查看取值样例"),
 };

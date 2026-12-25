@@ -264,16 +264,31 @@ export function UploadDrawer({ preset, onClose, onSubmitted }: {
       ) : null}
 
       <label className="av-field">
-        <span className="av-label">{t("版本说明")}</span>
+        <span className="flex items-center justify-between gap-2">
+          <span className="av-label">{t("版本说明")}</span>
+          <span className="text-caption text-fg-tertiary tabular-nums">{note.length}/500</span>
+        </span>
         <textarea
-          className="av-textarea"
-          rows={2}
+          className="av-textarea resize-none"
+          rows={4}
           maxLength={500}
           value={note}
           placeholder={t("选填，最多 500 字")}
           onChange={(e) => setNote(e.target.value)}
         />
       </label>
+
+      <div className="rounded-md border border-line-subtle bg-raised p-3.5 flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 text-caption-strong text-fg-secondary">
+          <Icon name="checklist" small />
+          <span>{t("上传前检查清单")}</span>
+        </div>
+        <ul className="m-0 pl-4 flex flex-col gap-1.5 text-caption text-fg-tertiary list-disc">
+          <li>{t("包内须含唯一技能目录与 SKILL.md，frontmatter 填写 name 与 description")}</li>
+          <li>{t("仅支持 .zip 格式，压缩包不超过 10 MB（解压后不超过 50 MB，最多 500 个文件）")}</li>
+          <li>{t("附带脚本仅作只读保存与展示，系统默认不会执行，审核通过后上架")}</li>
+        </ul>
+      </div>
 
       <Banner message={message} />
     </Drawer>

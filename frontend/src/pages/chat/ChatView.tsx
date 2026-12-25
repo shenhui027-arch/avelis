@@ -15,12 +15,14 @@ import { LogoMark } from "../../components/Logo";
 import { CrossHighlightProvider, SelectionProvider, useGenUiSelection } from "../../genui";
 import { t } from "../../i18n";
 import { askDock, useAskDock, type PageSubject } from "../../layout/askDock";
+import { clientActionUndoStore, useClientActionUndo } from "../../layout/clientTools";
+import type { HostState } from "../../layout/hostContext";
 import { UnavailableConversation } from "../../layout/Conversations";
 import { useRoles } from "../../layout/Shell";
-import { DataState, Notice, Skeleton, StatusDot, Tooltip, cn } from "../../ui";
+import { Button, DataState, Notice, Skeleton, StatusDot, Tooltip, cn } from "../../ui";
 import { DatasetView, useOpenDataset } from "../analysis/DatasetView";
 import { PinToDashboardScope } from "../dashboards/PinToDashboard";
-import { downloadApiFile, type ChatRun } from "./chatApi";
+import { downloadApiFile, submitClientActionResult, type ChatRun } from "./chatApi";
 import { ChatComposer, type ChatComposerSubmit } from "./ChatComposer";
 import { ContextPanel } from "./ContextPanel";
 import { ConvertDialog } from "./ConvertDialog";
@@ -55,6 +57,7 @@ export interface ChatViewProps {
   onOpenRun: (nextRunId: string | undefined) => void;
   header?: (info: ChatHeaderInfo) => ReactNode;
   subject?: PageSubject | null;
+  hostState?: HostState | null;
   onDismissSubject?: () => void;
   initialPrompt?: { seq: number; text: string } | null;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
@@ -160,6 +163,73 @@ interface ExamplePrompt {
   prompt: string;
 }
 
+function WelcomeHeader({
+  variant,
+  boundary,
+}: {
+  variant: "page" | "panel";
+  boundary: BoundaryStats;
+}) {
+  const HeadingTag = variant === "page" ? "h1" : "h2";
+
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="flex items-center gap-3">
+        <LogoMark size={variant === "panel" ? 24 : 30} />
+        <HeadingTag className={cn("m-0 text-fg", variant === "panel" ? "text-title-md" : "text-title-lg")}>
+          {t("想知道什么？")}
+        </HeadingTag>
+      </div>
+      <GovernedBoundaryBar stats={boundary} variant={variant} />
+    </div>
+  );
+}
+
+function WelcomeExamples({
+  variant,
+  examples,
+  onPick,
+}: {
+  variant: "page" | "panel";
+  examples: ExamplePrompt[];
+  onPick: (q: string) => void;
+}) {
+  if (!examples.length) return null;
+  const gridCols =
+    variant === "panel" || examples.length <= 1
+      ? "grid-cols-1"
+      : examples.length === 3
+        ? "grid-cols-1 tablet:grid-cols-3"
+        : "grid-cols-1 tablet:grid-cols-2";
+
+  return (
+    <div
+      className={cn("grid w-full gap-2", gridCols)}
+      role="group"
+      aria-label={t("问题示例")}
+    >
+      {examples.map(({ display, prompt }) => (
+        <Tooltip key={prompt} content={display}>
+          <button
+            type="button"
+            title={display}
+            onClick={() => onPick(prompt)}
+            className="avu-reset group flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-line-subtle bg-raised/45 px-3.5 py-2.5 text-left text-body-compact text-fg-secondary transition-colors hover:border-line hover:bg-raised hover:text-fg"
+          >
+            <Icon name="sparkle" small className="mt-0.5 shrink-0 text-fg-tertiary group-hover:text-accent-text" />
+            <span className="line-clamp-2 min-w-0 flex-1">{display}</span>
+            <Icon
+              name="arrow"
+              small
+              className="mt-0.5 shrink-0 text-accent-text opacity-0 transition-opacity group-hover:opacity-100"
+            />
+          </button>
+        </Tooltip>
+      ))}
+    </div>
+  );
+}
+
 function WelcomeHero({
   variant,
   examples,
@@ -171,53 +241,50 @@ function WelcomeHero({
   boundary: BoundaryStats;
   onPick: (q: string) => void;
 }) {
-  const gridCols =
-    variant === "panel" || examples.length <= 1
-      ? "grid-cols-1"
-      : examples.length === 3
-        ? "grid-cols-1 tablet:grid-cols-3"
-        : "grid-cols-1 tablet:grid-cols-2";
-
-  const HeadingTag = variant === "page" ? "h1" : "h2";
-
   return (
     <div className="flex flex-col items-start gap-4">
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center gap-3">
-          <LogoMark size={variant === "panel" ? 24 : 30} />
-          <HeadingTag className={cn("m-0 text-fg", variant === "panel" ? "text-title-md" : "text-title-lg")}>
-            {t("想知道什么？")}
-          </HeadingTag>
-        </div>
-        <GovernedBoundaryBar stats={boundary} variant={variant} />
-      </div>
+      <WelcomeHeader variant={variant} boundary={boundary} />
+      <WelcomeExamples variant={variant} examples={examples} onPick={onPick} />
+    </div>
+  );
+}
 
-      {examples.length > 0 ? (
-        <div
-          className={cn("grid w-full gap-2", gridCols)}
-          role="group"
-          aria-label={t("问题示例")}
+function ClientActionUndoBar() {
+  const entry = useClientActionUndo();
+  if (!entry) return null;
+
+  const handleUndo = () => {
+    entry.undo();
+    clientActionUndoStore.dismiss(entry.actionId);
+    void submitClientActionResult(entry.runId, {
+      action_id: entry.actionId,
+      tool: entry.tool,
+      status: "undone",
+      message: entry.label,
+    }).catch(() => undefined);
+  };
+
+  return (
+    <div
+      data-testid="client-action-undo-bar"
+      role="status"
+      className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent-subtle/50 px-3 py-1.5 text-caption"
+    >
+      <span className="min-w-0 truncate text-fg">{entry.message}</span>
+      <div className="flex shrink-0 items-center gap-1">
+        <Button size="xs" variant="secondary" onClick={handleUndo}>
+          <Icon name="refresh" small />
+          {entry.label}
+        </Button>
+        <button
+          type="button"
+          aria-label={t("关闭")}
+          onClick={() => clientActionUndoStore.dismiss(entry.actionId)}
+          className="avu-reset inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-fg-tertiary hover:bg-raised hover:text-fg"
         >
-          {examples.map(({ display, prompt }) => (
-            <Tooltip key={prompt} content={display}>
-              <button
-                type="button"
-                title={display}
-                onClick={() => onPick(prompt)}
-                className="avu-reset group flex min-w-0 cursor-pointer items-start gap-2.5 rounded-md border border-line-subtle bg-surface/70 px-3 py-2.5 text-left text-body-compact text-fg-secondary transition-colors hover:border-line-strong hover:bg-surface hover:text-fg"
-              >
-                <Icon name="sparkle" small className="mt-0.5 shrink-0 text-fg-tertiary group-hover:text-accent-text" />
-                <span className="line-clamp-2 min-w-0 flex-1">{display}</span>
-                <Icon
-                  name="arrow"
-                  small
-                  className="mt-0.5 shrink-0 text-accent-text opacity-0 transition-opacity group-hover:opacity-100"
-                />
-              </button>
-            </Tooltip>
-          ))}
-        </div>
-      ) : null}
+          <Icon name="close" small />
+        </button>
+      </div>
     </div>
   );
 }
@@ -229,6 +296,7 @@ function ChatViewInner({
   onOpenRun,
   header,
   subject: externalSubject = null,
+  hostState = null,
   onDismissSubject,
   initialPrompt,
   inputRef: givenInputRef,
@@ -450,6 +518,9 @@ function ChatViewInner({
         display = display.replaceAll(code, name);
       }
     }
+    if (/[\u4e00-\u9fff]/.test(display)) {
+      display = display.replace(/\?/g, "？");
+    }
     return { display, prompt };
   });
 
@@ -541,12 +612,13 @@ function ChatViewInner({
           </div>
         ) : centered ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto py-8">
-            <div className="chat-measure flex flex-col gap-5">
-              <WelcomeHero variant={variant} examples={examples} boundary={boundaryStats} onPick={prefillText} />
+            <div className="chat-welcome-measure flex flex-col gap-5">
+              <WelcomeHeader variant={variant} boundary={boundaryStats} />
               {session.sendError ? (
                 <Notice tone="danger" onDismiss={session.clearSendError}>{session.sendError}</Notice>
               ) : null}
               <div ref={composerBoxRef}>
+                <ClientActionUndoBar />
                 <ChatComposer
                   draftId={session.draftScopeId}
                   variant={variant}
@@ -554,12 +626,18 @@ function ChatViewInner({
                   busy={false}
                   submitting={session.submitting}
                   subject={effectiveSubject}
+                  hostState={hostState}
                   onDismissSubject={handleDismissSubject}
                   inputRef={inputRef}
                   onSend={handleSend}
                   onOpenSchedule={onOpenSchedule}
+                  hideDisclaimer
                 />
               </div>
+              <WelcomeExamples variant={variant} examples={examples} onPick={prefillText} />
+              <p className="m-0 text-center text-caption text-fg-tertiary">
+                {t("结论基于受治理口径与可追溯数据集生成，关键决策请核验引用来源。")}
+              </p>
             </div>
           </div>
         ) : (
@@ -623,22 +701,28 @@ function ChatViewInner({
               </Tooltip>
             </div>
 
-            <div ref={composerBoxRef} className="chat-measure shrink-0 pt-2 pb-3">
-              <ChatComposer
-                draftId={session.draftScopeId}
-                variant={variant}
-                run={session.latestRun}
-                busy={session.isLive}
-                submitting={session.submitting}
-                subject={effectiveSubject}
-                onDismissSubject={handleDismissSubject}
-                inputRef={inputRef}
-                onSend={handleSend}
-                onSteer={session.isRunning ? session.steer : undefined}
-                onStop={session.isLive ? session.stop : undefined}
-                onOpenSchedule={!session.latestRun ? onOpenSchedule : undefined}
-                hideDisclaimer={variant === "panel"}
-              />
+            <div className="chat-compose-dock">
+              <div className="chat-compose-dock__scroll">
+                <div ref={composerBoxRef} className="chat-measure pt-2 pb-3">
+                  <ClientActionUndoBar />
+                  <ChatComposer
+                    draftId={session.draftScopeId}
+                    variant={variant}
+                    run={session.latestRun}
+                    busy={session.isLive}
+                    submitting={session.submitting}
+                    subject={effectiveSubject}
+                    hostState={hostState}
+                    onDismissSubject={handleDismissSubject}
+                    inputRef={inputRef}
+                    onSend={handleSend}
+                    onSteer={session.isRunning ? session.steer : undefined}
+                    onStop={session.isLive ? session.stop : undefined}
+                    onOpenSchedule={!session.latestRun ? onOpenSchedule : undefined}
+                    hideDisclaimer={variant === "panel"}
+                  />
+                </div>
+              </div>
             </div>
           </>
         )}

@@ -7,6 +7,7 @@ import { errorText, type BackupTarget, type ModelProvider, type ModelSettingsOut
 import { Hint, Icon } from "../../components/Icon";
 import { Banner, Select, Switch } from "../../components/ui";
 import { t } from "../../i18n";
+import { formatProviderName } from "./ModelSettings";
 
 type Effort = NonNullable<Schemas["Target"]["reasoning_effort"]>;
 type Message = { ok: boolean; text: string } | null;
@@ -52,7 +53,7 @@ export function ModelRoutingPanel({
             .filter((m) => m.enabled)
             .map((m) => ({
               value: `${p.id}|${m.id}`,
-              label: `${p.name} · ${m.id}`,
+              label: `${m.id} (${formatProviderName(p)})`,
               tools: m.tool_calling,
               efforts: m.efforts ?? [],
             })),
@@ -277,19 +278,20 @@ export function ModelRoutingPanel({
         if (!disabled && dirty) save.mutate();
       }}
     >
-      <section className="av-panel" aria-label={t("默认用途与备选容灾链")}>
-        <div className="av-pane-hd">
+      <section className="av-routing__section" aria-label={t("默认用途与备选容灾链")}>
+        <div className="av-routing__section-hd">
           <h2>
             {t("默认用途与备选容灾链")}{" "}
             <Hint text={t("主模型遇到限流、超时或上游故障时，按顺序自动切换至备选模型")} />
           </h2>
         </div>
-        <div className="av-stack">
-          <div className="av-routing__grid">
+        <div className="av-routing__grid">
             {purposes.map(([key, p]) => {
               const picked = options.find((o) => o.value === choice[key]);
               const list = backups[key] ?? [];
               const primaryEffort = effortOf(choice[key] ?? "", effort[key] ?? p.default_effort, p.default_effort);
+              const showInheritedEffort = !choice[key] && key === "explain";
+              const hasEffortCol = Boolean((picked && picked.efforts.length) || showInheritedEffort);
               return (
                 <article key={key} className="av-routing__card">
                   <div className="av-routing__card-hd">
@@ -300,7 +302,7 @@ export function ModelRoutingPanel({
                     {p.needs_tools ? <span className="av-tag">{t("需工具调用")}</span> : null}
                   </div>
 
-                  <div className="av-routing__primary">
+                  <div className={hasEffortCol ? "av-routing__primary" : "av-routing__primary av-routing__primary--single"}>
                     <label className="av-field">
                       <span className="av-label">{t("主模型")}</span>
                       <Select
@@ -342,6 +344,16 @@ export function ModelRoutingPanel({
                             </option>
                           ))}
                         </Select>
+                      </label>
+                    ) : showInheritedEffort ? (
+                      <label className="av-field">
+                        <span className="av-label">{t("思考强度")}</span>
+                        <input
+                          className="av-input text-fg-tertiary"
+                          value={t("继承自问数理解")}
+                          disabled
+                          readOnly
+                        />
                       </label>
                     ) : null}
                   </div>
@@ -461,7 +473,6 @@ export function ModelRoutingPanel({
                 </article>
               );
             })}
-          </div>
         </div>
       </section>
 

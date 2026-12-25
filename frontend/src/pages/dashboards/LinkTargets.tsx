@@ -34,6 +34,7 @@ export function LinkTargets({ card, cards, onChange }: {
     {dimensions.length > 0 ? <div className="av-field">
       <span className="av-label">{t("联动维度")}</span>
       <Select
+        fullWidth
         aria-label={t("联动维度")}
         value={dimension?.key ?? NO_LINK}
         onValueChange={(key) => onChange({ link_dimension: key === NO_LINK ? null : key, link_targets: [] })}

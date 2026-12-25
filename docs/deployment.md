@@ -144,15 +144,15 @@ docker compose down                                                # 停止（�
 已有外部 PostgreSQL 与 Redis 时，可以只运行镜像：
 
 ```bash
-docker build -t avelis:1.11.0 .                       # 在仓库根目录构建
+docker build -t avelis:1.12.0 .                       # 在仓库根目录构建
 docker run -d --name avelis -p 8080:8000 \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.11.0
+  avelis:1.12.0
 docker run -d --name avelis-worker --no-healthcheck \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.11.0 python -m avelis.jobs
+  avelis:1.12.0 python -m avelis.jobs
 ```
 
 镜像默认读取 `/etc/avelis/avelis.toml`；镜像自带的健康检查针对 API，worker 容器用 `--no-healthcheck` 关闭。`[database]`、`[redis]` 写外部服务的地址；`[bootstrap] auto_migrate`、`auto_init_admin` 默认均为 `true`，可省略。也可以不挂载配置文件，全部用 `-e AVELIS_*` 环境变量传入。
@@ -210,13 +210,13 @@ uv run python -m avelis.jobs                 # worker，另起一个进程
 
 ```bash
 # 联网机器（仓库根目录）
-docker build -t avelis:1.11.0 .
+docker build -t avelis:1.12.0 .
 docker pull postgres:18-alpine
 docker pull valkey/valkey:8-alpine
-docker save avelis:1.11.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.11.0-images.tar.gz   # 约 260 MB
+docker save avelis:1.12.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.12.0-images.tar.gz   # 约 260 MB
 
 # 服务器（把镜像包与 deploy/docker 目录拷过去）
-docker load -i avelis-1.11.0-images.tar.gz
+docker load -i avelis-1.12.0-images.tar.gz
 cd deploy/docker
 cp avelis.example.toml avelis.toml   # 填写
 docker compose up -d --no-build --pull never
@@ -228,15 +228,15 @@ docker compose up -d --no-build --pull never
 
 ```bash
 # 跨平台打包示例（目标服务器为 linux/amd64）
-docker build --platform=linux/amd64 -t avelis:1.11.0 .
+docker build --platform=linux/amd64 -t avelis:1.12.0 .
 docker pull --platform=linux/amd64 postgres:18-alpine
 docker pull --platform=linux/amd64 valkey/valkey:8-alpine
 
 # 打包前在干净的目标架构镜像库中核对每个待导出镜像的架构，确认全部一致后再用普通 docker save 导出（无需依赖较新 Docker API 的 docker save --platform）
-for img in avelis:1.11.0 postgres:18-alpine valkey/valkey:8-alpine; do
+for img in avelis:1.12.0 postgres:18-alpine valkey/valkey:8-alpine; do
   docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "$img"
 done
-docker save avelis:1.11.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.11.0-images.tar.gz
+docker save avelis:1.12.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.12.0-images.tar.gz
 ```
 
 ### 7.1 离线升级已有站点
@@ -249,13 +249,13 @@ docker save avelis:1.11.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > ave
 cd deploy/docker
 # 停机前：在与正式启动相同的目录、环境和参数下，列出实际要用的镜像
 docker compose config --images
-# 结果里的 avelis 镜像应与本次导入的版本一致（如 avelis:1.11.0）。不一致时只改 .env 里的 AVELIS_IMAGE 这一行
+# 结果里的 avelis 镜像应与本次导入的版本一致（如 avelis:1.12.0）。不一致时只改 .env 里的 AVELIS_IMAGE 这一行
 # （或删掉它，使用 Compose 的默认值），不要用样例覆盖整个 .env 或 avelis.toml
 
 # 按第 8 节完成停写、备份、迁移与分批启动后，再执行下列检查
 # 启动后：核对 app 与 worker 实际运行的镜像 ID，应与导入的镜像相同
 docker compose ps --format '{{.Service}} {{.Image}}'
-docker image inspect --format '{{.Id}}' avelis:1.11.0
+docker image inspect --format '{{.Id}}' avelis:1.12.0
 docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker)
 ```
 
@@ -271,7 +271,7 @@ docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker
 | v1.9.1 | `0041_dashboard_widgets` | 经过 `0040_dashboard_surfaces`，再拆分多组件卡片 |
 | v1.10.0 | `0042_dashboard_presentation` | 补齐历史卡片坐标，转换分析检查点 |
 
-从 0039 可直接迁移到目标 head，无需中途启动 v1.9.1。从 0041 到上表的 0042 只执行 0042，仍按以下步骤停写。先在隔离环境分别从两种起点演练升级和恢复。实际目标以所选镜像内的迁移文件为准，Compose 默认标签 `avelis:1.11.0` 不能证明镜像来自哪次构建。
+从 0039 可直接迁移到目标 head，无需中途启动 v1.9.1。从 0041 到上表的 0042 只执行 0042，仍按以下步骤停写。先在隔离环境分别从两种起点演练升级和恢复。实际目标以所选镜像内的迁移文件为准，Compose 默认标签 `avelis:1.12.0` 不能证明镜像来自哪次构建。
 
 ### 8.1 停写和排空
 

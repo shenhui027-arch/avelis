@@ -2,7 +2,7 @@
 
 .av-skills { height: 100%; min-height: 0; }
 .av-skills .av-seg { flex-wrap: wrap; max-width: 100%; }
-.av-skills__seg-count { margin-left: var(--space-1); color: var(--text-tertiary); font: var(--type-mono); font-variant-numeric: tabular-nums; }
+.av-skills__seg-count { margin-left: var(--space-1); color: var(--text-tertiary); font-family: inherit; font-size: var(--fs-caption); font-weight: 500; font-variant-numeric: tabular-nums; }
 .av-skills__search { width: calc(var(--space-8) * 7); }
 .av-skills__spacer { flex: 1; }
 .av-drawer__ft:has(> .av-skills__spacer) { align-items: center; flex-wrap: wrap; }

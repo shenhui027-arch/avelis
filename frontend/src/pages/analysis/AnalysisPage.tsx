@@ -5,13 +5,13 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router";
 
 import { api, apiFetch, unwrap, type Schemas } from "../../api/client";
-import { errorText, useAction, useAnalysisTasks, useDomains, useTimeZone } from "../../api/hooks";
+import { errorText, useAction, useAnalysisTasks, useDomains, useExperiences, useTimeZone } from "../../api/hooks";
 import { Crumbs, DateInput, Drawer, Hint, Icon, PageHeader, QueryState, Seg, Status } from "../../components/ui";
 import { formatTime, lastMonths } from "../../format";
 import { t } from "../../i18n";
 import { ArchivedConversations } from "../../layout/Conversations";
 import { useMe, useRoles } from "../../layout/Shell";
-import { ConfirmDialog } from "../../ui";
+import { ConfirmDialog, EmptyState } from "../../ui";
 import { ChatPage } from "../chat/ChatPage";
 import { buildWindowPayload } from "../chat/ChatComposer";
 import type { ChatRun } from "../chat/chatApi";
@@ -46,14 +46,17 @@ export function AnalysisPage() {
   return (
     <div className="av-analysis__scroll">
       {view === "tasks" ? (
-        <div className="av-analysis__page">
-          <Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("定时任务")]} />
-          <PageHead title={t("定时任务")} />
+        <div className="av-analysis__page w-full max-w-none">
+          <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("定时任务")]} />
+          <PageHead
+            title={t("定时任务")}
+            hint={t("按计划自动重跑分析并推送结果，可在下方管理启停与运行历史")}
+          />
           <TaskList />
         </div>
       ) : view === "archived" ? (
-        <div className="av-analysis__page">
-          <Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("已归档对话")]} />
+        <div className="av-analysis__page w-full max-w-none">
+          <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("已归档对话")]} />
           <PageHead
             title={t("已归档对话")}
             hint={t("归档的对话可以打开查看、恢复到左侧，或永久删除")}
@@ -96,9 +99,25 @@ function ExperiencesPage() {
     { value: "conflicts", label: t("重复与冲突") },
   ];
 
+  const expQueryParams =
+    scope === "pending"
+      ? { scope: "domain" as const, review_status: "pending" as const }
+      : { scope: (scope === "conflicts" ? "personal" : scope) as "personal" | "domain" };
+  const expQuery = useExperiences(expQueryParams, scope !== "conflicts");
+  const isExpEmpty =
+    scope !== "conflicts" &&
+    expQuery.isSuccess &&
+    !expQuery.data.some((e) => all || e.status === "active" || e.status === "held");
+  const expEmptyTitle =
+    scope === "pending"
+      ? t("暂无待审核的业务域经验")
+      : scope === "domain"
+        ? t("暂无业务域共享经验")
+        : t("暂无个人经验：在分析中确认或补充后保存");
+
   return (
-    <div className="av-analysis__page">
-      <Crumbs back={{ label: t("问数与分析"), to: "/analysis" }} items={[t("经验库")]} />
+    <div className="av-analysis__page w-full max-w-none">
+      <Crumbs back={{ label: t("工作台"), to: "/" }} items={[t("经验库")]} />
       <PageHead
         title={t("经验库")}
         hint={t("在分析中确认、否决或补充后保存；可分享到业务域经审核后团队共用")}
@@ -123,7 +142,18 @@ function ExperiencesPage() {
           ) : null}
         </div>
       </PageHead>
-      {scope === "conflicts" ? <ExperienceConflicts /> : <ExperienceList all={all} scope={scope} />}
+      {scope === "conflicts" ? (
+        <ExperienceConflicts />
+      ) : isExpEmpty ? (
+        <EmptyState
+          bordered
+          icon={<Icon name="experience" />}
+          title={expEmptyTitle}
+          actions={<Link className="av-btn av-btn--secondary av-btn--sm" to="/analysis">{t("开始问数")}</Link>}
+        />
+      ) : (
+        <ExperienceList all={all} scope={scope} />
+      )}
     </div>
   );
 }
@@ -428,95 +458,109 @@ function TaskList() {
     });
   };
 
+  const isTaskEmpty = tasks.isSuccess && tasks.data.length === 0;
+
   return (
-    <section className="av-panel av-analysis__table">
+    <>
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
-      <QueryState
-        query={tasks}
-        isEmpty={(list) => !list.length}
-        emptyText={t("暂无定时任务：新建分析时点“定时”保存")}
-        emptyAction={<Link className="av-btn av-btn--secondary" to="/analysis">{t("新建提问")}</Link>}
-        compact
-        rows={3}
-      >
-        {(list) =>
-          list.map((task: Task) => {
-            const isRunning = runningIds.has(task.id);
-            return (
-              <div key={task.id} className="av-row av-task">
-                <span className="av-row__main">
-                  <span className="av-row__title">{task.title}</span>
-                  <span className="av-row__meta">{task.question}</span>
-                  <span className="av-caption" title={task.schedule_cron ?? undefined}>
-                    {describeCron(task.schedule_cron)}
-                    {task.next_run_at ? t(" · 下次 {{v1}}", { v1: formatTime(task.next_run_at, tz) }) : ""}
-                    {(task.window as { kind?: string } | null | undefined)?.kind === "last_month"
-                      ? t(" · 上月对比前月")
-                      : ""}
-                  </span>
-                  {task.model_choice?.model_id || task.skills?.length ? (
-                    <span className="av-task__tags">
-                      {task.model_choice?.model_id ? (
-                        <span className="av-tag av-mono">{task.model_choice.model_id}</span>
-                      ) : null}
-                      {(task.skills ?? []).map((sk) => (
-                        <span key={sk} className="av-tag av-mono">
-                          <Icon name="skill" small />
-                          {sk}
+      {isTaskEmpty ? (
+        <EmptyState
+          bordered
+          icon={<Icon name="schedule" />}
+          title={t("暂无定时任务：新建分析时点“定时”保存")}
+          actions={<Link className="av-btn av-btn--secondary av-btn--sm" to="/analysis">{t("新建提问")}</Link>}
+        />
+      ) : (
+        <section className="av-panel av-analysis__table">
+          <QueryState
+            query={tasks}
+            isEmpty={(list) => !list.length}
+            emptyIcon="schedule"
+            emptyText={t("暂无定时任务：新建分析时点“定时”保存")}
+            emptyAction={<Link className="av-btn av-btn--secondary" to="/analysis">{t("新建提问")}</Link>}
+            compact
+            rows={3}
+          >
+            {(list) =>
+              list.map((task: Task) => {
+                const isRunning = runningIds.has(task.id);
+                return (
+                  <div key={task.id} className="av-row av-task">
+                    <span className="av-row__main">
+                      <span className="av-row__title">{task.title}</span>
+                      <span className="av-row__meta">{task.question}</span>
+                      <span className="av-caption" title={task.schedule_cron ?? undefined}>
+                        {describeCron(task.schedule_cron)}
+                        {task.next_run_at ? t(" · 下次 {{v1}}", { v1: formatTime(task.next_run_at, tz) }) : ""}
+                        {(task.window as { kind?: string } | null | undefined)?.kind === "last_month"
+                          ? t(" · 上月对比前月")
+                          : ""}
+                      </span>
+                      {task.model_choice?.model_id || task.skills?.length ? (
+                        <span className="av-task__tags">
+                          {task.model_choice?.model_id ? (
+                            <span className="av-tag av-mono">{task.model_choice.model_id}</span>
+                          ) : null}
+                          {(task.skills ?? []).map((sk) => (
+                            <span key={sk} className="av-tag av-mono">
+                              <Icon name="skill" small />
+                              {sk}
+                            </span>
+                          ))}
                         </span>
-                      ))}
+                      ) : null}
+                      {task.paused_reason ? (
+                        <span className="av-caption av-claim__bad">{t("已暂停：")}{task.paused_reason}</span>
+                      ) : null}
                     </span>
-                  ) : null}
-                  {task.paused_reason ? (
-                    <span className="av-caption av-claim__bad">{t("已暂停：")}{task.paused_reason}</span>
-                  ) : null}
-                </span>
-                <Status
-                  value={task.status === "active" ? "active" : "paused"}
-                  label={task.status === "active" ? t("启用") : t("暂停")}
-                />
-                <span className="av-actions">
-                  {task.last_run_id ? (
-                    <Link className="av-btn av-btn--ghost av-btn--sm" to={`/analysis/runs/${task.last_run_id}`}>
-                      {t("最近一次")}
-                    </Link>
-                  ) : null}
-                  <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setHistoryTask(task)}>
-                    {t("运行历史")}
-                  </button>
-                  <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setEditing(task)}>
-                    {t("编辑")}
-                  </button>
-                  <button
-                    type="button"
-                    className="av-btn av-btn--secondary av-btn--sm"
-                    disabled={isRunning}
-                    onClick={() => runTaskRow(task.id)}
-                  >
-                    <Icon name="play" />
-                    {isRunning ? t("运行中…") : t("立即运行")}
-                  </button>
-                  <button
-                    type="button"
-                    className="av-btn av-btn--ghost av-btn--sm"
-                    onClick={() =>
-                      patch.mutate(
-                        { id: task.id, status: task.status === "active" ? "paused" : "active" },
-                        { onError: (e) => setError(errorText(e)) },
-                      )
-                    }
-                  >
-                    {task.status === "active" ? t("暂停") : t("启用")}
-                  </button>
-                  <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setDeleting(task)}>
-                    {t("删除")}
-                  </button>
-                </span>
-              </div>
-            );
-          })
-        }
-      </QueryState>
+                    <Status
+                      value={task.status === "active" ? "active" : "paused"}
+                      label={task.status === "active" ? t("启用") : t("暂停")}
+                    />
+                    <span className="av-actions">
+                      {task.last_run_id ? (
+                        <Link className="av-btn av-btn--ghost av-btn--sm" to={`/analysis/runs/${task.last_run_id}`}>
+                          {t("最近一次")}
+                        </Link>
+                      ) : null}
+                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setHistoryTask(task)}>
+                        {t("运行历史")}
+                      </button>
+                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setEditing(task)}>
+                        {t("编辑")}
+                      </button>
+                      <button
+                        type="button"
+                        className="av-btn av-btn--secondary av-btn--sm"
+                        disabled={isRunning}
+                        onClick={() => runTaskRow(task.id)}
+                      >
+                        <Icon name="play" />
+                        {isRunning ? t("运行中…") : t("立即运行")}
+                      </button>
+                      <button
+                        type="button"
+                        className="av-btn av-btn--ghost av-btn--sm"
+                        onClick={() =>
+                          patch.mutate(
+                            { id: task.id, status: task.status === "active" ? "paused" : "active" },
+                            { onError: (e) => setError(errorText(e)) },
+                          )
+                        }
+                      >
+                        {task.status === "active" ? t("暂停") : t("启用")}
+                      </button>
+                      <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setDeleting(task)}>
+                        {t("删除")}
+                      </button>
+                    </span>
+                  </div>
+                );
+              })
+            }
+          </QueryState>
+        </section>
+      )}
       {editing ? <ScheduleDrawer task={editing} onClose={() => setEditing(null)} /> : null}
       {historyTask ? <TaskRunsDrawer task={historyTask} onClose={() => setHistoryTask(null)} /> : null}
       <ConfirmDialog
@@ -536,6 +580,6 @@ function TaskList() {
           setDeleting(null);
         }}
       />
-    </section>
+    </>
   );
 }

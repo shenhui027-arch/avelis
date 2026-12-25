@@ -106,7 +106,20 @@ function NavPill({ active }: { active: boolean }) {
 }
 
 const ROLE_LABEL: Record<string, string> = { admin: t("管理员"), steward: t("维护者"), reviewer: t("复核者"), analyst: t("查询者") };
+const ROLE_ORDER = ["admin", "steward", "reviewer", "analyst"];
 const THEMES: [ThemePref, string][] = [["system", t("跟随系统")], ["dark", t("深色")], ["light", t("浅色")]];
+
+function formatRoleSummary(roles: string[]): { summary: string; full: string } {
+  const ordered = [...roles].sort((a, b) => {
+    const ia = ROLE_ORDER.indexOf(a);
+    const ib = ROLE_ORDER.indexOf(b);
+    return (ia === -1 ? ROLE_ORDER.length : ia) - (ib === -1 ? ROLE_ORDER.length : ib);
+  });
+  const labels = ordered.map((r) => ROLE_LABEL[r] ?? r);
+  const full = labels.join(" · ");
+  const summary = labels.length > 1 ? `${labels[0]} +${labels.length - 1}` : (labels[0] ?? "");
+  return { summary, full };
+}
 
 function UserMenu() {
   const me = useMe();
@@ -118,13 +131,15 @@ function UserMenu() {
   const { open, setOpen, ref, triggerRef, menuRef, onTriggerKeyDown, onMenuKeyDown } = usePopover();
   if (!me.data) return null;
   const u = me.data;
+  const { summary: roleSummary, full: fullRoles } = formatRoleSummary(u.roles);
   return (
     <div className="av-usermenu av-sb__user" ref={ref}>
-      <button ref={triggerRef} type="button" className="av-sb__me" aria-haspopup="menu" aria-expanded={open} title={u.display_name}
+      <button ref={triggerRef} type="button" className="av-sb__me" aria-haspopup="menu" aria-expanded={open}
+        title={fullRoles ? `${u.display_name} · ${fullRoles}` : u.display_name}
         onClick={() => setOpen(!open)} onKeyDown={onTriggerKeyDown}>
         <span className="av-avatar">{u.display_name.slice(0, 1)}</span>
         <span className="av-sb__label av-sb__who"><b>{u.display_name}</b>
-          <span>{u.roles.map((r) => ROLE_LABEL[r] ?? r).join(" · ")}</span></span>
+          <span title={fullRoles || undefined}>{roleSummary}</span></span>
       </button>
       <AnimatePresence>{open ? (
         <motion.div ref={menuRef} className="av-menu av-menu--up" role="menu" tabIndex={-1} onKeyDown={onMenuKeyDown} data-motion {...MENU_MOTION}>
@@ -349,11 +364,15 @@ function Sidebar({ onOpenCommand, onOpenAsk, dockOpen }: { onOpenCommand: () => 
               <span className={`av-dot av-sb__ws-dot${ok === null ? "" : ok ? " av-dot--ok" : " av-dot--danger"}`} />
             </span>
           ) : (
-            <Plat kind={primary.kind} />
+            <span className="av-sb__label av-sb__ws-main">
+              <span className="av-sb__ws-name">{primary.name}</span>
+              <small>
+                <span className={`av-dot${ok === null ? "" : ok ? " av-dot--ok" : " av-dot--danger"}`} />
+                <span className="av-sb__ws-status">{wsSummary}</span>
+                <Plat kind={primary.kind} />
+              </small>
+            </span>
           )}
-          <span className="av-sb__label">{primary.name}
-            <small><span className={`av-dot${ok === null ? "" : ok ? " av-dot--ok" : " av-dot--danger"}`} />
-              {wsSummary}</small></span>
         </Link>
       ) : null}
       <button type="button" className="av-sb__new" onClick={() => navigate("/analysis")} title={t("新建提问")}>

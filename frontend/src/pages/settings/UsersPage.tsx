@@ -82,65 +82,87 @@ export function UsersPage() {
               ) : undefined}
             >
               {(list) => (
-                <table className="av-table">
-                  <thead>
-                    <tr>
-                      <th>{t("用户", { context: "column" })}</th>
-                      <th>{t("账号")}</th>
-                      <th>{t("角色")}</th>
-                      <th>{t("业务域", { context: "list" })}</th>
-                      <th>{t("最近登录")}</th>
-                      <th>{t("状态")}</th>
-                      <th className="end">{t("操作")}</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {list.map((u) => {
-                      const isLocal = (u.auth_provider ?? "local") === "local";
-                      const isSelf = me.data?.id === u.id;
-                      return (
-                        <tr key={u.id}>
-                          <td>
-                            <span className="av-crumb">
-                              <span className="av-avatar">{u.display_name.slice(0, 1)}</span>
-                              <b>{u.display_name}</b>
-                            </span>
-                          </td>
-                          <td className="av-mono">{u.username}</td>
-                          <td>{u.roles.map((r) => <span key={r} className="av-tag" style={{ marginRight: 4 }}>{ROLE_LABEL[r] ?? r}</span>)}</td>
-                          <td className="wrap"><span className="av-users__domains">{u.domains.map((d) => <span key={d.id} className="av-tag">{d.name} · {DOMAIN_ROLE[d.role] ?? d.role}</span>)}</span></td>
-                          <td className="av-mono">{u.last_login_at ? formatTime(u.last_login_at, tz) : "—"}</td>
-                          <td>{!u.is_active ? <Pill>{t("停用")}</Pill> : u.must_change_password ? <Pill tone="warn">{t("待改密码")}</Pill> : <Pill tone="ok">{t("启用")}</Pill>}</td>
-                          <td className="end">
-                            {isAdmin ? (
-                              <span className="av-actions av-users__actions">
-                                <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditing(u)}>{t("编辑")}</button>
-                                <button
-                                  type="button"
-                                  className="av-btn av-btn--secondary av-btn--sm"
-                                  disabled={!isLocal}
-                                  title={!isLocal ? t("外部认证账号不支持重置本地密码") : undefined}
-                                  onClick={() => setResetTarget(u)}
-                                >
-                                  {t("重置密码")}
-                                </button>
-                                <button
-                                  type="button"
-                                  className="av-btn av-btn--ghost av-btn--sm"
-                                  disabled={isSelf}
-                                  title={isSelf ? t("当前正在使用的会话请通过退出登录结束") : undefined}
-                                  onClick={() => setKickTarget(u)}
-                                >
-                                  {t("强制下线")}
-                                </button>
+                <div className="av-table-wrap">
+                  <table className="av-table av-users-table">
+                    <thead>
+                      <tr>
+                        <th>{t("用户", { context: "column" })}</th>
+                        <th>{t("账号")}</th>
+                        <th>{t("角色")}</th>
+                        <th>{t("业务域", { context: "list" })}</th>
+                        <th>{t("最近登录")}</th>
+                        <th>{t("状态")}</th>
+                        <th className="end">{t("操作")}</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {list.map((u) => {
+                        const isLocal = (u.auth_provider ?? "local") === "local";
+                        const isSelf = me.data?.id === u.id;
+                        return (
+                          <tr key={u.id}>
+                            <td>
+                              <span className="av-crumb">
+                                <span className="av-avatar">{u.display_name.slice(0, 1)}</span>
+                                <b>{u.display_name}</b>
                               </span>
-                            ) : null}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                            </td>
+                            <td className="av-mono">{u.username}</td>
+                            <td className="wrap">
+                              <span className="av-users__roles">
+                                {u.roles.map((r) => <span key={r} className="av-tag">{ROLE_LABEL[r] ?? r}</span>)}
+                              </span>
+                            </td>
+                            <td className="wrap">
+                              {u.domains.length ? (
+                                <span
+                                  className="av-users__domains"
+                                  title={u.domains.length > 2 ? u.domains.map((d) => `${d.name} · ${DOMAIN_ROLE[d.role] ?? d.role}`).join("、") : undefined}
+                                >
+                                  {u.domains.slice(0, 2).map((d) => (
+                                    <span key={d.id} className="av-tag">{d.name} · {DOMAIN_ROLE[d.role] ?? d.role}</span>
+                                  ))}
+                                  {u.domains.length > 2 ? (
+                                    <span className="av-tag">+{u.domains.length - 2}</span>
+                                  ) : null}
+                                </span>
+                              ) : (
+                                <span className="text-fg-tertiary">—</span>
+                              )}
+                            </td>
+                            <td className="av-mono">{u.last_login_at ? formatTime(u.last_login_at, tz) : "—"}</td>
+                            <td>{!u.is_active ? <Pill>{t("停用")}</Pill> : u.must_change_password ? <Pill tone="warn">{t("待改密码")}</Pill> : <Pill tone="ok">{t("启用")}</Pill>}</td>
+                            <td className="end">
+                              {isAdmin ? (
+                                <span className="av-actions av-users__actions">
+                                  <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditing(u)}>{t("编辑")}</button>
+                                  <button
+                                    type="button"
+                                    className="av-btn av-btn--secondary av-btn--sm"
+                                    disabled={!isLocal}
+                                    title={!isLocal ? t("外部认证账号不支持重置本地密码") : undefined}
+                                    onClick={() => setResetTarget(u)}
+                                  >
+                                    {t("重置密码")}
+                                  </button>
+                                  {!isSelf ? (
+                                    <button
+                                      type="button"
+                                      className="av-btn av-btn--ghost av-btn--sm"
+                                      onClick={() => setKickTarget(u)}
+                                    >
+                                      {t("强制下线")}
+                                    </button>
+                                  ) : null}
+                                </span>
+                              ) : null}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </QueryState>
           </div>
@@ -233,7 +255,6 @@ function AddUser({ onClose }: { onClose: () => void }) {
   });
   const [message, setMessage] = useMessage();
   const create = useAction(() => unwrap(api.POST("/api/users", { body: form })), ["users"]);
-  const toggle = (r: string) => setForm({ ...form, roles: form.roles.includes(r) ? form.roles.filter((x) => x !== r) : [...form.roles, r] });
   return (
     <Drawer
       title={t("新建用户")}
@@ -262,12 +283,7 @@ function AddUser({ onClose }: { onClose: () => void }) {
       <label className="av-field"><span className="av-label">{t("初始密码（至少 8 位）")}</span><input className="av-input" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
       <div className="av-field av-field--inline"><span className="av-label">{t("首次登录须修改密码")}</span>
         <Switch label={t("首次登录须修改密码")} checked={form.must_change_password} onChange={(v) => setForm({ ...form, must_change_password: v })} /></div>
-      <div className="av-field"><span className="av-label">{t("角色")}</span>
-        {Object.entries(ROLE_LABEL).map(([r, label]) => (
-          <label key={r} className="av-option"><input type="checkbox" checked={form.roles.includes(r)} onChange={() => toggle(r)} />
-            <span className="av-option__title">{label}</span></label>
-        ))}
-      </div>
+      <RoleChecks value={form.roles} onChange={(roles) => setForm({ ...form, roles })} />
       <Banner message={message} />
     </Drawer>
   );
@@ -275,12 +291,20 @@ function AddUser({ onClose }: { onClose: () => void }) {
 
 function RoleChecks({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
   return (
-    <div className="av-field"><span className="av-label">{t("角色")}</span>
-      {Object.entries(ROLE_LABEL).map(([r, label]) => (
-        <label key={r} className="av-option"><input type="checkbox" checked={value.includes(r)}
-          onChange={() => onChange(value.includes(r) ? value.filter((x) => x !== r) : [...value, r])} />
-          <span className="av-option__title">{label}</span></label>
-      ))}
+    <div className="av-field">
+      <span className="av-label">{t("角色")}</span>
+      <div className="grid grid-cols-2 gap-2">
+        {Object.entries(ROLE_LABEL).map(([r, label]) => (
+          <label key={r} className="av-option">
+            <input
+              type="checkbox"
+              checked={value.includes(r)}
+              onChange={() => onChange(value.includes(r) ? value.filter((x) => x !== r) : [...value, r])}
+            />
+            <span className="av-option__title">{label}</span>
+          </label>
+        ))}
+      </div>
     </div>
   );
 }

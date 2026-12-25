@@ -34,7 +34,15 @@ type DayGroup = "pinned" | "today" | "yesterday" | "earlier";
 const GROUP_ORDER: DayGroup[] = ["pinned", "today", "yesterday", "earlier"];
 const LIVE_STATUS = new Set(["queued", "running", "waiting"]);
 
-const titleOf = (c: ChatConversation) => c.display_title || c.title || c.question;
+const isPlaceholderTitle = (s?: string | null) => {
+  const trimmed = s?.trim();
+  return !trimmed || trimmed === "分析未完成" || trimmed === "Analysis incomplete";
+};
+
+const titleOf = (c: ChatConversation) =>
+  (!isPlaceholderTitle(c.display_title) ? c.display_title!.trim() : undefined) ||
+  (!isPlaceholderTitle(c.title) ? c.title.trim() : undefined) ||
+  c.question;
 
 function dayKey(date: Date, tz?: string): string {
   try {

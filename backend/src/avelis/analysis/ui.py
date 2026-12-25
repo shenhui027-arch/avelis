@@ -9,19 +9,34 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from avelis.analysis.dataset_projection import build_column_roles
+from avelis.analysis.genui_catalog_generated import (
+    ALLOWED_A2UI_ACTIONS,
+    ALLOWED_DIRECTIVES,
+    CATALOG_V2,
+    FORBIDDEN_INLINE_DATA_KEYS,
+    MAX_SURFACE_DATASETS,
+    MAX_SURFACE_DEPTH,
+    MAX_SURFACE_NODES,
+    V2_ALL_COMPONENTS,
+    V2_DATA_COMPONENTS,
+    V2_INTERACTIVE_COMPONENTS,
+    V2_LAYOUT_COMPONENTS,
+    V2ComponentName,
+    render_catalog_prompt,
+)
 from avelis.analysis.genui_ops import (
+    project_causal_flow_node,
+    project_formula_tree_node,
+    project_governed_diagram_node,
     project_whatif_node,
+    validate_directives,
     validate_operation_node,
     validate_surface_text_safety,
 )
+from avelis.analysis.spec_stream import decode_spec_stream, preview_spec_stream
 from avelis.charts import recommend
 
 CATALOG_V1 = "avelis:analysis:v1"
-CATALOG_V2 = "avelis:ui:v2"
-
-MAX_SURFACE_DATASETS = 4
-MAX_SURFACE_NODES = 64
-MAX_SURFACE_DEPTH = 16
 
 Widget = Literal["chart", "ranking", "compare", "table", "kpi"]
 COMPONENTS = {
@@ -33,80 +48,22 @@ COMPONENTS = {
     "text": "DatasetText",
 }
 
-V2_LAYOUT_COMPONENTS = frozenset({"Grid", "Section", "Tabs", "Summary", "Callout", "Steps"})
-V2_DATA_COMPONENTS = frozenset(
-    {
-        "KpiStrip",
-        "Chart",
-        "BarList",
-        "DataTable",
-        "CompareMatrix",
-        "AttributionCard",
-        "GovernanceImpactCard",
-        "WhatIfSimulator",
-        "OperationView",
-        "StatGrid",
-        "KeyValue",
-        "ProgressList",
-        "Timeline",
-    }
-)
-V2_INTERACTIVE_COMPONENTS = frozenset({"ChoicePicker", "DateRangePicker", "FilterBar", "ActionBar"})
-V2_ALL_COMPONENTS = V2_LAYOUT_COMPONENTS | V2_DATA_COMPONENTS | V2_INTERACTIVE_COMPONENTS
-
-V2ComponentName = Literal[
-    "Grid",
-    "Section",
-    "Tabs",
-    "Summary",
-    "Callout",
-    "Steps",
-    "KpiStrip",
-    "Chart",
-    "BarList",
-    "DataTable",
-    "CompareMatrix",
-    "AttributionCard",
-    "GovernanceImpactCard",
-    "WhatIfSimulator",
-    "OperationView",
-    "StatGrid",
-    "KeyValue",
-    "ProgressList",
-    "Timeline",
-    "ChoicePicker",
-    "DateRangePicker",
-    "FilterBar",
-    "ActionBar",
+__all__ = [
+    "ALLOWED_A2UI_ACTIONS",
+    "ALLOWED_DIRECTIVES",
+    "CATALOG_V1",
+    "CATALOG_V2",
+    "FORBIDDEN_INLINE_DATA_KEYS",
+    "MAX_SURFACE_DATASETS",
+    "MAX_SURFACE_DEPTH",
+    "MAX_SURFACE_NODES",
+    "V2_ALL_COMPONENTS",
+    "V2_DATA_COMPONENTS",
+    "V2_INTERACTIVE_COMPONENTS",
+    "V2_LAYOUT_COMPONENTS",
+    "V2ComponentName",
+    "render_catalog_prompt",
 ]
-
-ALLOWED_A2UI_ACTIONS = frozenset(
-    {
-        "clarify_select",
-        "rerun_window",
-        "drill_member",
-        "apply_filter",
-        "confirm_proposal",
-        "pin_to_dashboard",
-    }
-)
-
-FORBIDDEN_INLINE_DATA_KEYS = frozenset(
-    {
-        "rows",
-        "values",
-        "series",
-        "items",
-        "kpis",
-        "value",
-        "points",
-        "links",
-        "data",
-        "numbers",
-        "cells",
-        "metrics",
-    }
-)
 
 _DATASET_REF_RE = re.compile(r"^D[1-9]\d*$")
 _NODE_ID_RE = re.compile(r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
@@ -228,6 +185,58 @@ class OperationConfigSpec(BaseModel):
     derived_mode: Literal["none", "share", "baseline_diff", "rank"] = "none"
 
 
+class FormulaTreeNodeSpec(BaseModel):
+    """Governed node inside a `FormulaTree` breakdown (values are projected strictly from dataset columns)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+    label: str = Field(min_length=1, max_length=120)
+    column: str | None = Field(default=None, max_length=128)
+    row_index: int = Field(default=0, ge=0, le=500)
+    operator: Literal["+", "-", "*", "/", "="] | None = None
+    expression: str | None = Field(default=None, max_length=256)
+    unit: str | None = Field(default=None, max_length=32)
+    tone: Literal["neutral", "accent", "ok", "warn", "danger"] = "neutral"
+    children: list[str] = Field(default_factory=list, max_length=12)
+
+
+class DiagramNodeSpec(BaseModel):
+    """Whitelisted node inside a `GovernedDiagram` (numeric values must come from `metric_column`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+    label: str = Field(min_length=1, max_length=120)
+    role: str | None = Field(default=None, max_length=80)
+    tone: Literal["neutral", "accent", "ok", "warn", "danger"] = "neutral"
+    metric_column: str | None = Field(default=None, max_length=128)
+    row_index: int = Field(default=0, ge=0, le=500)
+
+
+class DiagramEdgeSpec(BaseModel):
+    """Whitelisted directed edge inside a `GovernedDiagram` (weights must come from `weight_column`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    source: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+    target: str = Field(pattern=r"^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$")
+    label: str | None = Field(default=None, max_length=80)
+    weight_column: str | None = Field(default=None, max_length=128)
+    row_index: int = Field(default=0, ge=0, le=500)
+
+
+class GovernedDiagramSpec(BaseModel):
+    """Whitelisted structural diagram specification rendered strictly with Avelis design tokens."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["flow", "hierarchy", "stage"] = "flow"
+    direction: Literal["LR", "TB"] = "LR"
+    nodes: list[DiagramNodeSpec] = Field(min_length=1, max_length=32)
+    edges: list[DiagramEdgeSpec] = Field(default_factory=list, max_length=64)
+
+
 class UiNodeSpec(BaseModel):
     """Declarative node for avelis:ui:v2. Data components must bind a dataset ref and never carry raw numbers."""
 
@@ -250,6 +259,9 @@ class UiNodeSpec(BaseModel):
     whatif_controls: list[WhatIfControlSpec] | None = Field(default=None, min_length=1, max_length=6)
     whatif_metrics: list[WhatIfMetricSpec] | None = Field(default=None, min_length=1, max_length=6)
     operation: OperationConfigSpec | None = None
+    formula_nodes: list[FormulaTreeNodeSpec] | None = Field(default=None, min_length=1, max_length=32)
+    diagram_spec: GovernedDiagramSpec | None = None
+    directives: dict[str, Any] | None = None
     bind_path: str | None = Field(default=None, max_length=128)
     selection_mode: Literal["single", "multiple"] | None = None
     limit: int | None = Field(default=None, ge=1, le=50)
@@ -262,6 +274,91 @@ class UiNodeSpec(BaseModel):
     row_index: int | None = Field(default=None, ge=0, le=500)
     max_value: float | None = Field(default=None, gt=0)
     collapsible: bool | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def normalize_common_aliases(cls, raw: Any) -> Any:
+        """将模型常见的良性字段别名归一化到规范字段，同时严格保留零直填数值安全红线。"""
+        if not isinstance(raw, dict):
+            return raw
+        comp = raw.get("component")
+        if comp in V2_DATA_COMPONENTS:
+            bad = sorted(FORBIDDEN_INLINE_DATA_KEYS & set(raw.keys()))
+            if bad:
+                raise ValueError(
+                    f"节点 ({comp}) 严禁模型直填业务数据字段：{', '.join(bad)}；请通过 dataset 引用后端数据集"
+                )
+        node = dict(raw)
+        # 数据集引用别名
+        for alias in ("dataset_ref", "data_ref"):
+            if alias in node:
+                val = node.pop(alias)
+                if "dataset" not in node and isinstance(val, str):
+                    node["dataset"] = val
+        # 图表类型别名
+        for alias in ("chart_kind", "chart_type"):
+            if alias in node:
+                val = node.pop(alias)
+                if "kind" not in node and isinstance(val, str):
+                    node["kind"] = val
+        # 文案别名
+        if "description" in node:
+            val = node.pop("description")
+            if "subtitle" not in node and isinstance(val, str):
+                node["subtitle"] = val
+        for alias in ("content", "body"):
+            if alias in node:
+                val = node.pop(alias)
+                if "text" not in node and isinstance(val, str):
+                    node["text"] = val
+        # 列/度量选择别名（模型常写 measures / fields / metrics / columns: list[str]）
+        if "measures" in node:
+            val = node.pop("measures")
+            if isinstance(val, str) and "measure" not in node:
+                node["measure"] = val
+            elif isinstance(val, list) and val and all(isinstance(x, str) for x in val):
+                if "columns_filter" not in node:
+                    node["columns_filter"] = val[:16]
+                if len(val) == 1 and "measure" not in node:
+                    node["measure"] = val[0]
+        if "columns" in node and isinstance(node["columns"], list):
+            col_list = node.pop("columns")
+            if col_list and all(isinstance(x, str) for x in col_list) and "columns_filter" not in node:
+                node["columns_filter"] = col_list[:16]
+        for alias in ("fields", "metrics"):
+            if alias in node:
+                val = node.pop(alias)
+                if isinstance(val, list) and val and all(isinstance(x, str) for x in val) and "columns_filter" not in node:
+                    node["columns_filter"] = val[:16]
+        # 排序提示别名（模型常在 DataTable / BarList / OperationView 上写 sort / sort_by / sort_order）
+        if "sort" in node:
+            sort_val = node.pop("sort")
+            if isinstance(sort_val, str) and sort_val in ("asc", "desc") and "order" not in node:
+                node["order"] = sort_val
+            elif isinstance(sort_val, dict):
+                sort_dir = sort_val.get("order") or sort_val.get("dir") or sort_val.get("direction")
+                if isinstance(sort_dir, str) and sort_dir in ("asc", "desc") and "order" not in node:
+                    node["order"] = sort_dir
+                if comp == "OperationView":
+                    op = dict(node.get("operation") or {}) if isinstance(node.get("operation"), dict) else {}
+                    sort_col = sort_val.get("by") or sort_val.get("column") or sort_val.get("sort_by")
+                    if isinstance(sort_col, str) and "sort_by" not in op:
+                        op["sort_by"] = sort_col
+                    if isinstance(sort_dir, str) and sort_dir in ("asc", "desc") and "order" not in op:
+                        op["order"] = sort_dir
+                    if op:
+                        node["operation"] = op
+        if "sort_by" in node:
+            sort_col = node.pop("sort_by")
+            if comp == "OperationView" and isinstance(sort_col, str):
+                op = dict(node.get("operation") or {}) if isinstance(node.get("operation"), dict) else {}
+                op.setdefault("sort_by", sort_col)
+                node["operation"] = op
+        if "sort_order" in node:
+            sort_dir = node.pop("sort_order")
+            if isinstance(sort_dir, str) and sort_dir in ("asc", "desc") and "order" not in node:
+                node["order"] = sort_dir
+        return node
 
     @model_validator(mode="after")
     def check_node(self):
@@ -296,6 +393,16 @@ class UiNodeSpec(BaseModel):
             raise ValueError("仅 WhatIfSimulator 支持 whatif_controls 与 whatif_metrics 属性")
         if self.component != "OperationView" and self.operation is not None:
             raise ValueError("仅 OperationView 支持 operation 属性")
+        if self.component == "FormulaTree" and not self.formula_nodes:
+            raise ValueError("FormulaTree 必须提供 formula_nodes 节点列表")
+        if self.component != "FormulaTree" and self.formula_nodes is not None:
+            raise ValueError("仅 FormulaTree 支持 formula_nodes 属性")
+        if self.component == "GovernedDiagram" and self.diagram_spec is None:
+            raise ValueError("GovernedDiagram 必须提供 diagram_spec 结构定义")
+        if self.component != "GovernedDiagram" and self.diagram_spec is not None:
+            raise ValueError("仅 GovernedDiagram 支持 diagram_spec 属性")
+        if self.directives is not None:
+            validate_directives(self.directives)
         if self.component in V2_DATA_COMPONENTS and self.children is not None:
             raise ValueError(f"数据组件 {self.component} 不能包含 children")
         if self.component in V2_INTERACTIVE_COMPONENTS and self.children is not None:
@@ -329,6 +436,11 @@ class ShowUiArgs(BaseModel):
         max_length=MAX_SURFACE_NODES,
         description="v2：声明式组件树平铺节点（必须包含 id=root）",
     )
+    spec_stream: str | None = Field(
+        default=None,
+        max_length=65_536,
+        description="v2 可选：紧凑 JSONL SpecStream 增量指令（+node/~prop/=state），与 nodes 二选一",
+    )
     data_model: dict[str, Any] | None = Field(
         default=None, description="可选：仅限交互控件绑定初值（禁止放业务明细行）"
     )
@@ -338,6 +450,15 @@ class ShowUiArgs(BaseModel):
     def reject_inline_business_numbers(cls, raw: Any) -> Any:
         if not isinstance(raw, dict):
             return raw
+        if raw.get("spec_stream") is not None:
+            if raw.get("nodes") is not None:
+                raise ValueError("不能同时提供 nodes 与 spec_stream")
+            decoded = decode_spec_stream(raw["spec_stream"])
+            raw = {
+                **raw,
+                "nodes": decoded.nodes,
+                "data_model": {**(decoded.data_model or {}), **(raw.get("data_model") or {})} or None,
+            }
         nodes = raw.get("nodes")
         if isinstance(nodes, list):
             for idx, node in enumerate(nodes):
@@ -457,7 +578,9 @@ def _validate_data_model(data_model: dict[str, Any], depth: int = 0) -> None:
 
 
 def is_v2_args(args: dict[str, Any]) -> bool:
-    return isinstance(args.get("nodes"), list) and len(args["nodes"]) > 0
+    return (isinstance(args.get("nodes"), list) and len(args["nodes"]) > 0) or (
+        isinstance(args.get("spec_stream"), str) and bool(args["spec_stream"].strip())
+    )
 
 
 def referenced_datasets(args: dict[str, Any]) -> list[str]:
@@ -469,8 +592,14 @@ def referenced_datasets(args: dict[str, Any]) -> list[str]:
         for ref in args["datasets"]:
             if isinstance(ref, str) and _DATASET_REF_RE.fullmatch(ref):
                 refs.append(ref)
-    if isinstance(args.get("nodes"), list):
-        for node in args["nodes"]:
+    nodes = args.get("nodes")
+    if not nodes and isinstance(args.get("spec_stream"), str):
+        try:
+            nodes = decode_spec_stream(args["spec_stream"]).nodes
+        except ValueError:
+            nodes = []
+    if isinstance(nodes, list):
+        for node in nodes:
             if (
                 isinstance(node, dict)
                 and isinstance(node.get("dataset"), str)
@@ -572,7 +701,14 @@ def validate_show_ui_v2(
             if "chart" not in available:
                 raise ValueError(f"数据集 {ref} 不支持 Chart 组件")
             if node.kind is not None and node.kind not in chart_kinds:
-                raise ValueError(f"数据集 {ref} 不支持图表 {node.kind}。可选：{'、'.join(sorted(chart_kinds)) or '无'}")
+                # 良性图表类型不匹配（如分类数据请求 combo/line）自动降级到当前数据集最优候选图，避免浪费多轮重试
+                fallback_order = ("bar", "line", "area", "combo", "pie", "scatter", "multiples", "radar")
+                adapted = next((k for k in fallback_order if k in chart_kinds), None) or (
+                    sorted(chart_kinds)[0] if chart_kinds else None
+                )
+                if adapted is None:
+                    raise ValueError(f"数据集 {ref} 不支持图表 {node.kind}。可选：无")
+                node.kind = adapted
         elif node.component == "KpiStrip":
             if "kpi" not in available and len(getattr(ds, "rows", []) or []) == 0:
                 raise ValueError(f"数据集 {ref} 没有可用于 KpiStrip 的数据")
@@ -589,6 +725,18 @@ def validate_show_ui_v2(
         elif node.component == "OperationView":
             node_dict = node.model_dump(exclude_none=True)
             validate_operation_node(node_dict, ds, meta)
+        elif node.component == "FormulaTree":
+            node_dict = node.model_dump(exclude_none=True)
+            node_dict["dataset"] = ref
+            project_formula_tree_node(node_dict, ds, meta)
+        elif node.component == "CausalFlow":
+            node_dict = node.model_dump(exclude_none=True)
+            node_dict["dataset"] = ref
+            project_causal_flow_node(node_dict, ds, meta)
+        elif node.component == "GovernedDiagram":
+            node_dict = node.model_dump(exclude_none=True)
+            node_dict["dataset"] = ref
+            project_governed_diagram_node(node_dict, ds, meta)
         elif node.component in ("StatGrid", "KeyValue", "ProgressList", "Timeline"):
             rows = getattr(ds, "rows", None) or []
             cols = set(getattr(ds, "columns", None) or [])
@@ -603,6 +751,8 @@ def validate_show_ui_v2(
                     raise ValueError(
                         f"{node.component} 节点 {node.id} 引用的列不在数据集 {ref} 中：{', '.join(missing_cols)}"
                     )
+        if node.directives is not None:
+            validate_directives(node.directives, ds, meta)
 
         provenance[node.id] = build_provenance(ds, meta, ref=ref, chart_kind=node.kind)
     return provenance
@@ -628,8 +778,23 @@ def surface_messages_v2(
     computed_prov: dict[str, dict[str, Any]] = dict(provenance or {})
     computed_whatif: dict[str, dict[str, Any]] = {}
     computed_ops: dict[str, dict[str, Any]] = {}
+    computed_formula_trees: dict[str, dict[str, Any]] = {}
+    computed_causal_flows: dict[str, dict[str, Any]] = {}
+    computed_diagrams: dict[str, dict[str, Any]] = {}
+
+    if not args.get("nodes") and isinstance(args.get("spec_stream"), str):
+        decoded = decode_spec_stream(args["spec_stream"])
+        args = {
+            **args,
+            "nodes": decoded.nodes,
+            "data_model": {**(decoded.data_model or {}), **(args.get("data_model") or {})} or None,
+        }
 
     for node in args.get("nodes") or []:
+        if isinstance(node, BaseModel):
+            node = node.model_dump(mode="json", exclude_none=True)
+        if not isinstance(node, dict):
+            continue
         clean = {k: v for k, v in node.items() if v is not None}
         comp = clean.get("component")
         if comp in V2_DATA_COMPONENTS:
@@ -653,6 +818,12 @@ def surface_messages_v2(
                         computed_whatif[clean["id"]] = project_whatif_node(clean, ds_obj, meta_obj)
                     elif comp == "OperationView":
                         computed_ops[clean["id"]] = validate_operation_node(clean, ds_obj, meta_obj)
+                    elif comp == "FormulaTree":
+                        computed_formula_trees[clean["id"]] = project_formula_tree_node(clean, ds_obj, meta_obj)
+                    elif comp == "CausalFlow":
+                        computed_causal_flows[clean["id"]] = project_causal_flow_node(clean, ds_obj, meta_obj)
+                    elif comp == "GovernedDiagram":
+                        computed_diagrams[clean["id"]] = project_governed_diagram_node(clean, ds_obj, meta_obj)
         raw_nodes.append(clean)
 
     if lookup:
@@ -697,6 +868,12 @@ def surface_messages_v2(
         data_payload["whatif"] = computed_whatif
     if computed_ops:
         data_payload["operations"] = computed_ops
+    if computed_formula_trees:
+        data_payload["formula_trees"] = computed_formula_trees
+    if computed_causal_flows:
+        data_payload["causal_flows"] = computed_causal_flows
+    if computed_diagrams:
+        data_payload["diagrams"] = computed_diagrams
     if data_payload:
         messages.append({"version": "1.0", "updateDataModel": {"surfaceId": sid, "value": data_payload}})
     return messages
@@ -713,6 +890,8 @@ def preview_surface_v2(
     """
     if not raw_prefix or len(raw_prefix) > 32_768:
         return None
+    if raw_prefix.lstrip().startswith('["+node"'):
+        return preview_spec_stream(raw_prefix, readable_datasets, meta_by_ref)
     idx = raw_prefix.find('"nodes"')
     if idx < 0:
         return None

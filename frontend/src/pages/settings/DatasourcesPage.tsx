@@ -29,6 +29,35 @@ const CAPABILITY_LABEL: Record<string, string> = {
 };
 const CORE_CAPABILITIES = ["metadata", "view_lineage", "query"];
 
+const SERVER_IDENTITY_LABEL: Record<string, string> = {
+  version: t("版本"),
+  endpoint: t("端点"),
+  cluster_id: t("集群 ID"),
+  instance_id: t("实例 ID"),
+  server_uuid: t("实例 UUID"),
+  system_identifier: t("系统标识"),
+  hostname: t("主机"),
+  port: t("端口"),
+  database: t("数据库"),
+  auth: t("认证方式"),
+  adapter: t("适配器"),
+};
+
+function ServerIdentity({ identity }: { identity: Record<string, unknown> }) {
+  const entries = Object.entries(identity).filter(([, v]) => v !== null && v !== undefined && v !== "");
+  if (!entries.length) return <span className="av-muted">—</span>;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      {entries.map(([k, v]) => (
+        <span key={k} className="av-tag" title={`${k}=${String(v)}`}>
+          <span className="text-fg-tertiary">{SERVER_IDENTITY_LABEL[k] ?? k}</span>
+          <span className="av-mono text-fg">{String(v)}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 // EngineOut 暂以扩展字段返回 options，先核对结构，避免提交不完整配置。
 function engineOptions(engine?: Schemas["EngineOut"]): EngineOption[] | undefined {
   const raw = engine?.options;
@@ -260,7 +289,7 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
               <dt>{t("引擎")}</dt><dd>{ds.engine.label}</dd>
               <dt>{t("能力")}</dt><dd><Capabilities engine={ds.engine} /></dd>
               <dt>{t("地址")}</dt><dd className="av-mono">{ds.host}:{ds.port}</dd>
-              <dt>{t("实例")}</dt><dd className="av-mono">{Object.entries(ds.server_identity).filter(([, v]) => v).map(([k, v]) => `${k}=${String(v)}`).join(" · ") || "—"}</dd>
+              <dt>{t("实例")}</dt><dd><ServerIdentity identity={ds.server_identity} /></dd>
             </dl>
             {ds.aliases.length ? (
               <div className="mt-2">

@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal
+from functools import lru_cache
 from html import escape
 from typing import Annotated, Any, Literal, get_args
 
@@ -51,7 +52,7 @@ from avelis.db import utcnow
 from avelis.governance import access, derived
 from avelis.governance.business_calendar import get_business_calendar
 from avelis.governance.derived import parse_formula
-from avelis.governance.errors import GovernanceError, Invalid, NotFound
+from avelis.governance.errors import Forbidden, GovernanceError, Invalid, NotFound
 from avelis.governance.metrics import metric_ai_context
 from avelis.i18n import Msg, gettext, punct, translate
 from avelis.models import (
@@ -71,6 +72,16 @@ from avelis.models import (
     MetricVersionTransition,
     SkillVersion,
     User,
+)
+from avelis.skills import (
+    SkillLoader,
+    SkillRouteResult,
+    build_routing_context,
+    format_on_demand_guidance,
+    resolve_user_domain_scope,
+)
+from avelis.skills import (
+    route_skills as route_skill_catalog,
 )
 from avelis.skills import service as skill_service
 from avelis.skills import storage as skill_storage
@@ -195,6 +206,44 @@ def _worker_session_factory(session: Any):
     return sessionmaker(bind=bind, expire_on_commit=False, future=True)
 
 
+@lru_cache(maxsize=512)
+def _single_tool_json_chars(name: str, description: str, schema_cls: Any) -> int:
+    """缓存单个工具定义（名称、说明与 Pydantic JSON Schema）序列化后的字符长度，避免每次模型调用重复生成 Schema。"""
+    payload = {
+        "name": name,
+        "description": description,
+        "parameters": schema_cls.model_json_schema(),
+    }
+    return len(json.dumps(payload, ensure_ascii=False, default=str))
+
+
+def _tools_json_chars(tools: list[StructuredTool]) -> int:
+    """计算工具列表按 JSON 数组序列化后的精确字符数，复用各工具 Schema 缓存。"""
+    if not tools:
+        return 0
+    total = 2  # '[' and ']'
+    for idx, tool in enumerate(tools):
+        if idx:
+            total += 2  # ', '
+        raw_schema = getattr(tool, "args_schema", None)
+        if isinstance(raw_schema, type) and issubclass(raw_schema, BaseModel):
+            total += _single_tool_json_chars(tool.name, tool.description, raw_schema)
+        else:
+            schema = tool.get_input_schema()
+            if isinstance(schema, type) and issubclass(schema, BaseModel):
+                total += _single_tool_json_chars(tool.name, tool.description, schema)
+            else:
+                params = schema.model_json_schema() if hasattr(schema, "model_json_schema") else schema
+                total += len(
+                    json.dumps(
+                        {"name": tool.name, "description": tool.description, "parameters": params},
+                        ensure_ascii=False,
+                        default=str,
+                    )
+                )
+    return total
+
+
 @dataclass
 class Budget:
     """总调用次数里预留 report_reserve 次给本轮收尾工具，允许修正后重交。
@@ -268,20 +317,7 @@ class Budget:
         chars = 0
         if not same_prefix and tools:
             # 上次实际输入已包含工具定义；没有可复用前缀时才计入本次绑定的名称、说明与参数 schema。
-            chars += len(
-                json.dumps(
-                    [
-                        {
-                            "name": tool.name,
-                            "description": tool.description,
-                            "parameters": tool.get_input_schema().model_json_schema(),
-                        }
-                        for tool in tools
-                    ],
-                    ensure_ascii=False,
-                    default=str,
-                )
-            )
+            chars += _tools_json_chars(tools)
         for message in added:
             # 正文、工具调用参数和 reasoning_content 都会回传；其他 additional_kwargs 也一并保守计入。
             for value in (message.content, getattr(message, "tool_calls", None), message.additional_kwargs):
@@ -308,20 +344,7 @@ class Budget:
 
         raw_parts = {"system": 0, "tools": 0, "history": 0, "tool_results": 0}
         if tools:
-            raw_parts["tools"] = len(
-                json.dumps(
-                    [
-                        {
-                            "name": tool.name,
-                            "description": tool.description,
-                            "parameters": tool.get_input_schema().model_json_schema(),
-                        }
-                        for tool in tools
-                    ],
-                    ensure_ascii=False,
-                    default=str,
-                )
-            )
+            raw_parts["tools"] = _tools_json_chars(tools)
         for message in messages:
             msg_chars = 0
             for value in (
@@ -623,10 +646,16 @@ def json_error_path(raw: str) -> tuple[str, str]:
     return path, reason
 
 
+def _json_default(value: Any) -> Any:
+    if isinstance(value, BaseModel):
+        return value.model_dump(mode="json", exclude_none=True)
+    if isinstance(value, (Decimal, date, datetime)):
+        return str(value)
+    return repr(value)
+
+
 def _json(obj: Any) -> str:
-    return json.dumps(
-        obj, ensure_ascii=False, default=lambda v: str(v) if isinstance(v, (Decimal, date, datetime)) else repr(v)
-    )
+    return json.dumps(obj, ensure_ascii=False, default=_json_default)
 
 
 def _with_ai_context(core: dict, context: dict, *, limit: int | None = None) -> dict:
@@ -735,11 +764,16 @@ class SampleArgs(BaseModel):
 
 
 class SkillName(BaseModel):
-    name: str
+    name: str = Field(description="技能名称，取自 L1 可用技能目录")
+    section: str | None = Field(
+        default=None,
+        description="可选：只加载指定 Markdown 章节标题，节省上下文与预算",
+    )
 
 
-class SkillFile(SkillName):
-    path: str
+class SkillFile(BaseModel):
+    name: str = Field(description="技能名称")
+    path: str = Field(description="技能包内相对路径（例如 references/guide.md），禁止路径穿越")
 
 
 class ViewDatasetArgs(BaseModel):
@@ -845,7 +879,10 @@ class ValueRef(BaseModel):
 class DeriveArgs(BaseModel):
     label: str = Field(description="结果的名称，如 其余成员合计")
     values: list[ValueRef] = Field(min_length=1, max_length=8)
-    formula: str = Field(description="只用变量名、数字与 + - * / 括号，如 total - part、a / b")
+    formula: str = Field(
+        description="单个标量算术公式（禁止逗号分隔多表达式/Tuple；需一次计算多项请改用 sandbox_calc），"
+        "只用变量名、数字与 + - * / 括号，如 total - part、a / b"
+    )
 
 
 class DescribeArgs(BaseModel):
@@ -1041,6 +1078,7 @@ class AnalysisToolbox:
         *,
         explicit_skills: list[str] | None = None,
         skill_catalog: list[dict] | None = None,
+        client_tools_enabled: bool = False,
     ):
         self.__dict__["_local"] = threading.local()
         self.__dict__["_state_lock"] = threading.RLock()
@@ -1088,6 +1126,14 @@ class AnalysisToolbox:
         self.explicit_skills = explicit_skills or []
         self.loaded_skills: dict[str, dict] = {}
         self.used_skill_versions: dict[str, dict] = {}
+        self.skills_indexed: list[str] = []
+        self.skills_routed: list[str] = []
+        self.skills_loaded: list[str] = []
+        self.skills_denied: list[dict[str, Any]] = []
+        self.skill_route_meta: dict[str, Any] = {}
+        self._skill_loader: SkillLoader | None = None
+        self._skill_loader_state: dict[str, Any] = {}
+        self.client_tools_enabled = bool(client_tools_enabled)
         self.interjections: list[dict] = []  # 已消费的插话批次，跨阶段和暂停恢复保留，始终追加在消息末尾
 
     @property
@@ -1279,12 +1325,20 @@ class AnalysisToolbox:
         "skill_catalog",
         "loaded_skills",
         "used_skill_versions",
+        "skills_indexed",
+        "skills_routed",
+        "skills_loaded",
+        "skills_denied",
+        "skill_route_meta",
+        "_skill_loader_state",
         "interjections",
         "_dataset_seq_floor",
     )
 
     def snapshot(self) -> dict:
         """仅保存可序列化的工具状态；恢复不会重做预检、取数或分配已有的 D 编号。"""
+        if self._skill_loader is not None:
+            self._skill_loader_state = self._skill_loader.snapshot()
         return json.loads(
             _json(
                 {
@@ -1329,6 +1383,14 @@ class AnalysisToolbox:
         for key, value in (snapshot.get("state") or {}).items():
             if key in self._SNAPSHOT_FIELDS:
                 setattr(self, key, value)
+        # 兼容历史 run 快照：缺失新遥测字段时安全回落为空
+        self.skills_indexed = list(getattr(self, "skills_indexed", None) or [])
+        self.skills_routed = list(getattr(self, "skills_routed", None) or [])
+        self.skills_loaded = list(getattr(self, "skills_loaded", None) or [])
+        self.skills_denied = list(getattr(self, "skills_denied", None) or [])
+        self.skill_route_meta = dict(getattr(self, "skill_route_meta", None) or {})
+        self._skill_loader_state = dict(getattr(self, "_skill_loader_state", None) or {})
+        self._skill_loader = None
         self._tools = None
         if check_permissions:
             self._recheck_skill_permissions()
@@ -1349,6 +1411,9 @@ class AnalysisToolbox:
         self.skill_catalog = [skill for skill in self.skill_catalog if (skill["skill_id"], skill["name"]) in allowed]
         names = {skill["name"] for skill in self.skill_catalog}
         self.loaded_skills = {name: entry for name, entry in self.loaded_skills.items() if name in names}
+        self.skills_indexed = [name for name in self.skills_indexed if name in names]
+        self.skills_routed = [name for name in self.skills_routed if name in names]
+        self._skill_loader = None
 
     def check_resume_permissions(self) -> None:
         """在旧上下文再次交给模型之前核对账号、范围、来源和引用。"""
@@ -2003,6 +2068,7 @@ class AnalysisToolbox:
         datasets: list[str] | None = None,
         panel_id: str | None = None,
         nodes: list[dict[str, Any]] | None = None,
+        spec_stream: str | None = None,
         data_model: dict[str, Any] | None = None,
     ) -> str:
         from avelis.analysis.dataset_access import can_read_dataset
@@ -2016,7 +2082,12 @@ class AnalysisToolbox:
                 "chart_kind": chart_kind,
                 "datasets": datasets,
                 "panel_id": panel_id,
-                "nodes": nodes,
+                "nodes": (
+                    [n.model_dump(mode="json", exclude_none=True) if isinstance(n, BaseModel) else n for n in nodes]
+                    if nodes is not None
+                    else None
+                ),
+                "spec_stream": spec_stream,
                 "data_model": data_model,
             }.items()
             if value is not None
@@ -2024,6 +2095,9 @@ class AnalysisToolbox:
 
         def run():
             parsed = ShowUiArgs.model_validate(raw_args)
+            requested_chart_kinds = {
+                n.id: n.kind for n in (parsed.nodes or []) if n.component == "Chart" and n.kind is not None
+            }
             dumped = parsed.model_dump(exclude_none=True)
             refs = referenced_datasets(dumped)
             datasets_by_ref: dict[str, AnalysisDataset] = {}
@@ -2035,6 +2109,17 @@ class AnalysisToolbox:
                 datasets_by_ref[ref] = ds
                 meta_by_ref[ref] = dataset_meta(self.session, ds)
             provenance = validate_show_ui_v2(parsed, datasets_by_ref, meta_by_ref)
+            adapted_charts = {
+                n.id: {"requested": requested_chart_kinds[n.id], "used": n.kind}
+                for n in (parsed.nodes or [])
+                if n.component == "Chart" and n.id in requested_chart_kinds and n.kind != requested_chart_kinds[n.id]
+            }
+            if parsed.nodes is not None:
+                # 持久化规范化与图表降级适配后的节点，确保前后端渲染严格一致
+                raw_args["nodes"] = [n.model_dump(mode="json", exclude_none=True) for n in parsed.nodes]
+                raw_args.pop("spec_stream", None)
+                if parsed.data_model is not None:
+                    raw_args["data_model"] = parsed.data_model
             primary_ref = refs[0] if refs else None
             primary_ds = datasets_by_ref[primary_ref] if primary_ref else None
             if is_v2_args(dumped):
@@ -2045,11 +2130,49 @@ class AnalysisToolbox:
                     "catalog": CATALOG_V2,
                     "provenance": provenance,
                 }
+                if adapted_charts:
+                    out["adapted_charts"] = adapted_charts
             else:
                 out = {"ok": True, "dataset": primary_ref}
             return out, primary_ds, "ok"
 
         return self._guard("show_ui", raw_args, run)
+
+    def client_tools_available(self) -> bool:
+        if self.budget.closing_tool == "submit_dashboard":
+            return False
+        if self.client_tools_enabled:
+            return True
+        checkpoint = getattr(self.run, "checkpoint", None) or {}
+        return bool(checkpoint.get("page_context"))
+
+    def propose_ui_action(
+        self,
+        tool: str,
+        args: dict[str, Any],
+        title: str | None = None,
+        reason: str | None = None,
+    ) -> str:
+        raw_args: dict[str, Any] = {"tool": tool, "args": args}
+        if title is not None:
+            raw_args["title"] = title
+        if reason is not None:
+            raw_args["reason"] = reason
+
+        def run():
+            from avelis.analysis.client_tools import ProposeUiActionIn, validate_client_action
+
+            parsed = ProposeUiActionIn.model_validate(raw_args)
+            envelope = validate_client_action(
+                parsed.tool,
+                parsed.args,
+                title=parsed.title,
+                reason=parsed.reason,
+                step_seq=self._seq + 1,
+            )
+            return {"ok": True, "client_action": envelope.model_dump(exclude_none=True)}, None, "ok"
+
+        return self._guard("propose_ui_action", raw_args, run)
 
     def chart(self, dataset: str, *args, **preference) -> str:
         # 兼容已有内部位置调用；工具 schema 及新增偏好均由同一契约决定。
@@ -4798,25 +4921,186 @@ class AnalysisToolbox:
     @staticmethod
     def _skill_ref(skill: dict, source: str) -> dict:
         return {
-            "id": skill["skill_id"],
+            "id": skill.get("skill_id") or skill.get("id") or skill["name"],
             "name": skill["name"],
-            "version": skill["version"],
-            "version_id": skill["version_id"],
+            "version": int(skill.get("version") or 1),
+            "version_id": skill.get("version_id") or "",
             "source": source,
         }
 
-    def activate_skills(self, selected: list[str]) -> None:
-        """按显式引用、模型选择的顺序加载快照固定的版本。"""
+    def _skill_domain_scope(self) -> tuple[set[str], set[str], bool]:
+        allowed_ids, allowed_names, is_admin = resolve_user_domain_scope(self.session, self.user)
+        if not allowed_ids and self._allowed:
+            allowed_ids = set(self._allowed)
+        return allowed_ids, allowed_names, is_admin
+
+    def _ensure_skill_loader(self) -> SkillLoader:
+        allowed_ids, allowed_names, is_admin = self._skill_domain_scope()
+
+        def _manifest_reader(meta):
+            if meta.files:
+                return [dict(f) for f in meta.files]
+            if self.session is None or not hasattr(self.session, "scalar") or not meta.version_id:
+                return None
+            try:
+                files = self.session.scalar(
+                    select(SkillVersion.files).where(
+                        SkillVersion.id == meta.version_id,
+                        SkillVersion.skill_id == meta.skill_id,
+                        SkillVersion.version == meta.version,
+                    )
+                )
+            except Exception:  # noqa: BLE001 - 轻量测试会话可能无 SkillVersion 表
+                return None
+            return list(files) if isinstance(files, list) else None
+
+        def _status_lookup(skill_name: str):
+            if self.session is None or not hasattr(self.session, "scalar"):
+                return None
+            try:
+                return skill_service.lookup_skill_record(self.session, skill_name)
+            except Exception:  # noqa: BLE001
+                return None
+
+        if self._skill_loader is None:
+            loader = SkillLoader(
+                self.skill_catalog,
+                allowed_domains=allowed_ids,
+                allowed_domain_names=allowed_names,
+                is_admin=is_admin,
+                body_reader=skill_storage.skill_md_body,
+                file_reader=skill_storage.read_file,
+                manifest_reader=_manifest_reader,
+                status_lookup=_status_lookup,
+            )
+            if self._skill_loader_state:
+                loader.restore(self._skill_loader_state)
+            self._skill_loader = loader
+        else:
+            self._skill_loader.refresh_catalog(
+                self.skill_catalog,
+                allowed_domains=allowed_ids,
+                allowed_domain_names=allowed_names,
+                is_admin=is_admin,
+            )
+        return self._skill_loader
+
+    def route_skills(
+        self,
+        question: str = "",
+        *,
+        scope: Any = None,
+        selections: list[dict[str, Any]] | None = None,
+        page_context: dict[str, Any] | None = None,
+        model_selected: list[str] | None = None,
+        record_step: bool = False,
+    ) -> SkillRouteResult:
+        """L1 确定性路由：基于问题、选中上下文、业务域权限与元数据产出紧凑目录与推荐列表（不注入正文）。"""
+        checkpoint = (getattr(self.run, "checkpoint", None) or {}) if hasattr(self, "run") else {}
+        effective_selections = selections if selections is not None else checkpoint.get("selections")
+        effective_page_ctx = page_context if page_context is not None else checkpoint.get("page_context")
+        allowed_ids, allowed_names, is_admin = self._skill_domain_scope()
+
+        routing_ctx = build_routing_context(
+            question or getattr(self.run, "question", "") or "",
+            explicit_skills=self.explicit_skills,
+            selections=effective_selections,
+            page_context=effective_page_ctx,
+            scope=scope if scope is not None else self.scope,
+            catalog=self.catalog,
+            allowed_domains=allowed_ids,
+            allowed_domain_names=allowed_names,
+            is_admin=is_admin,
+        )
+        result = route_skill_catalog(self.skill_catalog, routing_ctx)
+
+        indexed_names = list(result.skills_indexed)
+        routed_names = list(result.skills_routed)
+        authorized_set = set(indexed_names) | set(routed_names)
+        if model_selected:
+            for name in model_selected:
+                if isinstance(name, str) and name in authorized_set and name not in routed_names:
+                    routed_names.append(name)
+
+        with self._lock():
+            self.skills_indexed = indexed_names
+            self.skills_routed = routed_names
+            for item in result.denied:
+                if item not in self.skills_denied:
+                    self.skills_denied.append(dict(item))
+            self.skill_route_meta = {
+                **result.telemetry(),
+                "skills_routed": routed_names,
+                "prompt_block": result.prompt_block,
+                "guidance": format_on_demand_guidance(result),
+            }
+
+        if record_step and (self.skill_catalog or result.denied):
+            self._step(
+                "skill",
+                "route",
+                {"explicit_skills": list(self.explicit_skills)},
+                "ok",
+                {
+                    "skills_indexed": indexed_names,
+                    "skills_routed": routed_names,
+                    "omitted_count": result.omitted_count,
+                    "estimated_tokens": result.estimated_tokens,
+                    **({"denied": list(result.denied)} if result.denied else {}),
+                },
+            )
+        return result
+
+    def activate_skills(
+        self,
+        selected: list[str],
+        *,
+        question: str = "",
+        scope: Any = None,
+        selections: list[dict[str, Any]] | None = None,
+        page_context: dict[str, Any] | None = None,
+    ) -> SkillRouteResult:
+        """按需加载模式：完成 L1 紧凑路由并记录遥测，不再把完整 SKILL.md 正文一次性塞进提示词。"""
+        return self.route_skills(
+            question=question,
+            scope=scope,
+            selections=selections,
+            page_context=page_context,
+            model_selected=list(selected or []),
+            record_step=True,
+        )
+
+    def skill_index_prompt(self) -> str:
+        """返回面向推理阶段的 L1 紧凑技能目录提示块（零正文预注入）。"""
+        guidance = self.skill_route_meta.get("guidance")
+        if isinstance(guidance, str) and guidance:
+            return guidance
+        if not self.skill_catalog:
+            return ""
+        result = self.route_skills(record_step=False)
+        return format_on_demand_guidance(result)
+
+    def skill_context(self, *, inline_fallback: bool = False) -> str:
+        """默认（推理阶段）返回空串，由智能体按需调用 load_skill；仅无工具单轮问数解说时回落有限摘要。"""
+        if not inline_fallback:
+            return ""
+        routed_names = list(self.skills_routed or self.explicit_skills)
+        if not routed_names or not self.skill_catalog:
+            return ""
         catalog = {skill["name"]: skill for skill in self.skill_catalog}
-        self.loaded_skills = {}
-        remaining = 12_000
-        for name in dict.fromkeys([*self.explicit_skills, *selected]):
+        loader = self._ensure_skill_loader()
+        blocks: list[str] = []
+        remaining = 6_000
+        for name in dict.fromkeys(routed_names):
             skill = catalog.get(name)
-            if skill is None:
+            if skill is None or remaining <= 0:
                 continue
-            text = skill_storage.skill_md_body(name, skill["version"])
-            # 正文包含的标签只作为文本，同时限制实际进入消息的字符数。
-            escaped = escape(text[:remaining], quote=False)
+            try:
+                loaded = loader.load_skill(name)
+            except (Forbidden, NotFound, Invalid):
+                continue
+            raw_body = str(loaded.get("body") or "")
+            escaped = escape(raw_body[:remaining], quote=False)
             body = escaped[:remaining]
             if len(escaped) > remaining and body.rfind("&") > body.rfind(";"):
                 body = body[: body.rfind("&")]
@@ -4825,23 +5109,13 @@ class AnalysisToolbox:
                 **self._skill_ref(skill, source),
                 "body": body,
                 "injection": "selected" if body else "none",
-                "truncated": len(text) > remaining or len(escaped) > remaining,
+                "truncated": len(raw_body) > remaining or len(escaped) > remaining or bool(loaded.get("truncated")),
                 "order": len(self.loaded_skills),
             }
+            self._sync_skill_loader_telemetry(loader, name, skill, source=source)
+            if body:
+                blocks.append(f'<skill_content name="{escape(name)}">{body}</skill_content>')
             remaining -= len(body)
-
-    def skill_context(self) -> str:
-        blocks = []
-        for skill in sorted(self.loaded_skills.values(), key=lambda entry: entry.get("order", 0)):
-            if "body" not in skill:
-                continue
-            name = skill["name"]
-            if skill["body"]:
-                blocks.append(f'<skill_content name="{escape(name)}">{skill["body"]}</skill_content>')
-                if skill["truncated"]:
-                    blocks.append(translate(Msg("技能 {name} 的正文已截断", name=name)))
-            elif skill["truncated"]:
-                blocks.append(translate(Msg("技能 {name} 的正文超出预算，未注入", name=name)))
         return "\n".join(blocks)
 
     def record_skill_injection(self) -> None:
@@ -4859,55 +5133,94 @@ class AnalysisToolbox:
     def skill_version_refs(self) -> list[dict]:
         return [self.used_skill_versions[name] for name in sorted(self.used_skill_versions)]
 
-    def load_skill(self, name: str) -> str:
+    def skill_telemetry(self) -> dict[str, Any]:
+        """返回可观测技能遥测字段（兼容历史 run 读取）。"""
+        return {
+            "skills_indexed": list(self.skills_indexed),
+            "skills_routed": list(self.skills_routed),
+            "skills_loaded": list(self.skills_loaded),
+            **({"skills_denied": list(self.skills_denied)} if self.skills_denied else {}),
+        }
+
+    def _sync_skill_loader_telemetry(
+        self,
+        loader: SkillLoader,
+        name: str,
+        skill: dict[str, Any] | None,
+        *,
+        source: str = "tool",
+    ) -> None:
+        with self._lock():
+            self.skills_loaded = list(loader.skills_loaded)
+            for denied in loader.denied_attempts:
+                if denied not in self.skills_denied:
+                    self.skills_denied.append(dict(denied))
+            self._skill_loader_state = loader.snapshot()
+            if skill is not None:
+                ref = self._skill_ref(skill, source)
+                previous = self.loaded_skills.get(name)
+                self.loaded_skills[name] = {**(previous or ref), "tool_loaded": True}
+                self.used_skill_versions.setdefault(name, ref)
+
+    def load_skill(self, name: str, section: str | None = None) -> str:
+        args: dict[str, Any] = {"name": name.replace("\x00", "\\0")}
+        if section is not None:
+            args["section"] = section.replace("\x00", "\\0")
+
         def run():
-            skill = self._skill_entry(name)
-            previous = self.loaded_skills.get(name)
-            if previous is not None and (
-                previous.get("tool_loaded") or previous.get("injection") == "full" or "body" not in previous
-            ):
-                return {"name": name, "message": translate(Msg("技能已加载"))}, None, "ok"
-            files = self.session.scalar(
-                select(SkillVersion.files).where(
-                    SkillVersion.id == skill["version_id"],
-                    SkillVersion.skill_id == skill["skill_id"],
-                    SkillVersion.version == skill["version"],
-                )
-            )
-            if files is None:
-                raise NotFound(Msg("技能版本不存在"))
-            body = skill_storage.skill_md_body(name, skill["version"])
-            manifest = [
-                {**file, "note": translate(Msg("脚本只读，不执行"))} if file["kind"] == "script" else file
-                for file in files[:200]
-            ]
-            ref = self._skill_ref(skill, "tool")
-            self.loaded_skills[name] = {**(previous or ref), "tool_loaded": True}
-            self.used_skill_versions.setdefault(name, ref)
-            output = {"name": name, "version": skill["version"], "body": body[:20_000], "files": manifest}
-            if len(body) > 20_000:
-                output["body_note"] = translate(Msg("技能 {name} 的正文已截断", name=name))
-            if len(files) > 200:
-                output["files_note"] = translate(Msg("技能文件清单仅显示前 200 项"))
+            loader = self._ensure_skill_loader()
+            try:
+                output = loader.load_skill(name, section=section)
+            except Forbidden as exc:
+                self._sync_skill_loader_telemetry(loader, name, None)
+                self._deny(translate(exc.message), skill=name, reason="skill_forbidden")
+            resolved_name = output["name"]
+            skill = next((item for item in self.skill_catalog if item["name"] == resolved_name), None)
+            source = "explicit" if resolved_name in self.explicit_skills else "tool"
+            self._sync_skill_loader_telemetry(loader, resolved_name, skill, source=source)
             return output, None, "ok"
 
-        return self._guard("load_skill", {"name": name.replace("\x00", "\\0")}, run)
+        return self._guard("load_skill", args, run)
+
+    def read_skill_reference(self, name: str, path: str) -> str:
+        args = {"name": name.replace("\x00", "\\0"), "path": path.replace("\x00", "\\0")}
+
+        def run():
+            loader = self._ensure_skill_loader()
+            try:
+                output = loader.read_skill_reference(name, path)
+            except Forbidden as exc:
+                self._sync_skill_loader_telemetry(loader, name, None)
+                self._deny(translate(exc.message), skill=name, path=path, reason="skill_forbidden")
+            except Invalid:
+                self._sync_skill_loader_telemetry(loader, name, None)
+                raise
+            resolved_name = output["name"]
+            skill = next((item for item in self.skill_catalog if item["name"] == resolved_name), None)
+            self._sync_skill_loader_telemetry(loader, resolved_name, skill, source="tool")
+            return output, None, "ok"
+
+        return self._guard("read_skill_reference", args, run)
 
     def read_skill_file(self, name: str, path: str) -> str:
+        """向后兼容别名：复用 read_skill_reference 的路径防穿越、权限校验、去重与预算守卫。"""
+        args = {"name": name.replace("\x00", "\\0"), "path": path.replace("\x00", "\\0")}
+
         def run():
-            skill = self._skill_entry(name)
-            content, size, truncated, binary = skill_storage.read_file(name, skill["version"], path, 64 * 1024)
-            if binary:
-                raise Invalid(Msg("技能工具只读取 UTF-8 文本文件"))
-            # 直接读取技能文件也算用到该技能；已有的引用与自动选用来源保持不变
-            with self._lock():
-                self.used_skill_versions.setdefault(name, self._skill_ref(skill, "tool"))
-            output = {"name": name, "path": path, "content": content, "size": size, "truncated": truncated}
-            if truncated:
-                output["note"] = translate(Msg("文件内容已截断至 64 KB"))
+            loader = self._ensure_skill_loader()
+            try:
+                output = loader.read_skill_reference(name, path, allow_skill_md=True)
+            except Forbidden as exc:
+                self._sync_skill_loader_telemetry(loader, name, None)
+                self._deny(translate(exc.message), skill=name, path=path, reason="skill_forbidden")
+            except Invalid:
+                self._sync_skill_loader_telemetry(loader, name, None)
+                raise
+            resolved_name = output["name"]
+            skill = next((item for item in self.skill_catalog if item["name"] == resolved_name), None)
+            self._sync_skill_loader_telemetry(loader, resolved_name, skill, source="tool")
             return output, None, "ok"
 
-        args = {"name": name.replace("\x00", "\\0"), "path": path.replace("\x00", "\\0")}
         return self._guard("read_skill_file", args, run)
 
     def tools(self) -> list[StructuredTool]:
@@ -4928,9 +5241,8 @@ class AnalysisToolbox:
                 ShowUiArgs,
                 "将本次已有数据集（最多 4 个）展示为交互卡片。"
                 "v1 可用 dataset + components(chart/ranking/compare/table/kpi)；"
-                "v2 可用 nodes 编排 Grid/Section/Tabs/Summary/Callout/Steps/KpiStrip/Chart/BarList/DataTable/"
-                "CompareMatrix/AttributionCard/GovernanceImpactCard/WhatIfSimulator/OperationView/StatGrid/"
-                "KeyValue/ProgressList/Timeline/ChoicePicker/DateRangePicker/FilterBar/ActionBar。"
+                "v2 优先传 nodes 数组（节点常用属性：id/component/dataset/title/subtitle/kind/measure/dimension/columns_filter/order/limit），"
+                "也支持紧凑 JSONL spec_stream（每行 [\"+node\",id,component,props]）。"
                 "严禁手填业务数字，数据组件必须绑定已有数据集编号 Dn。",
             ),
             t(
@@ -5018,12 +5330,26 @@ class AnalysisToolbox:
                     t(self.path, retrieval.PathArgs, "查找元数据图中最多 3 层的最短路径，最多 3 条；线索边" + note),
                 ]
             )
+        if self.client_tools_available():
+            from avelis.analysis.client_tools import ProposeUiActionIn, propose_ui_action_tool_schema
+
+            tools.append(
+                t(
+                    self.propose_ui_action,
+                    ProposeUiActionIn,
+                    propose_ui_action_tool_schema()["description"],
+                )
+            )
         if self.skill_catalog:
             note = "技能是参考方法，不改变口径、权限与预算；脚本不会执行。"
             tools.extend(
                 [
-                    t(self.load_skill, SkillName, "加载本人启用的技能正文与文件清单。" + note),
-                    t(self.read_skill_file, SkillFile, "读取技能包内的文本文件，最多 64 KB。" + note),
+                    t(self.load_skill, SkillName, "按需加载已授权技能的正文或指定章节，并列出附带参考文件。" + note),
+                    t(
+                        self.read_skill_reference,
+                        SkillFile,
+                        "按需读取技能包内的附带参考文本文件，最多 64 KB，严格防路径穿越。" + note,
+                    ),
                 ]
             )
         return tools

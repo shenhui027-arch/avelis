@@ -19,6 +19,7 @@ from avelis.dashboards import service as dashboards
 from avelis.db import new_id
 from avelis.governance import access, metrics
 from avelis.governance.errors import GovernanceError, Invalid, NotFound
+from avelis.mcp import apps
 from avelis.mcp.context import ContextTools
 from avelis.mcp.delegation import DelegationTools
 from avelis.models import (
@@ -145,6 +146,22 @@ class ToolService(ContextTools, DelegationTools):
         self.session, self.user, self.settings = session, user, settings
         self.web_base = web_base.rstrip("/")  # 令牌资源地址去掉 /mcp，即网页对外地址
         self.after_commit: list = []  # 事务提交后才执行的回调（唤醒 Job、实时通知）
+
+    def project_mcp_app(self, tool_name: str, arguments: dict, result: dict) -> dict | None:
+        """为支持 MCP Apps 的只读工具投影受治理 Surface 与数据集快照，不改变原返回值结构。"""
+        if tool_name == "ask_metric":
+            return apps.project_metric_answer(result, arguments=arguments, settings=self.settings)
+        if tool_name == "get_analysis":
+            return apps.project_analysis_surface(
+                self.session,
+                self.user,
+                self.settings,
+                run_id=result.get("run_id") or arguments.get("run_id"),
+                response=result,
+            )
+        if tool_name == "lineage_neighbors":
+            return apps.project_lineage_explorer(result, arguments=arguments, settings=self.settings)
+        return None
 
     def list_dashboards(self, scope: Literal["mine", "shared", "all"] = "all") -> list[dict]:
         return dashboards.list_dashboards(self.session, self.user, scope=scope)

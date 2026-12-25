@@ -3,8 +3,8 @@
 // - 助手头部 + ActivityBlock（Picus 单行活动条/折叠过程）+ 实时 ui_preview
 // - 统一 EndNote（失败/停止/澄清，支持重试与编辑重发，消除重复代码块）
 // - QuestionCard（澄清/确认）、SurfaceV2 / v1 ToolSurface、LookupAnswer、分析报告（双向 D# SourceChip、可勾选归因原因、待查明、结论依据、ReplyActions）
-import { createContext, lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link, useLocation, useNavigate } from "react-router";
 
 import { errorText, useAction, useTimeZone, type Answer } from "../../api/hooks";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
@@ -30,8 +30,20 @@ import {
   type UiPreviewFrame,
 } from "../../genui";
 import { t, useLanguage } from "../../i18n";
+import {
+  clientActionUndoStore,
+  clientToolLabel,
+  describeClientAction,
+  executeClientAction,
+  isWhitelistedClientTool,
+  requiresConfirmation,
+  useAutoSyncClientTools,
+  type ClientActionItem,
+  type ClientActionStatus,
+} from "../../layout/clientTools";
+import { hostContextRegistry } from "../../layout/hostContext";
 import { localizeNumberText } from "../../numbers";
-import { Badge, Button, Checkbox, Disclosure, Notice, Textarea, Tooltip, cn } from "../../ui";
+import { Badge, Button, Checkbox, Disclosure, Notice, Switch, Textarea, Tooltip, cn } from "../../ui";
 import { CandidatesPanel, SourcesPanel, type ProposalItem } from "../analysis/AnalysisInteractions";
 import { ChartSpecSurface } from "../analysis/ChartSpecSurface";
 import { EvidenceLink } from "../analysis/DatasetView";
@@ -43,7 +55,7 @@ import { columnLabel, type AskIntent, type AskResult } from "../ask/presentation
 import { GeneratedDashboardResult, type GeneratedDashboard } from "../dashboards/GenerateDashboard";
 import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
 import { ActivityBlock } from "./ActivityBlock";
-import { createChatRun, followupChatRun, type ChatRun, type RunFigure, type WireSelection } from "./chatApi";
+import { createChatRun, followupChatRun, formatModelName, submitClientActionResult, type ChatRun, type RunFigure, type WireSelection } from "./chatApi";
 import { DatasetSourceChip } from "./DatasetSourceChip";
 import { evidenceHighlight } from "./evidenceHighlight";
 import { QuestionCard } from "./QuestionCard";
@@ -641,6 +653,8 @@ function CausesSection({
   );
 }
 
+const DEGENERATE_NEXT_STEP = /^(?:全部|all|none|无|暂无|n\/a|na|-|—|\.+)$/i;
+
 /** 待查明下一步卡片：支持“继续分析”一键发送，也支持“填入输入框”编辑后再发。 */
 function NextStepsCard({
   text,
@@ -655,8 +669,8 @@ function NextStepsCard({
 }) {
   const items = (text ?? "")
     .split(/[；;]\s*/)
-    .map((s) => s.trim().replace(/[。.]$/, ""))
-    .filter(Boolean);
+    .map((s) => s.trim().replace(/[。.]$/, "").trim())
+    .filter((s) => Boolean(s) && s.length >= 2 && !DEGENERATE_NEXT_STEP.test(s));
   if (unverified) {
     items.push(t("有 {{count}} 条事实或计算未通过来源校验，需要重新核对", { count: unverified }));
   }
@@ -1097,6 +1111,277 @@ function LookupAnswerSection({
   return <section aria-label={t("结果")}>{original}</section>;
 }
 
+function collectClientActions(
+  run: ChatRun,
+  liveActions?: ReadonlyArray<{
+    action_id: string;
+    tool: string;
+    args: Record<string, unknown>;
+    read_only: boolean;
+    requires_confirmation: boolean;
+    title: string;
+    reason?: string;
+    step_seq?: number;
+    status?: ClientActionStatus;
+  }>,
+): ClientActionItem[] {
+  const byId = new Map<string, ClientActionItem>();
+  const terminalStatus = new Map<string, ClientActionStatus>();
+
+  for (const step of run.steps ?? []) {
+    if (step.tool === "client_action_result" && step.output && typeof step.output === "object") {
+      const aid = typeof step.output.action_id === "string" ? step.output.action_id : "";
+      const st = step.output.status;
+      if (aid && (st === "applied" || st === "rejected" || st === "undone" || st === "failed")) {
+        terminalStatus.set(aid, st);
+      }
+      continue;
+    }
+    if (step.tool === "propose_ui_action" && step.status === "ok" && step.output && typeof step.output === "object") {
+      const raw = step.output.client_action as Record<string, unknown> | undefined;
+      if (!raw || typeof raw !== "object") continue;
+      const aid = typeof raw.action_id === "string" ? raw.action_id : "";
+      const tool = typeof raw.tool === "string" ? raw.tool : "";
+      if (!aid || !isWhitelistedClientTool(tool)) continue;
+      byId.set(aid, {
+        action_id: aid,
+        tool,
+        args: raw.args && typeof raw.args === "object" ? (raw.args as Record<string, unknown>) : {},
+        read_only: !requiresConfirmation(tool),
+        requires_confirmation: requiresConfirmation(tool),
+        title: typeof raw.title === "string" ? raw.title : clientToolLabel(tool),
+        reason: typeof raw.reason === "string" ? raw.reason : undefined,
+        step_seq: step.seq,
+        status: "pending",
+      });
+    }
+  }
+
+  for (const item of liveActions ?? []) {
+    if (!item.action_id || !isWhitelistedClientTool(item.tool)) continue;
+    if (!byId.has(item.action_id)) {
+      byId.set(item.action_id, {
+        action_id: item.action_id,
+        tool: item.tool,
+        args: item.args,
+        read_only: !requiresConfirmation(item.tool),
+        requires_confirmation: requiresConfirmation(item.tool),
+        title: item.title || clientToolLabel(item.tool),
+        reason: item.reason,
+        step_seq: item.step_seq,
+        status: item.status ?? "pending",
+      });
+    }
+  }
+
+  return [...byId.values()].map((item) => ({
+    ...item,
+    status: terminalStatus.get(item.action_id) ?? item.status ?? "pending",
+  }));
+}
+
+function ClientActionCard({
+  runId,
+  action,
+  live,
+}: {
+  runId: string;
+  action: ClientActionItem;
+  live: boolean;
+}) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [autoSync, setAutoSync] = useAutoSyncClientTools();
+  const [localStatus, setLocalStatus] = useState<ClientActionStatus>(action.status ?? "pending");
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const undoFnRef = useRef<(() => void) | null>(null);
+  const autoAppliedRef = useRef(false);
+
+  const needsConfirm = requiresConfirmation(action.tool);
+  const effectiveStatus = action.status && action.status !== "pending" ? action.status : localStatus;
+  const detail = describeClientAction(action);
+
+  const runAction = useCallback(
+    async (confirmed: boolean) => {
+      if (busy) return;
+      setBusy(true);
+      setFeedback(null);
+      const outcome = executeClientAction(action, {
+        navigate: (to) => navigate(to),
+        currentPath: `${location.pathname}${location.search}`,
+        hostHandlers: hostContextRegistry.getHandlers(),
+        confirmed,
+      });
+      const nextStatus: Exclude<ClientActionStatus, "pending"> = outcome.ok ? "applied" : "failed";
+      setLocalStatus(nextStatus);
+      setFeedback(outcome.message);
+      if (outcome.ok && outcome.undo) {
+        undoFnRef.current = outcome.undo;
+        clientActionUndoStore.set({
+          actionId: action.action_id,
+          runId,
+          tool: action.tool,
+          label: outcome.undoLabel || t("撤销"),
+          message: outcome.message,
+          undo: outcome.undo,
+        });
+      }
+      try {
+        await submitClientActionResult(runId, {
+          action_id: action.action_id,
+          tool: action.tool,
+          status: nextStatus,
+          message: outcome.message,
+          metadata: outcome.metadata,
+        });
+      } catch {
+        // 界面动作已执行，回执异常不阻断交互
+      } finally {
+        setBusy(false);
+      }
+    },
+    [action, busy, location.pathname, location.search, navigate, runId],
+  );
+
+  const handleReject = async () => {
+    if (busy) return;
+    setBusy(true);
+    setLocalStatus("rejected");
+    setFeedback(t("已拒绝执行"));
+    try {
+      await submitClientActionResult(runId, {
+        action_id: action.action_id,
+        tool: action.tool,
+        status: "rejected",
+        message: t("用户拒绝执行界面动作"),
+      });
+    } catch {
+      // ignore receipt failure
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleUndo = async () => {
+    if (!undoFnRef.current || busy) return;
+    setBusy(true);
+    undoFnRef.current();
+    undoFnRef.current = null;
+    clientActionUndoStore.dismiss(action.action_id);
+    setLocalStatus("undone");
+    setFeedback(t("已撤销"));
+    try {
+      await submitClientActionResult(runId, {
+        action_id: action.action_id,
+        tool: action.tool,
+        status: "undone",
+        message: t("用户撤销界面动作"),
+      });
+    } catch {
+      // ignore receipt failure
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // 仅当用户主动打开“自动协同定位”且该动作属于只读白名单工具且处于实时流中时，自动应用一次；写操作永不自动执行
+  useEffect(() => {
+    if (needsConfirm || !autoSync || !live || effectiveStatus !== "pending" || autoAppliedRef.current) return;
+    autoAppliedRef.current = true;
+    void runAction(false);
+  }, [needsConfirm, autoSync, live, effectiveStatus, runAction]);
+
+  return (
+    <div
+      data-testid={`client-action-card-${action.action_id}`}
+      data-client-tool={action.tool}
+      data-action-status={effectiveStatus}
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 bg-surface",
+        needsConfirm ? "border-line" : "border-line-subtle",
+      )}
+      aria-label={action.title || clientToolLabel(action.tool)}
+    >
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {needsConfirm ? (
+          <Badge tone="warn" variant="soft" size="sm">
+            {t("需人工确认")}
+          </Badge>
+        ) : (
+          <Icon name="arrow" small className="shrink-0 text-accent-text" />
+        )}
+        <span className="truncate text-body-compact-strong text-fg">
+          {action.title || clientToolLabel(action.tool)}
+        </span>
+        {action.reason || detail ? (
+          <span className="truncate text-caption text-fg-tertiary">{action.reason || detail}</span>
+        ) : null}
+        {effectiveStatus !== "pending" ? (
+          <Badge
+            tone={
+              effectiveStatus === "applied"
+                ? "ok"
+                : effectiveStatus === "failed"
+                  ? "danger"
+                  : "neutral"
+            }
+            variant="soft"
+            size="sm"
+          >
+            {effectiveStatus === "applied"
+              ? t("已应用")
+              : effectiveStatus === "rejected"
+                ? t("已拒绝")
+                : effectiveStatus === "undone"
+                  ? t("已撤销")
+                  : t("执行失败")}
+          </Badge>
+        ) : null}
+        {feedback && effectiveStatus === "failed" ? (
+          <span className="text-caption text-danger">{feedback}</span>
+        ) : null}
+      </div>
+
+      <div className="flex shrink-0 items-center gap-2">
+        {!needsConfirm ? (
+          <label className="inline-flex cursor-pointer items-center gap-1.5 text-caption text-fg-tertiary">
+            <Switch
+              size="sm"
+              checked={autoSync}
+              aria-label={t("自动协同定位")}
+              onCheckedChange={setAutoSync}
+            />
+            <span>{t("自动协同定位")}</span>
+          </label>
+        ) : null}
+        {effectiveStatus === "pending" ? (
+          needsConfirm ? (
+            <>
+              <Button size="xs" variant="primary" loading={busy} onClick={() => void runAction(true)}>
+                <Icon name="check" small />
+                {t("确认执行")}
+              </Button>
+              <Button size="xs" variant="ghost" disabled={busy} onClick={() => void handleReject()}>
+                {t("拒绝")}
+              </Button>
+            </>
+          ) : (
+            <Button size="xs" variant="secondary" loading={busy} onClick={() => void runAction(false)}>
+              {t("一键应用")}
+            </Button>
+          )
+        ) : effectiveStatus === "applied" && undoFnRef.current ? (
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => void handleUndo()}>
+            <Icon name="refresh" small />
+            {t("撤销")}
+          </Button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 export interface RunTurnViewProps {
   run: ChatRun;
   turnIndex: number;
@@ -1132,6 +1417,10 @@ export function RunTurnView({
 
   const datasetMap = useMemo(() => toDatasetRecord(run), [run]);
   const layouts = useMemo(() => toolLayouts(run), [run]);
+  const clientActions = useMemo(
+    () => collectClientActions(run, overlay?.clientActions),
+    [run, overlay?.clientActions],
+  );
 
   const report = (run.report ?? {}) as {
     kind?: string;
@@ -1242,11 +1531,14 @@ export function RunTurnView({
           <div className="flex items-center gap-2 text-caption text-fg-secondary">
             <LogoMark size={18} />
             <strong className="text-body-compact-strong text-fg">Avelis</strong>
-            {run.model_choice?.model_id || run.model_adapter ? (
-              <span className="truncate font-code text-mono-micro text-fg-tertiary">
-                {run.model_choice?.model_id ?? run.model_adapter}
-              </span>
-            ) : null}
+            {(() => {
+              const modelLabel = formatModelName(run.model_choice, run.model_adapter);
+              return modelLabel ? (
+                <span className="truncate font-code text-mono-micro text-fg-tertiary">
+                  {modelLabel}
+                </span>
+              ) : null;
+            })()}
             {lookup && answer ? <BasisState a={answer} /> : null}
             {dashboardRun ? (
               <Badge tone="accent" size="sm" icon={<Icon name="sparkle" small />}>
@@ -1270,27 +1562,31 @@ export function RunTurnView({
             }
           />
 
-          {/* 流式 UI 预览帧（SurfaceV2 渐进式预览 + show_ui 到达前无闪烁骨架占位） */}
+          {/* 流式 UI 预览帧（SurfaceV2 渐进式预览 + 宽容器突破至 1040px，复刻 Picus） */}
           {running && overlay?.uiPreview ? (
-            <SurfaceV2
-              previewFrame={overlay.uiPreview as UiPreviewFrame}
-              datasets={datasetMap}
-              runId={run.id}
-              surfaceId={`preview-${run.id}`}
-              onOpenDataset={(ref) => {
-                evidenceHighlight.focusDataset(run.id, ref);
-                onFocusDataset?.(ref);
-              }}
-              streamed
-            />
+            <div className="chat-figure-wide">
+              <SurfaceV2
+                previewFrame={overlay.uiPreview as UiPreviewFrame}
+                datasets={datasetMap}
+                runId={run.id}
+                surfaceId={`preview-${run.id}`}
+                onOpenDataset={(ref) => {
+                  evidenceHighlight.focusDataset(run.id, ref);
+                  onFocusDataset?.(ref);
+                }}
+                streamed
+              />
+            </div>
           ) : running && (overlay?.activeTool === "show_ui" || run.live?.tool === "show_ui") ? (
-            <A2uiPlaceholder
-              shape={
-                typeof (overlay?.activeArgs?.chart_kind ?? run.live?.args?.chart_kind) === "string"
-                  ? "Chart"
-                  : ""
-              }
-            />
+            <div className="chat-figure-wide">
+              <A2uiPlaceholder
+                shape={
+                  typeof (overlay?.activeArgs?.chart_kind ?? run.live?.args?.chart_kind) === "string"
+                    ? "Chart"
+                    : ""
+                }
+              />
+            </div>
           ) : null}
 
           {/* 失败 / 停止 / 澄清收口 */}
@@ -1308,18 +1604,21 @@ export function RunTurnView({
           {/* 维度对齐提示 */}
           {done ? <FilterAlignmentNote items={run.filter_alignment ?? undefined} /> : null}
 
-          {/* show_ui 交互视图（经 projectPanels 按 panel_id 同轮原位修订去重，支持 v2 多数据集与 v1 向后兼容） */}
-          {layouts
-            .filter((item) => !lookupLayout || item.dataset?.answer_id !== answer?.id)
-            .map((item) => (
-              <ToolSurface
-                key={item.key}
-                run={run}
-                layout={item}
-                datasetMap={datasetMap}
-                onFocusDataset={onFocusDataset}
-              />
-            ))}
+          {/* 非深度报告形态（流式进行中 / 取数 / 改图 / 看板）直接展示 show_ui 交互视图 */}
+          {(!done && !stopped) || lookup || chartEdit || dashboardRun
+            ? layouts
+                .filter((item) => !lookupLayout || item.dataset?.answer_id !== answer?.id)
+                .map((item) => (
+                  <div key={item.key} className="chat-figure-wide">
+                    <ToolSurface
+                      run={run}
+                      layout={item}
+                      datasetMap={datasetMap}
+                      onFocusDataset={onFocusDataset}
+                    />
+                  </div>
+                ))
+            : null}
 
           {/* 取数型单轮回答 */}
           {done && lookup && answer ? (
@@ -1362,40 +1661,78 @@ export function RunTurnView({
             <GeneratedDashboardResult result={run.dashboard as GeneratedDashboard} />
           ) : null}
 
-          {/* 多步深度分析报告 */}
-          {(done || stopped) && !lookup && !chartEdit && !dashboardRun ? (
+          {/* 多步深度分析报告（复刻 Picus 无框自然阅读流：标题+正文直铺画布 → 统一 880px 交互画布 → 轻量依据与后续动作） */}
+          {(done || stopped) && !lookup && !chartEdit && !dashboardRun ? (() => {
+            const budgetFallbackWithUi =
+              layouts.length > 0 &&
+              verification.status === "no_facts" &&
+              !(report.claims?.length) &&
+              !(report.causes?.length);
+            return (
             <div data-message-body className="flex flex-col gap-4">
-              {report.title ? (
-                asPrimaryHeading ? (
-                  <h1 className="m-0 text-title-md text-fg">
-                    <Segments segments={report.fields?.title?.segments} text={report.title} />
-                  </h1>
-                ) : (
-                  <h2 className="m-0 text-title-md text-fg">
-                    <Segments segments={report.fields?.title?.segments} text={report.title} />
-                  </h2>
-                )
+              {!budgetFallbackWithUi && (report.title || report.summary) ? (
+                <section className="flex flex-col gap-2" aria-label={t("摘要")}>
+                  {report.title ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {asPrimaryHeading ? (
+                        <h1 className="m-0 text-title-md font-semibold tracking-tight text-fg">
+                          <Segments segments={report.fields?.title?.segments} text={report.title} />
+                        </h1>
+                      ) : (
+                        <h2 className="m-0 text-title-md font-semibold tracking-tight text-fg">
+                          <Segments segments={report.fields?.title?.segments} text={report.title} />
+                        </h2>
+                      )}
+                      {reportStatus ? (
+                        <Badge tone={reportStatus[1]} variant="soft" size="sm" icon={<Icon name={reportStatus[1] === "ok" ? "verified" : "alert"} small />}>
+                          {reportStatus[0]}
+                        </Badge>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {report.summary ? (
+                    <p className="m-0 text-reading text-fg-secondary">
+                      <Segments segments={report.fields?.summary?.segments} text={report.summary} />
+                    </p>
+                  ) : null}
+
+                  {(!report.title && reportStatus) || composition ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      {!report.title && reportStatus ? (
+                        <Badge tone={reportStatus[1]} variant="soft" size="sm" icon={<Icon name={reportStatus[1] === "ok" ? "verified" : "alert"} small />}>
+                          {reportStatus[0]}
+                        </Badge>
+                      ) : null}
+                      {composition ? (
+                        <span className="text-caption text-fg-tertiary">
+                          {t("数字来源")} {composition}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </section>
               ) : null}
 
-              <section className="rounded-lg border border-line-subtle bg-surface p-4" aria-label={t("摘要")}>
-                <p className="m-0 text-reading text-fg">
-                  <Segments segments={report.fields?.summary?.segments} text={report.summary} />
-                </p>
-                {reportStatus || composition ? (
-                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line-subtle pt-2.5">
-                    {reportStatus ? (
-                      <Badge tone={reportStatus[1]} size="sm" icon={<Icon name={reportStatus[1] === "ok" ? "verified" : "alert"} small />}>
-                        {reportStatus[0]}
-                      </Badge>
-                    ) : null}
-                    {composition ? (
-                      <span className="text-caption text-fg-tertiary">
-                        {t("数字来源")} {composition}
-                      </span>
-                    ) : null}
+              {/* show_ui 受治理交互画布（紧随正文之后，与 880px 对话框安全区左右严格齐平） */}
+              {layouts
+                .filter((item) => !lookupLayout || item.dataset?.answer_id !== answer?.id)
+                .map((item) => (
+                  <div key={item.key} className="chat-figure-wide">
+                    <ToolSurface
+                      run={run}
+                      layout={item}
+                      datasetMap={datasetMap}
+                      onFocusDataset={onFocusDataset}
+                    />
                   </div>
-                ) : null}
-              </section>
+                ))}
+
+              {budgetFallbackWithUi && report.summary ? (
+                <Notice tone="info" variant="inline">
+                  {report.summary}
+                </Notice>
+              ) : null}
 
               {verification.ok === false && verification.unverified ? (
                 <Notice tone="danger">
@@ -1406,7 +1743,7 @@ export function RunTurnView({
               {badFields.map((f) => (
                 <Disclosure
                   key={f.field}
-                  variant="card"
+                  variant="plain"
                   size="sm"
                   title={t("“{{field}}”里有内容没能核实来源（例如直接写了数字），这部分不算核验通过", {
                     field: FIELD_LABEL[f.field] ?? f.field,
@@ -1448,10 +1785,10 @@ export function RunTurnView({
 
               {(report.claims?.length ?? 0) > 0 ? (
                 <Disclosure
-                  variant="card"
+                  variant="plain"
                   defaultOpen={Boolean(verification.ok === false && verification.unverified)}
                   title={t("结论依据")}
-                  summary={<Badge tone="neutral" size="sm">{report.claims?.length ?? 0}</Badge>}
+                  summary={<Badge tone="neutral" variant="soft" size="sm">{report.claims?.length ?? 0}</Badge>}
                 >
                   <ol className="m-0 flex list-none flex-col divide-y divide-line-subtle p-0">
                     {(report.claims ?? []).map((c, i) => {
@@ -1516,7 +1853,8 @@ export function RunTurnView({
                 skills={report.skill_versions}
               />
             </div>
-          ) : null}
+            );
+          })() : null}
 
           {/* 关联路径提示与告警 */}
           {run.join_candidates?.length || run.checkpoint_warnings?.length ? (
@@ -1541,6 +1879,15 @@ export function RunTurnView({
           {/* 经验沉淀候选 */}
           {!running && run.status !== "waiting" ? (
             <CandidatesPanel candidates={run.experience_candidates ?? undefined} />
+          ) : null}
+
+          {/* AG-UI 白名单前端协同动作（紧随回答与画布底部的轻量单行条，写操作强制人工确认） */}
+          {clientActions.length > 0 ? (
+            <div className="flex flex-col gap-1.5" aria-label={t("界面协同动作")}>
+              {clientActions.map((act) => (
+                <ClientActionCard key={act.action_id} runId={run.id} action={act} live={running} />
+              ))}
+            </div>
           ) : null}
 
           {/* 回复底部动作栏 */}

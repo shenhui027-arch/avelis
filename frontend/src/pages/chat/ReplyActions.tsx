@@ -8,7 +8,7 @@ import { Icon } from "../../components/Icon";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
 import { Button, CopyButton, IconButton, Input, Popover, Tooltip, cn, useToast } from "../../ui";
-import { retryChatRun, submitRunFeedback, type ChatRun } from "./chatApi";
+import { formatModelName, retryChatRun, submitRunFeedback, type ChatRun } from "./chatApi";
 import { ConvertDialog } from "./ConvertDialog";
 import { QuoteMessage } from "./QuoteMessage";
 
@@ -17,7 +17,8 @@ function ModelCallsPopover({ run }: { run: ChatRun }) {
   const used = budget.used;
   const modelCalls = used?.model_requests ?? (run.steps ?? []).filter((s) => s.kind === "model").length;
   const toolCalls = used?.tool_calls ?? (run.steps ?? []).filter((s) => s.kind !== "model").length;
-  if (!modelCalls && !toolCalls && !run.model_adapter) return null;
+  const modelLabel = formatModelName(run.model_choice, run.model_adapter);
+  if (!modelCalls && !toolCalls && !modelLabel) return null;
 
   return (
     <Popover
@@ -32,7 +33,7 @@ function ModelCallsPopover({ run }: { run: ChatRun }) {
             className="avu-reset inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-1.5 font-code text-mono-micro tabular-nums text-fg-tertiary transition-colors hover:bg-raised hover:text-fg"
           >
             <Icon name="chip" small />
-            <span>{run.model_choice?.model_id ?? run.model_adapter ?? t("模型")}</span>
+            <span>{modelLabel ?? t("模型")}</span>
             {used?.seconds ? <span>· {used.seconds}s</span> : null}
           </button>
         </Tooltip>
@@ -40,7 +41,7 @@ function ModelCallsPopover({ run }: { run: ChatRun }) {
     >
       <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-caption">
         <dt className="text-fg-tertiary">{t("模型")}</dt>
-        <dd className="m-0 truncate font-code text-fg">{run.model_choice?.model_id ?? run.model_adapter ?? "—"}</dd>
+        <dd className="m-0 truncate font-code text-fg">{modelLabel ?? "—"}</dd>
         <dt className="text-fg-tertiary">{t("模型请求")}</dt>
         <dd className="m-0 font-code tabular-nums text-fg">
           {modelCalls}

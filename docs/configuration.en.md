@@ -110,6 +110,7 @@ MCP runs in the same process as the Avelis backend and is enabled by default. **
 | Configuration file | Environment variable | Default | Description |
 |---|---|---|---|
 | `enabled` | `AVELIS_MCP_ENABLED` | `true` | Enable the MCP service and built-in OAuth authorization server; set explicitly to `false` to disable |
+| `apps_enabled` | `AVELIS_MCP_APPS_ENABLED` | `true` | Enable MCP Apps cross-host read-only UI resources (`ui://avelis/*`) and `_meta.ui` metadata; set to `false` to fall back to text and structured JSON |
 | `access_token_seconds` | `AVELIS_MCP_ACCESS_TOKEN_SECONDS` | `900` | OAuth access token lifetime, seconds (15 minutes); must be a positive integer |
 | `refresh_token_seconds` | `AVELIS_MCP_REFRESH_TOKEN_SECONDS` | `2592000` | OAuth refresh token lifetime, seconds (30 days); must be a positive integer; each refresh rotates the token |
 | `cimd_cache_ttl_seconds` | `AVELIS_MCP_CIMD_CACHE_TTL_SECONDS` | `3600` | CIMD client metadata cache lifetime, seconds; fetch again after expiry; must be a positive integer |
@@ -307,5 +308,5 @@ Manage model providers and keys on the **设置 → 模型配置** (Settings →
 |---|---|---|
 | `AVELIS_HTTP_PORT` | `8080` | Published port |
 | `AVELIS_BIND_ADDRESS` | `127.0.0.1` | Local access only by default; for access from other machines, set to `0.0.0.0` or a specific interface address after changing the default administrator password; use an HTTPS reverse proxy in production |
-| `AVELIS_IMAGE` | `avelis:1.11.0` | Image name |
+| `AVELIS_IMAGE` | `avelis:1.12.0` | Image name |
 | `COMPOSE_FILE` | — | Set to `compose.yaml:compose.external.yaml` when using an external PostgreSQL / Redis |

@@ -4,10 +4,11 @@ import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-r
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
-import { useAssetSearch, useCatalogCounts, useDatasources, useDomains, useMetrics, type Asset, type Metric } from "../../api/hooks";
+import { useAssetSearch, useCatalogCounts, useDatasources, useDomains, useMetrics, useUsers, type Asset, type Domain, type Metric } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
 import { Banner, Count, DomainDot, Empty, Icon, KIND_LABEL, Pager, Pill, QueryState, SWATCHES, Status, Tile, useMessage } from "../../components/ui";
 import { useRoles } from "../../layout/Shell";
+import { useRegisterHostContext } from "../../layout/hostContext";
 import { t } from "../../i18n";
 import { Badge, Button, Checkbox, FilterBar, Select } from "../../ui";
 import { AssetDetail } from "./AssetDetail";
@@ -19,7 +20,7 @@ import { MetricDetail, NewMetric } from "./MetricDetail";
 import { OssieCenter } from "./OssieCenter";
 import { OssieImportDrawer } from "./OssieInterchange";
 import { VerifiedQueries } from "./VerifiedQueries";
-import { batchMetricsAction } from "./governanceApi";
+import { batchMetricsAction, useGovernanceOverview } from "./governanceApi";
 import "./governance.css";
 
 const ASSET_PAGE = 100;
@@ -113,6 +114,38 @@ export function CatalogPage() {
   );
   const [creating, setCreating] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const catalogSection = (ALL_SECTIONS.some((s) => s.key === section) ? section : "metrics") as Section;
+  useRegisterHostContext({
+    id: `catalog:${catalogSection}:${id ?? "list"}`,
+    label: id ? `${catalogSection} · ${id}` : (ALL_SECTIONS.find((s) => s.key === catalogSection)?.label ?? catalogSection),
+    subject: {
+      kind: catalogSection === "assets" ? "asset" : catalogSection === "domains" ? "domain" : "metric",
+      id: id ?? catalogSection,
+      name: id ?? (ALL_SECTIONS.find((s) => s.key === catalogSection)?.label ?? catalogSection),
+    },
+    hostState: {
+      page: "catalog",
+      section: catalogSection,
+      ...(id ? { entity_id: id } : {}),
+      ...(queries[catalogSection]?.trim() ? { search: queries[catalogSection].trim() } : {}),
+      ...(catalogSection === "metrics" && metricStatusFilter ? { status_filter: metricStatusFilter } : {}),
+      ...(catalogSection === "metrics" && metricDomainFilter
+        ? { domain_id: metricDomainFilter }
+        : catalogSection === "assets" && assetDomainFilter
+          ? { domain_id: assetDomainFilter }
+          : {}),
+      ...(catalogSection === "assets" && assetSourceFilter ? { datasource_id: assetSourceFilter } : {}),
+      ...(selectedMetricIds.size ? { selected_metric_ids: [...selectedMetricIds] } : {}),
+    },
+    handlers: {
+      stageBatchReview: (args) => {
+        if (args.target_type !== "metric") return;
+        const prevSelected = new Set(selectedMetricIds);
+        setSelectedMetricIds(new Set(args.target_ids));
+        return () => setSelectedMetricIds(prevSelected);
+      },
+    },
+  });
   const toggleGroup = (key: string) => setCollapsed((prev) => {
     const next = new Set(prev);
     if (next.has(key)) next.delete(key);
@@ -137,9 +170,6 @@ export function CatalogPage() {
   });
 
   const domainNames = new Map((domains.data ?? []).map((d) => [d.id, d.name]));
-  const metricNameCounts = new Map<string, number>();
-  for (const m of metrics.data ?? []) metricNameCounts.set(m.name, (metricNameCounts.get(m.name) ?? 0) + 1);
-  const dupNames = new Set([...metricNameCounts].filter(([, n]) => n > 1).map(([name]) => name));
 
   const rawAssetList = (assets.data ?? []).slice(0, ASSET_PAGE);
   const assetList = assetKindFilter ? rawAssetList.filter((a) => a.kind === assetKindFilter) : rawAssetList;
@@ -268,7 +298,6 @@ export function CatalogPage() {
   }
 
   const hasRailList = section === "metrics" || section === "assets" || section === "domains";
-  const flatMain = section === "overview" || section === "health" || section === "interchange";
 
   return (
     <div className="av-catalog av-catalog-page" data-section={section}>
@@ -289,7 +318,7 @@ export function CatalogPage() {
           ))}
         </nav>
 
-        {current && hasRailList ? (
+        {current && hasRailList && id ? (
           <>
             <div className="av-catalog-page__search">
               <div className="av-search" role="search">
@@ -321,13 +350,15 @@ export function CatalogPage() {
                               key={m.id}
                               to={`/catalog/metrics/${m.id}`}
                               title={[`${m.name} (${m.code})`, domainName].filter(Boolean).join(" · ")}
-                              className="av-tree__item"
+                              className="av-tree__item av-gov-metric-rail-item"
                               aria-current={id === m.id ? "page" : undefined}
                             >
                               <Icon name="chart" small />
                               {m.domain_id && domainName ? <DomainDot id={m.domain_id} name={domainName} /> : null}
-                              <span>{m.name}</span>
-                              {dupNames.has(m.name) ? <span className="av-tag av-mono">{m.code}</span> : null}
+                              <span className="min-w-0 flex-1 flex flex-col">
+                                <span className="truncate">{m.name}</span>
+                                <span className="truncate font-code text-micro text-fg-tertiary">{m.code}</span>
+                              </span>
                             </Link>
                           );
                         })}
@@ -376,7 +407,7 @@ export function CatalogPage() {
         ) : null}
       </section>
 
-      <section className={`av-pane av-catalog-page__main${flatMain ? "" : " av-panel"}`} aria-label={id ? t("对象详情") : t("对象列表")}>
+      <section className="av-pane av-catalog-page__main" aria-label={id ? t("对象详情") : t("对象列表")}>
         <div key={section} className="avu-view-enter flex min-h-0 flex-1 flex-col">
         {excluded ? (
           <div className="av-catalog-page__filter-note" role="status">
@@ -395,7 +426,15 @@ export function CatalogPage() {
             <div className="av-pane__body">
               {section === "metrics" ? (
                 <>
-                  <FilterBar className="mb-3">
+                  <FilterBar
+                    size="sm"
+                    className="border-b border-line-subtle px-6 py-3"
+                    search={{
+                      value: query,
+                      onChange: (v) => setQueries({ ...queries, [section]: v }),
+                      placeholder: current.search,
+                    }}
+                  >
                     <Select
                       size="sm"
                       aria-label={t("按业务域筛选")}
@@ -423,7 +462,7 @@ export function CatalogPage() {
                   </FilterBar>
                   <Banner message={batchMsg} />
                   {canCreateMetric && selectedMetricIds.size > 0 ? (
-                    <div className="av-gov-batch-bar">
+                    <div className="av-gov-batch-bar mx-6 my-3">
                       <span className="text-caption-strong text-fg">
                         {t("已选 {{count}} 项", { count: selectedMetricIds.size })}
                       </span>
@@ -454,6 +493,7 @@ export function CatalogPage() {
                   <QueryState
                     query={metrics}
                     isEmpty={() => metricList.length === 0}
+                    emptyIcon="chart"
                     emptyText={term ? t("没有匹配指标") : t("暂无指标")}
                     emptyAction={term ? clearSearch : createMetric}
                   >
@@ -475,7 +515,15 @@ export function CatalogPage() {
 
               {section === "assets" ? (
                 <>
-                  <FilterBar className="mb-3">
+                  <FilterBar
+                    size="sm"
+                    className="border-b border-line-subtle px-6 py-3"
+                    search={{
+                      value: query,
+                      onChange: (v) => setQueries({ ...queries, [section]: v }),
+                      placeholder: current.search,
+                    }}
+                  >
                     <Select
                       size="sm"
                       aria-label={t("数据源")}
@@ -513,6 +561,7 @@ export function CatalogPage() {
                   <QueryState
                     query={assets}
                     isEmpty={() => assetList.length === 0}
+                    emptyIcon="db"
                     emptyText={term ? t("没有匹配资产") : t("暂无资产")}
                     emptyAction={term ? clearSearch : <Link className="av-btn av-btn--secondary" to="/settings/datasources">{t("查看数据源")}</Link>}
                   >
@@ -580,37 +629,32 @@ export function CatalogPage() {
               ) : null}
 
               {section === "domains" ? (
-                <QueryState
-                  query={domains}
-                  isEmpty={() => domainList.length === 0}
-                  emptyText={term ? t("没有匹配业务域") : t("暂无业务域")}
-                  emptyAction={term ? clearSearch : createDomain}
-                >
-                  {() => (
-                    <div className="av-table-wrap">
-                      <table className="av-table av-catalog-table">
-                        <thead><tr><th>{t("业务域")}</th><th>{t("说明")}</th><th>{t("成员")}</th></tr></thead>
-                        <tbody>
-                          {domainList.map((d) => (
-                            <tr key={d.id} className="is-link" onClick={rowLink(`/catalog/domains/${d.id}`)}>
-                              <td>
-                                <span className="av-cell">
-                                  <Tile icon="users" tone="ask" />
-                                  <span className="av-cell__text">
-                                    <Link to={`/catalog/domains/${d.id}`}><DomainDot id={d.id} /> {d.name}</Link>
-                                    <span>{d.code}</span>
-                                  </span>
-                                </span>
-                              </td>
-                              <td>{d.description || "—"}</td>
-                              <td className="num">{d.members.length}</td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )}
-                </QueryState>
+                <>
+                  <FilterBar
+                    size="sm"
+                    className="border-b border-line-subtle px-6 py-3"
+                    search={{
+                      value: query,
+                      onChange: (v) => setQueries({ ...queries, [section]: v }),
+                      placeholder: current.search,
+                    }}
+                  />
+                  <QueryState
+                    query={domains}
+                    isEmpty={() => domainList.length === 0}
+                    emptyIcon="users"
+                    emptyText={term ? t("没有匹配业务域") : t("暂无业务域")}
+                    emptyAction={term ? clearSearch : createDomain}
+                  >
+                    {() => (
+                      <DomainsTableBody
+                        domainList={domainList}
+                        metrics={metrics.data ?? []}
+                        rowLink={rowLink}
+                      />
+                    )}
+                  </QueryState>
+                </>
               ) : null}
             </div>
           </>
@@ -717,7 +761,7 @@ function MetricsTableBody({
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const virtualize = metricList.length > 60;
-  const colSpan = canCreateMetric ? 5 : 4;
+  const colSpan = canCreateMetric ? 6 : 5;
   const virtualizer = useVirtualizer({
     count: virtualize ? metricList.length : 0,
     getScrollElement: () => scrollRef.current,
@@ -742,9 +786,6 @@ function MetricsTableBody({
           <span className="av-cell__text">
             <span>
               <Link to={`/catalog/metrics/${m.id}`}>{m.name}</Link>
-              {m.versions[0] && !m.versions[0].unit ? (
-                <> <Pill tone="warn" title={t("口径没有单位：报告里的数字不带单位，请在新版本中补上")}>{t("单位待补")}</Pill></>
-              ) : null}
             </span>
             <span>{m.code}</span>
           </span>
@@ -754,6 +795,20 @@ function MetricsTableBody({
         {m.domain_id && domainNames.has(m.domain_id)
           ? <Link className="av-tag" to={`/catalog/domains/${m.domain_id}`}><DomainDot id={m.domain_id} /> {domainNames.get(m.domain_id)}</Link>
           : "—"}
+      </td>
+      <td>
+        {m.versions[0]?.unit ? (
+          <span className="text-body-compact text-fg-secondary">
+            {m.versions[0].unit}
+            {typeof m.versions[0].unit_scale === "number" && m.versions[0].unit_scale !== 1 ? (
+              <span className="av-tag av-mono ml-1">×{m.versions[0].unit_scale}</span>
+            ) : null}
+          </span>
+        ) : m.versions[0] ? (
+          <Pill tone="warn" title={t("口径没有单位：报告里的数字不带单位，请在新版本中补上")}>{t("单位待补")}</Pill>
+        ) : (
+          <span className="text-fg-tertiary">—</span>
+        )}
       </td>
       <td className="av-metric-list__status"><Status value={m.versions[0]?.status} /></td>
       <td>
@@ -785,6 +840,7 @@ function MetricsTableBody({
             ) : null}
             <th>{t("指标")}</th>
             <th>{t("业务域")}</th>
+            <th>{t("单位")}</th>
             <th>{t("状态")}</th>
             <th>{t("负责人")}</th>
           </tr>
@@ -797,6 +853,78 @@ function MetricsTableBody({
               {bottomPad > 0 ? <tr aria-hidden><td colSpan={colSpan} style={{ height: bottomPad, padding: 0, border: 0 }} /></tr> : null}
             </>
           ) : metricList.map(renderRow)}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function DomainsTableBody({
+  domainList,
+  metrics,
+  rowLink,
+}: {
+  domainList: Domain[];
+  metrics: Metric[];
+  rowLink: (to: string) => (e: { target: EventTarget }) => void;
+}) {
+  const overview = useGovernanceOverview();
+  const users = useUsers();
+  const countsByDomain = new Map(
+    (overview.data?.domains ?? []).map((dom) => [dom.id, { assets: dom.asset_count, metrics: dom.metric_count }]),
+  );
+  const metricFallback = new Map<string, number>();
+  for (const m of metrics) {
+    if (m.domain_id) metricFallback.set(m.domain_id, (metricFallback.get(m.domain_id) ?? 0) + 1);
+  }
+  const ownerNameOf = (d: Domain) =>
+    d.members.find((m) => m.user_id === d.owner_id)?.display_name
+    ?? users.data?.find((u) => u.id === d.owner_id)?.display_name
+    ?? null;
+
+  return (
+    <div className="av-table-wrap">
+      <table className="av-table av-catalog-table">
+        <thead>
+          <tr>
+            <th>{t("业务域")}</th>
+            <th>{t("说明")}</th>
+            <th>{t("负责人")}</th>
+            <th className="num">{t("资产")}</th>
+            <th className="num">{t("指标")}</th>
+            <th className="num">{t("成员")}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {domainList.map((d) => {
+            const stat = countsByDomain.get(d.id);
+            const owner = ownerNameOf(d);
+            return (
+              <tr key={d.id} className="is-link" onClick={rowLink(`/catalog/domains/${d.id}`)}>
+                <td>
+                  <span className="av-cell">
+                    <Tile icon="users" tone="ask" />
+                    <span className="av-cell__text">
+                      <Link to={`/catalog/domains/${d.id}`}><DomainDot id={d.id} /> {d.name}</Link>
+                      <span>{d.code}</span>
+                    </span>
+                  </span>
+                </td>
+                <td>{d.description || "—"}</td>
+                <td>
+                  {owner ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="av-avatar size-5 text-micro" aria-hidden>{owner.slice(0, 1)}</span>
+                      <span>{owner}</span>
+                    </span>
+                  ) : <span className="text-fg-tertiary">—</span>}
+                </td>
+                <td className="num">{stat ? stat.assets : "—"}</td>
+                <td className="num">{stat ? stat.metrics : (metricFallback.get(d.id) ?? 0)}</td>
+                <td className="num">{d.members.length}</td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </div>

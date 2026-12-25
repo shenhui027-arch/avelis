@@ -6,7 +6,7 @@ import { errorText } from "../../api/hooks";
 import { Icon } from "../../components/Icon";
 import { t } from "../../i18n";
 import {
-  Badge, Button, DataState, FilterBar, Input, PageHeader, Panel, PanelBody, PanelHeader,
+  Badge, Button, DataState, EmptyState, FilterBar, PageHeader, Panel, PanelBody, PanelHeader,
   Segmented, Table, TBody, Td, Th, THead, Tr,
 } from "../../ui";
 import { findingText, SEVERITY_TONE } from "../lineage/HealthPanel";
@@ -68,6 +68,15 @@ export function GlobalHealthView() {
           onRetry={() => health.refetch()}
         >
           {health.data ? (
+            health.data.findings.length === 0 ? (
+              <Panel>
+                <EmptyState
+                  icon={<Icon name="success" className="text-ok" />}
+                  title={t("没有发现问题")}
+                  description={t("当前范围没有待修复问题")}
+                />
+              </Panel>
+            ) : (
             <>
               <div className="flex flex-wrap items-center gap-2">
                 <Button variant={codeFilter === "" ? "subtle" : "ghost"} size="sm" onClick={() => setCodeFilter("")}>
@@ -88,16 +97,12 @@ export function GlobalHealthView() {
                 ) : null}
               </div>
 
-              <FilterBar>
-                <Input
-                  type="search"
-                  size="sm"
-                  placeholder={t("搜索表、字段或说明")}
-                  aria-label={t("搜索表、字段或说明")}
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
+              <FilterBar
+                size="sm"
+                search={{ value: search, onChange: setSearch, placeholder: t("搜索表、字段或说明") }}
+              >
                 <Segmented<SeverityFilter>
+                  size="sm"
                   aria-label={t("严重级别")}
                   value={severity}
                   onValueChange={setSeverity}
@@ -112,8 +117,8 @@ export function GlobalHealthView() {
 
               <Panel>
                 <PanelHeader title={<span className="inline-flex items-center gap-2">{t("体检发现")} <Badge tone="neutral">{rows.length}</Badge></span>} />
-                <PanelBody className="p-0">
-                  <Table density="compact">
+                <PanelBody padding="none">
+                  <Table variant="plain" density="compact">
                     <THead>
                       <Tr>
                         <Th>{t("类型")}</Th>
@@ -160,6 +165,7 @@ export function GlobalHealthView() {
                 </PanelBody>
               </Panel>
             </>
+            )
           ) : null}
         </DataState>
       </div>

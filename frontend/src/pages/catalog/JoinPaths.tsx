@@ -51,7 +51,7 @@ export function JoinPaths() {
           <div className="av-actions">{add}</div>
         </PageHeader>
         <Banner message={message} />
-        <QueryState query={paths} isEmpty={(rows) => !rows.length} emptyText={t("暂无关联路径")} emptyAction={add}>
+        <QueryState query={paths} isEmpty={(rows) => !rows.length} emptyIcon="link" emptyText={t("暂无关联路径")} emptyAction={add}>
           {(rows) => <section className="av-panel av-table-wrap av-join-list">
             <table className="av-table av-join-table">
               <thead><tr><th>{t("路径")}</th><th>{t("关联字段")}</th><th>{t("基数")}</th><th>{t("审批")}</th><th className="av-join-status">{t("状态")}</th><th className="av-join-actions end">{t("操作")}</th></tr></thead>

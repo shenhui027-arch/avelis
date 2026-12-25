@@ -2,8 +2,8 @@
 
 html, body, #root { height: 100%; margin: 0; }
 /* 应用背景：实色（颜色只表达操作、状态与数据流动） */
-body { background: var(--bg-canvas); }
-.av-panel, .av-workspace, .av-composer { box-shadow: var(--shadow-glass); }
+body { background: var(--bg-base); }
+.av-composer { box-shadow: var(--shadow-glass); }
 .av-panel--flat { box-shadow: none; }
 /* 关掉等宽字的编程连字（JetBrains Mono 的 calt 会把 SQL 里的 <=、-> 合成一个字形） */
 body { font-family: var(--font-sans); font-variant-ligatures: no-contextual; }
@@ -85,8 +85,13 @@ body { font-family: var(--font-sans); font-variant-ligatures: no-contextual; }
 .av-empty > .av-icon { width: 20px; height: 20px; color: var(--text-tertiary); }
 
 /* 404 / 403 / 路由错误 */
-.av-pagestate { display: grid; place-items: center; height: 100%; min-height: 360px; padding: var(--space-6); }
-.av-pagestate__box { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-3); max-width: 480px; }
-.av-pagestate__code { color: var(--text-tertiary); font: var(--type-mono-strong); }
-.av-pagestate h1 { margin: 0; font: var(--type-title-lg); }
-.av-pagestate p { margin: 0; color: var(--text-secondary); }
+.av-pagestate { display: grid; place-items: center; height: 100%; min-height: min(560px, calc(100dvh - var(--size-topbar, 0px))); padding: var(--space-8) var(--space-6); }
+.av-pagestate__box { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--space-3); width: 100%; max-width: 440px; }
+.av-pagestate__hero { display: inline-flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-1); }
+.av-pagestate__icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--line-default); border-radius: var(--radius-xl); background: var(--bg-surface); color: var(--text-secondary); box-shadow: var(--shadow-node); }
+.av-pagestate__icon--danger { border-color: color-mix(in srgb, var(--danger) 30%, var(--line-subtle)); background: var(--danger-subtle); color: var(--danger); }
+.av-pagestate__icon .av-icon { width: 20px; height: 20px; }
+.av-pagestate__code { color: var(--text-tertiary); font: 600 40px/1 var(--font-mono); letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.av-pagestate h1 { margin: 0; font: var(--type-title-lg); color: var(--text-primary); text-wrap: balance; }
+.av-pagestate p { margin: 0; color: var(--text-secondary); font: var(--type-body); max-width: 38ch; text-wrap: pretty; }
+.av-pagestate .av-actions { justify-content: center; flex-wrap: wrap; margin-top: var(--space-3); }

@@ -18,7 +18,8 @@ import {
 } from "../../components/ui";
 import { useOverlay } from "../../components/overlay";
 import { t } from "../../i18n";
-import { Badge, Button, Popover, Select } from "../../ui";
+import { useRegisterHostContext } from "../../layout/hostContext";
+import { Badge, Button, Popover, Segmented, Select } from "../../ui";
 import { GlobalHealthView } from "../catalog/GlobalHealthView";
 import { useEnhancedGraph, type EnhancedGraphNode } from "../catalog/governanceApi";
 import "../catalog/governance.css";
@@ -29,13 +30,6 @@ import { buildFlowIndex, endsGraph, trace, TRACE_RELATION, type Direction, type 
 
 type GNode = EnhancedGraphNode;
 type ColKey = string; // `${nodeId}::${column}`
-
-/** 中间省略：长表名保留前缀与关键后缀（对齐 Picus ComponentCard）。 */
-function middleEllipsis(text: string, max = 26): string {
-  if (text.length <= max) return text;
-  const keep = Math.max(4, Math.floor((max - 1) / 2));
-  return `${text.slice(0, keep)}…${text.slice(-(max - keep - 1))}`;
-}
 
 const MAX_COLS = 6;
 const VALUE = new Set(["value_direct", "value_computed", "value_aggregated", "table", TRACE_RELATION]);
@@ -80,7 +74,8 @@ function AssetNode({ data }: NodeProps<Node<AssetData>>) {
   const placeholder = node.kind === "design_time";
   const grain = node.grains[0];
   const [tone] = statusOf(grain?.status);
-  const parts = node.qualified.split(".");
+  const cleaned = node.qualified.replace(/^default_catalog\./i, "");
+  const parts = cleaned.split(".");
   const schema = parts.slice(-3, -1).join(".");
   const tableName = parts[parts.length - 1];
   const metricCount = node.metric_count ?? 0;
@@ -94,9 +89,9 @@ function AssetNode({ data }: NodeProps<Node<AssetData>>) {
           <span className="av-node__path">
             {domainSwatch ? <span className={`av-swatch av-swatch--${domainSwatch}`} /> : null}
             {node.datasource ? <Plat kind={node.datasource.kind} /> : <span className="av-plat">{t("导入")}</span>}
-            {schema ? <span className="av-node__schema" data-tip={node.qualified}>{middleEllipsis(schema, 18)}</span> : null}
+            {schema ? <span className="av-node__schema" data-tip={node.qualified}>{schema}</span> : null}
           </span>
-          <span className="av-node__name" title={node.qualified}>{middleEllipsis(tableName, 24)}</span>
+          <span className="av-node__name" title={node.qualified}>{tableName}</span>
         </span>
         <span className="flex items-center gap-1 shrink-0">
           {affectedCount > 0 ? (
@@ -210,7 +205,7 @@ function Canvas() {
   const [density, setDensity] = useState<AssetData["density"]>("overview");
   const [showColumns, setShowColumns] = useState(false);
   const [showJoins, setShowJoins] = useState(false);
-  const [showMiniMap, setShowMiniMap] = useState(true);
+  const [showMiniMap, setShowMiniMap] = useState(false);
   const [orphanOpen, setOrphanOpen] = useState(false);
   const [view, setView] = useState<"graph" | "table" | "health">("graph");
   const [direction, setDirection] = useState<Direction>("both");
@@ -250,6 +245,51 @@ function Canvas() {
   const [nodeWidth] = useState(() => parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--size-node")));
   useEffect(() => { setSelected(focusAsset ?? null); setColumn(null); setShowColumns(false); }, [focusAsset]);
   const flow = useReactFlow();
+
+  const hostSelectedNode = graph.data?.nodes.find((n) => n.id === selected);
+  const hostDirection: "upstream" | "downstream" | "both" =
+    direction === "up" ? "upstream" : direction === "down" ? "downstream" : "both";
+  useRegisterHostContext({
+    id: "lineage:canvas",
+    label: hostSelectedNode ? shortName(hostSelectedNode.qualified) : t("数据血缘"),
+    subject: {
+      kind: "lineage_node",
+      id: selected ?? "lineage",
+      name: hostSelectedNode ? shortName(hostSelectedNode.qualified) : t("数据血缘"),
+    },
+    hostState: {
+      page: "lineage",
+      view,
+      ...(selected ? { selected_asset_id: selected } : {}),
+      ...(column ? { selected_column: column } : {}),
+      direction: hostDirection,
+      ...(depth != null ? { depth } : {}),
+      ...(domainIds.length ? { domain_ids: domainIds } : {}),
+      ...(focusMetric ? { focus_metric_id: focusMetric } : {}),
+      ends_only: ends,
+    },
+    handlers: {
+      focusLineageNode: (args) => {
+        const prevSelected = selected;
+        const prevColumn = column;
+        const prevDirection = direction;
+        const prevDepth = depth;
+        setView("graph");
+        setSelected(args.asset_id);
+        setColumn(args.column ? `${args.asset_id}::${args.column}` : null);
+        if (args.direction) {
+          setDirection(args.direction === "upstream" ? "up" : args.direction === "downstream" ? "down" : "both");
+        }
+        if (args.depth != null) setDepth(args.depth);
+        return () => {
+          setSelected(prevSelected);
+          setColumn(prevColumn);
+          setDirection(prevDirection);
+          setDepth(prevDepth);
+        };
+      },
+    },
+  });
 
   const swatchOf = useMemo(() => {
     const map = new Map<string, string>();
@@ -389,7 +429,7 @@ function Canvas() {
     }
     const placed: { x: number; y: number }[] = [];
     for (const edge of builtEdges) {
-      if (!edge.label || !edge.data) continue;
+      if ((!edge.label && !edge.data?.badge) || !edge.data) continue;
       const sp = positions.get(edge.source);
       const tp = positions.get(edge.target);
       if (!sp || !tp) continue;
@@ -398,8 +438,8 @@ function Canvas() {
       const mx = (sp.x + tp.x + nodeWidth) / 2;
       const my = (sp.y + sh / 2 + tp.y + th / 2) / 2;
       let chosenDy = 0;
-      for (const cand of [0, -22, 22, -44, 44, -66, 66, -88, 88]) {
-        if (placed.every((p) => Math.abs(p.x - mx) >= 110 || Math.abs(p.y - (my + cand)) >= 22)) {
+      for (const cand of [0, -24, 24, -48, 48, -72, 72, -96, 96]) {
+        if (placed.every((p) => Math.abs(p.x - mx) >= 110 || Math.abs(p.y - (my + cand)) >= 24)) {
           chosenDy = cand;
           break;
         }
@@ -431,7 +471,7 @@ function Canvas() {
     const active = latest.current.selected;
     const start = active && shown.nodes.some((n) => n.id === active) ? active : shown.edges[0]?.source ?? shown.nodes[0].id;
     const frame = requestAnimationFrame(() => { void flow.fitView({
-      nodes: ends ? undefined : [{ id: start }], padding: 0.16, minZoom: READABLE_ZOOM, maxZoom: 1,
+      nodes: ends ? undefined : [{ id: start }], padding: 0.22, minZoom: READABLE_ZOOM, maxZoom: 1,
     }); });
     return () => cancelAnimationFrame(frame);
   }, [shown, density, flow, ends]);
@@ -451,7 +491,7 @@ function Canvas() {
       // 整条路径放得下且看得清就整条显示；路径太长时以选中的表为中心，保持能读出表名
       const bounds = flow.getNodesBounds([...ids]);
       const fits = Math.min(width / (bounds.width * 1.4), height / (bounds.height * 1.4)) >= READABLE_ZOOM;
-      void flow.fitView({ nodes: (fits ? [...ids] : [selected]).map((id) => ({ id })), padding: 0.2,
+      void flow.fitView({ nodes: (fits ? [...ids] : [selected]).map((id) => ({ id })), padding: 0.22,
         maxZoom: fits ? 1.1 : 1, duration: still ? 0 : 500 });
     }, 60);
     return () => clearTimeout(timer);
@@ -475,7 +515,7 @@ function Canvas() {
               <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!domainIds.length && !focusAsset} onClick={clearFilters}>{t("清除筛选")}</button>
             </div> : null}
           </div>
-          {graph.isSuccess && graph.data.nodes.length ? (
+          {view === "graph" && graph.isSuccess && graph.data.nodes.length ? (
             <NodeSearch
               nodes={graph.data.nodes}
               metrics={(metrics.data ?? []).map((m) => ({ id: m.id, name: m.name, code: m.code }))}
@@ -489,28 +529,37 @@ function Canvas() {
               }}
             />
           ) : null}
-          <Popover
-            trigger={
-              <Button variant="secondary" size="sm">
-                <Icon name="filter" small />{t("显示选项")}
-              </Button>
-            }
-          >
-            <div className="flex flex-col gap-3 p-1 min-w-52">
-              <div className="flex flex-col gap-1.5">
-                <span className="text-caption-strong text-fg-secondary">{t("节点显示")}</span>
-                <Seg value={density} label={t("节点显示")} options={[{ value: "overview", label: t("只看表") }, { value: "columns", label: t("显示字段") }]} onChange={setDensity} />
+          {view === "graph" ? (
+            <Popover
+              trigger={
+                <Button variant="secondary" size="sm" className="shrink-0 whitespace-nowrap">
+                  <Icon name="filter" small />{t("显示选项")}
+                </Button>
+              }
+            >
+              <div className="flex flex-col gap-3 p-1 min-w-52">
+                <div className="flex flex-col gap-1.5">
+                  <span className="text-caption-strong text-fg-secondary">{t("节点显示")}</span>
+                  <Segmented
+                    block
+                    size="sm"
+                    value={density}
+                    aria-label={t("节点显示")}
+                    options={[{ value: "overview", label: t("只看表") }, { value: "columns", label: t("显示字段") }]}
+                    onValueChange={setDensity}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-caption text-fg">{t("关联路径")}</span>
+                  <Switch checked={showJoins} onChange={setShowJoins} label={t("关联路径")} />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-caption text-fg">{t("小地图")}</span>
+                  <Switch checked={showMiniMap} onChange={setShowMiniMap} label={t("小地图")} />
+                </div>
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-caption text-fg">{t("关联路径")}</span>
-                <Switch checked={showJoins} onChange={setShowJoins} label={t("关联路径")} />
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-caption text-fg">{t("小地图")}</span>
-                <Switch checked={showMiniMap} onChange={setShowMiniMap} label={t("小地图")} />
-              </div>
-            </div>
-          </Popover>
+            </Popover>
+          ) : null}
           <Seg
             value={view}
             label={t("视图")}
@@ -544,7 +593,7 @@ function Canvas() {
                       <MiniMap
                         className="av-lineage-minimap"
                         bgColor="var(--bg-surface)"
-                        maskColor="var(--bg-scrim)"
+                        maskColor="color-mix(in srgb, var(--text-primary) 7%, transparent)"
                         style={{ right: 16, bottom: 58, margin: 0, width: 168, height: 108 }}
                         pannable
                         zoomable
@@ -553,7 +602,7 @@ function Canvas() {
                           if ((data?.node.affected_metric_count ?? 0) > 0) return "var(--danger)";
                           if (data?.node.kind === "design_time") return "var(--warn)";
                           if (data?.selected) return "var(--accent)";
-                          return "var(--text-tertiary)";
+                          return "var(--line-strong)";
                         }}
                       />
                     ) : null}
@@ -597,72 +646,76 @@ function Canvas() {
               </div>
             </div>
           ) : null}
-          {view === "graph" && nodes.length > 0 && (layoutData?.lonely.length ?? 0) > 0 ? (
-            <div className="av-lineage-orphan-tray">
-              {!orphanOpen ? (
-                <Button variant="secondary" size="sm" onClick={() => setOrphanOpen(true)}>
-                  <Icon name="table" small />
-                  {t("未连线表")} <Badge tone="neutral">{layoutData!.lonely.length}</Badge>
-                </Button>
-              ) : (
-                <div className="rounded-xl border border-line-strong bg-overlay shadow-modal overflow-hidden">
-                  <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-3 py-2">
-                    <span className="text-caption-strong text-fg">
-                      {t("未连线表")} ({layoutData!.lonely.length})
-                    </span>
-                    <Button variant="ghost" size="xs" onClick={() => setOrphanOpen(false)}>{t("收起")}</Button>
-                  </div>
-                  <div className="av-lineage-orphan-tray__list">
-                    {layoutData!.lonely.map((n) => (
-                      <button
-                        key={n.id}
-                        type="button"
-                        className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-caption hover:bg-raised"
-                        onClick={() => { pick(n.id); setOrphanOpen(false); }}
-                      >
-                        <span className="font-code text-mono truncate text-fg" title={n.qualified}>{shortName(n.qualified)}</span>
-                        <span className="text-fg-tertiary shrink-0">{KIND_LABEL[n.kind] ?? n.kind}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : null}
           {view === "graph" && traced && selectedNode ? <PathBar level={column ? "column" : "table"} direction={direction} onDirection={setDirection}
             depth={depth} onDepth={setDepth} ends={ends} onEnds={setEnds} result={traced} /> : null}
-          {view === "graph" && graph.isSuccess && graph.data.nodes.length ? <>
-            <details className="av-float av-disclosure av-lineage__legend">
-              <summary>{t("图例")}</summary>
-              <div className="av-lineage__legend-items">
-                <Legend tone="value" label={t("取值")} />
-                <Legend tone="influence" label={t("过滤 / 关联 / 分组")} />
-                {BADGE_ORDER.map((kind) => (
-                  <span key={kind} className="av-caption av-lineage__legend-item">
-                    <span className="av-edge-badge av-edge-badge--legend" aria-hidden="true">
-                      <span className={`av-edge-badge__kind av-edge-badge__kind--${kind}`}>{BADGE_SYMBOL[kind]}</span>
-                    </span>
-                    {RELATION_LABEL[BADGE_RELATION[kind]]}
-                  </span>
-                ))}
-                <Legend tone="identity" label={t("同一张表")} />
-                <Legend tone="join" label={t("关联路径（治理）")} />
-                <Legend tone="design" label={t("导入（设计时）")} />
-                <Legend tone="path" label={t("选中路径")} />
+          {view === "graph" && graph.isSuccess && graph.data.nodes.length ? (
+            <>
+              <div className="av-lineage-bottom-left">
+                <details className="av-float av-disclosure av-lineage__legend">
+                  <summary>{t("图例")}</summary>
+                  <div className="av-lineage__legend-items">
+                    <Legend tone="value" label={t("取值")} />
+                    <Legend tone="influence" label={t("过滤 / 关联 / 分组")} />
+                    {BADGE_ORDER.map((kind) => (
+                      <span key={kind} className="av-caption av-lineage__legend-item">
+                        <span className="av-edge-badge av-edge-badge--legend" aria-hidden="true">
+                          <span className={`av-edge-badge__kind av-edge-badge__kind--${kind}`}>{BADGE_SYMBOL[kind]}</span>
+                        </span>
+                        {RELATION_LABEL[BADGE_RELATION[kind]]}
+                      </span>
+                    ))}
+                    <Legend tone="identity" label={t("同一张表")} />
+                    <Legend tone="join" label={t("关联路径（治理）")} />
+                    <Legend tone="design" label={t("导入（设计时）")} />
+                    <Legend tone="path" label={t("选中路径")} />
+                  </div>
+                </details>
+                {nodes.length > 0 && (layoutData?.lonely.length ?? 0) > 0 ? (
+                  <div className="av-lineage-orphan-tray">
+                    {!orphanOpen ? (
+                      <Button variant="secondary" size="sm" onClick={() => setOrphanOpen(true)}>
+                        <Icon name="table" small />
+                        {t("未连线表")} <Badge tone="neutral">{layoutData!.lonely.length}</Badge>
+                      </Button>
+                    ) : (
+                      <div className="rounded-xl border border-line-strong bg-overlay shadow-modal overflow-hidden">
+                        <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-3 py-2">
+                          <span className="text-caption-strong text-fg">
+                            {t("未连线表")} ({layoutData!.lonely.length})
+                          </span>
+                          <Button variant="ghost" size="xs" onClick={() => setOrphanOpen(false)}>{t("收起")}</Button>
+                        </div>
+                        <div className="av-lineage-orphan-tray__list">
+                          {layoutData!.lonely.map((n) => (
+                            <button
+                              key={n.id}
+                              type="button"
+                              className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-caption hover:bg-raised"
+                              onClick={() => { pick(n.id); setOrphanOpen(false); }}
+                            >
+                              <span className="font-code text-mono truncate text-fg" title={n.qualified}>{shortName(n.qualified)}</span>
+                              <span className="text-fg-tertiary shrink-0">{KIND_LABEL[n.kind] ?? n.kind}</span>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : null}
               </div>
-            </details>
-            <div className="av-float av-lineage__zoom" role="group" aria-label={t("画布缩放")}>
-              <button type="button" className="av-btn av-btn--sm av-btn--ghost av-btn--icon" aria-label={t("缩小")}
-                onClick={() => flow.zoomOut({ duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200 })}><Icon name="zoomout" /></button>
-              <button type="button" className="av-btn av-btn--sm av-btn--ghost av-lineage__zoom-value" title={t("恢复到 100%")}
-                aria-label={t("当前缩放 {{pct}}%，恢复到 100%", { pct: Math.round(zoom * 100) })}
-                onClick={() => flow.zoomTo(1, { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200 })}>{Math.round(zoom * 100)}%</button>
-              <button type="button" className="av-btn av-btn--sm av-btn--ghost av-btn--icon" aria-label={t("放大")}
-                onClick={() => flow.zoomIn({ duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200 })}><Icon name="zoomin" /></button>
-              <button type="button" className="av-btn av-btn--sm av-btn--ghost"
-                onClick={() => flow.fitView({ padding: 0.16, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : undefined })}><Icon name="fit" />{t("适应画布")}</button>
-            </div>
-          </> : null}
+              <div className="av-float av-lineage__zoom" role="group" aria-label={t("画布缩放")}>
+                <button type="button" className="av-btn av-btn--sm av-btn--ghost av-btn--icon" aria-label={t("缩小")}
+                  onClick={() => flow.zoomOut({ duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200 })}><Icon name="zoomout" /></button>
+                <button type="button" className="av-btn av-btn--sm av-btn--ghost av-lineage__zoom-value" title={t("恢复到 100%")}
+                  aria-label={t("当前缩放 {{pct}}%，恢复到 100%", { pct: Math.round(zoom * 100) })}
+                  onClick={() => flow.zoomTo(1, { duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200 })}>{Math.round(zoom * 100)}%</button>
+                <button type="button" className="av-btn av-btn--sm av-btn--ghost av-btn--icon" aria-label={t("放大")}
+                  onClick={() => flow.zoomIn({ duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 200 })}><Icon name="zoomin" /></button>
+                <button type="button" className="av-btn av-btn--sm av-btn--ghost"
+                  onClick={() => flow.fitView({ padding: 0.22, duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : undefined })}><Icon name="fit" />{t("适应画布")}</button>
+              </div>
+            </>
+          ) : null}
         </div>
       </div>
       {inspectorOpen && selectedNode && graph.data ? <aside id="lineage-inspector" className="av-inspector av-lineage__inspector" aria-label={t("检查器")}>
@@ -729,7 +782,7 @@ function NodeSearch({ nodes, metrics, onPick, onPickMetric }: {
   return (
     <div className="av-lineage__search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <Icon name="search" small />
-      <input type="search" value={text} placeholder={t("搜索表或指标（共 {{count}} 张）", { count: nodes.length })} aria-label={t("搜索表或指标")}
+      <input type="search" value={text} placeholder={t("搜索表或指标")} aria-label={t("搜索表或指标")}
         onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
           if (e.key === "Enter") {
@@ -833,6 +886,7 @@ function Inspector({ node, graph, graphColumnNames, column, showColumns, onShowC
   const col = asset.data?.columns.find((c) => c.name === column);
   const columns = [...new Set([...(asset.data?.columns.map((item) => item.name) ?? []), ...graphColumnNames])];
   const visibleColumns = columns.filter((name) => name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const displayQualified = node.qualified.replace(/^default_catalog\./i, "");
   return (
     <>
       <div className="av-inspector__hd">
@@ -843,7 +897,7 @@ function Inspector({ node, graph, graphColumnNames, column, showColumns, onShowC
             <button type="button" className="av-btn av-btn--ghost av-btn--sm av-btn--icon" aria-label={t("关闭检查器")} onClick={onClose}><Icon name="close" /></button>
           </div>
         </div>
-        <span className="av-mono av-lineage__qualified">{node.kind !== "design_time" ? <Link to={`/catalog/assets/${node.id}`}>{node.qualified}</Link> : node.qualified}{column ? <span className="av-lineage__column-name">.{column}</span> : null}</span>
+        <span className="av-mono av-lineage__qualified" title={node.qualified}>{node.kind !== "design_time" ? <Link to={`/catalog/assets/${node.id}`}>{displayQualified}</Link> : displayQualified}{column ? <span className="av-lineage__column-name">.{column}</span> : null}</span>
         {node.note ? <span className="av-caption">{node.note}</span> : null}
       </div>
       <div className="av-inspector__bd">
@@ -855,7 +909,7 @@ function Inspector({ node, graph, graphColumnNames, column, showColumns, onShowC
           <div className="av-lineage__column-list">{visibleColumns.map((name) => <button key={name} type="button" className="av-btn av-btn--ghost av-lineage__column-item" aria-pressed={column === name} onClick={() => onColumn(name)}><span className="av-mono">{name}</span><span className="av-caption">{asset.data?.columns.find((item) => item.name === name)?.data_type}</span></button>)}</div>
           {!visibleColumns.length && columns.length ? <Empty text={t("没有匹配字段")} compact action={<button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSearch("")}>{t("清除搜索")}</button>} /> : null}
           {!columns.length && (asset.isSuccess || node.kind === "design_time") ? <Empty text={t("暂无字段")} compact /> : null}
-        </section> : <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={onShowColumns}>{t("查看全部字段")}</button>}
+        </section> : <button type="button" className="av-btn av-btn--secondary av-btn--sm self-start w-fit" onClick={onShowColumns}>{t("查看全部字段")}</button>}
         {column ? (
           <>
             {col ? <dl className="av-kv"><dt>{t("类型")}</dt><dd className="av-mono">{col.data_type}</dd>
@@ -901,6 +955,7 @@ function NodeJoins({ node, graph, name, onPick }: { node: GNode; graph: Graph; n
     <div className="av-lineage__stack">
       <span className="av-section-label">{t("关联路径")} <span className="av-caption">{joins.length}</span>
         <Hint text={t("表之间怎么关联由治理维护：分析里确认的关联会生成待审核的关联路径，负责人批准后所有人都能用")} /></span>
+      {joins.length === 0 ? <span className="av-caption text-fg-tertiary">{t("暂无关联路径")}</span> : null}
       {joins.map((j) => {
         const self = j.left_asset_id === node.id;
         const other = self ? j.right_asset_id : j.left_asset_id;
@@ -913,7 +968,7 @@ function NodeJoins({ node, graph, name, onPick }: { node: GNode; graph: Graph; n
           </button>
         );
       })}
-      <Link className="av-btn av-btn--ghost av-btn--sm" to="/catalog/joins">{joins.length ? t("审核与维护关联路径") : t("在目录里维护关联路径")}</Link>
+      <Link className="av-btn av-btn--ghost av-btn--sm self-start w-fit" to="/catalog/joins">{joins.length ? t("审核与维护关联路径") : t("在目录里维护关联路径")}</Link>
     </div>
   );
 }

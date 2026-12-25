@@ -12,6 +12,7 @@ import { getEnabledMenuItems, handleMenuKeyDown, useOverlay } from "../component
 import { ConfirmDialog, Dot, Drawer, Empty, QueryState, statusOf, type Tone } from "../components/ui";
 import { formatTime } from "../format";
 import { t } from "../i18n";
+import { EmptyState } from "../ui";
 
 type Conversation = Schemas["AnalysisConversationOut"] & { archived_at?: string | null };
 
@@ -37,7 +38,15 @@ export const useConversations = (archived = false) =>
       unwrap(api.GET("/api/analysis/conversations", { params: { query: { archived } }, signal })) as Promise<Conversation[]>,
   });
 
-const titleOf = (c: Conversation) => c.display_title || c.title || c.question;
+const isPlaceholderTitle = (s?: string | null) => {
+  const trimmed = s?.trim();
+  return !trimmed || trimmed === "分析未完成" || trimmed === "Analysis incomplete";
+};
+
+const titleOf = (c: Conversation) =>
+  (!isPlaceholderTitle(c.display_title) ? c.display_title!.trim() : undefined) ||
+  (!isPlaceholderTitle(c.title) ? c.title.trim() : undefined) ||
+  c.question;
 
 function useConversationActions() {
   const qc = useQueryClient();
@@ -432,66 +441,81 @@ export function ArchivedConversations() {
   const [q, setQ] = useState("");
   const [deleting, setDeleting] = useState<Conversation | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const items = (list.data ?? []).filter((c) => titleOf(c).toLowerCase().includes(q.trim().toLowerCase()));
+  const allArchived = list.data ?? [];
+  const items = allArchived.filter((c) => titleOf(c).toLowerCase().includes(q.trim().toLowerCase()));
+  const isArchivedEmpty = list.isSuccess && allArchived.length === 0;
+
   return (
     <section className="av-archived">
-      <div className="av-archived__bar">
-        <span className="av-archived__search">
-          <Icon name="search" small />
-          <input
-            type="search"
-            value={q}
-            placeholder={t("搜索已归档的对话")}
-            aria-label={t("搜索已归档的对话")}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </span>
-      </div>
+      {allArchived.length > 0 ? (
+        <div className="av-archived__bar">
+          <span className="av-archived__search">
+            <Icon name="search" small />
+            <input
+              type="search"
+              value={q}
+              placeholder={t("搜索已归档的对话")}
+              aria-label={t("搜索已归档的对话")}
+              onChange={(e) => setQ(e.target.value)}
+            />
+          </span>
+        </div>
+      ) : null}
       {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
-      <QueryState
-        query={list}
-        rows={3}
-        isEmpty={(data) => data.length === 0}
-        emptyText={t("没有已归档的对话。在左侧对话上右键可以归档。")}
-      >
-        {() =>
-          !items.length ? (
-            <Empty text={t("没有匹配的对话")} compact />
-          ) : (
-            <div className="av-analysis__list">
-              {items.map((c) => (
-                <div key={c.id} className="av-row av-archived__row">
-                  <Link to={`/analysis/runs/${c.latest_run_id}`} className="av-row__main">
-                    <span className="av-row__title">{titleOf(c)}</span>
-                    <span className="av-row__meta">
-                      {t("{{count}} 轮 · 最近 {{time}}", { count: c.turn_count, time: formatTime(c.updated_at, tz) })}
-                      {c.archived_at ? t(" · 归档于 {{time}}", { time: formatTime(c.archived_at, tz) }) : ""}
+      {isArchivedEmpty ? (
+        <EmptyState
+          bordered
+          icon={<Icon name="archive" />}
+          title={t("暂无已归档对话")}
+          description={t("在左侧对话上右键或点击菜单可以归档")}
+          actions={<Link className="av-btn av-btn--secondary av-btn--sm" to="/analysis">{t("开始问数")}</Link>}
+        />
+      ) : (
+        <QueryState
+          query={list}
+          rows={3}
+          isEmpty={(data) => data.length === 0}
+          emptyText={t("暂无已归档对话")}
+        >
+          {() =>
+            !items.length ? (
+              <EmptyState bordered size="sm" icon={<Icon name="search" />} title={t("没有匹配的对话")} />
+            ) : (
+              <div className="av-analysis__list">
+                {items.map((c) => (
+                  <div key={c.id} className="av-row av-archived__row">
+                    <Link to={`/analysis/runs/${c.latest_run_id}`} className="av-row__main">
+                      <span className="av-row__title">{titleOf(c)}</span>
+                      <span className="av-row__meta">
+                        {t("{{count}} 轮 · 最近 {{time}}", { count: c.turn_count, time: formatTime(c.updated_at, tz) })}
+                        {c.archived_at ? t(" · 归档于 {{time}}", { time: formatTime(c.archived_at, tz) }) : ""}
+                      </span>
+                    </Link>
+                    <span className="av-actions">
+                      <button
+                        type="button"
+                        className="av-btn av-btn--secondary av-btn--sm"
+                        onClick={() => actions.restore(c.id).catch((e) => setError(errorText(e)))}
+                      >
+                        <Icon name="refresh" small />
+                        {t("恢复")}
+                      </button>
+                      <button
+                        type="button"
+                        className="av-btn av-btn--ghost av-btn--sm av-archived__delete"
+                        onClick={() => setDeleting(c)}
+                      >
+                        <Icon name="trash" small />
+                        {t("删除")}
+                      </button>
                     </span>
-                  </Link>
-                  <span className="av-actions">
-                    <button
-                      type="button"
-                      className="av-btn av-btn--secondary av-btn--sm"
-                      onClick={() => actions.restore(c.id).catch((e) => setError(errorText(e)))}
-                    >
-                      <Icon name="refresh" small />
-                      {t("恢复")}
-                    </button>
-                    <button
-                      type="button"
-                      className="av-btn av-btn--ghost av-btn--sm av-archived__delete"
-                      onClick={() => setDeleting(c)}
-                    >
-                      <Icon name="trash" small />
-                      {t("删除")}
-                    </button>
-                  </span>
-                </div>
-              ))}
-            </div>
-          )
-        }
-      </QueryState>
+                  </div>
+                ))}
+              </div>
+            )
+          }
+        </QueryState>
+      )}
       {deleting ? (
         <DeleteDialog c={deleting} onCancel={() => setDeleting(null)} onDone={() => setDeleting(null)} remove={actions.remove} />
       ) : null}

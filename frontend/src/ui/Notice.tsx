@@ -13,8 +13,8 @@ export const NOTICE_ICON = {
 } as const;
 
 const TONE: Record<NoticeTone, { box: string; icon: string }> = {
-  info: { box: "border-line-subtle bg-raised", icon: "text-accent-text" },
-  ok: { box: "border-transparent bg-ok-subtle", icon: "text-ok" },
+  info: { box: "border-line-subtle bg-surface", icon: "text-accent-text" },
+  ok: { box: "border-line-subtle bg-surface", icon: "text-ok" },
   warn: { box: "border-transparent bg-warn-subtle", icon: "text-warn" },
   danger: { box: "border-transparent bg-danger-subtle", icon: "text-danger" },
 };

@@ -65,6 +65,12 @@ def load_env() -> dict[str, str]:
 
 
 @dataclass(frozen=True)
+class McpSettings:
+    enabled: bool = True
+    apps_enabled: bool = True
+
+
+@dataclass(frozen=True)
 class Settings:
     database_url: str
     redis_url: str
@@ -121,6 +127,7 @@ class Settings:
     shutdown_grace_seconds: int = 20
     public_url: str = ""
     mcp_enabled: bool = True
+    mcp_apps_enabled: bool = True
     mcp_registration_max_per_hour: int = 20
     mcp_consent_max_per_hour: int = 120
     mcp_max_pending_clients: int = 1000
@@ -183,6 +190,10 @@ class Settings:
     @property
     def mcp_resource_url(self) -> str:
         return self.public_url + "/mcp"
+
+    @property
+    def mcp(self) -> McpSettings:
+        return McpSettings(enabled=self.mcp_enabled, apps_enabled=self.mcp_apps_enabled)
 
 
 def _database_url(env: dict[str, str]) -> str:
@@ -397,6 +408,7 @@ def _build_settings(env: dict[str, str]) -> Settings:
         shutdown_grace_seconds=_nonnegative_int(env, "AVELIS_SHUTDOWN_GRACE_SECONDS", Settings.shutdown_grace_seconds),
         public_url=public_url,
         mcp_enabled=mcp_enabled,
+        mcp_apps_enabled=_boolean(env, "AVELIS_MCP_APPS_ENABLED", Settings.mcp_apps_enabled),
         mcp_registration_max_per_hour=_positive_int(
             env, "AVELIS_MCP_REGISTRATION_MAX_PER_HOUR", Settings.mcp_registration_max_per_hour
         ),
@@ -646,7 +658,7 @@ def build_settings(env: dict[str, str] | None = None) -> Settings:
         _enum(values, "AVELIS_ENVIRONMENT", Settings.environment, ("production", "development", "test"))
     except ValueError as exc:
         values.problem("AVELIS_ENVIRONMENT", str(exc))
-    for bool_key in ("AVELIS_DOCS_ENABLED", "AVELIS_COOKIE_SECURE"):
+    for bool_key in ("AVELIS_DOCS_ENABLED", "AVELIS_COOKIE_SECURE", "AVELIS_MCP_APPS_ENABLED"):
         if bool_key in values:
             try:
                 _boolean(values, bool_key, False)

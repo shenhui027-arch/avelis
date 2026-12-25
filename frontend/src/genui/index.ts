@@ -1,4 +1,22 @@
-// Unified Avelis GenUI v2 (`avelis:ui:v2`) barrel export.
+// Unified Avelis GenUI v2 (`avelis:ui:v2`, 26 governed components) barrel export.
+
+export {
+  ALLOWED_DIRECTIVES,
+  CATALOG_V2_COMPONENTS,
+  CATALOG_V2_ID,
+  CATALOG_V2_LIMITS,
+  CATALOG_V2_VERSION,
+  COMPONENT_DEFAULT_FOOTPRINT,
+  FORBIDDEN_INLINE_DATA_KEYS,
+  V2_ALL_COMPONENTS,
+  V2_DATA_COMPONENTS,
+  V2_INTERACTIVE_COMPONENTS,
+  V2_LAYOUT_COMPONENTS,
+  type CatalogComponentMeta,
+  type V2ComponentCategory,
+  type V2ComponentName,
+  type V2DefaultFootprint,
+} from "./catalog.generated";
 
 export {
   computeRowRange,
@@ -38,9 +56,55 @@ export {
   type LinkedSignal,
 } from "./linked";
 
+export {
+  createSurfaceStateStore,
+  getPointerValue,
+  isSafeStatePointer,
+  normalizePointer,
+  setPointerValue,
+  type StateChangeRecord,
+  type SurfaceStateStore,
+} from "./stateStore";
+
+export {
+  applyDatasetDirectives,
+  directiveBoundPaths,
+  evaluateAggregate,
+  evaluateCond,
+  evaluateFormat,
+  evaluateMath,
+  type AggregateDirective,
+  type AggregateResult,
+  type AppliedDatasetDirectives,
+  type CondDirective,
+  type DirectiveDatasetLike,
+  type DirectiveProvenanceLike,
+  type FilterRule,
+  type FormatDirective,
+  type MathDirective,
+  type NodeDirectives,
+  type SortDirective,
+} from "./directives";
+
+export {
+  createSpecStreamDecoder,
+  decodeSpecStream,
+  encodeSpecStream,
+  type DecodedSpecStream,
+  type SpecStreamNode,
+  type SpecStreamOpLog,
+} from "./specStream";
+
 export { FlowRow, type FlowItem } from "./FlowRow";
-export { ProvenanceNote, type ProvenanceBinding } from "./ProvenanceNote";
+export {
+  formatDatasetTitle,
+  formatDimensionName,
+  isTechnicalDimension,
+  ProvenanceNote,
+  type ProvenanceBinding,
+} from "./ProvenanceNote";
 export { A2uiFallback, A2uiPlaceholder } from "./A2uiPlaceholder";
+export { SurfaceDevtools, type SurfaceDevtoolsProps } from "./Devtools";
 export {
   extractPanelId,
   mergeSurfaceMessages,
@@ -91,5 +155,21 @@ export {
   TimelineView,
   type GovernedScalarProps,
 } from "./ScalarViews";
-export { renderV2Node, type V2ComponentName, type V2Node, type V2RenderContext } from "./components";
+export {
+  CausalFlowView,
+  FormulaTreeView,
+  GovernedDiagramView,
+  type CausalFlowDriver,
+  type CausalFlowProjection,
+  type CausalFlowViewProps,
+  type DiagramEdgeSpec,
+  type DiagramNodeSpec,
+  type DiagramTone,
+  type FormulaNodeSpec,
+  type FormulaTreeProjection,
+  type FormulaTreeViewProps,
+  type GovernedDiagramSpec,
+  type GovernedDiagramViewProps,
+} from "./DiagramViews";
+export { renderV2Node, type V2Node, type V2RenderContext } from "./components";
 export { CATALOG_V2, isV2Messages, SurfaceV2, type SurfaceV2Props, type UiPreviewFrame } from "./SurfaceV2";

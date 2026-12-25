@@ -67,13 +67,15 @@ function tokenizeLines(src: string, language: "sql" | "text"): CodeToken[][] {
 
 export interface CopyButtonProps extends Omit<ComponentPropsWithoutRef<"button">, "onCopy" | "children"> {
   text: string;
-  /** 按钮文字；不传则只显示图标（Tooltip 为「复制」）。 */
+  /** 按钮文字；不传则只显示图标（Tooltip 为 tooltip 或「复制」）。 */
   label?: ReactNode;
+  /** 仅图标模式下的悬停提示文字（默认「复制」）。 */
+  tooltip?: string;
   onCopied?: () => void;
 }
 
 export const CopyButton = forwardRef<HTMLButtonElement, CopyButtonProps>(function CopyButton(
-  { text, label, onCopied, className, ...rest },
+  { text, label, tooltip, onCopied, className, onClick, ...rest },
   ref,
 ) {
   const [state, setState] = useState<"idle" | "ok" | "fail">("idle");
@@ -90,22 +92,25 @@ export const CopyButton = forwardRef<HTMLButtonElement, CopyButtonProps>(functio
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setState("idle"), 1600);
   };
-  const tip = state === "ok" ? t("已复制") : state === "fail" ? t("复制失败，请手动选择") : t("复制");
+  const tip = state === "ok" ? t("已复制") : state === "fail" ? t("复制失败，请手动选择") : (tooltip ?? t("复制"));
   const button = (
     <button
       ref={ref}
       type="button"
       aria-label={label ? undefined : tip}
-      onClick={() => void run()}
+      onClick={(e) => {
+        onClick?.(e);
+        void run();
+      }}
       className={cn(
-        "avu-reset inline-flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-xs px-1.5 text-caption-strong text-fg-tertiary transition-colors hover:bg-active hover:text-fg",
+        "avu-reset inline-flex h-6 shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-caption-strong text-fg-tertiary transition-colors hover:bg-active hover:text-fg",
         state === "ok" && "text-ok hover:text-ok",
         focusRing,
         className,
       )}
       {...rest}
     >
-      {state === "ok" ? <Check aria-hidden className="size-3.5" /> : <Copy aria-hidden className="size-3.5" />}
+      {state === "ok" ? <Check aria-hidden className="size-3.5 shrink-0" /> : <Copy aria-hidden className="size-3.5 shrink-0" />}
       {label ? <span>{state === "ok" ? t("已复制") : label}</span> : null}
       <span className="sr-only" aria-live="polite">{state === "idle" ? "" : tip}</span>
     </button>

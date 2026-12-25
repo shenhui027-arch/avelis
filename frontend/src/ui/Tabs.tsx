@@ -67,9 +67,9 @@ export function Segmented<V extends string = string>({
       aria-disabled={disabled || undefined}
       onKeyDown={onKeyDown}
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-sm border border-line-subtle bg-raised p-0.5",
+        "inline-flex items-center gap-0.5 rounded-sm border border-line bg-raised p-0.5",
         size === "sm" ? "h-(--size-control-sm)" : "h-(--size-control-md)",
-        block && "flex w-full",
+        block ? "flex w-full" : "w-fit shrink-0",
         className,
       )}
       {...rest}
@@ -101,7 +101,7 @@ export function Segmented<V extends string = string>({
                 layoutId={`avu-seg-${pillId}`}
                 aria-hidden
                 transition={SLIDE_TRANSITION}
-                className="pointer-events-none absolute inset-0 rounded-xs bg-seg-thumb shadow-card"
+                className="pointer-events-none absolute inset-0 rounded-xs bg-seg-thumb shadow-card ring-1 ring-line-strong/60"
               />
             ) : null}
             <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -165,8 +165,8 @@ export const TabsList = forwardRef<ElementRef<typeof TabsPrimitive.List>, Compon
         className={cn(
           "flex min-w-0 items-center",
           variant === "line"
-            ? "avu-scroll gap-4 overflow-x-auto border-b border-line-subtle"
-            : "inline-flex w-fit gap-0.5 rounded-sm border border-line-subtle bg-raised p-0.5",
+            ? "avu-scroll gap-1 overflow-x-auto border-b border-line-subtle"
+            : "inline-flex w-fit shrink-0 gap-0.5 rounded-sm border border-line bg-raised p-0.5",
           className,
         )}
         {...rest}
@@ -199,15 +199,15 @@ export const TabsTrigger = forwardRef<ElementRef<typeof TabsPrimitive.Trigger>, 
         variant === "line"
           ? cn(
               size === "sm" ? "h-9" : "h-10",
-              "-mb-px border-b-2 border-transparent",
-              !hasTracked && "data-[state=active]:border-accent",
+              "rounded-xs px-2 outline-none focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus/40",
+              !hasTracked && "after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-full after:bg-transparent data-[state=active]:after:bg-accent",
             )
           : cn(
               size === "sm" ? "h-6 px-2" : "h-7 px-2.5",
               "rounded-xs",
-              !hasTracked && "data-[state=active]:bg-seg-thumb data-[state=active]:shadow-card",
+              !hasTracked && "data-[state=active]:bg-seg-thumb data-[state=active]:shadow-card data-[state=active]:ring-1 data-[state=active]:ring-line-strong/60",
+              focusRing,
             ),
-        focusRing,
         className,
       )}
       {...rest}
@@ -217,7 +217,7 @@ export const TabsTrigger = forwardRef<ElementRef<typeof TabsPrimitive.Trigger>, 
           layoutId={`avu-tab-${layoutId}`}
           aria-hidden
           transition={SLIDE_TRANSITION}
-          className="pointer-events-none absolute inset-0 rounded-xs bg-seg-thumb shadow-card"
+          className="pointer-events-none absolute inset-0 rounded-xs bg-seg-thumb shadow-card ring-1 ring-line-strong/60"
         />
       ) : null}
       <span className="relative z-10 inline-flex items-center gap-1.5">
@@ -234,7 +234,7 @@ export const TabsTrigger = forwardRef<ElementRef<typeof TabsPrimitive.Trigger>, 
           layoutId={`avu-tab-${layoutId}`}
           aria-hidden
           transition={SLIDE_TRANSITION}
-          className="pointer-events-none absolute inset-x-0 -bottom-[2px] h-0.5 rounded-full bg-accent"
+          className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-accent"
         />
       ) : null}
     </TabsPrimitive.Trigger>
@@ -246,7 +246,7 @@ export const TabsContent = forwardRef<ElementRef<typeof TabsPrimitive.Content>, 
     return (
       <TabsPrimitive.Content
         ref={ref}
-        className={cn("avu-view-enter min-w-0 pt-4 outline-none", focusRing, className)}
+        className={cn("avu-view-enter min-w-0 pt-4 outline-none", className)}
         {...rest}
       />
     );

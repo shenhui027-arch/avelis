@@ -1,7 +1,9 @@
 import * as CollapsiblePrimitive from "@radix-ui/react-collapsible";
 import { ChevronRight, Search, X } from "lucide-react";
 import {
+  createContext,
   forwardRef,
+  useContext,
   type ComponentPropsWithoutRef,
   type ComponentType,
   type ReactNode,
@@ -27,6 +29,13 @@ export interface PanelProps extends Omit<ComponentPropsWithoutRef<"section">, "t
   elevated?: boolean;
 }
 
+const PanelCardContext = createContext(false);
+
+/** 子组件（如 Table）感知是否嵌在 card 形态的 Panel 内，避免双层圆角边框。 */
+export function useInsidePanelCard(): boolean {
+  return useContext(PanelCardContext);
+}
+
 const PANEL_PAD = { none: "", sm: "p-3", md: "p-4", lg: "p-6" } as const;
 
 /** 内容分区卡片。复杂结构用 PanelHeader / PanelBody / PanelFooter 自行组合。 */
@@ -35,27 +44,29 @@ export const Panel = forwardRef<HTMLElement, PanelProps>(function Panel(
   ref,
 ) {
   return (
-    <section
-      ref={ref}
-      className={cn(
-        "flex min-w-0 flex-col",
-        variant === "card" && "rounded-lg border border-line-subtle bg-surface",
-        title === undefined && padding && PANEL_PAD[padding],
-        elevated && "shadow-card",
-        className,
-      )}
-      {...rest}
-    >
-      {title !== undefined ? (
-        <>
-          <PanelHeader title={title} description={description} actions={actions} flat={variant === "flat"} />
-          <PanelBody padding={padding ?? (variant === "flat" ? "none" : "md")}>{children}</PanelBody>
-          {footer ? <PanelFooter flat={variant === "flat"}>{footer}</PanelFooter> : null}
-        </>
-      ) : (
-        children
-      )}
-    </section>
+    <PanelCardContext.Provider value={variant === "card"}>
+      <section
+        ref={ref}
+        className={cn(
+          "flex min-w-0 flex-col",
+          variant === "card" && "rounded-lg border border-line-subtle bg-surface",
+          title === undefined && padding && PANEL_PAD[padding],
+          elevated && "shadow-card",
+          className,
+        )}
+        {...rest}
+      >
+        {title !== undefined ? (
+          <>
+            <PanelHeader title={title} description={description} actions={actions} flat={variant === "flat"} />
+            <PanelBody padding={padding ?? (variant === "flat" ? "none" : "md")}>{children}</PanelBody>
+            {footer ? <PanelFooter flat={variant === "flat"}>{footer}</PanelFooter> : null}
+          </>
+        ) : (
+          children
+        )}
+      </section>
+    </PanelCardContext.Provider>
   );
 });
 

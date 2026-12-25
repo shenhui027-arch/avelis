@@ -48,7 +48,7 @@ for (const file of walk(src)) {
     const prev = used.get(full);
     used.set(full, { plural: (prev?.plural ?? false) || /\bcount\b/.test(opts), where: prev?.where ?? where });
   }
-  for (const m of text.matchAll(/\bt\(\s*[A-Za-z_$(]/g)) {
+  for (const m of text.matchAll(/(?<!function\s+)\bt\(\s*[A-Za-z_$(]/g)) {
     const line = text.slice(0, m.index).split("\n").length;
     errors.push(`${where}:${line}: t() 的键必须是字符串字面量`);
   }

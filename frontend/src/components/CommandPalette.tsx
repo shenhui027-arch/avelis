@@ -66,7 +66,7 @@ export function CommandPalette({ open, onClose, roles }: {
 
     const base: CommandItem[] = [
       { id: "act:ask", group: t("快捷操作"), label: t("新建提问与分析"), hint: "/analysis", icon: "plus", keywords: "ask analysis new", run: go("/analysis") },
-      { id: "act:theme", group: t("快捷操作"), label: t("切换界面主题：{{theme}}", { theme: themeLabel }), hint: "Theme", icon: theme === "dark" ? "sun" : "moon", keywords: "theme dark light", run: () => { setThemePref(nextTheme); handleClose(); } },
+      { id: "act:theme", group: t("快捷操作"), label: t("切换界面主题：{{theme}}", { theme: themeLabel }), icon: theme === "dark" ? "sun" : "moon", keywords: "theme dark light 主题", run: () => { setThemePref(nextTheme); handleClose(); } },
       ...(isSteward ? [{ id: "act:import", group: t("快捷操作"), label: t("导入血缘 SQL / 脚本"), hint: "/lineage/import", icon: "upload", keywords: "import lineage sql", run: go("/lineage/import") }] : []),
       { id: "nav:workbench", group: t("页面导航"), label: t("工作台"), hint: "/", icon: "home", keywords: "workbench home", run: go("/") },
       { id: "nav:analysis", group: t("页面导航"), label: t("问数与分析"), hint: "/analysis", icon: "ask", keywords: "ask analysis", run: go("/analysis") },
@@ -131,11 +131,25 @@ export function CommandPalette({ open, onClose, roles }: {
     return matched.slice(0, 24);
   }, [assets.data, canViewUsers, conversations.data, isAdmin, isSteward, metrics.data, navigate, theme, trimmed]);
 
+  const sections = useMemo(() => {
+    const grouped = new Map<string, { item: CommandItem; idx: number }[]>();
+    items.forEach((item, idx) => {
+      const list = grouped.get(item.group);
+      if (list) list.push({ item, idx });
+      else grouped.set(item.group, [{ item, idx }]);
+    });
+    return Array.from(grouped.entries());
+  }, [items]);
+
   useEffect(() => {
     setActive((prev) => (items.length ? Math.min(prev, items.length - 1) : 0));
   }, [items.length]);
 
   useEffect(() => {
+    if (active === 0 && listRef.current) {
+      listRef.current.scrollTop = 0;
+      return;
+    }
     const el = listRef.current?.querySelector<HTMLElement>(`[data-idx="${active}"]`);
     el?.scrollIntoView({ block: "nearest" });
   }, [active]);
@@ -191,24 +205,28 @@ export function CommandPalette({ open, onClose, roles }: {
           {items.length === 0 ? (
             <div className="av-cmd__empty">{t("没有匹配的结果")}</div>
           ) : (
-            items.map((item, i) => (
-              <button
-                key={item.id}
-                id={`${listId}-opt-${i}`}
-                data-idx={i}
-                type="button"
-                role="option"
-                tabIndex={-1}
-                aria-selected={i === active}
-                className={`av-cmd__item${i === active ? " is-active" : ""}`}
-                onMouseEnter={() => setActive(i)}
-                onClick={item.run}
-              >
-                <Icon name={item.icon} small />
-                <span className="av-cmd__label">{item.label}</span>
-                <span className="av-cmd__group">{item.group}</span>
-                {item.hint ? <span className="av-cmd__hint av-mono">{item.hint}</span> : null}
-              </button>
+            sections.map(([group, entries]) => (
+              <div key={group} className="av-cmd__section" role="group" aria-label={group}>
+                <div className="av-cmd__section-hd" aria-hidden="true">{group}</div>
+                {entries.map(({ item, idx }) => (
+                  <button
+                    key={item.id}
+                    id={`${listId}-opt-${idx}`}
+                    data-idx={idx}
+                    type="button"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={idx === active}
+                    className={`av-cmd__item${idx === active ? " is-active" : ""}`}
+                    onMouseEnter={() => setActive(idx)}
+                    onClick={item.run}
+                  >
+                    <Icon name={item.icon} small />
+                    <span className="av-cmd__label">{item.label}</span>
+                    {item.hint ? <span className="av-cmd__hint av-mono">{item.hint}</span> : null}
+                  </button>
+                ))}
+              </div>
             ))
           )}
         </div>

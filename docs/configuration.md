@@ -110,6 +110,7 @@ MCP 与 Avelis 后端在同一进程运行，默认开启，部署后可直接�
 | 配置文件 | 环境变量 | 默认值 | 说明 |
 |---|---|---|---|
 | `enabled` | `AVELIS_MCP_ENABLED` | `true` | 启用 MCP 服务及内置 OAuth 授权服务器；显式设为 `false` 可关闭 |
+| `apps_enabled` | `AVELIS_MCP_APPS_ENABLED` | `true` | 启用 MCP Apps 跨宿主只读 UI 资源（`ui://avelis/*`）与工具 `_meta.ui` 附带；设为 `false` 降级为纯文本与结构化 JSON |
 | `access_token_seconds` | `AVELIS_MCP_ACCESS_TOKEN_SECONDS` | `900` | OAuth 访问令牌有效期，秒（15 分钟），须为正整数 |
 | `refresh_token_seconds` | `AVELIS_MCP_REFRESH_TOKEN_SECONDS` | `2592000` | OAuth 刷新令牌有效期，秒（30 天），须为正整数；每次刷新轮换令牌 |
 | `cimd_cache_ttl_seconds` | `AVELIS_MCP_CIMD_CACHE_TTL_SECONDS` | `3600` | CIMD 客户端元数据缓存有效期，秒；过期后重新拉取，须为正整数 |
@@ -318,5 +319,5 @@ MCP 工具使用令牌所代表用户的现有业务域权限，并受授权范�
 |---|---|---|
 | `AVELIS_HTTP_PORT` | `8080` | 对外端口 |
 | `AVELIS_BIND_ADDRESS` | `127.0.0.1` | 默认只监听本机；从其他机器访问时设为 `0.0.0.0` 或具体网卡地址，并先修改默认管理员口令；生产环境建议放在 HTTPS 反向代理之后 |
-| `AVELIS_IMAGE` | `avelis:1.11.0` | 镜像名 |
+| `AVELIS_IMAGE` | `avelis:1.12.0` | 镜像名 |
 | `COMPOSE_FILE` | — | 使用外部 PostgreSQL / Redis 时设为 `compose.yaml:compose.external.yaml` |

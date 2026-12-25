@@ -4,6 +4,16 @@
 
 ## [未发布]
 
+## [1.12.0] - 2026-12-25
+
+- **AG-UI 双向宿主上下文与 6 个白名单前端工具**：扩展 `PageContextIn.host_state`（覆盖看板、血缘、目录、变更四类宿主页面强类型快照，8KB 上限并递归拦截原始 SQL 与密钥字段）；推出 6 个白名单前端工具（只读：`navigate_to`、`set_dashboard_filter`、`focus_lineage_node`、`open_version_diff`；写操作强制人工确认：`draft_dashboard_card`、`stage_batch_review`），新增 `POST /api/analysis/runs/{run_id}/client-action-result` 回执与审计接口，支持 SSE v2 转发 `client_action`、全局抽屉上下文芯片、可选「自动协同定位」与一键撤销栈。
+- **MCP Apps 跨宿主交互分发**：新增 `[mcp] apps_enabled` / `AVELIS_MCP_APPS_ENABLED` 配置项（默认 `true`）；提供 3 个只读 UI 资源（`ui://avelis/metric-answer`、`ui://avelis/analysis-surface`、`ui://avelis/lineage-explorer`，严格 CSP 零外链，独立单文件构建输出 `backend/src/avelis/mcp/static/mcp-app.html`），按 OAuth Scope 门控 `resources/list` / `resources/read` 并隔离受限数据集，未启用时完全降级为纯文本与结构化 JSON。
+- **单源 26 组件 Catalog、SpecStream 与结构图原语**：新增单一真源 `shared/genui/catalog.v2.json` 与幂等编译器 `scripts/gen_genui_catalog.py`（前后端同步生成 26 组件定义，新增 `FormulaTree`、`CausalFlow`、`GovernedDiagram`）；推出 JSONL 增量流式协议 `spec_stream`（实测较完整 JSON 节省 61.4% 字符）、四模态 `PresentationRouter`、路径订阅式响应式状态容器与零 `eval` 指令（含不可加/截断列禁求和守卫）、`SurfaceDevtools` 运行时检视器及自动化评测集 `scripts/eval_genui.py`。
+- **两级渐进式按需 Skill 路由与加载**：对标渐进式上下文工程，重构为 L1 紧凑目录索引与确定性路由（`backend/src/avelis/skills/router.py`）+ L2 按需工具加载（`backend/src/avelis/skills/loader.py`，`load_skill` / `read_skill_reference`，支持章节提取、路径防穿越、会话预算与越权拒绝审计），分析运行落库 `skills_indexed` / `skills_routed` / `skills_loaded` / `skills_denied` 遥测并统一接线 `propose_ui_action` 与 `spec_stream`。
+- **一稿多端企业触达**：新增 `backend/src/avelis/delivery/`，推出 5 平台 IM 交互卡片编译器（飞书、钉钉、企业微信、Slack、Teams，严格零幻觉投影、受限数据降级与安全站内回跳白名单）以及石墨·钴靛 v6 统一自包含 HTML 报告渲染器（`surface_to_html`）。
+- **纯白商业化视觉体系与全产品 61 态深度打磨**：浅色主题全面升级为纯净白底高对比体系（消除绿底与多层嵌套边框），优化工作台自适应铺满与零溢出版式、命令面板分组渐隐、血缘检查器单行工具栏、变更单列记录与任务空态、目录全详情页（资产档案、指标详情、业务域详情与路由别名）、设置中心与账号安全、以及 390px 移动端适配。
+- **生成式 UI 与对话体验加固**：修复已完成对话首次展开思考时自动跳底的问题；对齐活跃上下文占用与累计 Token 统计；修正 `CompareMatrix` 左减右差额方向与 `DataTable` 图标复制列；后端 `show_ui` / `SpecStream` 新增良性字段别名归一化与图表类型自动降级适配（零内联业务数字安全红线保持严格拦截）。
+
 ## [1.11.0] - 2026-12-25
 
 - **石墨·钴靛 v6 设计系统与商业组件库**：建立 `frontend/design/tokens.json` 单一语义令牌源与 Tailwind CSS v4 显式分层架构，推出 `frontend/src/ui/` 组件库（基于 Radix UI 与 Lucide Icons，全量桥接统一浮层栈）及 `frontend/src/ui/chart/` 图表基础件（`KpiCard`、`Sparkline`、`ChartFrame`）。双主题 90 个颜色令牌与 8 色图表色板均通过 WCAG 2.2 AA 全矩阵对比度与色弱模拟校验；支持舒适/紧凑两档界面密度与三语（简/繁/英）同等排版，`Noto Sans TC` 改为按需动态加载。

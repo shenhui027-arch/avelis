@@ -7,7 +7,7 @@ import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import { Drawer, Hint, Icon, PageHeader, QueryState, Seg } from "../../components/ui";
 import { formatRelative } from "../../format";
 import { t } from "../../i18n";
-import { Badge, StatusDot } from "../../ui";
+import { Badge, EmptyState, StatusDot } from "../../ui";
 import { describeCron } from "../analysis/CronPicker";
 import { REFRESH_LABEL, ROLE_LABEL, useDashboards, type DashboardScope, type DashboardSummary } from "./dashboardApi";
 import { GenerateDashboardDrawer } from "./GenerateDashboard";
@@ -19,6 +19,8 @@ export function DashboardsPage() {
   const [generating, setGenerating] = useState(false);
   const [templating, setTemplating] = useState(false);
   const list = useDashboards(scope);
+  const isEmptyList = list.isSuccess && !list.data.length;
+  const hideHeaderGenerate = isEmptyList && scope !== "shared";
   return (
     <div className="av-page av-dash-list">
       <PageHeader crumbs={{ back: { label: t("工作台"), to: "/" }, items: [t("看板")] }} title={t("看板")} meta={<><Hint text={t("把常看的图表、关键数字和表格固定在一起，分享给同事或业务域。每个人打开时都按自己的权限重新取数，看不到的口径不会显示数据。")} />
@@ -27,17 +29,32 @@ export function DashboardsPage() {
         <div className="av-actions">
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setTemplating(true)}>
             <Icon name="view" small />{t("从模板创建")}</button>
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setGenerating(true)}>
-            <Icon name="sparkle" small />{t("AI 生成看板")}</button>
+          {!hideHeaderGenerate ? (
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setGenerating(true)}>
+              <Icon name="sparkle" small />{t("AI 生成看板")}</button>
+          ) : null}
           <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setCreating(true)}>
             <Icon name="plus" small />{t("新建看板")}</button>
         </div>
       </PageHeader>
-      <QueryState query={list} rows={4} isEmpty={(d) => !d.length}
-        emptyText={scope === "shared" ? t("还没有人把看板分享给你") : t("还没有看板：写下想看什么让 AI 生成，或在问数回答、分析数据集上点“固定到看板”")}
-        emptyAction={scope === "shared" ? undefined : <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
-          <Icon name="sparkle" small />{t("AI 生成看板")}</button>}>
-        {(items) => <div className="av-dash-list__grid">{items.map((d) => <DashboardTile key={d.id} d={d} />)}</div>}
+      <QueryState query={list} rows={4}>
+        {(items) => !items.length ? (
+          <EmptyState
+            bordered
+            icon={<Icon name="dashboard" />}
+            title={scope === "shared" ? t("还没有人把看板分享给你") : t("还没有看板")}
+            description={scope === "shared"
+              ? undefined
+              : <span className="text-balance">{t("写下想看什么让 AI 生成，或在问数回答、分析数据集上点“固定到看板”")}</span>}
+            actions={scope === "shared" ? undefined : (
+              <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
+                <Icon name="sparkle" small />{t("AI 生成看板")}
+              </button>
+            )}
+          />
+        ) : (
+          <div className="av-dash-list__grid">{items.map((d) => <DashboardTile key={d.id} d={d} />)}</div>
+        )}
       </QueryState>
       {creating ? <CreateDashboardDrawer onClose={() => setCreating(false)} /> : null}
       {templating ? <TemplateDashboardDrawer onClose={() => setTemplating(false)} /> : null}

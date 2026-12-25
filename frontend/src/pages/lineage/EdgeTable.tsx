@@ -9,7 +9,7 @@ import { Icon } from "../../components/Icon";
 import { Empty, Pager, RELATION_LABEL, Seg, shortName } from "../../components/ui";
 import { downloadText, toCsv } from "../../csv";
 import { t } from "../../i18n";
-import { Select } from "../../ui";
+import { Input, Select } from "../../ui";
 import { edgeRows, filterRows, IDENTITY_RELATION, rowsToMatrix, sortRows, type EdgeRow, type SortKey } from "./trace";
 
 const ALL_RELATIONS = "__all__";
@@ -70,7 +70,9 @@ export function EdgeTable({ graph, pathEdges, pathColSteps, originLabel, onLocat
       <th key={key} scope="col" aria-sort={order}>
         <button type="button" className="av-answer-table__sort" title={t("按此列排序")} onClick={() => toggleSort(key)}>
           <span className="av-answer-table__head">{label}</span>
-          {order !== "none" ? <span aria-hidden="true">{order === "descending" ? "↓" : "↑"}</span> : null}
+          {order === "none"
+            ? <Icon name="sort" small className="opacity-65" />
+            : <span aria-hidden="true">{order === "descending" ? "↓" : "↑"}</span>}
         </button>
       </th>
     );
@@ -79,9 +81,11 @@ export function EdgeTable({ graph, pathEdges, pathColSteps, originLabel, onLocat
   return (
     <div className="av-lineage__table">
       <div className="av-lineage__table-bar">
-        <input
-          className="av-input av-lineage__table-search"
+        <Input
+          wrapperClassName="w-64 shrink-0"
+          size="sm"
           type="search"
+          prefix={<Icon name="search" small />}
           value={text}
           placeholder={t("搜索表、字段或表达式")}
           aria-label={t("搜索表、字段或表达式")}
@@ -181,7 +185,7 @@ export function EdgeTable({ graph, pathEdges, pathColSteps, originLabel, onLocat
                   </td>
                   <td><span className="av-tag">{relationLabel(row.relation)}</span></td>
                   <td className="av-mono av-lineage__table-expr" title={row.expression ?? undefined}>
-                    {row.expression ?? <span className="av-muted">—</span>}
+                    {row.expression ? row.expression.replace(/`/g, "") : <span className="av-muted">—</span>}
                   </td>
                   <td>{row.origin ? originLabel(row.origin) : <span className="av-muted">—</span>}</td>
                 </tr>

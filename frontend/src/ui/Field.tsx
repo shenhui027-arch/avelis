@@ -118,8 +118,8 @@ export const CONTROL_HEIGHT: Record<ControlSize, string> = {
 
 /** 输入框外框（Input / Select 触发器 / DateRange 触发器共用）。 */
 export const controlFrame =
-  "rounded-sm border border-line-input bg-field text-fg transition-colors duration-150 " +
-  "hover:border-line-strong focus-within:border-accent focus-visible:border-accent " +
+  "rounded-sm border border-line-input bg-field text-fg transition-[border-color,box-shadow] duration-150 " +
+  "hover:border-line-strong focus-within:border-accent focus-within:shadow-ring focus-visible:border-accent focus-visible:shadow-ring " +
   "aria-invalid:border-danger data-[invalid]:border-danger " +
   "disabled:cursor-not-allowed disabled:opacity-50 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50";
 
@@ -147,7 +147,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
       className={cn(
         controlFrame,
         CONTROL_HEIGHT[size],
-        "flex w-full min-w-0 items-center gap-2 px-2.5 focus-within:outline-2 focus-within:outline-offset-0 focus-within:outline-accent-subtle",
+        "flex w-full min-w-0 items-center gap-2 px-2.5",
         wrapperClassName,
       )}
     >
@@ -186,7 +186,7 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
       className={cn(
         "avu-reset",
         controlFrame,
-        "block w-full min-w-0 px-2.5 py-1.5 outline-none focus:border-accent",
+        "block w-full min-w-0 px-2.5 py-1.5 outline-none focus:border-accent focus:shadow-ring",
         mono ? "font-code text-mono-strong" : "text-body-compact",
         resize === "none" ? "resize-none" : resize === "both" ? "resize" : "resize-y",
         className,

@@ -40,7 +40,7 @@ export function QuestionCard({ runId, status, pending, proposalItems, resolvedSu
 
   if (resolvedSummary) {
     return (
-      <div className="flex items-center gap-2 rounded-md border border-line-subtle bg-raised/60 px-3 py-2 text-body-compact text-fg-secondary">
+      <div className="inline-flex items-center gap-1.5 text-caption text-fg-tertiary">
         <Icon name="success" small className="shrink-0 text-ok" />
         <span className="min-w-0 truncate">{resolvedSummary}</span>
       </div>

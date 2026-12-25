@@ -12,10 +12,10 @@ import { SettingsHeader, useRoles } from "../../layout/Shell";
 const CLIENT_PAGE = 50;
 const SOURCE_LABEL: Record<string, string> ={ cimd: t("元数据文档"), dynamic: t("动态注册"), pre_registered: t("预登记") };
 type Mode = "context" | "delegation";
-const MODES: { mode: Mode; tone: string; title: string; text: string }[] = [
-  { mode: "context", tone: "tone-catalog", title: t("上下文模式"),
+const MODES: { mode: Mode; title: string; text: string }[] = [
+  { mode: "context", title: t("上下文模式"),
     text: t("外部工具读取口径、资产、标准查询与业务经验，按口径问数，或在治理校验下执行只读探索查询，由外部工具自己完成分析。") },
-  { mode: "delegation", tone: "tone-ask", title: t("整次分析委派"),
+  { mode: "delegation", title: t("整次分析委派"),
     text: t("外部工具把整个问题交给 Avelis 分析，跟进进度、回答确认并取回报告；运行与费用记在授权用户名下，可在“分析”中回看。") },
 ];
 const SCOPE_LABEL: Record<string, string> = {
@@ -89,10 +89,10 @@ ${t("外部工具按授权用户的权限读取上下文、查询数据或委派
           <PaneHeader title={<>{t("开放模式")} <Hint text={t("关闭某个模式后，外部工具看不到也调用不了该模式的工具；已授权的应用不受影响，重新开启后立即恢复")} /></>} />
           <div className="av-pane__body">
             <QueryState query={modes} rows={2}>
-              {(data) => <div className="av-mcp__modes">{MODES.map(({ mode, tone, title, text }) => {
+              {(data) => <div className="av-mcp__modes">{MODES.map(({ mode, title, text }) => {
                 const on = data.modes[mode];
                 const tools = data.tools.filter((tool) => tool.mode === mode);
-                return <div key={mode} className={`av-modbar av-mcp__mode ${tone}`} data-on={on || undefined}>
+                return <div key={mode} className="av-mcp__mode" data-on={on || undefined}>
                   <div className="av-mcp__mode-hd">
                     <h3>{title}</h3>
                     {data.can_edit
@@ -110,7 +110,7 @@ ${t("外部工具按授权用户的权限读取上下文、查询数据或委派
                   </div>
                   <p className="av-mcp__mode-text">{text}</p>
                   <ul className="av-mcp__tools">{tools.map((tool) => <li key={tool.name}>
-                    <code className="av-mono">{tool.name}</code>
+                    <code className="av-mono" title={tool.name}>{tool.name}</code>
                     <span className="av-tag" title={tool.scope}>{SCOPE_LABEL[tool.scope] ?? tool.scope}</span>
                     {tool.read_only ? null : <span className="av-caption">{WRITE_NOTE[tool.scope] ?? t("会写入数据")}</span>}
                   </li>)}</ul>

@@ -6,11 +6,12 @@ import { useEffect, useState } from "react";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import {
-  Banner, ConfirmDialog, Count, Drawer, Empty, Hint, Pager, PaneHeader, Pill, QueryState, Select, Switch, useMessage,
+  Banner, ConfirmDialog, Count, Drawer, Empty, Hint, Icon, Pager, PaneHeader, Pill, QueryState, Select, Switch, useMessage,
 } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
 import { SettingsHeader, useMe } from "../../layout/Shell";
+import { EmptyState } from "../../ui";
 
 type Subscription = Schemas["SubscriptionOut"];
 type EventType = Schemas["EventType"];
@@ -56,14 +57,25 @@ export function WebhooksPage() {
   const [message, setMessage] = useMessage();
   const addSubscription = <button type="button" className="av-btn av-btn--primary" onClick={() => setEditing("new")}>{t("添加订阅")}</button>;
   const current = subs.data?.find((s) => s.id === selected) ?? subs.data?.[0];
+  const isEmptyState = subs.isSuccess && subs.data.length === 0;
 
   return (
     <div className="av-fill">
       <SettingsHeader current="webhooks">
-        {isAdmin && !(subs.isSuccess && !subs.data.length) ? <div className="av-actions">{addSubscription}</div> : null}
+        {isAdmin && !isEmptyState ? <div className="av-actions">{addSubscription}</div> : null}
       </SettingsHeader>
       {/* 身份未取到时显示骨架或报错重试；已有身份数据时后台刷新失败不影响工作区 */}
-      {me.data === undefined ? <QueryState query={me} rows={6}>{() => null}</QueryState> : !isAdmin ? <Empty text={t("只有管理员可以配置通知订阅")} /> : <div className="av-workspace av-webhooks">
+      {me.data === undefined ? <QueryState query={me} rows={6}>{() => null}</QueryState> : !isAdmin ? <Empty text={t("只有管理员可以配置通知订阅")} /> : isEmptyState ? (
+        <div className="flex flex-col items-center rounded-lg border border-line-subtle bg-surface px-6 py-4">
+          <EmptyState
+            icon={<Icon name="bell" />}
+            title={t("添加订阅，将选定的治理事件发送到你的接收地址。")}
+            description={t("治理事件按订阅推送到外部地址（JSON，HMAC-SHA256 签名）；投递失败会退避重试，不影响 Avelis 里的操作")}
+            actions={addSubscription}
+          />
+          {message ? <div className="mt-3"><Banner message={message} /></div> : null}
+        </div>
+      ) : <div className="av-workspace av-webhooks">
         <section className="av-pane av-webhooks__list">
           <PaneHeader title={<>{t("订阅")} <Hint text={t("治理事件按订阅推送到外部地址（JSON，HMAC-SHA256 签名）；投递失败会退避重试，不影响 Avelis 里的操作")} /></>} count={subs.data?.length} />
           <div className="av-pane__body">

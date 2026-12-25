@@ -6,7 +6,7 @@ import {
 } from "echarts/charts";
 import {
   AriaComponent, BrushComponent, CalendarComponent, DataZoomComponent, GridComponent, LegendComponent,
-  MarkLineComponent, MarkPointComponent, RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent,
+  MarkLineComponent, MarkPointComponent, RadarComponent, TitleComponent, ToolboxComponent, TooltipComponent, VisualMapComponent,
 } from "echarts/components";
 import * as echarts from "echarts/core";
 import { LabelLayout, UniversalTransition } from "echarts/features";
@@ -25,7 +25,7 @@ echarts.use([
   BarChart, CustomChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart,
   SankeyChart, ScatterChart, SunburstChart, TreemapChart, AriaComponent, BrushComponent, CalendarComponent, DataZoomComponent,
   GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent,
-  RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent, LabelLayout, UniversalTransition, CanvasRenderer,
+  RadarComponent, TitleComponent, ToolboxComponent, TooltipComponent, VisualMapComponent, LabelLayout, UniversalTransition, CanvasRenderer,
 ]);
 
 function readTheme(): ChartTheme {

@@ -8,7 +8,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { errorText } from "../../api/hooks";
 import { Icon } from "../../components/Icon";
 import { t } from "../../i18n";
-import { Badge, Button, Drawer, IconButton, Tabs, TabsContent, TabsList, TabsTrigger, cn } from "../../ui";
+import { Badge, Button, Drawer, IconButton, Tabs, TabsContent, TabsList, TabsTrigger, Tooltip, cn } from "../../ui";
 import { useAnalysisModels } from "../analysis/ModelPicker";
 import type { SkillVersionRef } from "../analysis/AnalysisInteractions";
 import { compactChatRun, type ChatRun } from "./chatApi";
@@ -39,7 +39,7 @@ function ContextOverview({ run, live }: { run?: ChatRun | null; live?: boolean }
   const [compacting, setCompacting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
-  const { used, capacity, parts } = resolveRunUsage(run, models.data?.models ?? []);
+  const { used, capacity, parts, cumulativeInput } = resolveRunUsage(run, models.data?.models ?? []);
   const steps = run?.steps ?? [];
   const toolCounts = new Map<string, { count: number; failed: number; ms: number }>();
   for (const s of steps) {
@@ -61,7 +61,8 @@ function ContextOverview({ run, live }: { run?: ChatRun | null; live?: boolean }
 
   const partValues = CONTEXT_PARTS.map((p) => ({ ...p, value: Number(parts?.[p.key] ?? 0) }));
   const partsTotal = partValues.reduce((sum, p) => sum + p.value, 0);
-  const scale = capacity > 0 ? Math.max(capacity, partsTotal || used) : Math.max(partsTotal, used, 1);
+  const showCumulative = partsTotal > 0 && cumulativeInput > used * 1.15;
+  const scale = capacity > 0 ? Math.max(capacity, used) : Math.max(used, 1);
 
   const handleCompact = async () => {
     if (!run || compacting) return;
@@ -123,6 +124,11 @@ function ContextOverview({ run, live }: { run?: ChatRun | null; live?: boolean }
             ))}
           </dl>
         ) : null}
+        {showCumulative ? (
+          <div className="mt-2 font-code text-mono-micro tabular-nums text-fg-tertiary">
+            {t("累计消耗 {{v1}}", { v1: formatTokens(cumulativeInput) })}
+          </div>
+        ) : null}
         {run ? (
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-line-subtle pt-2.5">
             <Button size="xs" variant="secondary" loading={compacting} onClick={() => void handleCompact()}>
@@ -149,7 +155,13 @@ function ContextOverview({ run, live }: { run?: ChatRun | null; live?: boolean }
                 <span className="truncate text-fg">{TOOL_DISPLAY_NAME[name] ?? name}</span>
                 <span className="flex shrink-0 items-center gap-1.5 font-code tabular-nums text-fg-tertiary">
                   <span>×{info.count}</span>
-                  {info.failed > 0 ? <Badge tone="danger" size="sm">{info.failed}</Badge> : null}
+                  {info.failed > 0 ? (
+                    <Tooltip content={t("失败次数")}>
+                      <Badge tone="danger" size="sm">
+                        {t("{{count}} 失败", { count: info.failed })}
+                      </Badge>
+                    </Tooltip>
+                  ) : null}
                 </span>
               </li>
             ))}
@@ -171,9 +183,9 @@ function ContextOverview({ run, live }: { run?: ChatRun | null; live?: boolean }
               <span className="text-fg-tertiary">0</span>
             )}
           </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-fg-secondary">{t("引用的技能")}</span>
-            {skills.length > 0 ? (
+          {skills.length > 0 ? (
+            <div className="flex flex-col gap-1.5">
+              <span className="text-fg-secondary">{t("引用的技能")}</span>
               <div className="flex flex-wrap gap-1.5">
                 {skills.map((sk) => (
                   <Link
@@ -186,10 +198,13 @@ function ContextOverview({ run, live }: { run?: ChatRun | null; live?: boolean }
                   </Link>
                 ))}
               </div>
-            ) : (
-              <span className="text-fg-tertiary">{t("未引用技能")}</span>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="flex items-center justify-between">
+              <span className="text-fg-secondary">{t("引用的技能")}</span>
+              <span className="text-fg-tertiary">{t("未引用")}</span>
+            </div>
+          )}
         </div>
       </section>
     </div>
@@ -216,7 +231,7 @@ export function ContextPanel({ open, onClose, asDrawer = false, run, live, onOpe
 
   const body = (
     <Tabs value={tab} onValueChange={(v) => setTab(v as "evidence" | "context")} className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line-subtle px-3 py-2">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-line px-3">
         <TabsList className="border-b-0">
           <TabsTrigger value="evidence" count={datasets.length}>
             {t("证据")}
@@ -261,7 +276,7 @@ export function ContextPanel({ open, onClose, asDrawer = false, run, live, onOpe
       aria-label={t("证据与上下文")}
       data-open={open || undefined}
       className={cn(
-        "chat-context-pane shrink-0 overflow-hidden border-l bg-canvas transition-[width,border-color]",
+        "chat-context-pane shrink-0 overflow-hidden border-l bg-base transition-[width,border-color]",
         open ? "w-96 border-line" : "w-0 border-transparent",
       )}
     >

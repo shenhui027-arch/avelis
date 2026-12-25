@@ -1058,7 +1058,7 @@ def test_genui_ops_safe_expr_parity_and_guards():
 def test_v2_23_components_whatif_operation_and_scalars():
     from avelis.analysis.ui import V2_ALL_COMPONENTS
 
-    assert len(V2_ALL_COMPONENTS) == 23
+    assert len(V2_ALL_COMPONENTS) == 26
 
     args = ShowUiArgs.model_validate(
         {

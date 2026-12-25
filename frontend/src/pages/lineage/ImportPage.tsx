@@ -13,6 +13,7 @@ import { useOverlay } from "../../components/overlay";
 import { formatShortTime, formatTime } from "../../format";
 import { t } from "../../i18n";
 import { useRoles } from "../../layout/Shell";
+import "../catalog/governance.css";
 
 type WorkspaceTab = "source" | "result";
 type Focus = { fileId: string; lines: number[] } | null;
@@ -31,22 +32,24 @@ export function ImportPage() {
   const tz = useTimeZone();
   const [historyOpen, setHistoryOpen] = useState(false);
   useOverlay(historyOpen, () => setHistoryOpen(false));
+  const hideEmptyHistory = !jobId && imports.isSuccess && imports.data.length === 0;
   return (
     <div className="av-fill av-import-page">
       <PageHeader crumbs={{ back: { label: t("血缘图"), to: "/lineage" }, items: [t("导入血缘")] }} title={t("导入血缘")} meta={<><Hint text={t("按语法树解析；中间表自动折叠；模型候选需人工确认")} /></>}>
         <div className="av-actions av-import-actions">
-          <button type="button" className="av-btn av-btn--secondary av-import-history-toggle" aria-expanded={historyOpen}
-            aria-controls="import-history" onClick={() => setHistoryOpen(!historyOpen)}>{t("导入记录")}</button>
-          <Link className="av-btn av-btn--secondary" to="/lineage"><Icon name="lineage" />{t("血缘")}</Link>
-          <Link className="av-btn av-btn--primary" to="/lineage/import"><Icon name="plus" />{t("新建导入")}</Link>
+          {!hideEmptyHistory ? (
+            <button type="button" className="av-btn av-btn--secondary av-import-history-toggle" aria-expanded={historyOpen}
+              aria-controls="import-history" onClick={() => setHistoryOpen(!historyOpen)}>{t("导入记录")}</button>
+          ) : null}
+          {jobId ? <Link className="av-btn av-btn--primary" to="/lineage/import"><Icon name="plus" />{t("新建导入")}</Link> : null}
         </div>
       </PageHeader>
-      <div className="av-workspace av-import-workspace" data-history-open={historyOpen}>
+      <div className="av-workspace av-import-workspace" data-history-open={historyOpen} data-no-history={hideEmptyHistory ? "true" : undefined}>
         <section id="import-history" className="av-pane av-pane--rail av-import-history" aria-label={t("导入记录")}>
           <PaneHeader title={t("导入记录")} count={imports.isSuccess ? imports.data.length : undefined}>
             <button type="button" className="av-btn av-btn--ghost av-btn--sm av-import-history-toggle" onClick={() => setHistoryOpen(false)}>{t("收起")}</button>
           </PaneHeader>
-          <div className="av-scroll"><QueryState query={imports} isEmpty={(data) => !data.length} emptyText={t("暂无导入记录")} compact>
+          <div className="av-scroll"><QueryState query={imports} isEmpty={(data) => !data.length} emptyIcon="upload" emptyText={t("暂无导入记录")} compact>
             {(data) => data.map((b) => <Link key={b.id} to={`/lineage/import/${b.id}`} onClick={() => setHistoryOpen(false)}
               aria-current={b.id === jobId ? "page" : undefined} className={`av-row av-import-history__row${b.id === jobId ? " is-active" : ""}`}>
               <span className="av-row__main"><span className="av-row__title av-mono">{b.filename ?? "—"}</span>
@@ -106,6 +109,7 @@ function NewImport() {
   const codeChars = mode === "paste" ? (CODE_PATTERN.test(filename) ? content.length : 0)
     : files.filter((f) => CODE_PATTERN.test(f.name)).reduce((n, f) => n + f.size, 0);
   const hasZip = mode === "file" && files.some((f) => /\.zip$/i.test(f.name));
+  const showCodeOptions = mode === "file" || CODE_PATTERN.test(filename);
 
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
@@ -124,8 +128,8 @@ function NewImport() {
     submitting.current = true;
     setBusy(true);
     setMessage(null);
-    const modelAssist = { failed_sql: assistFailed, code: assistCode };
-    const sqlFunctions = functions.split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
+    const modelAssist = { failed_sql: assistFailed, code: showCodeOptions ? assistCode : false };
+    const sqlFunctions = showCodeOptions ? functions.split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean) : [];
     try {
       let batch: ImportBatch;
       if (mode === "file") {
@@ -190,20 +194,24 @@ function NewImport() {
         {mode === "paste" ? <label className="av-field"><span className="av-label">{t("文件名")} <Hint text={t("同名再次导入会替换上一版")} /></span>
           <input className="av-input av-mono" value={filename} maxLength={255} onChange={(e) => setFilename(e.target.value)} /></label> : null}
         <label className="av-field"><span className="av-label">{t("默认库")} <Hint text={t("语句里没写库名时使用；脚本里的 USE 会切换")} /></span>
-          <input className="av-input av-mono" value={defaultDb} maxLength={128} placeholder={t("可不填")} onChange={(e) => setDefaultDb(e.target.value)} /></label>
+          <input className="av-input" value={defaultDb} maxLength={128} placeholder={t("可不填")} onChange={(e) => setDefaultDb(e.target.value)} /></label>
         <div className="av-field"><span className="av-label">{t("模型辅助")} <Hint text={t("只生成待确认的候选；发送前脱敏，受模型配置的发送策略约束")} /></span>
           <div className="av-import-switches">
-            <label className="av-import-switch"><span>{t("解析失败的 SQL")}</span><Switch checked={assistFailed} onChange={setAssistFailed} label={t("解析失败的 SQL 交给模型")} /></label>
-            <label className="av-import-switch"><span>{t("不规范的代码")}</span><Switch checked={assistCode} onChange={setAssistCode} label={t("不规范的 Python / Shell 交给模型识别")} /></label>
+            <label className="av-import-switch"><span>{t("解析失败时用模型兜底")}</span><Switch checked={assistFailed} onChange={setAssistFailed} label={t("解析失败时用模型兜底")} /></label>
+            {showCodeOptions ? (
+              <label className="av-import-switch"><span>{t("不规范的代码")}</span><Switch checked={assistCode} onChange={setAssistCode} label={t("不规范的 Python / Shell 交给模型识别")} /></label>
+            ) : null}
           </div>
-          {assistCode && (codeChars || hasZip) ? <span className="av-caption">
+          {showCodeOptions && assistCode && (codeChars || hasZip) ? <span className="av-caption">
             {hasZip ? t("将发送约 {{n}} 字符（zip 内的代码文件另计），按函数分块，会产生模型费用", { n: codeChars.toLocaleString() })
               : t("将发送约 {{n}} 字符，按函数分块，会产生模型费用", { n: codeChars.toLocaleString() })}</span> : null}
           {assistFailed ? <span className="av-caption">{t("只发送解析失败的语句")}</span> : null}
         </div>
-        <label className="av-field"><span className="av-label">{t("执行 SQL 的函数")} <Hint text={t("代码里自己封装的执行函数，如 run_sql；按规则抽取其中的 SQL")} /></span>
-          <input className="av-input av-mono" value={functions} placeholder={saved.data?.sql_functions.length ? t("已保存：{{names}}", { names: saved.data.sql_functions.join(", ") }) : "run_sql, db.submit"}
-            onChange={(e) => setFunctions(e.target.value)} /></label>
+        {showCodeOptions ? (
+          <label className="av-field"><span className="av-label">{t("执行 SQL 的函数")} <Hint text={t("代码里自己封装的执行函数，如 run_sql；按规则抽取其中的 SQL")} /></span>
+            <input className="av-input av-mono" value={functions} placeholder={saved.data?.sql_functions.length ? t("已保存：{{names}}", { names: saved.data.sql_functions.join(", ") }) : "run_sql, db.submit"}
+              onChange={(e) => setFunctions(e.target.value)} /></label>
+        ) : null}
         <Banner message={message} />
         <div className="av-actions av-import-actions" aria-busy={busyState}>
           <button type="button" className="av-btn av-btn--primary av-btn--lg" disabled={busyState || !sources.isSuccess || !ds || !ready}
@@ -399,7 +407,7 @@ function ParamsForm({ b, version }: { b: Batch; version: string }) {
   return <div className="av-stack av-import-params">
     <span className="av-section-label">{t("需要参数")} <Hint text={t("补齐后整批重新解析，生成新的导入记录")} /></span>
     <div className="av-import-param-grid">{placeholders.map((p) => <label key={p} className="av-field"><span className="av-label av-mono">{p}</span>
-      <input className="av-input av-mono" value={params[p] ?? ""} placeholder={t("参数值")} onChange={(e) => setParams({ ...params, [p]: e.target.value })} /></label>)}</div>
+      <input className="av-input" value={params[p] ?? ""} placeholder={t("参数值")} onChange={(e) => setParams({ ...params, [p]: e.target.value })} /></label>)}</div>
     <Banner message={message} />
     <div className="av-actions av-import-actions" aria-busy={save.isPending}>
       <button type="button" className="av-btn av-btn--primary" disabled={save.isPending || placeholders.some((p) => !params[p]?.trim())}

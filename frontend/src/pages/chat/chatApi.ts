@@ -3,6 +3,8 @@
 import { api, apiFetch, parseApiError, unwrap, type Schemas } from "../../api/client";
 import type { Answer } from "../../api/hooks";
 import type { PageSubject } from "../../layout/askDock";
+import type { ClientActionItem, ClientActionStatus, ClientToolName } from "../../layout/clientTools";
+import type { HostState } from "../../layout/hostContext";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import type { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import type { AvelisSelectionRef } from "../../genui/selection";
@@ -16,6 +18,22 @@ export interface UsageParts {
   tools?: number;
   history?: number;
   tool_results?: number;
+}
+
+/** 剥离 provider slug 前缀（如 `env-default:deepseek-chat` -> `deepseek-chat`），保留模型自身含冒号的标签（如 `qwen2.5:14b`）。 */
+export function formatModelName(
+  modelChoice?: { model_id?: string | null } | null,
+  modelAdapter?: string | null,
+): string | null {
+  const chosen = modelChoice?.model_id?.trim();
+  if (chosen) return chosen;
+  const raw = modelAdapter?.trim();
+  if (!raw) return null;
+  const idx = raw.indexOf(":");
+  if (idx > 0 && idx < raw.length - 1) {
+    return raw.slice(idx + 1);
+  }
+  return raw;
 }
 
 export interface RunUsage {
@@ -124,6 +142,7 @@ export interface CreateRunPayload {
   reasoning_effort?: string | null;
   selections?: AvelisSelectionRef[];
   context?: PageSubject | null;
+  host_state?: HostState | null;
   deliverable?: string;
   dashboard?: Record<string, unknown>;
 }
@@ -136,7 +155,27 @@ export interface FollowupRunPayload {
   reasoning_effort?: string | null;
   selections?: AvelisSelectionRef[];
   context?: PageSubject | null;
+  host_state?: HostState | null;
 }
+
+export interface ClientActionResultPayload {
+  action_id: string;
+  tool: ClientToolName;
+  status: Exclude<ClientActionStatus, "pending">;
+  message?: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface ClientActionResultResponse {
+  run_id: string;
+  action_id: string;
+  tool: ClientToolName;
+  status: Exclude<ClientActionStatus, "pending">;
+  step_seq: number;
+  recorded_at: string;
+}
+
+export type { ClientActionItem };
 
 async function postJson<T>(path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const res = await apiFetch(path, {
@@ -155,7 +194,7 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return (await res.json()) as T;
 }
 
-function serializeContext(ctx?: PageSubject | null): Record<string, unknown> | undefined {
+function serializeContext(ctx?: PageSubject | null, hostState?: HostState | null): Record<string, unknown> | undefined {
   if (!ctx) return undefined;
   return {
     kind: ctx.kind,
@@ -163,6 +202,7 @@ function serializeContext(ctx?: PageSubject | null): Record<string, unknown> | u
     name: ctx.name,
     ...(ctx.from_date ? { from_date: ctx.from_date } : {}),
     ...(ctx.to_date ? { to_date: ctx.to_date } : {}),
+    ...(hostState ? { host_state: hostState } : {}),
   };
 }
 
@@ -171,6 +211,7 @@ export function fetchRun(runId: string, signal?: AbortSignal): Promise<ChatRun> 
 }
 
 export function createChatRun(payload: CreateRunPayload): Promise<ChatRun> {
+  const ctx = serializeContext(payload.context, payload.host_state);
   const body: Record<string, unknown> = {
     question: payload.question,
     ...(payload.window ? { window: payload.window } : {}),
@@ -179,7 +220,7 @@ export function createChatRun(payload: CreateRunPayload): Promise<ChatRun> {
     ...(payload.model ? { model: payload.model } : {}),
     ...(payload.reasoning_effort !== undefined ? { reasoning_effort: payload.reasoning_effort } : {}),
     ...(payload.selections?.length ? { selections: payload.selections.map(toWireSelection) } : {}),
-    ...(payload.context ? { context: serializeContext(payload.context) } : {}),
+    ...(ctx ? { context: ctx } : {}),
     ...(payload.deliverable ? { deliverable: payload.deliverable } : {}),
     ...(payload.dashboard ? { dashboard: payload.dashboard } : {}),
   };
@@ -187,6 +228,7 @@ export function createChatRun(payload: CreateRunPayload): Promise<ChatRun> {
 }
 
 export function followupChatRun(runId: string, payload: FollowupRunPayload): Promise<ChatRun> {
+  const ctx = serializeContext(payload.context, payload.host_state);
   const body: Record<string, unknown> = {
     text: payload.text,
     ...(payload.confirmation_mode ? { confirmation_mode: payload.confirmation_mode } : {}),
@@ -194,7 +236,7 @@ export function followupChatRun(runId: string, payload: FollowupRunPayload): Pro
     ...(payload.model ? { model: payload.model } : {}),
     ...(payload.reasoning_effort !== undefined ? { reasoning_effort: payload.reasoning_effort } : {}),
     ...(payload.selections?.length ? { selections: payload.selections.map(toWireSelection) } : {}),
-    ...(payload.context ? { context: serializeContext(payload.context) } : {}),
+    ...(ctx ? { context: ctx } : {}),
   };
   return postJson<ChatRun>(`/api/analysis/runs/${encodeURIComponent(runId)}/followup`, body);
 }
@@ -251,6 +293,16 @@ export function submitRunFeedback(
     rating,
     ...(note !== undefined ? { note } : {}),
   });
+}
+
+export function submitClientActionResult(
+  runId: string,
+  payload: ClientActionResultPayload,
+): Promise<ClientActionResultResponse> {
+  return postJson<ClientActionResultResponse>(
+    `/api/analysis/runs/${encodeURIComponent(runId)}/client-action-result`,
+    payload,
+  );
 }
 
 export function convertChatRun(runId: string, req: ConvertRunRequest): Promise<ConvertRunResponse> {

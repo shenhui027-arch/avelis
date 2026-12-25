@@ -251,37 +251,39 @@ export function SkillsPage() {
 
       <Banner message={message} />
 
-      <div className="mb-3">
-        <FilterBar
-          size="sm"
-          search={{ value: search, onChange: setSearch, placeholder: t("搜索技能") }}
-          activeCount={kindFilter !== "all" ? 1 : 0}
-          onReset={() => { setSearch(""); setKindFilter("all"); }}
-        >
-          <Select<"all" | "prompt" | "scripts">
-            value={kindFilter}
-            onValueChange={setKindFilter}
+      {hasFilters || !listQuery.isSuccess || listQuery.data.length > 0 ? (
+        <div className="mb-3">
+          <FilterBar
             size="sm"
-            options={[
-              { value: "all", label: t("全部类型") },
-              { value: "prompt", label: t("纯说明技能") },
-              { value: "scripts", label: t("含附件脚本") },
-            ]}
-          />
-          {section === "market" || section === "enabled" ? (
-            <Select<"popular" | "updated" | "name">
-              value={sortBy}
-              onValueChange={setSortBy}
+            search={{ value: search, onChange: setSearch, placeholder: t("搜索技能") }}
+            activeCount={kindFilter !== "all" ? 1 : 0}
+            onReset={() => { setSearch(""); setKindFilter("all"); }}
+          >
+            <Select<"all" | "prompt" | "scripts">
+              value={kindFilter}
+              onValueChange={setKindFilter}
               size="sm"
               options={[
-                { value: "popular", label: t("按启用人数") },
-                { value: "updated", label: t("按最近更新") },
-                { value: "name", label: t("按名称") },
+                { value: "all", label: t("全部类型") },
+                { value: "prompt", label: t("纯说明技能") },
+                { value: "scripts", label: t("含附件脚本") },
               ]}
             />
-          ) : null}
-        </FilterBar>
-      </div>
+            {section === "market" || section === "enabled" ? (
+              <Select<"popular" | "updated" | "name">
+                value={sortBy}
+                onValueChange={setSortBy}
+                size="sm"
+                options={[
+                  { value: "popular", label: t("按启用人数") },
+                  { value: "updated", label: t("按最近更新") },
+                  { value: "name", label: t("按名称") },
+                ]}
+              />
+            ) : null}
+          </FilterBar>
+        </div>
+      ) : null}
 
       {section === "market" || section === "enabled" ? (
         <div className="av-skills__scroll">
@@ -305,7 +307,7 @@ export function SkillsPage() {
                       bordered
                       icon={<Icon name="skill" />}
                       title={t("暂无启用的技能")}
-                      description={t("从技能市场启用所需技能后，即可在分析对话中通过 / 快速调用。")}
+                      description={<span className="text-balance">{t("从技能市场启用所需技能后，即可在分析对话中通过 / 快速调用。")}</span>}
                       actions={<Link className="av-btn av-btn--secondary av-btn--sm" to="/skills/market">{t("去技能市场")}</Link>}
                     />
                   );
@@ -316,7 +318,7 @@ export function SkillsPage() {
                       bordered
                       icon={<Icon name="skill" />}
                       title={t("技能市场暂未上架技能")}
-                      description={t("技能把团队沉淀的分析框架、排查步骤与表达规范封装为可复用能力，经审核后全员可用。")}
+                      description={<span className="text-balance">{t("技能把团队沉淀的分析框架、排查步骤与表达规范封装为可复用能力，经审核后全员可用。")}</span>}
                       actions={uploadButton}
                     />
                     <div className="grid grid-cols-1 gap-3 tablet:grid-cols-3">

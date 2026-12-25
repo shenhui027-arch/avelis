@@ -90,12 +90,15 @@ function ChangesCard({ items }: { items: ChangeRecord[] }) {
       {items.map((e) => {
         const [icon, tone] = recordLook(e.kind);
         const detail = recordDetail(e);
+        const showActor = e.attribution_status !== "not_applicable" || Boolean(detail);
         return (
           <div key={e.id} className="av-dossier-row">
             <Tile icon={icon} tone={tone} size="sm" />
             <span className="av-dossier-row__main">
               <span className="av-dossier-row__title"><Pill>{EVENT_LABEL[e.kind] ?? e.kind}</Pill>{e.column ? <span className="av-mono">{e.column}</span> : null}</span>
-              <span className="av-dossier-row__sub">{detail ? <span className="av-mono">{detail}</span> : null}<Actor e={e} /></span>
+              {detail || showActor ? (
+                <span className="av-dossier-row__sub">{detail ? <span className="av-mono">{detail}</span> : null}{showActor ? <Actor e={e} /> : null}</span>
+              ) : null}
             </span>
             <span className="av-dossier-row__time">{formatShortTime(e.detected_at, tz)}</span>
           </div>

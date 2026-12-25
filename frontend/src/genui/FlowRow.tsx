@@ -1,7 +1,9 @@
 // FLIP entrance & layout reflow container for streaming ui_preview and incremental updateComponents.
 // Respects prefers-reduced-motion: reduce.
 
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+
+import { cellBasis, type LayoutFootprint } from "./surfaceLayout";
 
 function prefersReducedMotion(): boolean {
   return (
@@ -14,17 +16,20 @@ function prefersReducedMotion(): boolean {
 export interface FlowItem {
   key: string;
   spanFull?: boolean;
+  footprint?: LayoutFootprint;
   content: ReactNode;
 }
 
 export function FlowRow({
   items,
   columns = 1,
+  mode,
   streamed = false,
   className = "",
 }: {
   items: FlowItem[];
   columns?: 1 | 2 | 3 | 4;
+  mode?: LayoutFootprint;
   streamed?: boolean;
   className?: string;
 }) {
@@ -79,16 +84,31 @@ export function FlowRow({
   }, [items, columns, streamed]);
 
   return (
-    <div ref={host} className={`av-genui-grid ${className}`.trim()} data-cols={columns}>
-      {items.map((item) => (
-        <div
-          key={item.key}
-          data-flow-key={item.key}
-          className={`av-genui-flow-item${item.spanFull ? " av-genui-span-full" : ""}`}
-        >
-          {item.content}
-        </div>
-      ))}
+    <div
+      ref={host}
+      className={`av-genui-grid ${className}`.trim()}
+      data-cols={columns}
+      data-mode={mode}
+      style={{ "--av-cell": cellBasis(columns, mode) } as CSSProperties}
+    >
+      {items.map((item) => {
+        const itemBasis = item.spanFull
+          ? undefined
+          : item.footprint
+            ? cellBasis(columns, item.footprint)
+            : undefined;
+        return (
+          <div
+            key={item.key}
+            data-flow-key={item.key}
+            data-footprint={item.footprint}
+            className={`av-genui-flow-item${item.spanFull ? " av-genui-span-full" : ""}`}
+            style={itemBasis ? ({ "--av-cell": itemBasis } as CSSProperties) : undefined}
+          >
+            {item.content}
+          </div>
+        );
+      })}
     </div>
   );
 }

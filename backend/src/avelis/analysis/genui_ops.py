@@ -529,3 +529,346 @@ def validate_surface_text_safety(text: str | None) -> bool:
     if _FORBIDDEN_URL_SCHEME_RE.search(text):
         return False
     return True
+
+
+_ALLOWED_DIAGRAM_TONES = frozenset({"neutral", "accent", "ok", "warn", "danger"})
+_NON_ADDITIVE_UNIT_KINDS = frozenset({"rate", "ratio", "rate_change", "index", "avg"})
+_ALLOWED_DIRECTIVE_KEYS = frozenset({"$cond", "$filter", "$sort", "$format", "$math", "$aggregate"})
+
+
+def _is_safe_pointer(path: Any) -> bool:
+    if not isinstance(path, str) or not path.startswith("/") or len(path) > 128:
+        return False
+    return not any(seg in _FORBIDDEN_IDENT_NAMES for seg in path.split("/"))
+
+
+def _is_non_additive(column: str | None, meta: dict[str, Any]) -> bool:
+    if meta.get("additive") is False or meta.get("denominator_ok") is False:
+        return True
+    units = meta.get("units") if isinstance(meta.get("units"), dict) else {}
+    if column and isinstance(units.get(column), dict):
+        kind = str(units[column].get("kind") or "").lower()
+        if kind in _NON_ADDITIVE_UNIT_KINDS:
+            return True
+    return False
+
+
+def validate_directives(
+    directives: dict[str, Any] | None,
+    dataset: Any | None = None,
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Validate declarative reactive directives (`$cond`, `$filter`, `$sort`, `$format`, `$math`, `$aggregate`).
+
+    Enforces zero-eval expression safety, safe JSON Pointers, column existence, and Avelis's
+    governed non-additive guard (forbids client-side `sum` on non-additive ratios/rates or truncated datasets).
+    """
+    if not directives:
+        return {}
+    if not isinstance(directives, dict):
+        raise ValueError("directives 必须是对象")
+    bad_keys = sorted(set(directives.keys()) - _ALLOWED_DIRECTIVE_KEYS)
+    if bad_keys:
+        raise ValueError(f"directives 包含不支持的指令：{', '.join(bad_keys)}")
+
+    meta = meta or {}
+    columns = set(getattr(dataset, "columns", None) or []) if dataset is not None else set()
+    truncated = bool(getattr(dataset, "truncated", False)) if dataset is not None else False
+
+    if "$cond" in directives:
+        cond = directives["$cond"]
+        if not isinstance(cond, dict) or not _is_safe_pointer(cond.get("path")):
+            raise ValueError("$cond 指令必须包含合法的 JSON Pointer path")
+        if cond.get("op", "truthy") not in {"truthy", "falsy", "eq", "neq", "in", "not_empty"}:
+            raise ValueError("$cond 指令的 op 不受支持")
+
+    if "$filter" in directives:
+        flt = directives["$filter"]
+        rules = flt if isinstance(flt, list) else [flt]
+        if not rules or len(rules) > 8:
+            raise ValueError("$filter 指令规则数必须在 1–8 条之间")
+        for rule in rules:
+            if not isinstance(rule, dict):
+                raise ValueError("$filter 规则必须是对象")
+            col = rule.get("column")
+            if not isinstance(col, str) or (columns and col not in columns):
+                raise ValueError(f"$filter 引用的列 {col!r} 不在数据集中")
+            if not _is_safe_pointer(rule.get("bind_path")):
+                raise ValueError("$filter 必须提供合法的 bind_path")
+            if rule.get("op", "in") not in {"in", "eq", "neq", "contains", "range"}:
+                raise ValueError("$filter 运算符不受支持")
+
+    if "$sort" in directives:
+        srt = directives["$sort"]
+        if not isinstance(srt, dict):
+            raise ValueError("$sort 指令必须是对象")
+        if "bind_path" in srt and not _is_safe_pointer(srt["bind_path"]):
+            raise ValueError("$sort bind_path 不合法")
+        col = srt.get("column")
+        if col is not None and columns and col not in columns:
+            raise ValueError(f"$sort 引用的列 {col!r} 不在数据集中")
+        if srt.get("order", "desc") not in {"asc", "desc"}:
+            raise ValueError("$sort order 只能为 asc 或 desc")
+
+    if "$format" in directives:
+        fmt = directives["$format"]
+        if not isinstance(fmt, dict):
+            raise ValueError("$format 指令必须是对象")
+        if fmt.get("kind", "number") not in {"number", "percent", "currency", "compact", "delta"}:
+            raise ValueError("$format kind 不受支持")
+
+    if "$math" in directives:
+        m = directives["$math"]
+        if not isinstance(m, dict) or not isinstance(m.get("expr"), str):
+            raise ValueError("$math 指令必须提供 expr 表达式")
+        vars_declared = set(m.get("vars") or [])
+        if not validate_safe_expr(m["expr"], vars_declared):
+            raise ValueError(f"$math 表达式不合法或包含未声明变量：{m['expr']}")
+
+    if "$aggregate" in directives:
+        agg = directives["$aggregate"]
+        if not isinstance(agg, dict):
+            raise ValueError("$aggregate 指令必须是对象")
+        op = agg.get("op")
+        col = agg.get("column")
+        if op not in {"sum", "avg", "min", "max", "count"}:
+            raise ValueError(f"$aggregate 聚合函数不受支持：{op!r}")
+        if op != "count":
+            if not isinstance(col, str) or (columns and col not in columns):
+                raise ValueError(f"$aggregate 引用的列 {col!r} 不在数据集中")
+            if op == "sum" and (truncated or _is_non_additive(col, meta)):
+                raise ValueError(f"受治理边界禁止对不可加或已截断列 {col} 执行客户端 sum 聚合")
+
+    return {"valid": True, "directives": sorted(directives.keys()), "allow_sum": not truncated}
+
+
+def project_formula_tree_node(node: dict[str, Any], dataset: Any, meta: dict[str, Any]) -> dict[str, Any]:
+    """Project authoritative dataset values into a `FormulaTree` derived-metric breakdown.
+
+    The model declares structure (`id`, `label`, `column`, `operator`, `children`); all displayed numbers
+    are resolved strictly on the server from `dataset.rows[row_index][column]`.
+    """
+    raw_nodes = node.get("formula_nodes") or []
+    if not isinstance(raw_nodes, list) or not raw_nodes or len(raw_nodes) > 32:
+        raise ValueError("FormulaTree 必须提供 1–32 个 formula_nodes 节点")
+
+    columns = list(getattr(dataset, "columns", None) or [])
+    rows = list(getattr(dataset, "rows", None) or [])
+    col_idx = {col: idx for idx, col in enumerate(columns)}
+
+    by_id: dict[str, dict[str, Any]] = {}
+    for item in raw_nodes:
+        nid = str(item.get("id") or "").strip()
+        label = str(item.get("label") or "").strip()
+        if not nid or not label or nid in by_id:
+            raise ValueError(f"FormulaTree 节点 id 重复或标签为空：{nid!r}")
+        if not validate_surface_text_safety(label) or not validate_surface_text_safety(item.get("expression")):
+            raise ValueError("FormulaTree 节点文本包含不安全内容")
+        col = item.get("column")
+        row_index = int(item.get("row_index") or 0)
+        resolved_val: float | None = None
+        if col is not None:
+            if col not in col_idx:
+                raise ValueError(f"FormulaTree 节点 {nid} 引用的列 {col} 不在数据集中")
+            if row_index < 0 or row_index >= len(rows):
+                raise ValueError(f"FormulaTree 节点 {nid} 的行索引 {row_index} 越界")
+            resolved_val = _to_float(rows[row_index][col_idx[col]])
+        by_id[nid] = {
+            "id": nid,
+            "label": label,
+            "column": col,
+            "operator": item.get("operator"),
+            "expression": item.get("expression"),
+            "unit": item.get("unit"),
+            "tone": item.get("tone") if item.get("tone") in _ALLOWED_DIAGRAM_TONES else "neutral",
+            "value": resolved_val,
+            "children": list(item.get("children") or []),
+        }
+
+    # Verify acyclicity starting from root (first node or id="root")
+    root_id = "root" if "root" in by_id else raw_nodes[0]["id"]
+    visiting: set[str] = set()
+    visited: set[str] = set()
+
+    def _walk(curr: str, depth: int) -> None:
+        if depth > 12:
+            raise ValueError("FormulaTree 嵌套层级超过上限 12")
+        if curr in visiting:
+            raise ValueError(f"FormulaTree 存在环引用：{curr}")
+        if curr not in by_id:
+            raise ValueError(f"FormulaTree 引用了不存在的子节点：{curr}")
+        visiting.add(curr)
+        visited.add(curr)
+        for child_id in by_id[curr]["children"]:
+            _walk(child_id, depth + 1)
+        visiting.remove(curr)
+
+    _walk(root_id, 0)
+    return {
+        "root_id": root_id,
+        "dataset_ref": node.get("dataset"),
+        "metric_version_ids": list(meta.get("metric_version_ids") or []),
+        "nodes": [by_id[item["id"]] for item in raw_nodes],
+    }
+
+
+def project_causal_flow_node(node: dict[str, Any], dataset: Any, meta: dict[str, Any]) -> dict[str, Any]:
+    """Project an authorized attribution/change dataset into a governed `CausalFlow` graph."""
+    columns = list(getattr(dataset, "columns", None) or [])
+    rows = list(getattr(dataset, "rows", None) or [])
+    if not columns or not rows:
+        raise ValueError("CausalFlow 绑定的数据集为空")
+
+    dim_col = node.get("dimension")
+    measure_col = node.get("measure")
+    if dim_col is not None and dim_col not in columns:
+        raise ValueError(f"CausalFlow 维度列 {dim_col} 不在数据集中")
+    if measure_col is not None and measure_col not in columns:
+        raise ValueError(f"CausalFlow 度量列 {measure_col} 不在数据集中")
+
+    from avelis.analysis.dataset_projection import build_column_roles
+
+    roles = build_column_roles(columns, meta)
+    if dim_col is None:
+        dim_col = next((c for c in columns if roles.get(c, {}).get("role") in ("dimension", "time")), columns[0])
+    if measure_col is None:
+        measure_col = next(
+            (c for c in columns if roles.get(c, {}).get("role") == "change"),
+            next((c for c in columns if roles.get(c, {}).get("role") == "measure"), columns[-1]),
+        )
+
+    dim_idx = columns.index(dim_col)
+    val_idx = columns.index(measure_col)
+    limit = int(node.get("limit") or 8)
+
+    drivers: list[dict[str, Any]] = []
+    total_abs = 0.0
+    net_delta = 0.0
+    for r_idx, row in enumerate(rows):
+        v = _to_float(row[val_idx])
+        if v is None:
+            continue
+        label = str(row[dim_idx] if row[dim_idx] is not None else f"#{r_idx + 1}")
+        total_abs += abs(v)
+        net_delta += v
+        drivers.append({"row_index": r_idx, "label": label, "value": v})
+
+    if not drivers:
+        raise ValueError("CausalFlow 数据集缺少可用数值列")
+
+    drivers.sort(key=lambda item: abs(item["value"]), reverse=True)
+    truncated = bool(getattr(dataset, "truncated", False))
+    allow_share = not truncated and meta.get("denominator_ok") is not False and total_abs > 1e-12
+    top_drivers = drivers[:limit]
+    for d in top_drivers:
+        d["direction"] = "positive" if d["value"] >= 0 else "negative"
+        d["share"] = round(abs(d["value"]) / total_abs, 4) if allow_share else None
+
+    return {
+        "dataset_ref": node.get("dataset"),
+        "dimension": dim_col,
+        "measure": measure_col,
+        "net_delta": round(net_delta, 6),
+        "allow_share": allow_share,
+        "drivers": top_drivers,
+    }
+
+
+def project_governed_diagram_node(node: dict[str, Any], dataset: Any, meta: dict[str, Any]) -> dict[str, Any]:
+    """Validate and project a whitelisted `GovernedDiagram` (flow/hierarchy/stage).
+
+    Strictly forbids raw HTML/SVG injection and inline model numbers: every numeric badge/weight
+    must bind to an authorized dataset column projected on the server.
+    """
+    spec = node.get("diagram_spec")
+    if not isinstance(spec, dict):
+        raise ValueError("GovernedDiagram 必须提供 diagram_spec")
+    kind = spec.get("kind", "flow")
+    direction = spec.get("direction", "LR")
+    if kind not in ("flow", "hierarchy", "stage"):
+        raise ValueError(f"GovernedDiagram 不支持的图类型：{kind!r}")
+    if direction not in ("LR", "TB"):
+        raise ValueError(f"GovernedDiagram 不支持的方向：{direction!r}")
+
+    raw_nodes = spec.get("nodes") or []
+    raw_edges = spec.get("edges") or []
+    if not raw_nodes or len(raw_nodes) > 32:
+        raise ValueError("GovernedDiagram 节点数必须在 1–32 之间")
+    if len(raw_edges) > 64:
+        raise ValueError("GovernedDiagram 连线数不能超过 64")
+
+    columns = list(getattr(dataset, "columns", None) or [])
+    rows = list(getattr(dataset, "rows", None) or [])
+    col_idx = {col: idx for idx, col in enumerate(columns)}
+
+    projected_nodes: list[dict[str, Any]] = []
+    node_ids: set[str] = set()
+    for n in raw_nodes:
+        nid = str(n.get("id") or "").strip()
+        label = str(n.get("label") or "").strip()
+        if not nid or not label or nid in node_ids:
+            raise ValueError(f"GovernedDiagram 节点 id 重复或标签为空：{nid!r}")
+        if not validate_surface_text_safety(label) or not validate_surface_text_safety(n.get("role")):
+            raise ValueError("GovernedDiagram 节点文本包含不安全内容")
+        tone = n.get("tone") or "neutral"
+        if tone not in _ALLOWED_DIAGRAM_TONES:
+            raise ValueError(f"GovernedDiagram 不支持的语义色：{tone!r}")
+        m_col = n.get("metric_column")
+        r_idx = int(n.get("row_index") or 0)
+        resolved_val: float | None = None
+        if m_col is not None:
+            if m_col not in col_idx:
+                raise ValueError(f"GovernedDiagram 节点 {nid} 引用的列 {m_col} 不在数据集中")
+            if r_idx < 0 or r_idx >= len(rows):
+                raise ValueError(f"GovernedDiagram 节点 {nid} 行索引 {r_idx} 越界")
+            resolved_val = _to_float(rows[r_idx][col_idx[m_col]])
+        node_ids.add(nid)
+        projected_nodes.append(
+            {
+                "id": nid,
+                "label": label,
+                "role": n.get("role"),
+                "tone": tone,
+                "metric_column": m_col,
+                "value": resolved_val,
+            }
+        )
+
+    projected_edges: list[dict[str, Any]] = []
+    for e in raw_edges:
+        src = str(e.get("source") or "").strip()
+        tgt = str(e.get("target") or "").strip()
+        if src not in node_ids or tgt not in node_ids:
+            raise ValueError(f"GovernedDiagram 连线引用了不存在的节点：{src} -> {tgt}")
+        if src == tgt:
+            raise ValueError(f"GovernedDiagram 禁止自环连线：{src}")
+        lbl = e.get("label")
+        if not validate_surface_text_safety(lbl):
+            raise ValueError("GovernedDiagram 连线标签包含不安全内容")
+        w_col = e.get("weight_column")
+        r_idx = int(e.get("row_index") or 0)
+        weight_val: float | None = None
+        if w_col is not None:
+            if w_col not in col_idx:
+                raise ValueError(f"GovernedDiagram 连线引用的权重列 {w_col} 不在数据集中")
+            if r_idx < 0 or r_idx >= len(rows):
+                raise ValueError(f"GovernedDiagram 连线行索引 {r_idx} 越界")
+            weight_val = _to_float(rows[r_idx][col_idx[w_col]])
+        projected_edges.append(
+            {
+                "source": src,
+                "target": tgt,
+                "label": lbl,
+                "weight_column": w_col,
+                "weight": weight_val,
+            }
+        )
+
+    return {
+        "kind": kind,
+        "direction": direction,
+        "dataset_ref": node.get("dataset"),
+        "metric_version_ids": list(meta.get("metric_version_ids") or []),
+        "nodes": projected_nodes,
+        "edges": projected_edges,
+    }

@@ -101,6 +101,31 @@ export function AuthSettingsPage() {
     ["auth-settings", "auth-config"],
   );
 
+  const d = query.data;
+  const dirty = Boolean(
+    d &&
+      (localLogin !== d.local_login_enabled ||
+        forwardEnabled !== d.forward_auth_enabled ||
+        (forwardHeader.trim() || "X-Forwarded-User") !== d.forward_auth_header ||
+        forwardAutoCreate !== d.forward_auth_auto_create ||
+        Boolean(forwardSecret) ||
+        clearForwardSecret ||
+        oidcEnabled !== d.oidc.enabled ||
+        (providerName.trim() || "SSO") !== d.oidc.provider_name ||
+        issuerUrl.trim() !== d.oidc.issuer_url ||
+        clientId.trim() !== d.oidc.client_id ||
+        Boolean(clientSecret) ||
+        clearClientSecret ||
+        (scopes.trim() || "openid profile email") !== d.oidc.scopes ||
+        autoCreateUser !== d.oidc.auto_create_user ||
+        defaultRole !== d.oidc.default_role ||
+        (brandName.trim() || "Avelis") !== (d.branding.brand_name ?? "Avelis") ||
+        (brandLogoUrl.trim() || "") !== (d.branding.brand_logo_url ?? "") ||
+        (loginSubtitle.trim() || "") !== (d.branding.login_subtitle ?? "") ||
+        (termsUrl.trim() || "") !== (d.branding.terms_url ?? "") ||
+        (privacyUrl.trim() || "") !== (d.branding.privacy_url ?? "")),
+  );
+
   return (
     <div className="av-fill">
       <SettingsHeader current="auth">
@@ -109,7 +134,7 @@ export function AuthSettingsPage() {
             <button
               type="button"
               className="av-btn av-btn--primary"
-              disabled={!loaded || save.isPending}
+              disabled={!loaded || !dirty || save.isPending}
               aria-busy={save.isPending}
               onClick={() => save.mutate(undefined, {
                 onSuccess: () => {
@@ -136,7 +161,7 @@ export function AuthSettingsPage() {
             <PaneHeader title={<>{t("认证与品牌")} <Hint text={t("支持 1 组标准 OIDC 单点登录、受信任反向代理 Forward Auth 与登录页白标定制")} /></>} />
             <QueryState query={query} rows={6}>
               {(data) => (
-                <div className="av-scroll av-auth-settings">
+                <div className="av-scroll av-auth-settings pb-8">
                   <Banner message={message} />
 
                   <div className="av-auth-settings__section">
@@ -144,15 +169,17 @@ export function AuthSettingsPage() {
                     {[localLogin, forwardEnabled, oidcEnabled].filter(Boolean).length === 1 ? (
                       <p className="av-caption">{t("要关闭当前登录方式，请先启用另一种登录方式。")}</p>
                     ) : null}
-                    <div className="av-field av-field--inline">
-                      <span className="av-label">{t("允许本地账号密码登录")}</span>
-                      <Switch label={t("允许本地账号密码登录")} checked={localLogin} onChange={setLocalLogin}
-                        disabled={localLogin && !forwardEnabled && !oidcEnabled} />
-                    </div>
-                    <div className="av-field av-field--inline">
-                      <span className="av-label">{t("启用反向代理 Forward Auth")}</span>
-                      <Switch label={t("启用反向代理 Forward Auth")} checked={forwardEnabled} onChange={setForwardEnabled}
-                        disabled={forwardEnabled && !localLogin && !oidcEnabled} />
+                    <div className="divide-y divide-line-subtle">
+                      <div className="av-field av-field--inline py-2.5">
+                        <span className="av-label">{t("允许本地账号密码登录")}</span>
+                        <Switch label={t("允许本地账号密码登录")} checked={localLogin} onChange={setLocalLogin}
+                          disabled={localLogin && !forwardEnabled && !oidcEnabled} />
+                      </div>
+                      <div className="av-field av-field--inline py-2.5">
+                        <span className="av-label">{t("启用反向代理 Forward Auth")}</span>
+                        <Switch label={t("启用反向代理 Forward Auth")} checked={forwardEnabled} onChange={setForwardEnabled}
+                          disabled={forwardEnabled && !localLogin && !oidcEnabled} />
+                      </div>
                     </div>
                     {forwardEnabled ? (
                       <div className="av-auth-settings__grid">
@@ -192,69 +219,75 @@ export function AuthSettingsPage() {
 
                   <div className="av-auth-settings__section">
                     <h3>{t("标准 OIDC 单点登录")}</h3>
-                    <div className="av-field av-field--inline">
-                      <span className="av-label">{t("启用 OIDC 单点登录（PKCE）")}</span>
-                      <Switch label={t("启用 OIDC 单点登录（PKCE）")} checked={oidcEnabled} onChange={setOidcEnabled}
-                        disabled={oidcEnabled && !localLogin && !forwardEnabled} />
+                    <div className="divide-y divide-line-subtle">
+                      <div className="av-field av-field--inline py-2.5">
+                        <span className="av-label">{t("启用 OIDC 单点登录（PKCE）")}</span>
+                        <Switch label={t("启用 OIDC 单点登录（PKCE）")} checked={oidcEnabled} onChange={setOidcEnabled}
+                          disabled={oidcEnabled && !localLogin && !forwardEnabled} />
+                      </div>
                     </div>
-                    <div className="av-auth-settings__grid">
-                      <label className="av-field">
-                        <span className="av-label">{t("按钮显示名称")}</span>
-                        <input className="av-input" value={providerName} placeholder="SSO" onChange={(e) => setProviderName(e.target.value)} />
-                      </label>
-                      <label className="av-field">
-                        <span className="av-label">{t("Issuer URL")}</span>
-                        <input className="av-input av-mono" value={issuerUrl} placeholder="https://idp.example.com" onChange={(e) => setIssuerUrl(e.target.value)} />
-                      </label>
-                      <label className="av-field">
-                        <span className="av-label">{t("Client ID")}</span>
-                        <input className="av-input av-mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-                      </label>
-                      <label className="av-field">
-                        <span className="av-label">
-                          {t("Client Secret")}
-                          {data.oidc.has_client_secret && data.oidc.client_secret_hint ? (
-                            <span className="av-caption av-mono"> · {data.oidc.client_secret_hint}</span>
-                          ) : null}
-                        </span>
-                        <input
-                          className="av-input av-mono"
-                          type="password"
-                          autoComplete="new-password"
-                          placeholder={data.oidc.has_client_secret ? t("留空保留当前密钥") : t("可选（公共客户端可留空）")}
-                          value={clientSecret}
-                          onChange={(e) => setClientSecret(e.target.value)}
-                        />
-                      </label>
-                      <label className="av-field">
-                        <span className="av-label">{t("Scopes")}</span>
-                        <input className="av-input av-mono" value={scopes} onChange={(e) => setScopes(e.target.value)} />
-                      </label>
-                      <label className="av-field">
-                        <span className="av-label">{t("新用户默认角色")}</span>
-                        <Select value={defaultRole} label={t("新用户默认角色")} onChange={setDefaultRole}>
-                          <option value="analyst">{t("查询者")}</option>
-                          <option value="steward">{t("维护者")}</option>
-                          <option value="reviewer">{t("复核者")}</option>
-                        </Select>
-                      </label>
-                    </div>
-                    <div className="av-field av-field--inline">
-                      <span className="av-label">{t("首次 OIDC 登录自动创建账号（JIT）")}</span>
-                      <Switch label={t("首次 OIDC 登录自动创建账号（JIT）")} checked={autoCreateUser} onChange={setAutoCreateUser} />
-                    </div>
-                    {data.oidc.has_client_secret ? (
-                      <label className="av-option">
-                        <input type="checkbox" checked={clearClientSecret} onChange={(e) => setClearClientSecret(e.target.checked)} />
-                        <span className="av-option__title">{t("清除已配置的 Client Secret")}</span>
-                      </label>
+                    {oidcEnabled ? (
+                      <>
+                        <div className="av-auth-settings__grid">
+                          <label className="av-field">
+                            <span className="av-label">{t("按钮显示名称")}</span>
+                            <input className="av-input" value={providerName} placeholder="SSO" onChange={(e) => setProviderName(e.target.value)} />
+                          </label>
+                          <label className="av-field">
+                            <span className="av-label">{t("Issuer URL")}</span>
+                            <input className="av-input av-mono" value={issuerUrl} placeholder="https://idp.example.com" onChange={(e) => setIssuerUrl(e.target.value)} />
+                          </label>
+                          <label className="av-field">
+                            <span className="av-label">{t("Client ID")}</span>
+                            <input className="av-input av-mono" value={clientId} onChange={(e) => setClientId(e.target.value)} />
+                          </label>
+                          <label className="av-field">
+                            <span className="av-label">
+                              {t("Client Secret")}
+                              {data.oidc.has_client_secret && data.oidc.client_secret_hint ? (
+                                <span className="av-caption av-mono"> · {data.oidc.client_secret_hint}</span>
+                              ) : null}
+                            </span>
+                            <input
+                              className="av-input av-mono"
+                              type="password"
+                              autoComplete="new-password"
+                              placeholder={data.oidc.has_client_secret ? t("留空保留当前密钥") : t("可选（公共客户端可留空）")}
+                              value={clientSecret}
+                              onChange={(e) => setClientSecret(e.target.value)}
+                            />
+                          </label>
+                          <label className="av-field">
+                            <span className="av-label">{t("Scopes")}</span>
+                            <input className="av-input av-mono" value={scopes} onChange={(e) => setScopes(e.target.value)} />
+                          </label>
+                          <label className="av-field">
+                            <span className="av-label">{t("新用户默认角色")}</span>
+                            <Select value={defaultRole} label={t("新用户默认角色")} onChange={setDefaultRole}>
+                              <option value="analyst">{t("查询者")}</option>
+                              <option value="steward">{t("维护者")}</option>
+                              <option value="reviewer">{t("复核者")}</option>
+                            </Select>
+                          </label>
+                        </div>
+                        <div className="av-field av-field--inline border-t border-line-subtle pt-3">
+                          <span className="av-label">{t("首次 OIDC 登录自动创建账号（JIT）")}</span>
+                          <Switch label={t("首次 OIDC 登录自动创建账号（JIT）")} checked={autoCreateUser} onChange={setAutoCreateUser} />
+                        </div>
+                        {data.oidc.has_client_secret ? (
+                          <label className="av-option">
+                            <input type="checkbox" checked={clearClientSecret} onChange={(e) => setClearClientSecret(e.target.checked)} />
+                            <span className="av-option__title">{t("清除已配置的 Client Secret")}</span>
+                          </label>
+                        ) : null}
+                      </>
                     ) : null}
                   </div>
 
                   <div className="av-auth-settings__section">
                     <h3>{t("轻白标外观")}</h3>
                     <div className="av-auth-settings__grid">
-                      <label className="av-field">
+                      <label className="av-field tablet:col-span-2">
                         <span className="av-label">{t("品牌名称")}</span>
                         <input className="av-input" value={brandName} maxLength={64} onChange={(e) => setBrandName(e.target.value)} />
                       </label>

@@ -5,7 +5,7 @@ import { Link } from "react-router";
 import { api, ApiError, unwrap } from "../../api/client";
 import { errorText, useAction, useAsset, useDomains, useDossier, useTimeZone, type AssetDetail as AssetDetailT } from "../../api/hooks";
 import {
-  Banner, Code, CommentDoc, Crumbs, DomainDot, Empty, Hint, Icon, KIND_LABEL, Pill, Plat, QueryState, Select, shortName, Skeleton, Status, Tabs, useMessage,
+  Banner, Code, CommentDoc, Crumbs, DomainDot, Empty, Hint, Icon, KIND_LABEL, Pill, QueryState, Select, shortName, Skeleton, Status, Tabs, useMessage,
 } from "../../components/ui";
 import { formatTime } from "../../format";
 import { useRoles } from "../../layout/Shell";
@@ -44,7 +44,7 @@ function AssetContent({ a }: { a: AssetDetailT }) {
         <div className="av-asset-heading">
           <div className="av-pagehd">
             <Crumbs back={{ label: t("资产", { context: "list" }), to: "/catalog/assets" }}
-              items={[<><Plat kind={a.datasource.kind} /> {a.datasource.name}</>, <span className="av-mono">{a.qualified.split(".").slice(0, -1).join(".")}</span>]} />
+              items={[a.datasource.name, <span className="av-mono">{a.qualified.split(".").slice(0, -1).join(".")}</span>]} />
             <div className="av-actions">
               <DomainSelect asset={a} />
               <button
@@ -101,12 +101,14 @@ function DomainSelect({ asset }: { asset: AssetDetailT }) {
     params: { path: { asset_id: asset.id } }, body: { domain_id } })), ["asset", "assets", "graph", "dossier"]);
   return (
     <span className="av-asset-domain" title={message?.text}>
-      {asset.domain_id && domains.data?.some((d) => d.id === asset.domain_id) ? <DomainDot id={asset.domain_id} /> : null}
-      <Select value={asset.domain_id ?? ""} label={t("业务域")} disabled={patch.isPending || (!roles.has("steward") && !roles.has("admin"))}
-        onChange={(v) => patch.mutate(v || null, { onError: (e) => setMessage({ ok: false, text: errorText(e) }) })}>
-        <option value="">{t("未归属业务域")}</option>
-        {(domains.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-      </Select>
+      <span className="av-asset-domain-chip">
+        {asset.domain_id && domains.data?.some((d) => d.id === asset.domain_id) ? <DomainDot id={asset.domain_id} /> : null}
+        <Select value={asset.domain_id ?? ""} label={t("业务域")} disabled={patch.isPending || (!roles.has("steward") && !roles.has("admin"))}
+          onChange={(v) => patch.mutate(v || null, { onError: (e) => setMessage({ ok: false, text: errorText(e) }) })}>
+          <option value="">{t("未归属业务域")}</option>
+          {(domains.data ?? []).map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </Select>
+      </span>
       {message ? <span className="av-status av-status--danger">{message.text}</span> : null}
     </span>
   );
@@ -122,7 +124,7 @@ function Columns({ a }: { a: AssetDetailT }) {
     <section className="av-panel">
       <Banner message={message} />
       <div className="av-table-wrap"><table className="av-table av-asset-table av-asset-table--columns">
-        <thead><tr><th>{t("字段")} <Hint text={t("字段含义以数据库列注释为准；缺注释请在数据库中补齐")} /></th><th>{t("类型")}</th><th>{t("推导")} <Hint text={t("根据上游字段、表达式、过滤与关联条件算出的校验码；加工方式变了它就会变，之前的确认与口径需要重新确认")} /></th><th>{t("业务含义")}</th><th className="end" /></tr></thead>
+        <thead><tr><th>{t("字段")} <Hint text={t("字段含义以数据库列注释为准；缺注释请在数据库中补齐")} /></th><th>{t("类型")}</th><th>{t("加工校验")} <Hint text={t("根据上游字段、表达式、过滤与关联条件算出的校验码；加工方式变了它就会变，之前的确认与口径需要重新确认")} /></th><th>{t("业务含义")}</th><th className="end text-right">{t("操作")}</th></tr></thead>
         <tbody>
           {a.columns.map((c) => {
             const valid = c.confirmations.find((x) => x.valid);
@@ -311,7 +313,7 @@ function Links({ a }: { a: AssetDetailT }) {
           </section>
         );
       })}
-      {!links.length ? <Empty compact text={t("没有身份映射")} /> : null}
+      {!links.length ? <Empty compact icon="link" text={t("没有身份映射")} /> : null}
     </>
   );
 }

@@ -39,6 +39,8 @@ export type KpiCardProps = {
   source?: ReactNode;
   loading?: boolean;
   footer?: ReactNode;
+  /** card：独立描边圆角卡（默认）；strip：无外框无圆角，用于单外框细线分隔的指标条。 */
+  variant?: "card" | "strip";
   className?: string;
 };
 
@@ -63,11 +65,12 @@ function Delta({ delta, polarity }: { delta: KpiDelta; polarity: KpiPolarity }) 
 }
 
 const CARD = "relative flex min-w-0 flex-col gap-2 rounded-lg border border-line-subtle bg-surface p-4";
+const STRIP = "relative flex min-w-0 flex-col gap-2 bg-surface p-4";
 
 export function KpiCard({
-  title, value, unit, delta, polarity = "neutral", trend, trendTone = "accent", target, source, loading = false, footer, className,
+  title, value, unit, delta, polarity = "neutral", trend, trendTone = "accent", target, source, loading = false, footer, variant = "card", className,
 }: KpiCardProps) {
-  const card = [CARD, className].filter(Boolean).join(" ");
+  const card = [variant === "strip" ? STRIP : CARD, className].filter(Boolean).join(" ");
   if (loading) {
     return (
       <div className={card} aria-busy="true">

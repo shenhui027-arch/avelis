@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { cn, focusRing } from "./cn";
+import { useInsidePanelCard } from "./Layout";
 
 export type TableDensity = "comfortable" | "compact";
 export type SortDirection = "asc" | "desc";
@@ -28,17 +29,19 @@ export interface TableProps extends ComponentPropsWithoutRef<"table"> {
   wrapperClassName?: string;
 }
 
-/** 数据表格外壳。列宽用 Th 的 width；数字列给 Th/Td 加 numeric。 */
+/** 数据表格外壳。列宽用 Th 的 width；数字列给 Th/Td 加 numeric。嵌在 Panel(card) 内未指定 variant 时自动采用 plain。 */
 export const Table = forwardRef<HTMLTableElement, TableProps>(function Table(
-  { density = "comfortable", stickyHeader, maxHeight, variant = "card", striped, className, wrapperClassName, ...rest },
+  { density = "comfortable", stickyHeader, maxHeight, variant, striped, className, wrapperClassName, ...rest },
   ref,
 ) {
+  const insideCard = useInsidePanelCard();
+  const resolvedVariant = variant ?? (insideCard ? "plain" : "card");
   return (
     <TableCtx.Provider value={{ density, sticky: !!stickyHeader }}>
       <div
         className={cn(
           "avu-scroll relative w-full min-w-0 overflow-auto",
-          variant === "card" && "rounded-lg border border-line-subtle bg-surface",
+          resolvedVariant === "card" && "rounded-lg border border-line-subtle bg-surface",
           wrapperClassName,
         )}
         style={maxHeight !== undefined ? { maxHeight } : undefined}

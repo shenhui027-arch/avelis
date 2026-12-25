@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Avelis API",
-  "version": "1.11.0"
+  "version": "1.12.0"
  },
  "paths": {
   "/api/health": {
@@ -7520,7 +7520,7 @@
      "analysis"
     ],
     "summary": "Stream Run",
-    "description": "SSE 实时推送分析运行进度。\n\n- protocol=v1（默认，向后兼容）：step / status / thinking / delta / error / done\n- protocol=v2（Picus 对齐标准事件流）：start / step_start / step_end / thinking / text /\n  dataset / ui_preview / notice / retry / done",
+    "description": "SSE 实时推送分析运行进度。\n\n- protocol=v1（默认，向后兼容）：step / status / thinking / delta / error / done\n- protocol=v2（Picus 对齐标准事件流）：start / step_start / step_end / thinking / text /\n  dataset / ui_preview / client_action / notice / retry / done",
     "operationId": "stream_run_api_analysis_runs__run_id__stream_get",
     "security": [
      {
@@ -7968,6 +7968,64 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/AnalysisA2uiActionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/client-action-result": {
+   "post": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Submit Client Action Result",
+    "description": "记录前端白名单协同动作的执行/拒绝/撤销回执并写入审计轨迹。",
+    "operationId": "submit_client_action_result_api_analysis_runs__run_id__client_action_result_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ClientActionResultIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ClientActionResultOut"
         }
        }
       }
@@ -18660,6 +18718,115 @@
     ],
     "title": "CatalogCountsOut"
    },
+   "CatalogHostState": {
+    "properties": {
+     "page": {
+      "type": "string",
+      "const": "catalog",
+      "title": "Page",
+      "default": "catalog"
+     },
+     "section": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "overview",
+         "assets",
+         "health",
+         "metrics",
+         "joins",
+         "queries",
+         "interchange",
+         "domains"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Section"
+     },
+     "entity_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Entity Id"
+     },
+     "search": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Search"
+     },
+     "status_filter": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Filter"
+     },
+     "domain_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Domain Id"
+     },
+     "datasource_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Datasource Id"
+     },
+     "selected_metric_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array",
+        "maxItems": 50
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selected Metric Ids"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "CatalogHostState"
+   },
    "ChainIssueOut": {
     "properties": {
      "kind": {
@@ -19257,6 +19424,90 @@
      "effective_window"
     ],
     "title": "ChangeSetOut"
+   },
+   "ChangesHostState": {
+    "properties": {
+     "page": {
+      "type": "string",
+      "const": "changes",
+      "title": "Page",
+      "default": "changes"
+     },
+     "view": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "sets",
+         "tasks",
+         "records"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "View"
+     },
+     "status_filter": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "open",
+         "all",
+         "resolved"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status Filter"
+     },
+     "active_change_set_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active Change Set Id"
+     },
+     "active_task_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Active Task Id"
+     },
+     "selected_change_set_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array",
+        "maxItems": 50
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selected Change Set Ids"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "ChangesHostState"
    },
    "ChartCalendar": {
     "properties": {
@@ -20559,6 +20810,123 @@
     },
     "type": "object",
     "title": "CheckOut"
+   },
+   "ClientActionResultIn": {
+    "properties": {
+     "action_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Action Id"
+     },
+     "tool": {
+      "type": "string",
+      "enum": [
+       "navigate_to",
+       "set_dashboard_filter",
+       "focus_lineage_node",
+       "open_version_diff",
+       "draft_dashboard_card",
+       "stage_batch_review"
+      ],
+      "title": "Tool"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "applied",
+       "rejected",
+       "undone",
+       "failed"
+      ],
+      "title": "Status"
+     },
+     "message": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 500
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Message"
+     },
+     "metadata": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Metadata"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "action_id",
+     "tool",
+     "status"
+    ],
+    "title": "ClientActionResultIn",
+    "description": "Receipt sent by the frontend after applying, rejecting, undoing, or failing a client tool."
+   },
+   "ClientActionResultOut": {
+    "properties": {
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "action_id": {
+      "type": "string",
+      "title": "Action Id"
+     },
+     "tool": {
+      "type": "string",
+      "enum": [
+       "navigate_to",
+       "set_dashboard_filter",
+       "focus_lineage_node",
+       "open_version_diff",
+       "draft_dashboard_card",
+       "stage_batch_review"
+      ],
+      "title": "Tool"
+     },
+     "status": {
+      "type": "string",
+      "enum": [
+       "applied",
+       "rejected",
+       "undone",
+       "failed"
+      ],
+      "title": "Status"
+     },
+     "step_seq": {
+      "type": "integer",
+      "title": "Step Seq"
+     },
+     "recorded_at": {
+      "type": "string",
+      "title": "Recorded At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "run_id",
+     "action_id",
+     "tool",
+     "status",
+     "step_seq",
+     "recorded_at"
+    ],
+    "title": "ClientActionResultOut"
    },
    "ClientOut": {
     "properties": {
@@ -22435,6 +22803,159 @@
     "type": "object",
     "title": "DashboardFiltersIn",
     "description": "当前阅读会话的选择。仅按已保存的关联取数，不写入看板。"
+   },
+   "DashboardHostState": {
+    "properties": {
+     "page": {
+      "type": "string",
+      "const": "dashboard",
+      "title": "Page",
+      "default": "dashboard"
+     },
+     "dashboard_id": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Dashboard Id"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Version"
+     },
+     "date_from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 32
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date From"
+     },
+     "date_to": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 32
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Date To"
+     },
+     "member_filter": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/DashboardMemberFilterState"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "card_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array",
+        "maxItems": 40
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Card Ids"
+     },
+     "selected_card_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selected Card Id"
+     },
+     "editing": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Editing"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "dashboard_id"
+    ],
+    "title": "DashboardHostState"
+   },
+   "DashboardMemberFilterState": {
+    "properties": {
+     "dimension": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Dimension"
+     },
+     "value": {
+      "type": "string",
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Value"
+     },
+     "source_card_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Source Card Id"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "dimension",
+     "value"
+    ],
+    "title": "DashboardMemberFilterState"
    },
    "DashboardOut": {
     "properties": {
@@ -27572,6 +28093,126 @@
     "title": "LineageHealthReviewOut",
     "description": "模型复核结论；skipped 不为空时（policy：策略不允许发送代码；no_model：没有可用模型）其余字段为空。"
    },
+   "LineageHostState": {
+    "properties": {
+     "page": {
+      "type": "string",
+      "const": "lineage",
+      "title": "Page",
+      "default": "lineage"
+     },
+     "view": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "graph",
+         "table",
+         "health"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "View"
+     },
+     "selected_asset_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selected Asset Id"
+     },
+     "selected_column": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 256
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selected Column"
+     },
+     "direction": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "upstream",
+         "downstream",
+         "both"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Direction"
+     },
+     "depth": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "maximum": 10.0,
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Depth"
+     },
+     "domain_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array",
+        "maxItems": 32
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Domain Ids"
+     },
+     "focus_metric_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Focus Metric Id"
+     },
+     "ends_only": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ends Only"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "LineageHostState"
+   },
    "LineageNoteGenerateIn": {
     "properties": {
      "columns": {
@@ -29411,6 +30052,39 @@
        }
       ],
       "title": "To Date"
+     },
+     "host_state": {
+      "anyOf": [
+       {
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/DashboardHostState"
+         },
+         {
+          "$ref": "#/components/schemas/LineageHostState"
+         },
+         {
+          "$ref": "#/components/schemas/CatalogHostState"
+         },
+         {
+          "$ref": "#/components/schemas/ChangesHostState"
+         }
+        ],
+        "discriminator": {
+         "propertyName": "page",
+         "mapping": {
+          "catalog": "#/components/schemas/CatalogHostState",
+          "changes": "#/components/schemas/ChangesHostState",
+          "dashboard": "#/components/schemas/DashboardHostState",
+          "lineage": "#/components/schemas/LineageHostState"
+         }
+        }
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Host State"
      }
     },
     "additionalProperties": false,
@@ -29420,7 +30094,7 @@
      "id"
     ],
     "title": "PageContextIn",
-    "description": "Current page object attached from the global assistant drawer (Ctrl+I)."
+    "description": "Current page object and structured host state attached from the global assistant drawer (Ctrl+I)."
    },
    "ParamsBody": {
     "properties": {

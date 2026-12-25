@@ -3882,3 +3882,57 @@ msgstr "選區參照的資料集不存在"
 
 msgid "选区引用的答案不存在或无权访问"
 msgstr "選區參照的答案不存在或無權存取"
+
+msgid "前端工具参数必须是对象"
+msgstr "前端工具參數必須是物件"
+
+msgid "只有分析发起人可以提交界面动作回执"
+msgstr "只有分析發起人可以送出介面動作回執"
+
+msgid "找不到技能参考文件 {path}（{hint}）"
+msgstr "找不到技能參考檔案 {path}（{hint}）"
+
+msgid "技能 {name} 不在当前可用目录中；可按需加载的技能有：{candidates}"
+msgstr "技能 {name} 不在目前可用目錄中；可按需載入的技能有：{candidates}"
+
+msgid "技能 {name} 不在本次分析的可用目录中"
+msgstr "技能 {name} 不在本次分析的可用目錄中"
+
+msgid "技能 {name} 中未找到章节「{section}」（可选章节：{available}）"
+msgstr "技能 {name} 中找不到章節「{section}」（可選章節：{available}）"
+
+msgid "技能 {name} 未处于已发布状态，禁止加载"
+msgstr "技能 {name} 尚未處於已發佈狀態，禁止載入"
+
+msgid "技能 {name} 未对当前用户启用或无权访问"
+msgstr "技能 {name} 未對目前使用者啟用或無權存取"
+
+msgid "技能参考文件已加载"
+msgstr "技能參考檔案已載入"
+
+msgid "技能参考文件路径不能为空"
+msgstr "技能參考檔案路徑不可為空"
+
+msgid "技能名称参数无效"
+msgstr "技能名稱參數無效"
+
+msgid "无权加载跨业务域技能：{name}"
+msgstr "無權載入跨業務域技能：{name}"
+
+msgid "本会话技能加载字符预算已用尽，内容已截断"
+msgstr "本工作階段技能載入字元預算已用盡，內容已截斷"
+
+msgid "本会话技能加载字符预算已用尽，未能返回更多正文"
+msgstr "本工作階段技能載入字元預算已用盡，未能回傳更多正文"
+
+msgid "禁止读取隐藏路径：{name}"
+msgstr "禁止讀取隱藏路徑：{name}"
+
+msgid "请使用 load_skill 加载 SKILL.md 主正文，无需通过参考文件接口读取"
+msgstr "請使用 load_skill 載入 SKILL.md 主正文，無須透過參考檔案介面讀取"
+
+msgid "路径穿越或绝对路径被拒绝：{name}"
+msgstr "路徑穿越或絕對路徑已被拒絕：{name}"
+
+msgid "路径穿越被拒绝：{name}"
+msgstr "路徑穿越已被拒絕：{name}"

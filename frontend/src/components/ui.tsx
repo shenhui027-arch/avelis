@@ -283,7 +283,7 @@ export function PageHeader({ crumbs, title, meta, children, className, as: Tag =
 export function Empty({ text, action, compact, icon }: { text: string; action?: ReactNode; compact?: boolean; icon?: string }) {
   return (
     <EmptyState className={`av-empty${compact ? " av-empty--compact" : ""}`} size={compact ? "sm" : "md"}
-      icon={<Icon name={icon ?? "search"} />} title={text} actions={action} />
+      icon={icon ? <Icon name={icon} /> : undefined} title={text} actions={action} />
   );
 }
 
@@ -317,9 +317,9 @@ export function Skeleton({ rows = 5, height = 44 }: { rows?: number; height?: nu
  * 一次查询的四种状态：加载（骨架）、失败（原因 + 重试）、成功但为空（空态，可带下一步动作）、有数据。
  * 只有成功后才显示“0 条”或业务空态，避免加载中、失败被误读为“没有数据”。
  */
-export function QueryState<T>({ query, isEmpty, emptyText, emptyAction, rows, compact, children }: {
+export function QueryState<T>({ query, isEmpty, emptyText, emptyAction, emptyIcon, rows, compact, children }: {
   query: UseQueryResult<T>; isEmpty?: (data: T) => boolean; emptyText?: string; emptyAction?: ReactNode;
-  rows?: number; compact?: boolean; children: (data: T) => ReactNode;
+  emptyIcon?: string; rows?: number; compact?: boolean; children: (data: T) => ReactNode;
 }) {
   if (query.isPending) return <Skeleton rows={rows} />;
   // 已有数据时后台刷新失败不替换内容（避免卸载正在编辑的输入），只有首次加载失败才显示报错
@@ -334,7 +334,7 @@ export function QueryState<T>({ query, isEmpty, emptyText, emptyAction, rows, co
     );
   }
   const data = query.data as T;
-  if (isEmpty?.(data)) return <Empty text={emptyText ?? t("暂无数据")} action={emptyAction} compact={compact} />;
+  if (isEmpty?.(data)) return <Empty text={emptyText ?? t("暂无数据")} action={emptyAction} compact={compact} icon={emptyIcon} />;
   return <>{children(data)}</>;
 }
 

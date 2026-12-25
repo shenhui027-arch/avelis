@@ -130,7 +130,7 @@ export function StatGridView({
         })}
       </div>
 
-      <ProvenanceNote provenance={provenance} onOpenDataset={onOpenDataset} />
+      <ProvenanceNote provenance={provenance} result={result} onOpenDataset={onOpenDataset} />
     </div>
   );
 }
@@ -232,7 +232,7 @@ export function KeyValueView({
         })}
       </dl>
 
-      <ProvenanceNote provenance={provenance} onOpenDataset={onOpenDataset} />
+      <ProvenanceNote provenance={provenance} result={result} onOpenDataset={onOpenDataset} />
     </div>
   );
 }
@@ -365,7 +365,7 @@ export function ProgressListView({
         })}
       </div>
 
-      <ProvenanceNote provenance={provenance} onOpenDataset={onOpenDataset} />
+      <ProvenanceNote provenance={provenance} result={result} onOpenDataset={onOpenDataset} />
     </div>
   );
 }
@@ -482,7 +482,7 @@ export function TimelineView({
         })}
       </ol>
 
-      <ProvenanceNote provenance={provenance} onOpenDataset={onOpenDataset} />
+      <ProvenanceNote provenance={provenance} result={result} onOpenDataset={onOpenDataset} />
     </div>
   );
 }

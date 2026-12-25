@@ -9,12 +9,12 @@ import { useLocation } from "react-router";
 import { errorText, useNumberStyle } from "../../api/hooks";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { Icon } from "../../components/Icon";
-import { useCrossHighlight, useGenUiSelection, useTableSelection } from "../../genui";
+import { formatDatasetTitle, formatDimensionName, useCrossHighlight, useGenUiSelection, useTableSelection } from "../../genui";
 import { t } from "../../i18n";
 import { Badge, Button, Checkbox, EmptyState, Notice, SqlBlock, Tooltip, cn } from "../../ui";
 import { ChartSpecSurface } from "../analysis/ChartSpecSurface";
 import { datasetCell, datasetLabel, datasetNumeric, useOpenDataset } from "../analysis/DatasetView";
-import { PERIOD_LABEL, TIME_GRAIN_LABEL } from "../ask/presentation";
+import { PERIOD_LABEL, TIME_GRAIN_LABEL, type AskResult } from "../ask/presentation";
 import { downloadApiFile, type ChatRun } from "./chatApi";
 import { evidenceHighlight, useEvidenceHighlight } from "./evidenceHighlight";
 
@@ -30,13 +30,9 @@ const KIND_BADGE: Record<string, { label: string; tone: "ok" | "accent" | "warn"
 
 const shortDate = (iso: string) => (iso ? `${Number(iso.slice(5, 7))}/${Number(iso.slice(8, 10))}` : "…");
 
-/** 精简重复日期后缀，让右侧列表一眼分辨各数据集。 */
-function conciseTitle(raw: string): string {
-  const cleaned = raw
-    .replace(/\s*\d{4}-\d{2}-\d{2}\s*[~–-]\s*\d{4}-\d{2}-\d{2}/g, "")
-    .replace(/\s*对比\s*$/g, "")
-    .trim();
-  return cleaned || raw;
+/** 精简重复日期后缀并本地化维度名、去重“按 <维度>”，让右侧列表一眼分辨各数据集。 */
+function conciseTitle(dataset: Dataset): string {
+  return formatDatasetTitle(dataset.title, dataset as unknown as AskResult, { stripDateRange: true });
 }
 
 function SelectablePreviewTable({ runId, dataset }: { runId: string; dataset: Dataset }) {
@@ -72,7 +68,7 @@ function SelectablePreviewTable({ runId, dataset }: { runId: string; dataset: Da
       component_id: `evidence-table-${dataset.ref}`,
       kind: "rows",
       rows: sorted,
-      label: `${dataset.ref} ${conciseTitle(dataset.title)}`,
+      label: `${dataset.ref} ${conciseTitle(dataset)}`,
       detail: t("已选 {{count}} 行", { count: sorted.length }),
     });
   };
@@ -249,12 +245,19 @@ export function DatasetsPanel({ run, onOpenFullDataset }: DatasetsPanelProps) {
         const isHovered = (hovered?.runId === run.id && hovered.ref === d.ref) || cross.matchesDataset(d.ref);
         const isFlashing = flash?.runId === run.id && flash.ref === d.ref;
 
-        const dims = Object.values(d.column_roles ?? {})
-          .filter((r) => r.role === "dimension")
-          .map((r) => r.label)
+        const dims = Object.entries(d.column_roles ?? {})
+          .filter(([, r]) => r.role === "dimension")
+          .map(([col, r]) => formatDimensionName(col, r.label))
+          .filter((name): name is string => Boolean(name))
+          .filter((name, idx, arr) => arr.indexOf(name) === idx)
           .slice(0, 2);
         const winMeta = (d as { window?: { start?: string; end?: string } | null }).window;
-        const winText = winMeta?.start && winMeta?.end ? `${shortDate(winMeta.start)}~${shortDate(winMeta.end)}` : "";
+        const winText =
+          winMeta?.start && winMeta?.end
+            ? winMeta.start === winMeta.end
+              ? shortDate(winMeta.start)
+              : `${shortDate(winMeta.start)}~${shortDate(winMeta.end)}`
+            : "";
         const cmpRaw = (d as { compare?: string | null }).compare;
         const cmpText = cmpRaw ? PERIOD_LABEL[cmpRaw] ?? cmpRaw : "";
         const grainRaw = d.time_grain;
@@ -265,7 +268,7 @@ export function DatasetsPanel({ run, onOpenFullDataset }: DatasetsPanelProps) {
           cmpText,
         ].filter(Boolean);
 
-        const shortTitle = conciseTitle(d.title);
+        const shortTitle = conciseTitle(d);
 
         return (
           <section
@@ -306,23 +309,21 @@ export function DatasetsPanel({ run, onOpenFullDataset }: DatasetsPanelProps) {
                   {d.ref}
                 </span>
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="truncate text-body-compact-strong text-fg" title={d.title}>
+                  <span className="line-clamp-2 text-body-compact-strong text-fg" title={d.title}>
                     {shortTitle}
                   </span>
-                  {metaTags.length > 0 ? (
-                    <span className="flex flex-wrap items-center gap-1 text-micro text-fg-tertiary">
-                      {metaTags.map((tag) => (
-                        <span key={tag} className="rounded-xs bg-raised px-1.5 py-0.5">
-                          {tag}
-                        </span>
-                      ))}
-                    </span>
-                  ) : null}
+                  <span className="flex flex-wrap items-center gap-1 text-micro text-fg-tertiary">
+                    <Badge tone={badge.tone} size="sm">{badge.label}</Badge>
+                    {metaTags.map((tag) => (
+                      <span key={tag} className="rounded-xs bg-raised px-1.5 py-0.5">
+                        {tag}
+                      </span>
+                    ))}
+                  </span>
                 </span>
               </button>
 
               <div className="flex shrink-0 items-center gap-1">
-                <Badge tone={badge.tone} size="sm">{badge.label}</Badge>
                 {selection.enabled && !d.restricted ? (
                   <Tooltip content={t("引用该数据集到追问")}>
                     <button

@@ -36,8 +36,8 @@ const CAUSE: { [cause: string]: string } = { no_permission: t("未知 · 无权�
 export function Actor({ e }: { e: { actor_db_user?: string | null; attribution_status?: string | null; attribution?: { [k: string]: unknown } } }) {
   const status = e.attribution_status ?? "unsupported";
   const reason = String(e.attribution?.reason ?? "");
-  // 无需归因的事件不画状态圆点和占位符，若有原因说明仅渲染提示图标
-  if (status === "not_applicable") return reason ? <Hint text={reason} /> : null;
+  // 无需归因的事件不画状态圆点、占位符或浮动提示图标
+  if (status === "not_applicable") return null;
   if (status === "matched") {
     return <span className="av-mono" title={reason}>{e.actor_db_user}</span>;
   }
@@ -152,10 +152,10 @@ export function ChangeRecords() {
 
   const data = records.data;
   return (
-    <section className="av-pane" aria-label={t("变更记录")} style={{ gridColumn: "2 / -1" }}>
+    <section className="av-pane" aria-label={t("变更记录")}>
       <div className="av-pane__body">
         <div className="av-page">
-          <PageHeader crumbs={{ back: { label: t("变更集"), to: "/changes" }, items: [t("变更记录")] }} title={<>{t("变更记录")} <Hint text={t("数据库结构与定义的每一次变化都留底：只追加、哈希链防篡改，默认保留 3 年。数据库用户来自数据库自己的 DDL 审计，匹配不上时如实写“未知”")} />
+          <PageHeader title={<>{t("变更记录")} <Hint text={t("数据库结构与定义的每一次变化都留底：只追加、哈希链防篡改，默认保留 3 年。数据库用户来自数据库自己的 DDL 审计，匹配不上时如实写“未知”")} />
             {historyStatus.data ? (
               <Badge tone="ok" variant="soft">
                 {t("哈希链")} · {historyStatus.data.chained_rows}
@@ -176,6 +176,11 @@ export function ChangeRecords() {
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={applyRecent7Days}>{t("近 7 天")}</button>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => set("attribution_status")("ambiguous,unmatched,unavailable,unsupported")}>{t("归因未知")}</button>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => set("kind")("definition_changed,column_type_changed,column_removed")}>{t("结构变更")}</button>
+            {hasFilters ? (
+              <button type="button" className="av-btn av-btn--ghost av-btn--sm ml-auto" onClick={resetFilters}>
+                <Icon name="refresh" small />{t("重置筛选")}
+              </button>
+            ) : null}
           </div>
           <div className="av-filters" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>
             <Select label={t("数据源")} value={filters.datasource_id} onChange={set("datasource_id")}>
@@ -200,9 +205,6 @@ export function ChangeRecords() {
             </Select>
             <DateInput label={t("起始日期（业务时区）")} placeholder={t("起始日期")} value={filters.since} invalid={invalid.includes("since")} title={invalid.includes("since") ? t("{{tz}} 中没有这一天", { tz }) : undefined} onChange={set("since")} />
             <DateInput label={t("截止日期（不含，业务时区）")} placeholder={t("截止日期")} value={filters.until} invalid={invalid.includes("until")} title={invalid.includes("until") ? t("{{tz}} 中没有这一天", { tz }) : undefined} onChange={set("until")} />
-            <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!hasFilters} onClick={resetFilters}>
-              <Icon name="refresh" small />{t("重置筛选")}
-            </button>
           </div>
 
           <section className="av-panel">

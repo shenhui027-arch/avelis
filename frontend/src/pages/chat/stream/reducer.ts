@@ -34,6 +34,18 @@ export interface StreamDatasetLike {
   [key: string]: unknown;
 }
 
+export interface StreamClientActionLike {
+  action_id: string;
+  tool: string;
+  args: Record<string, unknown>;
+  read_only: boolean;
+  requires_confirmation: boolean;
+  title: string;
+  reason?: string;
+  step_seq?: number;
+  status?: "pending" | "applied" | "rejected" | "undone" | "failed";
+}
+
 export interface LiveRunOverlay {
   runId: string;
   status: string;
@@ -47,6 +59,7 @@ export interface LiveRunOverlay {
   thoughts: StreamThought[];
   liveText: string;
   uiPreview: unknown | null;
+  clientActions: StreamClientActionLike[];
   notices: StreamNotice[];
   startedAt: number;
   finished: boolean;
@@ -73,6 +86,7 @@ export function createInitialOverlay(runId: string, now = Date.now()): LiveRunOv
     thoughts: [],
     liveText: "",
     uiPreview: null,
+    clientActions: [],
     notices: [],
     startedAt: now,
     finished: false,
@@ -227,6 +241,33 @@ export function applyStreamEvent(current: LiveRunOverlay, ev: RawStreamEvent): L
         uiPreview: preview,
         thoughts: closeOpenThought(current.thoughts, now),
         notices: dropRetryNotice(current.notices),
+      };
+    }
+
+    case "client_action": {
+      const actionId = typeof p.action_id === "string" ? p.action_id : "";
+      const tool = typeof p.tool === "string" ? p.tool : "";
+      if (!actionId || !tool) return current;
+      const item: StreamClientActionLike = {
+        action_id: actionId,
+        tool,
+        args: p.args && typeof p.args === "object" ? (p.args as Record<string, unknown>) : {},
+        read_only: Boolean(p.read_only),
+        requires_confirmation: Boolean(p.requires_confirmation),
+        title: typeof p.title === "string" ? p.title : tool,
+        reason: typeof p.reason === "string" ? p.reason : undefined,
+        step_seq: typeof p.step_seq === "number" ? p.step_seq : undefined,
+        status:
+          p.status === "applied" || p.status === "rejected" || p.status === "undone" || p.status === "failed"
+            ? p.status
+            : "pending",
+      };
+      const exists = current.clientActions.some((a) => a.action_id === actionId);
+      return {
+        ...current,
+        clientActions: exists
+          ? current.clientActions.map((a) => (a.action_id === actionId ? { ...a, ...item } : a))
+          : [...current.clientActions, item],
       };
     }
 

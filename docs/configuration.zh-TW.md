@@ -110,6 +110,7 @@ MCP 與 Avelis 後端在同一程序執行，預設開啟，部署後可直接�
 | 設定檔 | 環境變數 | 預設值 | 說明 |
 |---|---|---|---|
 | `enabled` | `AVELIS_MCP_ENABLED` | `true` | 啟用 MCP 服務與內建 OAuth 授權伺服器；明確設為 `false` 可關閉 |
+| `apps_enabled` | `AVELIS_MCP_APPS_ENABLED` | `true` | 啟用 MCP Apps 跨宿主唯讀 UI 資源（`ui://avelis/*`）與工具 `_meta.ui` 附帶；設為 `false` 降級為純文字與結構化 JSON |
 | `access_token_seconds` | `AVELIS_MCP_ACCESS_TOKEN_SECONDS` | `900` | OAuth 存取權杖有效期，秒（15 分鐘），須為正整數 |
 | `refresh_token_seconds` | `AVELIS_MCP_REFRESH_TOKEN_SECONDS` | `2592000` | OAuth 更新權杖有效期，秒（30 天），須為正整數；每次更新輪替權杖 |
 | `cimd_cache_ttl_seconds` | `AVELIS_MCP_CIMD_CACHE_TTL_SECONDS` | `3600` | CIMD 用戶端中繼資料快取有效期，秒；到期後重新擷取，須為正整數 |
@@ -303,5 +304,5 @@ MCP 工具使用權杖所代表使用者的現有業務域權限，並受授權�
 |---|---|---|
 | `AVELIS_HTTP_PORT` | `8080` | 對外埠 |
 | `AVELIS_BIND_ADDRESS` | `127.0.0.1` | 預設只監聽本機；從其他機器存取時設為 `0.0.0.0` 或具體網卡地址，並先修改預設管理員密碼；生產環境建議放在 HTTPS 反向代理之後 |
-| `AVELIS_IMAGE` | `avelis:1.11.0` | 映像名 |
+| `AVELIS_IMAGE` | `avelis:1.12.0` | 映像名 |
 | `COMPOSE_FILE` | — | 使用外部 PostgreSQL / Redis 時設為 `compose.yaml:compose.external.yaml` |

@@ -524,14 +524,20 @@ def delist(session: Session, actor: User, skill_id: str) -> dict:
 
 
 def enabled_catalog(session: Session, user: User, *, names: list[str] | None = None) -> list[dict]:
-    """取用户启用的上架版本，可按一批技能名筛选。"""
+    """取用户启用的上架版本（含 L1 路由所需元数据），可按一批技能名筛选。"""
     query = (
         select(
             Skill.id.label("skill_id"),
             Skill.name,
+            Skill.status.label("status"),
             SkillVersion.description,
             SkillVersion.version,
             SkillVersion.id.label("version_id"),
+            SkillVersion.status.label("version_status"),
+            SkillVersion.frontmatter,
+            SkillVersion.files,
+            SkillVersion.has_scripts,
+            SkillVersion.line_count,
         )
         .select_from(Skill)
         .join(SkillVersion, (SkillVersion.skill_id == Skill.id) & (SkillVersion.version == Skill.published_version))
@@ -545,3 +551,34 @@ def enabled_catalog(session: Session, user: User, *, names: list[str] | None = N
             return []
         query = query.where(Skill.name.in_(names))
     return [dict(row) for row in session.execute(query).mappings()]
+
+
+def lookup_skill_record(session: Session, name: str) -> dict | None:
+    """按名称查询技能的最新状态与元数据（仅供后端权限拒绝诊断，不直接暴露正文）。"""
+    if not isinstance(name, str) or not name or "\x00" in name or len(name) > 64 or not _NAME.fullmatch(name):
+        return None
+    skill = session.scalar(select(Skill).where(Skill.name == name))
+    if skill is None:
+        return None
+    version = None
+    if skill.published_version is not None:
+        version = session.scalar(
+            select(SkillVersion).where(
+                SkillVersion.skill_id == skill.id, SkillVersion.version == skill.published_version
+            )
+        )
+    if version is None:
+        version = session.scalar(
+            select(SkillVersion).where(SkillVersion.skill_id == skill.id).order_by(SkillVersion.version.desc()).limit(1)
+        )
+    return {
+        "skill_id": skill.id,
+        "name": skill.name,
+        "status": skill.status,
+        "version": version.version if version else 0,
+        "version_id": version.id if version else "",
+        "version_status": version.status if version else "draft",
+        "description": version.description if version else "",
+        "frontmatter": version.frontmatter if version else {},
+        "files": version.files if version else [],
+    }

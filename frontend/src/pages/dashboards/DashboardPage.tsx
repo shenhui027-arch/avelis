@@ -16,6 +16,7 @@ import { ConfirmDialog, Crumbs, Dot, Drawer, Empty, Hint, Icon, Pill, Seg, Skele
 import { formatRelative, formatTime } from "../../format";
 import { t } from "../../i18n";
 import { askDock, usePageSubject } from "../../layout/askDock";
+import { useRegisterHostContext } from "../../layout/hostContext";
 import { MEDIA } from "../../layout/breakpoints";
 import { Button, Popover, Select } from "../../ui";
 import { describeCron } from "../analysis/CronPicker";
@@ -138,6 +139,53 @@ function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
   const watched = source?.date_linked ? source : undefined;
   const current = useCardData(d.id, watched?.id ?? "", d.current_version, false, watched ? range ?? undefined : undefined);
   const block = watched && selection ? memberBlock(current, selection) : undefined;
+  useRegisterHostContext({
+    id: `dashboard:${d.id}`,
+    label: d.title,
+    subject: {
+      kind: "dashboard",
+      id: d.id,
+      name: d.title,
+      ...(range ? { from_date: range.start_date, to_date: range.end_date } : {}),
+    },
+    hostState: {
+      page: "dashboard",
+      dashboard_id: d.id,
+      title: d.title,
+      version: d.current_version,
+      ...(range ? { date_from: range.start_date, date_to: range.end_date } : {}),
+      ...(selection ? { member_filter: selection } : {}),
+      card_ids: cards.map((c) => c.id),
+      editing: false,
+    },
+    handlers: {
+      setDashboardFilter: (args) => {
+        if (args.dashboard_id !== d.id) return;
+        const prevRange = range;
+        const prevSelection = selection;
+        if (args.clear) {
+          setRange(null);
+          setSelection(null);
+        } else {
+          if (args.start_date && args.end_date) {
+            setRange({ start_date: args.start_date, end_date: args.end_date });
+          }
+          if (args.dimension && args.value) {
+            const matchSource =
+              cards.find((c) => c.id === args.source_card_id && c.link_dimension === args.dimension) ??
+              cards.find((c) => c.link_dimension === args.dimension);
+            if (matchSource) {
+              setSelection({ source_card_id: matchSource.id, dimension: args.dimension, value: args.value });
+            }
+          }
+        }
+        return () => {
+          setRange(prevRange);
+          setSelection(prevSelection);
+        };
+      },
+    },
+  });
   return <>
     <BoardFilters dateTargets={dateTargets.map(c => c.title)} range={range} onRange={setRange}
       member={source && selection && targets.length ? { ...selection, source: source.title, targets: targets.map(c => c.title) } : null}
@@ -721,6 +769,7 @@ function ExplorerSettings({ d, card, component, onChange }: {
     {measures.length > 0 && (component === "ranking" || compare.order === "highest_lowest") ? <div className="av-field">
       <span className="av-label">{t("指标")}</span>
       <Select
+        fullWidth
         aria-label={t("指标")}
         value={measure && measures.includes(measure) ? measure : measures[0]}
         onValueChange={(m) => onChange(component === "ranking" ? { ...layout, ranking: { ...ranking, measure: m } }
@@ -761,6 +810,7 @@ function ChartKindField({ d, card, onChange }: {
   return (
     <div className="av-field"><span className="av-label">{t("图种")} <Hint text={t("候选按这张卡片的数据给出；所选图种不适用于之后的数据时按数据自动选择")} /></span>
       <Select
+        fullWidth
         aria-label={t("图种")}
         value={current || AUTO_CHART_KIND}
         onValueChange={(kind) => onChange({ presentation: withKind(presentation, kind === AUTO_CHART_KIND ? "" : kind) })}

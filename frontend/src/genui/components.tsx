@@ -2,7 +2,7 @@
 // Every data component binds strictly to authorized `datasetsByRef[node.dataset]` + server-projected `ProvenanceNote`.
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { lazy, Suspense, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { useNumberStyle } from "../api/hooks";
 import { KIND_LABEL } from "../components/charts/ChartPanel";
@@ -13,7 +13,7 @@ import { ErrorBoundary } from "../components/ErrorBoundary";
 import { Icon } from "../components/Icon";
 import { t } from "../i18n";
 import { formatValue, toNumber } from "../numbers";
-import { cellText, columnLabel, columnRole, type AskResult } from "../pages/ask/presentation";
+import { cellText, changeTone, columnLabel, columnRole, type AskResult } from "../pages/ask/presentation";
 import {
   Badge,
   Button,
@@ -40,6 +40,17 @@ import {
   type DateRangeValue,
   type SortDirection,
 } from "../ui";
+import type { V2ComponentName } from "./catalog.generated";
+import {
+  CausalFlowView,
+  FormulaTreeView,
+  GovernedDiagramView,
+  type CausalFlowProjection,
+  type FormulaNodeSpec,
+  type FormulaTreeProjection,
+  type GovernedDiagramSpec,
+} from "./DiagramViews";
+import type { NodeDirectives } from "./directives";
 import { FlowRow, type FlowItem } from "./FlowRow";
 import { useCrossHighlight, useLinkedDataset } from "./linked";
 import { OperationView, type OperationConfig } from "./OperationView";
@@ -56,30 +67,7 @@ import {
 
 const EChart = lazy(() => import("../components/charts/EChart"));
 
-export type V2ComponentName =
-  | "Grid"
-  | "Section"
-  | "Tabs"
-  | "Summary"
-  | "Callout"
-  | "Steps"
-  | "KpiStrip"
-  | "Chart"
-  | "BarList"
-  | "DataTable"
-  | "CompareMatrix"
-  | "AttributionCard"
-  | "GovernanceImpactCard"
-  | "WhatIfSimulator"
-  | "OperationView"
-  | "StatGrid"
-  | "KeyValue"
-  | "ProgressList"
-  | "Timeline"
-  | "ChoicePicker"
-  | "DateRangePicker"
-  | "FilterBar"
-  | "ActionBar";
+export type { V2ComponentName };
 
 export interface V2Node {
   id: string;
@@ -99,6 +87,9 @@ export interface V2Node {
   whatif_controls?: WhatIfControlSpec[];
   whatif_metrics?: WhatIfMetricSpec[];
   operation?: OperationConfig;
+  formula_nodes?: FormulaNodeSpec[];
+  diagram_spec?: GovernedDiagramSpec;
+  directives?: NodeDirectives;
   bind_path?: string;
   selection_mode?: "single" | "multiple";
   limit?: number;
@@ -123,6 +114,9 @@ export interface V2RenderContext {
   provenance: Record<string, ProvenanceBinding>;
   whatifProjections?: Record<string, WhatIfProjection>;
   operationCapabilities?: Record<string, { allow_share?: boolean }>;
+  formulaTrees?: Record<string, FormulaTreeProjection>;
+  causalFlows?: Record<string, CausalFlowProjection>;
+  diagrams?: Record<string, GovernedDiagramSpec>;
   dataModel: Record<string, unknown>;
   setDataValue: (path: string, value: unknown) => void;
   onAction?: (action: {
@@ -198,10 +192,11 @@ function GridView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
   const items: FlowItem[] = kids.map((childId, idx) => ({
     key: childId,
     spanFull: plan ? plan.spanFull[idx] : autoCols > 1 && footprints[idx] === "stack",
+    footprint: footprints[idx],
     content: ctx.renderChild(childId),
   }));
 
-  return <FlowRow items={items} columns={autoCols} streamed={ctx.streamed || ctx.preview} />;
+  return <FlowRow items={items} columns={autoCols} mode={plan?.mode} streamed={ctx.streamed || ctx.preview} />;
 }
 
 function SectionView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
@@ -248,28 +243,33 @@ function TabsView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
 }
 
 function SummaryView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
+  const tone = node.tone ?? "neutral";
+  const iconName = tone === "good" ? "verified" : tone === "warn" || tone === "bad" ? "alert" : "sparkle";
   return (
-    <Panel
-      variant="card"
-      title={node.title}
-      description={node.subtitle}
-      actions={
-        node.tone ? (
-          <Badge tone={BADGE_TONE[node.tone] ?? "neutral"} variant="soft" size="sm" dot>
-            {node.tone === "warn" ? t("需关注") : node.tone === "bad" ? t("异常") : t("结论")}
-          </Badge>
-        ) : undefined
-      }
-    >
-      {node.text ? <p className="m-0 text-body text-fg-secondary">{node.text}</p> : null}
-      {node.children?.length ? (
-        <div className="mt-3 flex flex-col gap-3">
-          {node.children.map((id) => (
-            <div key={id}>{ctx.renderChild(id)}</div>
-          ))}
+    <div className="av-genui-summary-hero" data-tone={tone}>
+      <span className="av-genui-summary-hero__icon" aria-hidden="true">
+        <Icon name={iconName} small />
+      </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          {node.title ? <h3 className="m-0 text-title-md font-semibold tracking-tight text-fg">{node.title}</h3> : null}
+          {node.tone ? (
+            <Badge tone={BADGE_TONE[node.tone] ?? "neutral"} variant="soft" size="sm" dot>
+              {node.tone === "warn" ? t("需关注") : node.tone === "bad" ? t("异常") : t("结论")}
+            </Badge>
+          ) : null}
         </div>
-      ) : null}
-    </Panel>
+        {node.subtitle ? <p className="m-0 text-caption text-fg-tertiary">{node.subtitle}</p> : null}
+        {node.text ? <p className="m-0 text-body text-fg-secondary">{node.text}</p> : null}
+        {node.children?.length ? (
+          <div className="mt-2 flex flex-col gap-3">
+            {node.children.map((id) => (
+              <div key={id}>{ctx.renderChild(id)}</div>
+            ))}
+          </div>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
@@ -340,10 +340,12 @@ function KpiStripView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
     );
   }
 
-  const kpiChart = result.charts?.find((c) => c.kind === "kpi");
+  const kpiChart = result.charts?.find((c) => c.kind === "kpi" && c.kpis?.length) ?? result.charts?.find((c) => c.kpis?.length);
   const kpis = kpiChart?.kpis ?? [];
   const columns = result.columns ?? [];
   const rows = result.rows ?? [];
+  const dims = rowDimensionIndices(result);
+  const fallbackEntity = !kpis.length && rows.length > 1 && dims.length && rows[0] ? rowDisplayLabel(rows[0], dims) : "";
 
   // Build commercial KpiCard items from backend ChartKpi or fallback to single-row numeric measures.
   const cards = kpis.length
@@ -383,14 +385,23 @@ function KpiStripView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
 
   return (
     <div
-      className="av-genui-card"
+      className="av-genui-metric-strip"
       data-linked={linked.datasetHighlighted || linked.rows.size > 0 || linked.members.size > 0 ? "true" : undefined}
       {...figureTarget(choice, undefined, true)}
     >
-      <div className="av-genui-grid" data-cols={cols}>
+      {fallbackEntity ? (
+        <div className="flex items-center gap-1.5 border-b border-line-subtle px-3.5 py-1.5 text-caption text-fg-tertiary">
+          <span>{t("首行")}</span>
+          <Badge tone="neutral" variant="soft" size="sm">
+            {fallbackEntity}
+          </Badge>
+        </div>
+      ) : null}
+      <div className="av-genui-metric-strip__cells" style={{ "--kpi-cols": cols } as CSSProperties}>
         {cards.map((item) => (
           <KpiCard
             key={item.key}
+            variant="strip"
             title={item.title}
             value={item.value}
             delta={item.delta}
@@ -399,7 +410,11 @@ function KpiStripView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
           />
         ))}
       </div>
-      <ProvenanceNote provenance={prov} onOpenDataset={ctx.onOpenDataset} />
+      {prov ? (
+        <div className="av-genui-metric-strip__footer">
+          <ProvenanceNote provenance={prov} result={result} onOpenDataset={ctx.onOpenDataset} />
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -414,10 +429,16 @@ function ChartV2View({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
 
   const charts = useMemo(() => {
     const all = (result?.charts ?? []).filter((c) => c.kind !== "kpi");
-    if (!node.kind) return all;
-    const preferred = all.find((c) => c.kind === node.kind);
-    return preferred ? [preferred, ...all.filter((c) => c !== preferred)] : all;
-  }, [result?.charts, node.kind]);
+    const measureCount = (result?.columns ?? []).filter((c) => columnRole(result ?? {}, c) === "measure").length;
+    const compactSingleMetric = measureCount <= 1 && (result?.rows?.length ?? 0) <= 3;
+    const filtered = compactSingleMetric
+      ? all.filter((c) => c.kind === node.kind || (c.kind !== "radar" && c.kind !== "scatter"))
+      : all;
+    const base = filtered.length ? filtered : all;
+    if (!node.kind) return base;
+    const preferred = base.find((c) => c.kind === node.kind);
+    return preferred ? [preferred, ...base.filter((c) => c !== preferred)] : base;
+  }, [result, node.kind]);
 
   const [selectedKind, setSelectedKind] = useState<string>(charts[0]?.kind ?? "");
   const [showTable, setShowTable] = useState(false);
@@ -508,16 +529,27 @@ function ChartV2View({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
     label: KIND_LABEL[c.kind] ?? c.kind,
   }));
 
+  const plottedMetrics = displaySpec.series
+    ?.map((s) => s.label)
+    .filter((label): label is string => Boolean(label))
+    .slice(0, 2)
+    .join(" · ");
+
   return (
     <ChartFrame
       title={node.title ?? displaySpec.title ?? prov?.title ?? t("图表")}
       meta={
-        choice.active ? (
-          <Badge tone="accent" variant="soft" size="sm">
-            {choice.timeRange
-              ? `${choice.timeRange[0]} ~ ${choice.timeRange[1]}`
-              : t("已选 {{count}} 项", { count: choice.members.length || choice.indices.length })}
-          </Badge>
+        plottedMetrics || choice.active ? (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {plottedMetrics ? <span className="text-caption text-fg-tertiary">{plottedMetrics}</span> : null}
+            {choice.active ? (
+              <Badge tone="accent" variant="soft" size="sm">
+                {choice.timeRange
+                  ? `${choice.timeRange[0]} ~ ${choice.timeRange[1]}`
+                  : t("已选 {{count}} 项", { count: choice.members.length || choice.indices.length })}
+              </Badge>
+            ) : null}
+          </div>
         ) : undefined
       }
       types={frameTypes}
@@ -541,7 +573,7 @@ function ChartV2View({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
           </Button>
         </div>
       }
-      footer={<ProvenanceNote provenance={prov} onOpenDataset={ctx.onOpenDataset} />}
+      footer={<ProvenanceNote provenance={prov} result={result} onOpenDataset={ctx.onOpenDataset} />}
     >
       {showTable ? (
         <DataTableView node={{ ...node, component: "DataTable", title: undefined }} ctx={ctx} embedded />
@@ -686,7 +718,7 @@ function BarListView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) {
           );
         })}
       </div>
-      <ProvenanceNote provenance={prov} onOpenDataset={ctx.onOpenDataset} />
+      <ProvenanceNote provenance={prov} result={result} onOpenDataset={ctx.onOpenDataset} />
     </div>
   );
 }
@@ -847,8 +879,12 @@ function DataTableView({
             </Td>
           );
         })}
-        <Td>
-          <CopyButton text={rowTsv} label={t("复制整行")} />
+        <Td className="text-right">
+          <CopyButton
+            text={rowTsv}
+            tooltip={t("复制整行")}
+            onClick={(e) => e.stopPropagation()}
+          />
         </Td>
       </Tr>
     );
@@ -957,7 +993,7 @@ function DataTableView({
           </TBody>
         </Table>
       </div>
-      {!embedded ? <ProvenanceNote provenance={prov} onOpenDataset={ctx.onOpenDataset} /> : null}
+      {!embedded ? <ProvenanceNote provenance={prov} result={result} onOpenDataset={ctx.onOpenDataset} /> : null}
     </div>
   );
 
@@ -980,6 +1016,8 @@ function CompareMatrixView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }
 
   const leftRow = rows[Number(baseIdx)] ?? rows[0];
   const rightRow = rows[Number(targetIdx)] ?? rows[1];
+  const leftLabel = rowDisplayLabel(leftRow, dims);
+  const rightLabel = rowDisplayLabel(rightRow, dims);
   const rowOpts = rows.map((r, i) => ({ value: String(i), label: rowDisplayLabel(r, dims) }));
   const measures = columns.map((c, i) => ({ c, i })).filter(({ c }) => columnRole(result, c) === "measure");
 
@@ -997,9 +1035,12 @@ function CompareMatrixView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }
         <THead>
           <Tr>
             <Th>{t("指标")}</Th>
-            <Th numeric>{t("基准行")}</Th>
-            <Th numeric>{t("对比行")}</Th>
-            <Th numeric>{t("差额")}</Th>
+            <Th numeric>{leftLabel}</Th>
+            <Th numeric>{rightLabel}</Th>
+            <Th numeric title={`${t("差额")} (${leftLabel} − ${rightLabel})`}>
+              <span>{t("差额")}</span>
+              <span className="ml-1 font-normal text-fg-tertiary">({leftLabel} − {rightLabel})</span>
+            </Th>
           </Tr>
         </THead>
         <TBody>
@@ -1007,13 +1048,14 @@ function CompareMatrixView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }
             const a = toNumber(leftRow[i]);
             const b = toNumber(rightRow[i]);
             const unit = result.units?.[c];
-            const delta = a !== null && b !== null ? b - a : null;
+            const delta = a !== null && b !== null ? a - b : null;
+            const deltaTone = delta !== null ? changeTone(delta, result.polarity?.[c]) : "";
             return (
               <Tr key={c}>
                 <Td>{columnLabel(result, c)}</Td>
                 <Td numeric>{cellText(result, c, leftRow[i], false, style)}</Td>
                 <Td numeric>{cellText(result, c, rightRow[i], false, style)}</Td>
-                <Td numeric>
+                <Td numeric className={deltaTone === "ok" ? "text-ok" : deltaTone === "danger" ? "text-danger" : undefined}>
                   {delta === null ? "—" : formatValue(delta, { ...unit, kind: "delta" }, style)}
                 </Td>
               </Tr>
@@ -1021,7 +1063,7 @@ function CompareMatrixView({ node, ctx }: { node: V2Node; ctx: V2RenderContext }
           })}
         </TBody>
       </Table>
-      <ProvenanceNote provenance={prov} onOpenDataset={ctx.onOpenDataset} />
+      <ProvenanceNote provenance={prov} result={result} onOpenDataset={ctx.onOpenDataset} />
     </div>
   );
 }
@@ -1104,7 +1146,7 @@ function AttributionCardView({ node, ctx }: { node: V2Node; ctx: V2RenderContext
           );
         })}
       </div>
-      <ProvenanceNote provenance={prov} onOpenDataset={ctx.onOpenDataset} />
+      <ProvenanceNote provenance={prov} result={result} onOpenDataset={ctx.onOpenDataset} />
     </div>
   );
 }
@@ -1127,7 +1169,7 @@ function GovernanceImpactCardView({ node, ctx }: { node: V2Node; ctx: V2RenderCo
           {t("共 {{count}} 行", { count: result.row_count ?? result.rows.length })}
         </div>
       ) : null}
-      <ProvenanceNote provenance={prov} onOpenDataset={ctx.onOpenDataset} />
+      <ProvenanceNote provenance={prov} result={result} onOpenDataset={ctx.onOpenDataset} />
     </div>
   );
 }
@@ -1207,26 +1249,24 @@ function FilterBarV2View({ node, ctx }: { node: V2Node; ctx: V2RenderContext }) 
   const options = node.options ?? [];
 
   return (
-    <div className="av-genui-card">
-      <div className="flex flex-wrap items-center gap-2">
-        {node.title ? <span className="text-caption-strong text-fg">{node.title}</span> : null}
-        {options.map((opt) => {
-          const active = current.includes(opt.value);
-          return (
-            <Button
-              key={opt.value}
-              size="xs"
-              variant={active ? "primary" : "secondary"}
-              onClick={() => {
-                const next = active ? current.filter((x) => x !== opt.value) : [...current, opt.value];
-                ctx.setDataValue(path, next);
-              }}
-            >
-              {opt.label}
-            </Button>
-          );
-        })}
-      </div>
+    <div className="flex flex-wrap items-center gap-1.5 py-0.5">
+      {node.title ? <span className="mr-1 text-caption text-fg-tertiary">{node.title}</span> : null}
+      {options.map((opt) => {
+        const active = current.includes(opt.value);
+        return (
+          <Button
+            key={opt.value}
+            size="xs"
+            variant={active ? "primary" : "secondary"}
+            onClick={() => {
+              const next = active ? current.filter((x) => x !== opt.value) : [...current, opt.value];
+              ctx.setDataValue(path, next);
+            }}
+          >
+            {opt.label}
+          </Button>
+        );
+      })}
     </div>
   );
 }
@@ -1419,6 +1459,56 @@ export function renderV2Node(node: V2Node, ctx: V2RenderContext): ReactNode {
           dimension={node.dimension}
           measure={node.measure}
           limit={node.limit}
+          runId={ctx.runId}
+          answerId={ctx.answerId}
+          onOpenDataset={ctx.onOpenDataset}
+        />
+      );
+    case "FormulaTree":
+      return (
+        <FormulaTreeView
+          nodeId={node.id}
+          title={node.title}
+          subtitle={node.subtitle}
+          datasetRef={node.dataset}
+          result={node.dataset ? ctx.datasets[node.dataset] : undefined}
+          provenance={ctx.provenance[node.id]}
+          formulaNodes={node.formula_nodes}
+          projection={ctx.formulaTrees?.[node.id]}
+          runId={ctx.runId}
+          answerId={ctx.answerId}
+          onOpenDataset={ctx.onOpenDataset}
+        />
+      );
+    case "CausalFlow":
+      return (
+        <CausalFlowView
+          nodeId={node.id}
+          title={node.title}
+          subtitle={node.subtitle}
+          datasetRef={node.dataset}
+          result={node.dataset ? ctx.datasets[node.dataset] : undefined}
+          provenance={ctx.provenance[node.id]}
+          dimension={node.dimension}
+          measure={node.measure}
+          limit={node.limit}
+          projection={ctx.causalFlows?.[node.id]}
+          runId={ctx.runId}
+          answerId={ctx.answerId}
+          onOpenDataset={ctx.onOpenDataset}
+        />
+      );
+    case "GovernedDiagram":
+      return (
+        <GovernedDiagramView
+          nodeId={node.id}
+          title={node.title}
+          subtitle={node.subtitle}
+          datasetRef={node.dataset}
+          result={node.dataset ? ctx.datasets[node.dataset] : undefined}
+          provenance={ctx.provenance[node.id]}
+          diagramSpec={node.diagram_spec}
+          projection={ctx.diagrams?.[node.id]}
           runId={ctx.runId}
           answerId={ctx.answerId}
           onOpenDataset={ctx.onOpenDataset}

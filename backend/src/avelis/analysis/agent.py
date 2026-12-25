@@ -47,6 +47,8 @@ from sqlalchemy.orm import Session
 
 from avelis import charts, modelcfg, usage
 from avelis.analysis import conversation_context, evidence, investigation, live, retrieval
+from avelis.analysis.genui_catalog_generated import render_catalog_prompt
+from avelis.analysis.router import render_routing_prompt, route_presentation
 from avelis.analysis.tools import CONCURRENT_READ_ONLY_TOOLS, AnalysisToolbox, ChartArgs, Scope, SkillScope
 from avelis.analysis.verify import ground_report, language_problem
 from avelis.ask import service
@@ -1300,11 +1302,19 @@ def understand(state: AnalysisState, config) -> dict[str, Any]:
         if state.get("deliverable") == "dashboard":
             prompt += "\n本次生成新看板。按用户需要的数据理解范围，question_type 不用 chart。"
         if toolbox.skill_catalog:
-            skill_catalog = f"\n可用技能：\n{_skill_catalog_text(toolbox.skill_catalog)}"
-            prompt += (
-                "\n仅在目录中的方法与本轮问题相关时填写 skills，最多 3 个；没有相关技能时留空。\n"
-                + SKILL_REFERENCE_NOTE
+            run_checkpoint = (getattr(toolbox, "run", None) and getattr(toolbox.run, "checkpoint", None)) or {}
+            route_preview = toolbox.route_skills(
+                user_question,
+                selections=run_checkpoint.get("selections"),
+                page_context=run_checkpoint.get("page_context"),
+                record_step=False,
             )
+            if route_preview.prompt_block:
+                skill_catalog = f"\n可用技能（L1 紧凑索引）：\n{route_preview.prompt_block}"
+                prompt += (
+                    "\n仅在目录中的方法与本轮问题相关时填写 skills，最多 3 个；没有相关技能时留空。\n"
+                    + SKILL_REFERENCE_NOTE
+                )
         feedback_text = ""
         if feedback:
             visible_summary = [
@@ -1454,7 +1464,14 @@ def understand(state: AnalysisState, config) -> dict[str, Any]:
             "inherited": inherited,
         }
     if toolbox.skill_catalog and not toolbox.stopped and (scope is None or scope.question_type != "chart"):
-        toolbox.activate_skills(getattr(scope, "skills", []))
+        run_checkpoint = (getattr(toolbox, "run", None) and getattr(toolbox.run, "checkpoint", None)) or {}
+        toolbox.activate_skills(
+            getattr(scope, "skills", []),
+            question=user_question,
+            scope=scope,
+            selections=run_checkpoint.get("selections"),
+            page_context=run_checkpoint.get("page_context"),
+        )
     return {
         "scope": scope.model_dump(mode="json") if scope else None,
         "phase": "chart_edit" if scope is not None and scope.question_type == "chart" else "precheck",
@@ -1645,7 +1662,7 @@ def lookup(state: AnalysisState, config) -> dict[str, Any]:
                     instruction=_reply_context("", state.get("context") or {}).strip(),
                     invoke=invoke_explanation,
                     select_chart=not _lookup_has_ui_choice(answer, model),
-                    skills_text=toolbox.skill_context(),
+                    skills_text=toolbox.skill_context(inline_fallback=True),
                 ),
             ]
         service.finish_answer(toolbox.session, toolbox.user, answer, started)
@@ -1670,6 +1687,9 @@ def lookup(state: AnalysisState, config) -> dict[str, Any]:
             }
             if refs := toolbox.skill_version_refs():
                 toolbox.report["skill_versions"] = refs
+            telemetry = toolbox.skill_telemetry()
+            if any(telemetry.get(k) for k in ("skills_indexed", "skills_routed", "skills_loaded", "skills_denied")):
+                toolbox.report["skill_telemetry"] = telemetry
             toolbox.verification = {"ok": True, "status": "lookup"}
         return {"answer_id": answer.id, "status": answer.status}, None, "ok" if answer.status == "answered" else "error"
 
@@ -2196,17 +2216,41 @@ def reason(state: AnalysisState, config) -> dict[str, Any]:
             lines.append(sel_prompt)
     if budget.closing_tool == "submit_dashboard":
         lines.append(f"max_cards={toolbox.max_cards}。请在这个上限内选择数据卡片。")
-    elif scope and scope.get("question_type") == "change" and toolbox.explanations:
-        lines.append(
-            "结论类型以上下文包里 explain_change 的判定（summary.conclusion）为准，"
-            "报告的 scope 照抄它的 summary.scope。"
-        )
+    else:
+        if scope and scope.get("question_type") == "change" and toolbox.explanations:
+            lines.append(
+                "结论类型以上下文包里 explain_change 的判定（summary.conclusion）为准，"
+                "报告的 scope 照抄它的 summary.scope。"
+            )
+        if getattr(toolbox, "_datasets", None):
+            from avelis.analysis.dataset_projection import dataset_meta
+
+            meta_by_ref: dict[str, dict[str, Any]] = {}
+            for ref, ds in toolbox._datasets.items():
+                try:
+                    meta_by_ref[ref] = dataset_meta(toolbox.session, ds)
+                except Exception:  # noqa: BLE001
+                    meta_by_ref[ref] = dict(getattr(ds, "meta", None) or {})
+            presentation = route_presentation(state["question"], toolbox._datasets, meta_by_ref)
+            lines.append(render_routing_prompt(presentation))
+            if presentation.mode in ("composed_surface", "whatif_workbench") or presentation.use_spec_stream:
+                lines.append(render_catalog_prompt())
+    if toolbox.client_tools_available():
+        from avelis.analysis.client_tools import render_client_tools_prompt
+
+        lines.append(render_client_tools_prompt())
     if toolbox.skill_catalog:
-        lines.append(
-            f"{SKILL_REFERENCE_NOTE}\n"
-            "可用技能（与问题相关且正文尚未完整注入时可用 load_skill；技能里的脚本不会执行）：\n"
-            + _skill_catalog_text(toolbox.skill_catalog)
-        )
+        if not toolbox.skills_indexed and not toolbox.skill_route_meta.get("guidance"):
+            toolbox.route_skills(
+                state["question"],
+                scope=scope,
+                selections=run_checkpoint.get("selections"),
+                page_context=run_checkpoint.get("page_context"),
+                record_step=True,
+            )
+        index_prompt = toolbox.skill_index_prompt()
+        if index_prompt:
+            lines.append(f"{SKILL_REFERENCE_NOTE}\n{index_prompt}")
     skills_text = toolbox.skill_context()
     if skills_text:
         lines.append(skills_text)
@@ -2253,6 +2297,11 @@ def reason(state: AnalysisState, config) -> dict[str, Any]:
     toolbox.report["experience_versions"] = [{"id": id_, "version": version} for id_, version in sorted(used)]
     if refs := toolbox.skill_version_refs():
         toolbox.report["skill_versions"] = refs
+    telemetry = toolbox.skill_telemetry()
+    if any(telemetry.get(k) for k in ("skills_indexed", "skills_routed", "skills_loaded", "skills_denied")):
+        toolbox.report["skill_telemetry"] = telemetry
+        if isinstance(toolbox.plan, dict):
+            toolbox.plan["skill_telemetry"] = telemetry
     return {"phase": "done", "revised": revised, "rounds": 1, "notes": notes, "inherited": inherited}
 
 

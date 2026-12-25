@@ -95,22 +95,28 @@ function MetricContent({ metric, versionId, setVersionId }: {
   return <div className="av-metric-detail">
     <header className="av-metric-detail__header">
       <Crumbs back={{ label: t("指标", { context: "list" }), to: "/catalog/metrics" }}
-        items={[<span className="av-mono">{metric.code}</span>, <>{t("负责人")} {metric.owner.display_name}</>]} />
+        items={[<span className="av-mono">{metric.code}</span>]} />
       <PageHeader title={metric.name} meta={<>{version.isSuccess ? <Status value={version.data.status} /> : null}
           {domain ? <Link className="av-tag" to={`/catalog/domains/${domain.id}`}><DomainDot id={domain.id} /> {domain.name}</Link> : null}
+          <span className="inline-flex items-center gap-1.5 text-caption text-fg-secondary">
+            <span className="av-avatar size-5 text-micro" aria-hidden>{metric.owner.display_name.slice(0, 1)}</span>
+            <span>{t("负责人")} {metric.owner.display_name}</span>
+          </span>
           {metric.aliases.map((a) => <span key={a} className="av-tag">{a}</span>)}</>}>
         <div className="av-actions av-metric-detail__actions">
           <button
             type="button"
             className="av-btn av-btn--secondary av-btn--sm"
+            title={t("在侧栏向 AI 询问该口径的含义与用法")}
             onClick={() => askDock.open({ subject: { kind: "metric", id: metric.id, name: metric.name } })}
           >
             <Icon name="sparkle" small />{t("问 AI")}
           </button>
           <Link className="av-btn av-btn--secondary av-btn--sm"
-            to={`/lineage?metric=${encodeURIComponent(metric.id)}`}>{t("血缘")}</Link>
+            to={`/lineage?metric=${encodeURIComponent(metric.id)}`}><Icon name="lineage" small />{t("血缘")}</Link>
           <Link className="av-btn av-btn--secondary av-btn--sm"
-            to={`/analysis?${new URLSearchParams({ metric_id: metric.id, ...(current ? { version_id: current } : {}) })}`}>{t("问数")}</Link>
+            title={t("带入此口径进入分析页取数")}
+            to={`/analysis?${new URLSearchParams({ metric_id: metric.id, ...(current ? { version_id: current } : {}) })}`}><Icon name="analysis" small />{t("去分析")}</Link>
           {canEdit && current === metric.versions[0]?.id ? <button type="button" className="av-btn av-btn--primary av-btn--sm"
             disabled={!!current && !version.isSuccess} onClick={() => setEditing("new")}><Icon name="plus" small />{t("新建版本")}</button> : null}
         </div>
@@ -273,7 +279,7 @@ function VersionBody({ v, tab, canEdit, onEdit, metric }: { v: MetricVersion; ta
     {tab === "definition" ? <>
       <section className="av-panel">
         <div className="av-panel__hd av-metric-panel__header">
-          <h2 className="av-panel__title">{t("口径 V")}{v.version_no} <Status value={v.status} />{v.kind === "derived" ? <Pill>{t("派生")}</Pill> : null}</h2>
+          <h2 className="av-panel__title">{t("口径 V")}{v.version_no}{v.kind === "derived" ? <> <Pill>{t("派生")}</Pill></> : null}</h2>
           {canEdit && (v.status === "draft" || v.status === "rejected") ? <div className="av-actions av-metric-detail__actions">
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={submit.isPending || check.isPending} onClick={onEdit}>{t("编辑")}</button>
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={check.isPending || submit.isPending}
@@ -286,9 +292,9 @@ function VersionBody({ v, tab, canEdit, onEdit, metric }: { v: MetricVersion; ta
           </div> : null}
         </div>
         <div className="av-panel__bd">
-          {v.status_reason ? <p className="av-caption av-metric-detail__reason">{v.status_reason}</p> : null}
           <dl className="av-kv av-metric-detail__kv">
             <dt>{t("说明")}</dt><dd>{v.description}</dd>
+            {v.status_reason ? <><dt>{t("原因")}</dt><dd>{v.status_reason}</dd></> : null}
             {v.kind === "derived" ? <>
               <dt>{t("公式")}</dt><dd><pre className="av-code av-metric-derived__formula">{v.expression}</pre></dd>
               <dt>{t("锁定组成版本")}</dt><dd><DerivedComponents components={v.components ?? []} /></dd>
@@ -312,6 +318,15 @@ function VersionBody({ v, tab, canEdit, onEdit, metric }: { v: MetricVersion; ta
             </>}
             <dt>{t("单位")}</dt><dd>{v.unit ? <>{v.unit}{v.unit_scale && v.unit_scale !== 1 ? <span className="av-tag av-mono">×{v.unit_scale}</span> : null}</> : <Pill tone="warn">{t("单位待补")}</Pill>}</dd>
             <dt>{t("量纲 · 方向")}</dt><dd>{optionLabel(VALUE_KINDS, v.value_kind)} · {optionLabel(POLARITIES, v.polarity)}</dd>
+            {pc && "ok" in pc && !pc.blockers.length && !pc.warnings.length && !pc.joins.length ? (
+              <>
+                <dt>{t("发布前检查")}</dt>
+                <dd className="flex flex-wrap items-center gap-2">
+                  {pc.ok ? <Pill tone="ok">{t("通过")}</Pill> : <Pill tone="danger">{t("未通过")}</Pill>}
+                  <span className="av-caption av-mono">{formatTime(pc.checked_at, tz)}</span>
+                </dd>
+              </>
+            ) : null}
           </dl>
         </div>
       </section>
@@ -329,12 +344,12 @@ function VersionBody({ v, tab, canEdit, onEdit, metric }: { v: MetricVersion; ta
           </div>
         </div>
       </section> : null}
-      {pc && "ok" in pc ? <section className="av-panel">
-        <div className={`av-panel__hd av-metric-panel__header${!pc.blockers.length && !pc.warnings.length && !pc.joins.length ? " av-metric-check--compact" : ""}`}>
+      {pc && "ok" in pc && (pc.blockers.length > 0 || pc.warnings.length > 0 || pc.joins.length > 0) ? <section className="av-panel">
+        <div className="av-panel__hd av-metric-panel__header">
           <h2 className="av-panel__title">{t("发布前检查")} {pc.ok ? <Pill tone="ok">{t("通过")}</Pill> : <Pill tone="danger">{t("未通过")}</Pill>}</h2>
           <span className="av-caption av-mono">{formatTime(pc.checked_at, tz)}</span>
         </div>
-        {pc.blockers.length || pc.warnings.length || pc.joins.length ? <div className="av-panel__bd av-metric-detail__stack">
+        <div className="av-panel__bd av-metric-detail__stack">
           {pc.blockers.map((b) => <div key={b} className="av-banner av-banner--danger flex items-center justify-between gap-2" role="alert"><span>{b}</span>{fixAction(b)}</div>)}
           {pc.warnings.map((w) => <div key={w} className="flex items-center justify-between gap-2"><span className="av-status av-status--warn">{w}</span>{fixAction(w)}</div>)}
           {pc.joins.length ? <div className="av-table-wrap"><table className="av-table av-metric-detail__table">
@@ -345,7 +360,7 @@ function VersionBody({ v, tab, canEdit, onEdit, metric }: { v: MetricVersion; ta
               <td className="av-caption">{j.pre_aggregate ? t("右侧先按关联键聚合") : grainText(j.basis as Record<string, unknown>)}</td>
             </tr>)}</tbody>
           </table></div> : null}
-        </div> : null}
+        </div>
       </section> : null}
     </> : null}
     {tab === "dependency" && v.kind === "derived" ? <section className="av-panel">
@@ -436,15 +451,29 @@ export function NewMetric({ onClose, onCreated }: { onClose: () => void; onCreat
       if (!canEdit || create.isPending || !domainId || !form.code.trim() || !form.name.trim()) return;
       create.mutate(undefined, { onSuccess: (m) => onCreated(m.id), onError: (e) => setMessage({ ok: false, text: errorText(e) }) });
     }}>
-      <label className="av-field"><span className="av-label">{t("名称")}</span><input required className="av-input" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
-      <label className="av-field"><span className="av-label">{t("编码")} <Hint text={t("小写字母、数字、下划线")} /></span><input required pattern="[a-z0-9_]+" className="av-input av-mono" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} /></label>
+      <label className="av-field">
+        <span className="av-label">{t("名称")} <span className="text-danger" aria-hidden="true">*</span></span>
+        <input required className="av-input" placeholder={t("例如：核心指标")} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+      </label>
+      <label className="av-field">
+        <span className="av-label">{t("编码")} <span className="text-danger" aria-hidden="true">*</span></span>
+        <input required pattern="[a-z0-9_]+" className="av-input av-mono" placeholder="aov" value={form.code} onChange={(e) => setForm({ ...form, code: e.target.value })} />
+        <span className="text-caption text-fg-tertiary">{t("仅支持小写字母、数字和下划线，创建后用于公式引用与 API")}</span>
+      </label>
       <QueryState query={domains} compact isEmpty={(data) => !data.length} emptyText={t("暂无可用业务域")}>
-        {(data) => <label className="av-field"><span className="av-label">{t("业务域")} <Hint text={t("负责人默认为该域负责人")} /></span>
+        {(data) => <label className="av-field">
+          <span className="av-label">{t("业务域")} <span className="text-danger" aria-hidden="true">*</span></span>
           <Select value={domainId} onChange={(v) => setForm({ ...form, domain_id: v })}>
             {data.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-          </Select></label>}
+          </Select>
+          <span className="text-caption text-fg-tertiary">{t("负责人默认为所选业务域的负责人")}</span>
+        </label>}
       </QueryState>
-      <label className="av-field"><span className="av-label">{t("别名")} <Hint text={t("逗号分隔")} /></span><input className="av-input" value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} /></label>
+      <label className="av-field">
+        <span className="av-label">{t("别名")}</span>
+        <input className="av-input" placeholder={t("例如：别名一, 别名二")} value={form.aliases} onChange={(e) => setForm({ ...form, aliases: e.target.value })} />
+        <span className="text-caption text-fg-tertiary">{t("用逗号分隔；问数时将同步用于匹配同义词")}</span>
+      </label>
       <Banner message={message} />
     </form>
   </Drawer>;

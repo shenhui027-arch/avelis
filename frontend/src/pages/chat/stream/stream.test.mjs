@@ -83,4 +83,35 @@ describe("applyStreamEvent", () => {
     assert.equal(stopped.phase, null);
     assert.equal(stopped.thoughts[0].endedAt, 2050);
   });
+
+  it("collects and deduplicates protocol=v2 client_action events", () => {
+    let state = createInitialOverlay("run-3", 3000);
+    state = applyStreamEvent(state, {
+      type: "client_action",
+      payload: {
+        action_id: "act_1",
+        tool: "navigate_to",
+        args: { path: "/lineage" },
+        read_only: true,
+        requires_confirmation: false,
+        title: "定位血缘",
+      },
+      now: 3010,
+    });
+    state = applyStreamEvent(state, {
+      type: "client_action",
+      payload: {
+        action_id: "act_1",
+        tool: "navigate_to",
+        args: { path: "/lineage" },
+        read_only: true,
+        requires_confirmation: false,
+        title: "定位血缘",
+        status: "applied",
+      },
+      now: 3020,
+    });
+    assert.equal(state.clientActions.length, 1);
+    assert.equal(state.clientActions[0].status, "applied");
+  });
 });

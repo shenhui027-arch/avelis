@@ -1,0 +1,8 @@
+/* Standalone MCP App stylesheet entry: Tailwind theme, Avelis tokens.css, ui.css, utilities. */
+@layer theme, tokens, vendor, legacy, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "../styles/tw-theme.css";
+@import "../styles/tokens.css" layer(tokens);
+@import "../ui/ui.css" layer(components);
+@import "tailwindcss/utilities.css" layer(utilities);

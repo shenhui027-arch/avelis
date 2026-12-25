@@ -3883,3 +3883,57 @@ msgstr "Selected dataset not found"
 
 msgid "选区引用的答案不存在或无权访问"
 msgstr "Selected answer not found or access denied"
+
+msgid "前端工具参数必须是对象"
+msgstr "Client tool arguments must be a JSON object"
+
+msgid "只有分析发起人可以提交界面动作回执"
+msgstr "Only the analysis initiator can submit UI action results"
+
+msgid "找不到技能参考文件 {path}（{hint}）"
+msgstr "Skill reference file {path} not found ({hint})"
+
+msgid "技能 {name} 不在当前可用目录中；可按需加载的技能有：{candidates}"
+msgstr "Skill {name} is not in the current available catalog; skills available for on-demand loading: {candidates}"
+
+msgid "技能 {name} 不在本次分析的可用目录中"
+msgstr "Skill {name} is not in the available catalog for this analysis"
+
+msgid "技能 {name} 中未找到章节「{section}」（可选章节：{available}）"
+msgstr "Section “{section}” was not found in skill {name} (available sections: {available})"
+
+msgid "技能 {name} 未处于已发布状态，禁止加载"
+msgstr "Skill {name} is not published and cannot be loaded"
+
+msgid "技能 {name} 未对当前用户启用或无权访问"
+msgstr "Skill {name} is not enabled or accessible for the current user"
+
+msgid "技能参考文件已加载"
+msgstr "Skill reference file loaded"
+
+msgid "技能参考文件路径不能为空"
+msgstr "Skill reference file path cannot be empty"
+
+msgid "技能名称参数无效"
+msgstr "Invalid skill name parameter"
+
+msgid "无权加载跨业务域技能：{name}"
+msgstr "Not authorized to load cross-domain skill: {name}"
+
+msgid "本会话技能加载字符预算已用尽，内容已截断"
+msgstr "Session skill character budget exhausted; content truncated"
+
+msgid "本会话技能加载字符预算已用尽，未能返回更多正文"
+msgstr "Session skill character budget exhausted; no additional body returned"
+
+msgid "禁止读取隐藏路径：{name}"
+msgstr "Reading hidden paths is forbidden: {name}"
+
+msgid "请使用 load_skill 加载 SKILL.md 主正文，无需通过参考文件接口读取"
+msgstr "Use load_skill to load the main SKILL.md body instead of the reference file tool"
+
+msgid "路径穿越或绝对路径被拒绝：{name}"
+msgstr "Path traversal or absolute path rejected: {name}"
+
+msgid "路径穿越被拒绝：{name}"
+msgstr "Path traversal rejected: {name}"

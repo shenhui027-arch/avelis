@@ -49,7 +49,7 @@ function WorkerRow({ worker, tz }: { worker: Worker; tz: string }) {
               {Array.from({ length: slots }, (_, i) => (
                 <span
                   key={i}
-                  className={i < running.length ? "size-2 rounded-xs bg-accent" : "size-2 rounded-xs bg-raised border border-line-subtle"}
+                  className={i < running.length ? "size-2 rounded-xs bg-accent" : "size-2 rounded-xs border border-line-strong bg-line/50"}
                 />
               ))}
             </span>
@@ -122,19 +122,19 @@ export function SystemStatusPage() {
               return (
                 <>
                   {!s.redis ? (
-                    <Notice tone="danger">
+                    <Notice tone="danger" className="border-danger/25 bg-danger-subtle">
                       {t("Redis 不可用：无法读取 worker 心跳，作业唤醒与跨副本推送退化为定时轮询。排队数据仍来自元数据库。")}
                     </Notice>
                   ) : !workers.length ? (
-                    <Notice tone="danger">
+                    <Notice tone="danger" className="border-danger/25 bg-danger-subtle">
                       {t("没有在线的 worker：排队的作业会在 worker 启动后开始执行。")}
                     </Notice>
                   ) : s.expired_leases ? (
-                    <Notice tone="warn">
+                    <Notice tone="warn" className="border-warn/25 bg-warn-subtle">
                       {t("执行器在线，部分作业正在等待接管。")}
                     </Notice>
                   ) : (
-                    <Notice tone="ok">
+                    <Notice tone="ok" className="border-ok/25 bg-ok-subtle">
                       {t("执行器在线，作业队列可读取。")}
                     </Notice>
                   )}
@@ -142,7 +142,7 @@ export function SystemStatusPage() {
                   <div className="grid grid-cols-1 gap-3 tablet:grid-cols-2 desktop:grid-cols-4">
                     <KpiCard
                       className="h-full"
-                      title={t("在线 worker")}
+                      title={t("在线 Worker")}
                       value={s.redis ? String(workers.length) : "—"}
                       source={s.redis && !workers.length ? <Badge tone="danger" variant="soft" size="sm">{t("异常")}</Badge> : undefined}
                     />

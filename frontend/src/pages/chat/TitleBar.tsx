@@ -164,26 +164,48 @@ export function TitleBar({
     return null;
   })();
 
+  const canConvert = Boolean(
+    run &&
+      run.status === "succeeded" &&
+      (run.report as { kind?: string } | null)?.kind !== "lookup" &&
+      (run.report as { kind?: string } | null)?.kind !== "chart" &&
+      run.deliverable !== "dashboard" &&
+      onOpenConvert,
+  );
+
   return (
     <header
       className={cn(
-        "flex h-14 shrink-0 items-center gap-2 border-b bg-canvas px-4 transition-colors",
+        "flex h-14 shrink-0 items-center gap-1.5 border-b bg-base px-2.5 transition-colors tablet:gap-2 tablet:px-4",
         isWelcome ? "border-transparent" : "border-line",
       )}
     >
       {!paneShown ? (
-        <div className="flex shrink-0 items-center gap-1">
-          <Button size="sm" variant="secondary" onClick={onOpenPane}>
-            <Icon name="history" small />
-            <span>{t("会话列表")}</span>
-          </Button>
-          <IconButton
+        <div
+          className={cn(
+            "flex shrink-0 items-center gap-1",
+            !isWelcome && "mr-0.5 border-r border-line-subtle pr-2",
+          )}
+        >
+          <Button
             size="sm"
-            variant="ghost"
-            label={t("新建提问")}
-            icon={<Icon name="edit" small />}
-            onClick={onNew}
-          />
+            variant="secondary"
+            aria-label={t("会话列表")}
+            title={t("会话列表")}
+            onClick={onOpenPane}
+          >
+            <Icon name="history" small />
+            <span className="hidden tablet:inline">{t("会话列表")}</span>
+          </Button>
+          {!isWelcome ? (
+            <IconButton
+              size="sm"
+              variant="ghost"
+              label={t("新建提问")}
+              icon={<Icon name="plus" small />}
+              onClick={onNew}
+            />
+          ) : null}
         </div>
       ) : null}
 
@@ -237,97 +259,104 @@ export function TitleBar({
         </div>
       ) : (
         <>
-          {(() => {
-            // 当非欢迎态且当前运行没有独立报告标题（如取数/运行中）时，顶栏承担全页唯一 H1；
-            // 有报告标题时由 RunTurnView 承担唯一 H1，避免重复 heading strict-mode 冲突。
-            const hasReportHeading = Boolean(
-              run &&
-              (run.status === "succeeded" || run.status === "stopped") &&
-              (run.report as { kind?: string; title?: string } | null)?.title &&
-              (run.report as { kind?: string } | null)?.kind !== "lookup" &&
-              (run.report as { kind?: string } | null)?.kind !== "chart" &&
-              run.deliverable !== "dashboard",
-            );
-            const useH1 = !isWelcome && !hasReportHeading;
-            return useH1 ? (
-              <h1 className="m-0 min-w-0 truncate text-heading text-fg" title={title}>
-                {title}
-              </h1>
-            ) : (
-              <span
-                className={cn(
-                  "min-w-0 truncate text-heading text-fg",
-                  isWelcome && "av-sr",
-                )}
-                title={title}
-              >
-                {title}
-              </span>
-            );
-          })()}
+          <div className="flex min-w-0 flex-1 items-center gap-1">
+            {(() => {
+              // 当非欢迎态且当前运行没有独立报告标题（如取数/运行中）时，顶栏承担全页唯一 H1；
+              // 有报告标题时由 RunTurnView 承担唯一 H1，避免重复 heading strict-mode 冲突。
+              const hasReportHeading = Boolean(
+                run &&
+                (run.status === "succeeded" || run.status === "stopped") &&
+                (run.report as { kind?: string; title?: string } | null)?.title &&
+                (run.report as { kind?: string } | null)?.kind !== "lookup" &&
+                (run.report as { kind?: string } | null)?.kind !== "chart" &&
+                run.deliverable !== "dashboard",
+              );
+              const useH1 = !isWelcome && !hasReportHeading;
+              return useH1 ? (
+                <h1 className="m-0 min-w-0 truncate text-heading text-fg" title={title}>
+                  {title}
+                </h1>
+              ) : (
+                <span
+                  className={cn(
+                    "min-w-0 truncate text-heading text-fg",
+                    isWelcome && "av-sr",
+                  )}
+                  title={title}
+                >
+                  {title}
+                </span>
+              );
+            })()}
 
-          {conversationId ? (
-            <DropdownMenu
-              align="start"
-              trigger={
-                <IconButton
-                  size="sm"
-                  variant="ghost"
-                  label={t("对话操作")}
-                  icon={<Icon name="more" small />}
-                />
-              }
-              items={[
-                {
-                  key: "rename",
-                  label: t("重命名"),
-                  icon: <Icon name="edit" small />,
-                  onSelect: () => {
-                    setEditText(title);
-                    setEditing(true);
+            {conversationId ? (
+              <DropdownMenu
+                align="start"
+                trigger={
+                  <IconButton
+                    size="sm"
+                    variant="ghost"
+                    label={t("对话操作")}
+                    icon={<Icon name="more" small />}
+                  />
+                }
+                items={[
+                  {
+                    key: "rename",
+                    label: t("重命名"),
+                    icon: <Icon name="edit" small />,
+                    onSelect: () => {
+                      setEditText(title);
+                      setEditing(true);
+                    },
                   },
-                },
-                ...(run
-                  ? [
-                      {
-                        key: "compact",
-                        label: t("压缩上下文"),
-                        icon: <Icon name="fit" small />,
-                        disabled: busy,
-                        onSelect: () => void handleCompact(),
-                      },
-                    ]
-                  : []),
-                {
-                  key: "archive",
-                  label: t("归档"),
-                  icon: <Icon name="archive" small />,
-                  disabled: busy,
-                  onSelect: () => void handleArchive(),
-                },
-                "separator",
-                {
-                  key: "delete",
-                  label: t("删除"),
-                  icon: <Icon name="trash" small />,
-                  tone: "danger",
-                  disabled: busy,
-                  onSelect: () => setConfirmDelete(true),
-                },
-              ]}
-            />
-          ) : null}
+                  ...(canConvert
+                    ? [
+                        {
+                          key: "convert",
+                          label: t("转化 / 导出"),
+                          icon: <Icon name="file" small />,
+                          onSelect: () => onOpenConvert?.(),
+                        },
+                      ]
+                    : []),
+                  ...(run
+                    ? [
+                        {
+                          key: "compact",
+                          label: t("压缩上下文"),
+                          icon: <Icon name="fit" small />,
+                          disabled: busy,
+                          onSelect: () => void handleCompact(),
+                        },
+                      ]
+                    : []),
+                  {
+                    key: "archive",
+                    label: t("归档"),
+                    icon: <Icon name="archive" small />,
+                    disabled: busy,
+                    onSelect: () => void handleArchive(),
+                  },
+                  "separator",
+                  {
+                    key: "delete",
+                    label: t("删除"),
+                    icon: <Icon name="trash" small />,
+                    tone: "danger",
+                    disabled: busy,
+                    onSelect: () => setConfirmDelete(true),
+                  },
+                ]}
+              />
+            ) : null}
+          </div>
 
-          <div className="ml-auto flex shrink-0 items-center gap-2">
-            {statusBadge}
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 tablet:gap-2">
+            {statusBadge ? <span className="hidden min-[640px]:inline-flex">{statusBadge}</span> : null}
 
-            {run &&
-            run.status === "succeeded" &&
-            (run.report as { kind?: string } | null)?.kind !== "lookup" &&
-            (run.report as { kind?: string } | null)?.kind !== "chart" &&
-            run.deliverable !== "dashboard" &&
-            onOpenConvert ? (
-              <Button size="sm" variant="secondary" onClick={onOpenConvert}>
+            {canConvert ? (
+              <Button size="sm" variant="secondary" className="hidden tablet:inline-flex" onClick={onOpenConvert}>
                 <Icon name="file" small />
                 <span>{t("转化 / 导出")}</span>
               </Button>
@@ -339,6 +368,7 @@ export function TitleBar({
                 variant={contextOpen ? "subtle" : "ghost"}
                 aria-expanded={contextOpen}
                 onClick={onToggleContext}
+                className="shrink-0"
               >
                 <Icon name="inspector" small />
                 <span>{t("证据")}</span>

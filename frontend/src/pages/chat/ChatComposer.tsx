@@ -12,6 +12,7 @@ import { lastMonths } from "../../format";
 import { MAX_SELECTIONS, useGenUiSelection, type AvelisSelectionRef } from "../../genui/selection";
 import { t } from "../../i18n";
 import type { PageSubject, PageSubjectKind } from "../../layout/askDock";
+import type { HostState } from "../../layout/hostContext";
 import { DateRange, Notice, Tooltip, cn } from "../../ui";
 import { ChipMenu, SkillPickerTrigger, SkillTags, useSkillPicker } from "../analysis/ComposeOptions";
 import { ModelPicker, useModelChoice, type ModelChoice } from "../analysis/ModelPicker";
@@ -145,6 +146,7 @@ export interface ChatComposerSubmit {
   reasoning_effort?: string | null;
   selections: AvelisSelectionRef[];
   context?: PageSubject | null;
+  host_state?: HostState | null;
 }
 
 export interface ChatComposerProps {
@@ -156,6 +158,7 @@ export interface ChatComposerProps {
   busy?: boolean;
   submitting?: boolean;
   subject?: PageSubject | null;
+  hostState?: HostState | null;
   onDismissSubject?: () => void;
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   onSend: (payload: ChatComposerSubmit) => Promise<void> | void;
@@ -173,6 +176,7 @@ export function ChatComposer({
   busy = false,
   submitting = false,
   subject = null,
+  hostState = null,
   onDismissSubject,
   inputRef: externalInputRef,
   onSend,
@@ -234,6 +238,7 @@ export function ChatComposer({
       ...(mc ? { model: { provider_id: mc.provider_id, model_id: mc.model_id }, reasoning_effort: mc.reasoning_effort } : {}),
       selections: selection.selections,
       context: subject,
+      host_state: hostState,
     };
   };
 
@@ -296,7 +301,7 @@ export function ChatComposer({
     <div className="chat-compose w-full">
       <div
         className={cn(
-          "chat-composer flex flex-col rounded-xl border border-line-strong bg-surface transition-[border-color,box-shadow]",
+          "chat-composer flex flex-col rounded-xl border border-line bg-surface shadow-card transition-[border-color,box-shadow] hover:border-line-strong",
           "focus-within:border-accent focus-within:shadow-ring",
         )}
         onClick={(e) => {
@@ -530,7 +535,7 @@ export function ChatComposer({
                     ? "cursor-pointer bg-fg text-canvas hover:opacity-90"
                     : canSend
                       ? "cursor-pointer bg-accent-solid text-on-accent hover:bg-accent-solid-hover"
-                      : "cursor-not-allowed bg-raised text-fg-disabled",
+                      : "cursor-not-allowed border border-line-subtle bg-raised text-fg-tertiary",
                 )}
               >
                 <Icon

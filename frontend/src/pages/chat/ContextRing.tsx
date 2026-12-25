@@ -38,14 +38,20 @@ export function resolveRunUsage(
   run: ChatRun | null | undefined,
   models: { provider_id: string; model_id: string; context_window: number | null }[],
   selectedModel?: ModelChoice | null,
-): { used: number; capacity: number; parts: RunUsage["parts"] } {
+): { used: number; capacity: number; parts: RunUsage["parts"]; cumulativeInput: number } {
   const usage = run?.usage;
   const steps = run?.steps ?? [];
   const lastModel = [...steps]
     .reverse()
     .find((s) => s.kind === "model" && typeof (s.output as { input_tokens?: unknown } | null)?.input_tokens === "number");
   const fallbackUsed = Number((lastModel?.output as { input_tokens?: number } | null)?.input_tokens ?? 0);
-  const used = typeof usage?.input_tokens === "number" && usage.input_tokens > 0 ? usage.input_tokens : fallbackUsed;
+  const cumulativeInput =
+    typeof usage?.input_tokens === "number" && usage.input_tokens > 0 ? usage.input_tokens : fallbackUsed;
+
+  const parts = usage?.parts ?? null;
+  const partsTotal = CONTEXT_PARTS.reduce((sum, p) => sum + Number(parts?.[p.key] ?? 0), 0);
+  // 上下文窗口装的是单轮当前提示词，不能把多轮累计计费 input_tokens 与当轮 context_parts 混算
+  const used = partsTotal > 0 ? partsTotal : cumulativeInput;
 
   const choice = selectedModel ?? run?.model_choice ?? null;
   const modelId = choice?.model_id ?? run?.model_adapter?.split(":").slice(1).join(":");
@@ -57,7 +63,7 @@ export function resolveRunUsage(
       ? usage.context_window
       : (matchedModel?.context_window ?? 0);
 
-  return { used, capacity, parts: usage?.parts ?? null };
+  return { used, capacity, parts, cumulativeInput };
 }
 
 export interface ContextRingProps {
@@ -75,8 +81,8 @@ export function ContextRing({ run, selectedModel, live, showCompact = true, onCo
   const [compacting, setCompacting] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
-  const { used, capacity, parts } = resolveRunUsage(run, list.data?.models ?? [], selectedModel);
-  if (used <= 0 && capacity <= 0) return null;
+  const { used, capacity, parts, cumulativeInput } = resolveRunUsage(run, list.data?.models ?? [], selectedModel);
+  if ((!run && used <= 0) || (used <= 0 && capacity <= 0)) return null;
 
   const hasCapacity = capacity > 0;
   const ratio = hasCapacity ? Math.min(1, used / capacity) : null;
@@ -97,7 +103,8 @@ export function ContextRing({ run, selectedModel, live, showCompact = true, onCo
     value: Number(parts?.[p.key] ?? 0),
   }));
   const partsTotal = partValues.reduce((sum, p) => sum + p.value, 0);
-  const scale = hasCapacity ? Math.max(capacity, partsTotal || used) : Math.max(partsTotal, used, 1);
+  const showCumulative = partsTotal > 0 && cumulativeInput > used * 1.15;
+  const scale = hasCapacity ? Math.max(capacity, used) : Math.max(used, 1);
 
   const handleCompact = async () => {
     if (!run || compacting) return;
@@ -223,18 +230,27 @@ export function ContextRing({ run, selectedModel, live, showCompact = true, onCo
         ) : null}
 
         {hasCapacity ? (
-          <div className="flex items-center justify-between text-caption text-fg-tertiary">
+          <div className="flex items-center justify-between gap-2 text-caption text-fg-tertiary">
             <span>{t("剩余 {{v1}} tokens", { v1: formatTokens(Math.max(0, capacity - used)) })}</span>
             {ratio !== null && ratio >= 0.7 ? (
               <span className={cn("inline-flex items-center gap-1", ratio >= 0.9 ? "text-danger" : "text-warn")}>
                 <Icon name="alert" small />
                 {ratio >= 0.9 ? t("接近上限") : t("占用较高")}
               </span>
+            ) : showCumulative ? (
+              <span className="font-code text-mono-micro tabular-nums">
+                {t("累计消耗 {{v1}}", { v1: formatTokens(cumulativeInput) })}
+              </span>
             ) : null}
           </div>
         ) : (
           <p className="m-0 text-caption text-fg-tertiary">{t("当前模型未上报上下文窗口大小")}</p>
         )}
+        {hasCapacity && ratio !== null && ratio >= 0.7 && showCumulative ? (
+          <div className="font-code text-mono-micro tabular-nums text-fg-tertiary">
+            {t("累计消耗 {{v1}}", { v1: formatTokens(cumulativeInput) })}
+          </div>
+        ) : null}
 
         {showCompact && run ? (
           <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-2.5">

@@ -17,7 +17,7 @@ const EChart = lazy(() => import("./EChart"));
 export const KIND_LABEL: Record<ChartKind, string> = {
   kpi: t("指标卡"), line: t("折线"), bar: t("条形"), grouped_bar: t("分组柱"), stacked_bar: t("堆叠柱"),
   pie: t("饼图"), column: t("柱形"), dot_plot: t("分类点图"), step_line: t("阶梯线"), histogram: t("直方图"), sunburst: t("旭日图"),
-  diverging_bar: t("变化"), donut: t("环形"), multiples: t("分图"),
+  diverging_bar: t("变化"), donut: t("环形"), multiples: t("多图并排"),
   area: t("面积"), combo: t("柱线"), pareto: t("帕累托"), waterfall: t("瀑布"), heatmap: t("热力"), scatter: t("散点"),
   percent_stacked_bar: t("百分比堆叠"), stacked_area: t("堆叠面积"), funnel: t("漏斗"), treemap: t("矩形树图"), sankey: t("桑基"),
   dumbbell: t("哑铃"), radar: t("雷达"), gauge: t("仪表盘"), calendar: t("日历"),

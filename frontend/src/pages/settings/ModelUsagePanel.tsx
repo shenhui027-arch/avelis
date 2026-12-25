@@ -12,9 +12,10 @@ import {
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { CountUp } from "../../components/Motion";
-import { DateInput, Empty, Pager, Pill, QueryState, Seg, Select, SuggestInput, Tile } from "../../components/ui";
+import { DateInput, Empty, Pager, Pill, QueryState, Seg, Select, SuggestInput } from "../../components/ui";
 import { formatCompact, formatTime } from "../../format";
 import { t } from "../../i18n";
+import { Badge, KpiCard, Skeleton } from "../../ui";
 
 const PAGE_SIZE = 20;
 
@@ -137,8 +138,30 @@ export function ModelUsagePanel({
   };
 
   const chartSpec = useMemo<ChartSpec | null>(() => {
-    const daily = summary.data?.daily ?? [];
-    if (!daily.length) return null;
+    const rawDaily = summary.data?.daily ?? [];
+    if (!rawDaily.length) return null;
+    const windowDays = Number(days) || 30;
+    const isoRe = /^\d{4}-\d{2}-\d{2}$/;
+    let daily: { date: string; ask_tokens: number; analysis_tokens: number; estimated_cost: number }[] = rawDaily;
+    if (rawDaily.every((d) => isoRe.test(d.date))) {
+      const byDate = new Map(rawDaily.map((d) => [d.date, d]));
+      const sorted = [...byDate.keys()].sort();
+      const DAY_MS = 86_400_000;
+      const toUtcMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+      const fmtUtc = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+      const earliestMs = toUtcMs(sorted[0]);
+      const latestMs = toUtcMs(sorted[sorted.length - 1]);
+      const todayMs = toUtcMs(new Date().toISOString().slice(0, 10));
+      const diffDays = Math.round((todayMs - latestMs) / DAY_MS);
+      const endMs = diffDays >= 0 && diffDays < windowDays ? todayMs : latestMs;
+      const startMs = Math.min(earliestMs, endMs - (windowDays - 1) * DAY_MS);
+      const totalDays = Math.min(365, Math.round((endMs - startMs) / DAY_MS) + 1);
+      daily = Array.from({ length: totalDays }, (_, idx) => {
+        const iso = fmtUtc(startMs + idx * DAY_MS);
+        const hit = byDate.get(iso);
+        return hit ?? { date: iso, ask_tokens: 0, analysis_tokens: 0, estimated_cost: 0 };
+      });
+    }
     const currency = summary.data?.currency === "CNY" ? "¥" : "$";
     return {
       kind: "combo",
@@ -183,7 +206,7 @@ export function ModelUsagePanel({
       others: null,
       dropped_series: 0,
     };
-  }, [summary.data]);
+  }, [summary.data, days]);
 
   const askCalls = (summary.data?.by_purpose ?? [])
     .filter((p) => p.purpose === "ask" || p.purpose === "explain")
@@ -213,63 +236,80 @@ export function ModelUsagePanel({
         ) : null}
       </div>
 
+      {summary.isPending ? (
+        <>
+          <div className="av-usage__kpis">
+            <KpiCard loading title={t("总消耗 Tokens")} value="" />
+            <KpiCard loading title={t("预估总费用")} value="" />
+            <KpiCard loading title={t("模型调用次数")} value="" />
+            <KpiCard loading title={t("容灾与异常")} value="" />
+          </div>
+          <section className="av-panel" aria-label={t("每日用量与费用趋势")}>
+            <div className="av-pane-hd">
+              <h2>{t("每日用量与费用趋势")}</h2>
+            </div>
+            <div className="av-panel__bd">
+              <Skeleton variant="block" height={240} />
+            </div>
+          </section>
+        </>
+      ) : (
       <QueryState query={summary} rows={2} compact>
         {(s) => (
           <>
             <div className="av-usage__kpis">
-              <article className="av-kpi av-usage__kpi">
-                <div className="av-usage__kpi-hd">
-                  <Tile icon="chip" tone="accent" size="sm" />
-                  <span className="av-kpi__label">{t("总消耗 Tokens")}</span>
-                </div>
-                <span className="av-kpi__value av-mono">
-                  <CountUp value={formatCompact(s.total_tokens)} />
-                </span>
-                <span className="av-kpi__delta av-mono">
-                  <span>{t("输入")} {formatCompact(s.input_tokens)}</span>
-                  <span>{t("输出")} {formatCompact(s.output_tokens)}</span>
-                  {s.reasoning_tokens > 0 ? <span>{t("推理")} {formatCompact(s.reasoning_tokens)}</span> : null}
-                  {s.cache_hit_tokens > 0 ? <span>{t("缓存")} {formatCompact(s.cache_hit_tokens)}</span> : null}
-                </span>
-              </article>
+              <KpiCard
+                title={t("总消耗 Tokens")}
+                value={<CountUp value={formatCompact(s.total_tokens)} />}
+                footer={
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 font-code text-caption text-fg-secondary">
+                    <span>{t("输入")} {formatCompact(s.input_tokens)}</span>
+                    <span>{t("输出")} {formatCompact(s.output_tokens)}</span>
+                    {s.reasoning_tokens > 0 ? <span>{t("推理")} {formatCompact(s.reasoning_tokens)}</span> : null}
+                    {s.cache_hit_tokens > 0 ? <span>{t("缓存")} {formatCompact(s.cache_hit_tokens)}</span> : null}
+                  </span>
+                }
+              />
 
-              <article className="av-kpi av-usage__kpi">
-                <div className="av-usage__kpi-hd">
-                  <Tile icon="chart" tone="ask" size="sm" />
-                  <span className="av-kpi__label">{t("预估总费用")}</span>
-                </div>
-                <span className="av-kpi__value av-mono">{fmtCurrency(s.estimated_cost, s.currency)}</span>
-                <span className="av-kpi__delta">
-                  <span>{t("最近 {{count}} 天", { count: s.days })}</span>
-                  <span className="av-mono">{s.currency}</span>
-                </span>
-              </article>
+              <KpiCard
+                title={t("预估总费用")}
+                value={fmtCurrency(s.estimated_cost, s.currency)}
+                source={<Badge tone="neutral" variant="soft" size="sm">{s.currency}</Badge>}
+                footer={
+                  <span className="text-caption text-fg-secondary">
+                    {t("最近 {{count}} 天", { count: s.days })}
+                  </span>
+                }
+              />
 
-              <article className="av-kpi av-usage__kpi">
-                <div className="av-usage__kpi-hd">
-                  <Tile icon="ask" tone="collect" size="sm" />
-                  <span className="av-kpi__label">{t("模型调用次数")}</span>
-                </div>
-                <span className="av-kpi__value av-mono">
-                  <CountUp value={s.total_calls} />
-                </span>
-                <span className="av-kpi__delta av-mono">
-                  <span>{t("问数")} {askCalls}</span>
-                  <span>{t("分析")} {analysisCalls}</span>
-                </span>
-              </article>
+              <KpiCard
+                title={t("模型调用次数")}
+                value={<CountUp value={s.total_calls} />}
+                footer={
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 font-code text-caption text-fg-secondary">
+                    <span>{t("问数")} {askCalls}</span>
+                    <span>{t("分析")} {analysisCalls}</span>
+                  </span>
+                }
+              />
 
-              <article className="av-kpi av-usage__kpi">
-                <div className="av-usage__kpi-hd">
-                  <Tile icon="shield" tone={s.error_count > 0 ? "danger" : s.failover_count > 0 ? "warn" : "ok"} size="sm" />
-                  <span className="av-kpi__label">{t("容灾与异常")}</span>
-                </div>
-                <span className="av-kpi__value av-mono">{s.failover_count + s.error_count}</span>
-                <span className="av-kpi__delta av-mono">
-                  <span>{t("容灾切换")} {s.failover_count}</span>
-                  <span className={s.error_count > 0 ? "is-danger" : ""}>{t("失败")} {s.error_count}</span>
-                </span>
-              </article>
+              <KpiCard
+                title={t("容灾与异常")}
+                value={<CountUp value={s.failover_count + s.error_count} />}
+                source={
+                  s.error_count > 0 ? (
+                    <Badge tone="danger" variant="soft" size="sm">{t("失败")} {s.error_count}</Badge>
+                  ) : s.failover_count > 0 ? (
+                    <Badge tone="warn" variant="soft" size="sm">{t("容灾切换")} {s.failover_count}</Badge>
+                  ) : undefined
+                }
+                footer={
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1 font-code text-caption text-fg-secondary">
+                    <span>{t("容灾切换")} {s.failover_count}</span>
+                    <span className={s.error_count > 0 ? "text-danger" : undefined}>{t("失败")} {s.error_count}</span>
+                  </span>
+                }
+              />
             </div>
 
             <section className="av-panel" aria-label={t("每日用量与费用趋势")}>
@@ -296,6 +336,7 @@ export function ModelUsagePanel({
           </>
         )}
       </QueryState>
+      )}
 
       <section className="av-panel" aria-label={t("调用账本明细")}>
         <div className="av-pane-hd">
@@ -462,8 +503,10 @@ export function ModelUsagePanel({
                             ) : null}
                             <td>
                               <div className="av-usage__cell-stack">
-                                <span className="av-mono">
-                                  {item.provider_code ? `${item.provider_code} · ` : ""}
+                                <span className="av-mono" title={item.provider_code ?? undefined}>
+                                  {item.provider_code
+                                    ? `${item.provider_code === "env-default" ? t("环境变量预设") : item.provider_code} · `
+                                    : ""}
                                   {item.model_id}
                                 </span>
                                 {item.failover_from ? (

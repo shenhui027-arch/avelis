@@ -110,7 +110,7 @@ export function SelectionActions({
         {drillDimensions?.length && onDrillDimension ? (
           <Select
             size="sm"
-            value=""
+            value={undefined}
             placeholder={t("继续下钻…")}
             onValueChange={(dim) => {
               if (dim) onDrillDimension(dim);

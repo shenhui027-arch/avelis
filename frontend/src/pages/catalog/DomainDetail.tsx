@@ -5,7 +5,7 @@ import { Link, useNavigate } from "react-router";
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useAssetSearch, useDomains, useExperiences, useMetrics, useUsers } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Banner, ConfirmDialog, Crumbs, DomainDot, Drawer, Empty, Hint, Icon, PageHeader, Pager, QueryState, Seg, Select, Status, Tile, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, Crumbs, DomainDot, Drawer, Empty, Hint, Icon, PageHeader, Pager, Pill, QueryState, Seg, Select, Status, Tile, useMessage } from "../../components/ui";
 import { ExperienceList } from "../analysis/AnalysisInteractions";
 import { useMe } from "../../layout/Shell";
 import { t } from "../../i18n";
@@ -20,6 +20,12 @@ const TABS = [
   { value: "experiences", label: t("共享经验") },
 ] as const;
 type DomainTab = typeof TABS[number]["value"];
+const SEARCH_PLACEHOLDER: Record<DomainTab, string> = {
+  metrics: t("搜索指标"),
+  assets: t("搜索资产"),
+  members: t("搜索成员"),
+  experiences: t("搜索经验"),
+};
 type ExpReviewFilter = "" | "approved" | "pending" | "rejected";
 type MemberEditor = { user_id: string; role: string; name?: string };
 
@@ -99,13 +105,12 @@ export function DomainDetail({ domainId }: { domainId: string }) {
             <Crumbs back={{ label: t("业务域", { context: "list" }), to: "/catalog/domains" }} items={[<span className="av-mono">{d.code}</span>]} />
             <PageHeader title={<><DomainDot id={d.id} /> {d.name}</>} meta={<><span className="av-tag av-mono">{d.code}</span></>}>
               <div className="av-actions">
-                {canMaintain ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditingExamples(true)}>{t("示例问题")}</button> : null}
+                {canMaintain ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setEditingExamples(true)}><Icon name="ask" small />{t("示例问题")}</button> : null}
                 <OssieExportButton domainId={d.id} />
                 <Link className="av-btn av-btn--secondary av-btn--sm" to={`/lineage?domains=${d.id}`}><Icon name="lineage" small />{t("域血缘")}</Link></div>
             </PageHeader>
             <dl className="av-domain-detail__summary">
               <div><dt>{t("负责人")}</dt><dd>{d.members.find((m) => m.user_id === d.owner_id)?.display_name ?? users.data?.find((u) => u.id === d.owner_id)?.display_name ?? (users.isError ? t("加载失败") : users.isPending ? t("加载中…") : t("未提供"))}</dd></div>
-              {TABS.map((item) => <div key={item.value}><dt>{item.label}</dt><dd>{counts[item.value]}</dd></div>)}
             </dl>
             {d.description ? <p className="av-domain-detail__description">{d.description}</p> : null}
             {editingExamples ? <ExampleQuestionsEditor domainId={d.id} questions={d.example_questions ?? []}
@@ -121,9 +126,16 @@ export function DomainDetail({ domainId }: { domainId: string }) {
           </header>
           <div className="av-domain-detail__body" role="tabpanel" id={`domain-${domainId}-panel`} aria-labelledby={`domain-${domainId}-tab-${tab}`} tabIndex={0}>
             <div className="av-domain-detail__toolbar">
-              <label className="av-domain-detail__search"><span className="av-label">{t("搜索")}{TABS.find((item) => item.value === tab)?.label}</span>
-                <input type="search" className="av-input" value={searches[tab]} onChange={(event) => setSearches({ ...searches, [tab]: event.target.value })} />
-              </label>
+              <div className="av-search w-full max-w-80" role="search">
+                <Icon name="search" small />
+                <input
+                  type="search"
+                  aria-label={SEARCH_PLACEHOLDER[tab]}
+                  placeholder={SEARCH_PLACEHOLDER[tab]}
+                  value={searches[tab]}
+                  onChange={(event) => setSearches({ ...searches, [tab]: event.target.value })}
+                />
+              </div>
               {tab === "experiences" ? (
                 <Seg<ExpReviewFilter>
                   label={t("经验状态")}
@@ -141,7 +153,26 @@ export function DomainDetail({ domainId }: { domainId: string }) {
             </div>
             {tab === "metrics" ? <QueryState query={metrics} isEmpty={() => filteredMetrics.length === 0} emptyText={query ? t("没有匹配的指标") : t("此业务域暂无指标")} emptyAction={query ? clearSearch : undefined} compact>
               {() => <div className="av-table-wrap"><table className="av-table av-domain-detail__table"><thead><tr><th>{t("指标")}</th><th>{t("状态")}</th><th>{t("负责人")}</th></tr></thead><tbody>
-                {filteredMetrics.map((m) => <tr key={m.id} className="is-link" onClick={rowLink(`/catalog/metrics/${m.id}`)}><td><span className="av-cell"><Tile icon="chart" tone="catalog" /><span className="av-cell__text"><Link to={`/catalog/metrics/${m.id}`}>{m.name}</Link><span>{m.code}</span></span></span></td><td>{m.versions[0] ? <Status value={m.versions[0].status} /> : t("暂无版本")}</td><td>{m.owner.display_name}</td></tr>)}
+                {filteredMetrics.map((m) => (
+                  <tr key={m.id} className="is-link" onClick={rowLink(`/catalog/metrics/${m.id}`)}>
+                    <td>
+                      <span className="av-cell">
+                        <Tile icon="chart" tone="catalog" />
+                        <span className="av-cell__text">
+                          <span>
+                            <Link to={`/catalog/metrics/${m.id}`}>{m.name}</Link>
+                            {m.versions[0] && !m.versions[0].unit ? (
+                              <> <Pill tone="warn" title={t("口径没有单位：报告里的数字不带单位，请在新版本中补上")}>{t("单位待补")}</Pill></>
+                            ) : null}
+                          </span>
+                          <span>{m.code}</span>
+                        </span>
+                      </span>
+                    </td>
+                    <td>{m.versions[0] ? <Status value={m.versions[0].status} /> : t("暂无版本")}</td>
+                    <td>{m.owner.display_name}</td>
+                  </tr>
+                ))}
               </tbody></table></div>}
             </QueryState> : null}
             {tab === "assets" ? <QueryState query={assets} isEmpty={() => filteredAssets.length === 0} emptyText={query ? t("没有匹配的资产") : t("此业务域暂无资产")} emptyAction={query ? clearSearch : undefined} compact>

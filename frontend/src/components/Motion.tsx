@@ -34,10 +34,12 @@ export function CountUp({ value, ...rest }: { value: string | number } & Compone
   return <Rolling target={target} decimals={text.split(".")[1]?.length ?? 0} {...rest} />;
 }
 
-/** 首次挂载从 0 滚到目标值，之后每次变化从旧值滚到新值。 */
+/** 首次挂载直接以目标值初始化，仅在后续数值实时变动时滚动，避免切页首帧出现叠影。 */
 function Rolling({ target, decimals, ...rest }: { target: number; decimals: number } & ComponentProps<"span">) {
-  const [shown, setShown] = useState(0);
-  useEffect(() => { const id = requestAnimationFrame(() => setShown(target)); return () => cancelAnimationFrame(id); }, [target]);
+  const [shown, setShown] = useState(target);
+  useEffect(() => {
+    setShown(target);
+  }, [target]);
   return <span {...rest}><NumberFlow value={shown} format={{ minimumFractionDigits: decimals, maximumFractionDigits: decimals, useGrouping: false }}
     transformTiming={{ duration: 700, easing: "cubic-bezier(.22, 1, .36, 1)" }} spinTiming={{ duration: 700, easing: "cubic-bezier(.22, 1, .36, 1)" }} /></span>;
 }

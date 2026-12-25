@@ -48,10 +48,11 @@
 .av-result-card > summary span, .av-result-pair > div > span { font: var(--type-caption); color: var(--text-secondary); }
 .av-result-card > summary span { margin-inline-start: var(--space-2); }
 .av-result-card__body { display: grid; gap: var(--space-3); min-width: 0; }
-.av-result-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.av-result-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .av-result-controls > *, .av-result-pair > div > * { max-width: 100%; min-width: 0; }
-.av-result-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr)); gap: var(--space-2); }
-.av-result-pair > div { display: grid; gap: var(--space-1); min-width: 0; }
+.av-result-controls > .av-select-wrap { width: auto; min-width: 112px; }
+.av-result-pair { display: flex; flex-wrap: wrap; align-items: end; gap: var(--space-3); }
+.av-result-pair > div { display: flex; flex-direction: column; gap: var(--space-1); min-width: 140px; max-width: 240px; }
 .av-result-ranking { margin: 0; padding: 0; list-style: none; }
 .av-result-ranking li {
   display: grid; grid-template-columns: 2ch minmax(0, 1fr) auto;

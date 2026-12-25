@@ -17,6 +17,12 @@ from sqlalchemy.orm import Session
 from avelis import audit, cache, charts, jobs, modelcfg, usage
 from avelis.analysis import export, live
 from avelis.analysis import service as analysis
+from avelis.analysis.client_tools import (
+    ClientActionResultIn,
+    ClientActionResultOut,
+    extract_client_action_from_step,
+    record_client_action_result,
+)
 from avelis.analysis.dataset_access import require_dataset_access
 from avelis.analysis.dataset_projection import build_column_roles, dataset_meta
 from avelis.analysis.export import _export_metadata
@@ -262,7 +268,7 @@ def stream_run(
 
     - protocol=v1（默认，向后兼容）：step / status / thinking / delta / error / done
     - protocol=v2（Picus 对齐标准事件流）：start / step_start / step_end / thinking / text /
-      dataset / ui_preview / notice / retry / done
+      dataset / ui_preview / client_action / notice / retry / done
     """
     last_event_id = request.headers.get("last-event-id", "").strip()
     if after_seq == 0 and last_event_id.isdigit():
@@ -357,6 +363,11 @@ def stream_run(
                     if dataset and not dataset.get("restricted"):
                         payload["dataset"] = dataset
                 events.append(("step_end" if v2 else "step", payload, seq))
+                if v2:
+                    client_action = extract_client_action_from_step(step)
+                    if client_action and client_action["action_id"] not in state["seen_client_actions"]:
+                        state["seen_client_actions"].add(client_action["action_id"])
+                        events.append(("client_action", {"run_id": run_id, **client_action}, None))
                 if v2 and step.get("kind") == "model" and (step.get("output") or {}).get("failover_from"):
                     events.append(
                         (
@@ -496,6 +507,15 @@ def stream_run(
                                 ev_name = "retry" if item.get("kind") == "retry" else "notice"
                                 events.append((ev_name, {"run_id": run_id, **item}, None))
                         state["notice_count"] = len(cur_notices)
+                    cur_client_actions = live_state.get("client_actions") or []
+                    if isinstance(cur_client_actions, list):
+                        for item in cur_client_actions:
+                            if not isinstance(item, dict):
+                                continue
+                            act_id = item.get("action_id")
+                            if isinstance(act_id, str) and act_id and act_id not in state["seen_client_actions"]:
+                                state["seen_client_actions"].add(act_id)
+                                events.append(("client_action", {"run_id": run_id, **item}, None))
 
         if status_val in _ANALYSIS_TERMINAL:
             if status_val == "failed":
@@ -516,6 +536,7 @@ def stream_run(
             "last_ui_preview": None,
             "notice_count": 0,
             "seen_datasets": set(),
+            "seen_client_actions": set(),
             "done": False,
         }
         view = initial_view
@@ -669,6 +690,20 @@ def run_a2ui_action(
         jobs._wake(job_id)
         for target_id in notify_ids:
             live.notify(target_id)
+    return result
+
+
+@router.post("/analysis/runs/{run_id}/client-action-result", response_model=ClientActionResultOut)
+def submit_client_action_result(
+    run_id: str,
+    body: ClientActionResultIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """记录前端白名单协同动作的执行/拒绝/撤销回执并写入审计轨迹。"""
+    result = record_client_action_result(session, user, run_id, body)
+    session.commit()
+    live.notify(run_id)
     return result
 
 
