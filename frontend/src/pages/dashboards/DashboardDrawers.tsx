@@ -5,7 +5,7 @@ import { Link } from "react-router";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import { Evidence } from "../ask/AskPage";
+import { Evidence } from "../ask/AnswerPrimitives";
 import { CronPicker } from "../analysis/CronPicker";
 import { Code, ConfirmDialog, Drawer, Hint, Icon, Pill, QueryState, Select } from "../../components/ui";
 import { CARD_STATE } from "../changes/cardState";

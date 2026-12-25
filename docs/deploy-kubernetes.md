@@ -64,7 +64,7 @@ kubectl -n avelis port-forward service/avelis 8080:80
 
 ### 维护窗口内停写
 
-1. 记录 `helm history avelis -n avelis` 中的正常发布序号、镜像摘要、原副本数、values、Secret 版本及调度设置。在 `avelis-values.yaml` 中显式指定目标 `image.tag`，使用唯一构建标签。Chart 的默认 `appVersion` 为 `1.10.0`，无法区分同标签重建的镜像。
+1. 记录 `helm history avelis -n avelis` 中的正常发布序号、镜像摘要、原副本数、values、Secret 版本及调度设置。在 `avelis-values.yaml` 中显式指定目标 `image.tag`，使用唯一构建标签。Chart 的默认 `appVersion` 为 `1.11.0`，无法区分同标签重建的镜像。
 2. 关闭外部入口和集群内业务调用，保留运维通道。暂停外部触发器和定时采集、分析、看板刷新，等在途请求结束。内置调度运行在 worker 中，保留旧 worker 排空存量任务时仍要检查是否有新任务。按[部署指南第 8.1 节](deployment.md#81-停写和排空)查询元数据库，记录版本，等 `queued` 和 `running` 任务都清零。
 3. 暂停会自动恢复副本的控制器（如 HPA 或 GitOps 同步）。按下列示例缩容，等待旧 Pod 全部退出，包括处于 `Terminating` 的 Pod。对连接同一元数据库的其他 release 和集群外进程也要停写。
 

@@ -165,7 +165,7 @@ export function CommandPalette({ open, onClose, roles }: {
   const activeId = items[active] ? `${listId}-opt-${active}` : undefined;
 
   return createPortal(
-    <div className="av-root av-cmd-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) handleClose(); }}>
+    <div className="av-root av-cmd-backdrop" onPointerDown={(e) => { if (e.target === e.currentTarget) handleClose(); }}>
       <div className="av-cmd" role="dialog" aria-modal="true" aria-labelledby={titleId}
         onKeyDown={(e) => { if (e.key === "Tab") { e.preventDefault(); inputRef.current?.focus(); } }}>
         <h2 id={titleId} className="av-sr">{t("命令面板")}</h2>

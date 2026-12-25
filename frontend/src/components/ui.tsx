@@ -1,4 +1,8 @@
-// 通用界面件：全部基于 Avelis UI 的 av-* 类，不引入新的视觉规则。
+// 通用界面件：v6 起是 src/ui 组件库的兼容适配层。
+// - 展示类组件（Pill / Banner / Empty / Switch）已经委托给 src/ui（Badge / Notice / EmptyState / Switch），props 不变，
+//   并保留 av-* 类名供旧样式与 e2e 定位；
+// - 浮层类（Drawer / ConfirmDialog / Select / DateInput / SuggestInput）仍是接入旧 Esc 栈的实现，样式已随令牌换肤；
+//   新页面请直接从 src/ui 引用 Dialog / Drawer / Select / DateRange，同一个浮层子树里不要新旧混用。
 import type { UseQueryResult } from "@tanstack/react-query";
 import { motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
@@ -6,6 +10,10 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router";
 
 import { t } from "../i18n";
+import { Badge, type Tone as UiTone } from "../ui/Badge";
+import { Switch as UiSwitch } from "../ui/Checkbox";
+import { EmptyState } from "../ui/EmptyState";
+import { Notice } from "../ui/Notice";
 import { Icon } from "./Icon";
 import { hasOverlayAbove, useOverlay } from "./overlay";
 
@@ -76,8 +84,11 @@ export function Status({ value, label }: { value: string | null | undefined; lab
   return <span className={`av-status${tone ? ` av-status--${tone}` : ""}`}>{label ?? text}</span>;
 }
 
+const UI_TONE: Record<Tone, UiTone> = { ok: "ok", warn: "warn", danger: "danger", info: "accent", "": "neutral" };
+
+/** 状态胶囊：委托给 src/ui 的 Badge（保留 av-pill 类名供旧的布局选择器）。 */
 export function Pill({ tone = "", children, title }: { tone?: Tone; children: ReactNode; title?: string }) {
-  return <span className={`av-pill${tone ? ` av-pill--${tone}` : ""}`} title={title}>{children}</span>;
+  return <Badge tone={UI_TONE[tone]} className="av-pill" title={title}>{children}</Badge>;
 }
 
 // 状态圆点：可选悬浮提示与读屏文字，避免仅靠颜色传达状态
@@ -168,13 +179,11 @@ export const CARD_LABEL: Record<string, string> = { n1: "N:1", "11": "1:1", "1n"
 
 // --- 控件 -------------------------------------------------------------------------
 
+/** 开关：委托给 src/ui 的 Switch（Radix，role=switch + aria-checked）。 */
 export function Switch({ checked, onChange, disabled, label }: {
   checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string;
 }) {
-  return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} className="av-switch"
-      disabled={disabled} onClick={() => onChange(!checked)} />
-  );
+  return <UiSwitch checked={checked} onCheckedChange={onChange} disabled={disabled} aria-label={label} />;
 }
 
 export function Seg<T extends string>({ value, options, onChange, label }: {
@@ -270,15 +279,11 @@ export function PageHeader({ crumbs, title, meta, children, className, as: Tag =
   );
 }
 
-/** 空态：三块叠放的图标块（中间是本处的图标）+ 一句话 + 一个主操作。 */
+/** 空态：委托给 src/ui 的 EmptyState（图标 + 一句话 + 一个主操作），保留 av-empty 类名。 */
 export function Empty({ text, action, compact, icon }: { text: string; action?: ReactNode; compact?: boolean; icon?: string }) {
   return (
-    <div className={`av-empty${compact ? " av-empty--compact" : ""}`}>
-      <span className="av-empty__art" aria-hidden>
-        <Tile icon="table" /><Tile icon={icon ?? "search"} /><Tile icon="chart" />
-      </span>
-      <span className="av-empty__text">{text}</span>{action}
-    </div>
+    <EmptyState className={`av-empty${compact ? " av-empty--compact" : ""}`} size={compact ? "sm" : "md"}
+      icon={<Icon name={icon ?? "search"} />} title={text} actions={action} />
   );
 }
 
@@ -297,17 +302,6 @@ export function Meter({ value, max, tone, label }: { value: number; max: number;
   const auto: KitTone = ratio > 0.85 ? "danger" : ratio > 0.6 ? "warn" : "accent";
   return <span className={`av-meter tone-${tone ?? auto}`} role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={max} aria-valuenow={value}>
     <i style={{ transform: `scaleX(${ratio})` }} /></span>;
-}
-
-/** 分段比例条 + 图例：每段一种语气，数量为 0 的段不画。 */
-export function Parts({ parts, label }: { parts: { label: string; value: number; tone: KitTone }[]; label: string }) {
-  const shown = parts.filter((p) => p.value > 0);
-  return <div className="av-parts-block">
-    <div className="av-parts" role="img" aria-label={label}>
-      {shown.map((p) => <i key={p.label} className={`tone-${p.tone}`} style={{ flexGrow: p.value }} />)}
-    </div>
-    <div className="av-legend">{shown.map((p) => <span key={p.label} className={`tone-${p.tone}`}>{p.label}<b>{p.value}</b></span>)}</div>
-  </div>;
 }
 
 /** 列表加载时的占位行：保持布局，不先显示 0 或空态。 */
@@ -344,13 +338,14 @@ export function QueryState<T>({ query, isEmpty, emptyText, emptyAction, rows, co
   return <>{children(data)}</>;
 }
 
-export type BannerMessage = { ok: boolean; text: string; tone?: "ok" | "info" | "warn" | "danger" };
+type BannerMessage = { ok: boolean; text: string; tone?: "ok" | "info" | "warn" | "danger" };
 
+/** 页内提示：委托给 src/ui 的 Notice（保留 av-banner--<tone> 类名供 e2e 与旧布局定位）。 */
 export function Banner({ message }: { message: BannerMessage | null }) {
   if (!message) return null;
   const tone = message.tone ?? (message.ok ? "ok" : "danger");
   const role = tone === "danger" || tone === "warn" ? "alert" : "status";
-  return <div className={`av-banner av-banner--${tone}`} role={role}>{message.text}</div>;
+  return <Notice tone={tone} role={role} className={`av-banner--${tone}`}>{message.text}</Notice>;
 }
 
 export function Drawer({ title, onClose, children, footer, width }: {

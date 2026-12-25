@@ -8,6 +8,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
 
+from avelis.analysis.selections import AvelisSelectionRef, PageContextIn
 from avelis.api.dashboard_templates import TemplateSourceOut
 from avelis.charts import MAX_PANELS
 from avelis.i18n import gettext
@@ -539,6 +540,8 @@ class GraphNodeOut(Out):
     domain_id: str | None = None
     datasource: DatasourceRef | None = None
     note: str | None = None
+    metric_count: int = 0
+    affected_metric_count: int = 0
 
 
 class ColumnEdgeOut(Out):
@@ -557,6 +560,8 @@ class GraphEdgeOut(Out):
     columns: list[ColumnEdgeOut]
     relations: list[str]
     origins: list[str]
+    column_edge_count: int = 0
+    relation_counts: dict[str, int] = Field(default_factory=dict)
 
 
 class GraphJoinOut(Out):
@@ -605,11 +610,21 @@ class LineageHealthReviewOut(Out):
     skipped: Literal["policy", "no_model"] | None = None
 
 
+class GraphStatsOut(Out):
+    node_count: int
+    edge_count: int
+    column_edge_count: int
+    design_time_count: int
+    join_count: int
+    metric_id: str | None = None
+
+
 class GraphOut(Out):
     nodes: list[GraphNodeOut]
     edges: list[GraphEdgeOut]
     identity_links: list[LinkOut]
     joins: list[GraphJoinOut] = Field(default_factory=list)
+    stats: GraphStatsOut | None = None
 
 
 # --- 口径、变更 --------------------------------------------------------------------
@@ -1200,6 +1215,8 @@ class AnalysisFollowupIn(BaseModel):
     confirmation_mode: Literal["auto", "always"] = "auto"
     model: AnalysisModelIn | None = None
     reasoning_effort: str | None = None
+    selections: list[AvelisSelectionRef] | None = None
+    context: PageContextIn | None = None
 
 
 class AnalysisMessageIn(BaseModel):
@@ -1211,6 +1228,87 @@ class AnalysisMessageOut(Out):
     text: str
     created_at: str
     consumed_at: str | None = None
+
+
+class AnalysisSteerOut(Out):
+    id: str
+    run_id: str
+    text: str
+    accepted: bool = True
+    created_at: str
+    consumed_at: str | None = None
+
+
+class AnalysisStepThinkingOut(Out):
+    run_id: str
+    step_id: str
+    seq: int
+    thinking: str | None = None
+    restricted: bool = False
+
+
+class AnalysisFeedbackIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rating: Literal["up", "down"] | None = None
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class AnalysisA2uiActionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    action: Literal[
+        "clarify_select",
+        "rerun_window",
+        "drill_member",
+        "apply_filter",
+        "confirm_proposal",
+        "pin_to_dashboard",
+    ]
+    component_id: str = Field(min_length=1, max_length=64)
+    surface_id: str | None = Field(default=None, max_length=128)
+    payload: Json = Field(default_factory=dict)
+
+
+class AnalysisA2uiActionOut(Out):
+    action: str
+    status: str
+    run: Json | None = None
+    answer: Json | None = None
+    dataset_ref: str | None = None
+    row_count: int | None = None
+    pinnable_source: Json | None = None
+
+
+class AnalysisConvertIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target: Literal["report", "dashboard", "schedule"]
+    title: str | None = Field(default=None, max_length=200)
+    schedule_cron: str | None = Field(default=None, max_length=64)
+
+
+class AnalysisConvertOut(Out):
+    target: Literal["report", "dashboard", "schedule"]
+    run_id: str | None = None
+    title: str | None = None
+    export_urls: dict[str, str] | None = None
+    sources: list[Json] | None = None
+    task: Json | None = None
+
+
+class AnalysisUsagePartsOut(Out):
+    system: int = 0
+    tools: int = 0
+    history: int = 0
+    tool_results: int = 0
+
+
+class AnalysisUsageOut(Out):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    context_window: int | None = None
+    parts: AnalysisUsagePartsOut = Field(default_factory=AnalysisUsagePartsOut)
 
 
 class ExperienceRef(BaseModel):
@@ -1345,6 +1443,7 @@ class ExperienceArbitrationOut(Out):
 
 
 class AnalysisStepOut(Out):
+    id: str = Field(default="", exclude_if=lambda value: value == "")
     seq: int
     kind: str
     tool: str | None = None
@@ -1353,6 +1452,11 @@ class AnalysisStepOut(Out):
     dataset: str | None = None
     args: Json = Field(default_factory=dict)
     output: Json = Field(default_factory=dict)
+
+    @field_validator("id", mode="before")
+    @classmethod
+    def _none_id_to_empty(cls, value: Any) -> Any:
+        return "" if value is None else value
 
 
 class AnalysisLiveOut(Out):
@@ -1365,6 +1469,8 @@ class AnalysisLiveOut(Out):
     text: str | None = None
     tool: str | None = None
     args: Json = Field(default_factory=dict)
+    ui_preview: Json | None = None
+    notices: list[Json] = Field(default_factory=list)
     elapsed_ms: int | None = Field(default=None, description="读取时距开始的毫秒数（按服务器时钟计算）")
     restricted: bool = Field(
         default=False, description="有来源当前不可读：推理文字与正文不返回，工具参数只保留结构字段"
@@ -1717,6 +1823,28 @@ class AnalysisReportOut(Out):
     skill_versions: list[SkillVersionRefOut] | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
+class SelectionOut(Out):
+    kind: Literal["rows", "time_range", "members", "cells", "dataset", "message"]
+    run_id: str = Field(default="", exclude_if=lambda value: value == "")
+    answer_id: str = Field(default="", exclude_if=lambda value: value == "")
+    dataset_ref: str = Field(default="", exclude_if=lambda value: value == "")
+    component_id: str = Field(default="", exclude_if=lambda value: value == "")
+    rows: list[int] = Field(default_factory=list, exclude_if=lambda value: not value)
+    dimension: str = Field(default="", exclude_if=lambda value: value == "")
+    members: list[str] = Field(default_factory=list, exclude_if=lambda value: not value)
+    time_from: str = Field(default="", exclude_if=lambda value: value == "")
+    time_to: str = Field(default="", exclude_if=lambda value: value == "")
+    quote: str = Field(default="", exclude_if=lambda value: value == "")
+    label: str = Field(default="", exclude_if=lambda value: value == "")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _strip_none_fields(cls, raw: Any) -> Any:
+        if isinstance(raw, dict):
+            return {k: v for k, v in raw.items() if v is not None}
+        return raw
+
+
 class AnalysisRunOut(Out):
     id: str
     conversation_id: str
@@ -1733,6 +1861,12 @@ class AnalysisRunOut(Out):
     verified: bool | None = None
     window: Json = Field(default_factory=dict)
     budget: Json = Field(default_factory=dict)
+    usage: AnalysisUsageOut | None = None
+    feedback_rating: Literal["up", "down"] | None = None
+    feedback_note: str | None = None
+    feedback_at: str | None = None
+    selections: list[SelectionOut] = Field(default_factory=list)
+    page_context: Json | None = None
     model_adapter: str | None = None
     model_choice: AnalysisModelChoice | None = None
     reasoning_effort: str | None = None

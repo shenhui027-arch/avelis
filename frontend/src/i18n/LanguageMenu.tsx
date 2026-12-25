@@ -1,5 +1,5 @@
 import { Icon } from "../components/Icon";
-import { Select } from "../components/controls";
+import { Select } from "../ui";
 import { LANGUAGES, setLanguage, t, useLanguage } from ".";
 
 /** 用户菜单里的语言分组：与主题分组同样的单选项。 */
@@ -23,9 +23,15 @@ export function LanguageSelect({ className }: { className?: string }) {
   return (
     <span className={className}>
       <Icon name="globe" small />
-      <Select label={t("语言")} value={lang} style={{ width: "auto" }} onChange={(v) => setLanguage(v as typeof lang)}>
-        {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
-      </Select>
+      <Select
+        aria-label={t("语言")}
+        variant="ghost"
+        size="sm"
+        className="w-auto h-auto px-0 text-caption-strong text-fg hover:bg-transparent focus-visible:ring-0 focus-visible:outline-none"
+        value={lang}
+        onValueChange={(v) => setLanguage(v as typeof lang)}
+        options={LANGUAGES.map((l) => ({ value: l.code, label: l.label }))}
+      />
     </span>
   );
 }

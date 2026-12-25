@@ -13,7 +13,8 @@ import {
   type PricingCatalog,
 } from "../../api/hooks";
 import { Hint, Icon } from "../../components/Icon";
-import { Banner, ConfirmDialog, Drawer, Empty, QueryState, Switch, Tabs } from "../../components/ui";
+import { Banner, ConfirmDialog, Drawer, Empty, QueryState, Switch } from "../../components/ui";
+import { Badge, Button, KpiCard, StatusDot, Tabs, TabsList, TabsTrigger } from "../../ui";
 import { formatTime } from "../../format";
 import { SettingsHeader, useMe } from "../../layout/Shell";
 import { t } from "../../i18n";
@@ -98,6 +99,9 @@ export function ModelSettings() {
   const [adding, setAdding] = useState(false);
   const list = providers.data ?? [];
   const selected = list.find((p) => p.id === selectedId) ?? list[0];
+  const enabledModels = list.reduce((sum, p) => sum + p.models.filter((m) => m.enabled).length, 0);
+  const missingKeyCount = list.filter((p) => p.enabled && !p.has_api_key).length;
+  const unhealthyCount = list.filter((p) => p.enabled && p.last_check?.ok === false).length;
 
   const refresh = async () => {
     await Promise.all([
@@ -108,41 +112,87 @@ export function ModelSettings() {
 
   return (
     <div className="av-fill av-models">
-      <SettingsHeader current="models" meta={<>{settings.isSuccess ? (
+      <SettingsHeader
+        current="models"
+        meta={
+          settings.isSuccess ? (
             settings.data.mode === "configured" ? (
-              <span className="av-pill av-pill--ok">{t("已配置")}</span>
+              <Badge tone="ok" variant="soft" size="sm">{t("已配置")}</Badge>
             ) : (
-              <span className="av-pill av-pill--warn" title={settings.data.note ?? ""}>{t("演示模型")}</span>
+              <Badge tone="warn" variant="soft" size="sm" title={settings.data.note ?? ""}>{t("演示模型")}</Badge>
             )
-          ) : null}</>}>
+          ) : null
+        }
+      >
         <div className="av-actions">
-          <button type="button" className="av-btn av-btn--primary" disabled={!isAdmin} onClick={() => setAdding(true)}>
-            <Icon name="plus" />{t("添加提供方")}
-          </button>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={!isAdmin}
+            iconStart={<Icon name="plus" small />}
+            onClick={() => setAdding(true)}
+          >
+            {t("添加提供方")}
+          </Button>
         </div>
       </SettingsHeader>
 
-      <div className="av-models__subtabs">
-        <Tabs
-          value={tab}
-          onChange={setTab}
-          options={[
-            { value: "providers", label: t("提供方与模型") },
-            { value: "routing", label: t("默认、容灾与路由") },
-            { value: "quotas", label: t("定价与配额") },
-            { value: "usage", label: t("用量与费用账本") },
-          ]}
+      <div className="mb-3 grid grid-cols-2 gap-3 desktop:grid-cols-4">
+        <KpiCard
+          title={t("接入提供方")}
+          value={providers.isSuccess ? String(list.length) : "—"}
+          source={unhealthyCount ? <Badge tone="danger" variant="soft" size="sm">{t("{{count}} 异常", { count: unhealthyCount })}</Badge> : undefined}
+        />
+        <KpiCard
+          title={t("可用模型")}
+          value={providers.isSuccess ? String(enabledModels) : "—"}
+        />
+        <KpiCard
+          title={t("缺少密钥")}
+          value={providers.isSuccess ? String(missingKeyCount) : "—"}
+          source={missingKeyCount ? <Badge tone="warn" variant="soft" size="sm">{t("需补全")}</Badge> : <StatusDot tone="ok" size="sm" />}
+        />
+        <KpiCard
+          title={t("运行模式")}
+          value={settings.isSuccess ? (settings.data.mode === "configured" ? t("已配置") : t("演示模型")) : "—"}
         />
       </div>
 
+      <div className="mb-3">
+        <Tabs value={tab} onValueChange={(v) => setTab(v as ModelTab)} variant="line">
+          <TabsList>
+            <TabsTrigger value="providers" count={providers.isSuccess ? list.length : undefined}>
+              {t("接入配置")}
+            </TabsTrigger>
+            <TabsTrigger value="routing">
+              {t("用途路由")}
+            </TabsTrigger>
+            <TabsTrigger value="quotas">
+              {t("配额管控")}
+            </TabsTrigger>
+            <TabsTrigger value="usage">
+              {t("用量统计")}
+            </TabsTrigger>
+          </TabsList>
+        </Tabs>
+      </div>
+
       {tab === "providers" ? (
+        providers.isSuccess && list.length === 0 ? (
+          <div className="flex flex-1 items-center justify-center rounded-lg border border-line-subtle bg-surface p-10">
+            <Empty
+              icon="plug"
+              text={t("暂无模型提供方，可添加 OpenAI、Anthropic、DeepSeek 或兼容接口")}
+            />
+          </div>
+        ) : (
         <div className="av-workspace av-models__workspace">
           <section className="av-pane av-models__providers" aria-label={t("提供方")}>
             <div className="av-pane-hd">
               <h2>{t("提供方")} {providers.isSuccess ? <span className="av-count">{list.length}</span> : null}</h2>
             </div>
             <div className="av-scroll">
-              <QueryState query={providers} isEmpty={(items) => items.length === 0} emptyText={t("暂无模型提供方")} compact>
+              <QueryState query={providers} rows={4} compact>
                 {(items) =>
                   items.map((p) => {
                     const status = providerStatus(p);
@@ -176,37 +226,27 @@ export function ModelSettings() {
 
           <section className="av-pane av-models__main" aria-label={t("模型配置")}>
             <div className="av-scroll av-models__sections">
-              {providers.isSuccess && list.length === 0 ? (
-                <Empty
-                  text={t("暂无模型提供方，点击右上角添加 OpenAI、Anthropic、DeepSeek 或兼容接口")}
-                  action={
-                    <button type="button" className="av-btn av-btn--primary" disabled={!isAdmin} onClick={() => setAdding(true)}>
-                      <Icon name="plus" />{t("添加提供方")}
-                    </button>
+              <section className="av-panel" aria-label={t("连接与模型")}>
+                <QueryState query={providers} rows={5} compact>
+                  {() =>
+                    selected ? (
+                      <ProviderDetail
+                        key={selected.id}
+                        provider={selected}
+                        pricing={pricing.data}
+                        timeZone={timeZone}
+                        isAdmin={isAdmin}
+                        onChanged={refresh}
+                        onGoPricing={() => setTab("quotas")}
+                      />
+                    ) : null
                   }
-                />
-              ) : (
-                <section className="av-panel" aria-label={t("连接与模型")}>
-                  <QueryState query={providers} rows={5} compact>
-                    {() =>
-                      selected ? (
-                        <ProviderDetail
-                          key={selected.id}
-                          provider={selected}
-                          pricing={pricing.data}
-                          timeZone={timeZone}
-                          isAdmin={isAdmin}
-                          onChanged={refresh}
-                          onGoPricing={() => setTab("quotas")}
-                        />
-                      ) : null
-                    }
-                  </QueryState>
-                </section>
-              )}
+                </QueryState>
+              </section>
             </div>
           </section>
         </div>
+        )
       ) : (
         <div className="av-models__tab-scroll">
           <div className="av-models__tab-body">

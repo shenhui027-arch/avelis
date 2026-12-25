@@ -1,4 +1,5 @@
 /* 开发期图表画廊（只在 dev 构建里加载）：宽图与窄卡片并排，窄卡片尺寸落在紧凑档（宽 < 360 或高 < 200） */
+@layer legacy {
 .av-gallery { min-height: 100dvh; padding: var(--space-5); background: var(--bg-base); color: var(--text-primary); }
 .av-gallery__hd { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-5); }
 .av-gallery__hd h1 { margin: 0; font: var(--type-title, 600 20px/28px var(--font-sans)); }
@@ -11,3 +12,4 @@
 .av-gallery__card { height: 240px; padding: var(--space-3); border: 1px dashed var(--line-strong); border-radius: var(--radius-md); overflow: hidden; }
 .av-gallery__card > .av-chartpanel, .av-gallery__card > .av-kpis { height: 100%; }
 .av-gallery__card > .av-chartpanel > .av-echart { flex: 1 1 0; min-height: 96px; height: auto !important; }
+}

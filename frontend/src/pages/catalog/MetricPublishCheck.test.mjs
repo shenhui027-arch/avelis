@@ -1,7 +1,8 @@
 // Run: node src/pages/catalog/MetricPublishCheck.test.mjs (from frontend/).
 // Render the real page and execute its save callback without a browser or backend.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -88,6 +89,13 @@ function load(file, extra = "") {
     if (name.endsWith("layout/Shell")) return { useRoles: () => new Set(["admin"]), useMe: () => ({ isSuccess: true, data: { id: "admin-1" } }) };
     if (name.endsWith("format")) return { formatTime: String };
     if (name === "react-router") return { Link: ({ to, children, ...props }) => React.createElement("a", { ...props, href: to }, children) };
+    if (name.startsWith(".")) {
+      const base = new URL(file, import.meta.url);
+      for (const suffix of [".tsx", ".ts", "/index.ts", "/index.tsx"]) {
+        const u = new URL(name + suffix, base);
+        if (existsSync(fileURLToPath(u))) return load(u.href);
+      }
+    }
     return require(name);
   };
   new Function("require", "module", "exports", output)(resolve, module, module.exports);

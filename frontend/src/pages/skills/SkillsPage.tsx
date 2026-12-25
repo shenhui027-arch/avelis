@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, token, unwrap, type Schemas } from "../../api/client";
@@ -10,6 +10,7 @@ import { Banner, ConfirmDialog, Icon, PageHeader, PaneHeader, QueryState, Skelet
 import { formatShortTime } from "../../format";
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
+import { Badge, Button, EmptyState, FilterBar, Select } from "../../ui";
 import { formatSkillTitle, RejectSkillDialog, SkillDrawer } from "./SkillDrawer";
 import { UploadDrawer, type UploadPreset } from "./UploadDrawer";
 
@@ -41,6 +42,8 @@ export function SkillsPage() {
 
   const [search, setSearch] = useState("");
   const debouncedQ = useDebounced(search.trim(), 300);
+  const [kindFilter, setKindFilter] = useState<"all" | "prompt" | "scripts">("all");
+  const [sortBy, setSortBy] = useState<"popular" | "updated" | "name">("popular");
   const [message, setMessage] = useMessage();
   const [uploadState, setUploadState] = useState<{ open: boolean; preset: UploadPreset | null }>({ open: false, preset: null });
   const [withdrawing, setWithdrawing] = useState<Skill | null>(null);
@@ -192,14 +195,36 @@ export function SkillsPage() {
 
   const currentLabel = navItems.find((item) => item.key === section)?.label ?? t("技能市场");
   const showEmptyUpload = !debouncedQ && listQuery.isSuccess && !listQuery.data.length && (section === "market" || section === "mine");
-  const uploadButton = <button type="button" className="av-btn av-btn--primary" onClick={() => setUploadState({ open: true, preset: null })}>
-    <Icon name="upload" />{t("上传技能")}
-  </button>;
-  const clearSearchBtn = (
-    <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setSearch("")}>
-      {t("清除搜索")}
-    </button>
+  const uploadButton = (
+    <Button variant="primary" size="sm" iconStart={<Icon name="upload" small />} onClick={() => setUploadState({ open: true, preset: null })}>
+      {t("上传技能")}
+    </Button>
   );
+  const clearSearchBtn = (
+    <Button variant="secondary" size="sm" onClick={() => { setSearch(""); setKindFilter("all"); }}>
+      {t("清除搜索")}
+    </Button>
+  );
+
+  const filterAndSort = (items: Skill[]) => {
+    const filtered = items.filter((s) => {
+      if (kindFilter === "scripts") return s.has_scripts || s.latest_has_scripts;
+      if (kindFilter === "prompt") return !(s.has_scripts || s.latest_has_scripts);
+      return true;
+    });
+    return [...filtered].sort((a, b) => {
+      if (sortBy === "popular") return b.enabled_users - a.enabled_users || a.name.localeCompare(b.name);
+      if (sortBy === "updated") return (b.updated_at ?? "").localeCompare(a.updated_at ?? "");
+      return a.name.localeCompare(b.name);
+    });
+  };
+
+  const hasFilters = Boolean(search.trim()) || kindFilter !== "all";
+  const onboardingGuide = useMemo(() => ([
+    { step: "1", title: t("编写技能包"), desc: t("将可复用的分析步骤、口径检查规则与提示词整理为技能包。") },
+    { step: "2", title: t("上传并提交审核"), desc: t("管理员审核通过后上架；附带脚本的文件仅作说明，默认不会执行。") },
+    { step: "3", title: t("一键启用与调用"), desc: t("启用后即可在问数与分析输入框中输入 / 快速引用。") },
+  ]), []);
 
   const onRowClick = (id: string) => (e: { target: EventTarget }) => {
     if ((e.target as Element).closest("a, button") || window.getSelection()?.toString()) return;
@@ -220,81 +245,136 @@ export function SkillsPage() {
             ))}
           </nav></>}>
         <div className="av-actions">
-          <label className="av-search av-skills__search">
-            <Icon name="search" />
-            <input
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder={t("搜索技能")}
-              aria-label={t("搜索技能")}
-            />
-          </label>
           {!showEmptyUpload && uploadButton}
         </div>
       </PageHeader>
 
       <Banner message={message} />
 
+      <div className="mb-3">
+        <FilterBar
+          size="sm"
+          search={{ value: search, onChange: setSearch, placeholder: t("搜索技能") }}
+          activeCount={kindFilter !== "all" ? 1 : 0}
+          onReset={() => { setSearch(""); setKindFilter("all"); }}
+        >
+          <Select<"all" | "prompt" | "scripts">
+            value={kindFilter}
+            onValueChange={setKindFilter}
+            size="sm"
+            options={[
+              { value: "all", label: t("全部类型") },
+              { value: "prompt", label: t("纯说明技能") },
+              { value: "scripts", label: t("含附件脚本") },
+            ]}
+          />
+          {section === "market" || section === "enabled" ? (
+            <Select<"popular" | "updated" | "name">
+              value={sortBy}
+              onValueChange={setSortBy}
+              size="sm"
+              options={[
+                { value: "popular", label: t("按启用人数") },
+                { value: "updated", label: t("按最近更新") },
+                { value: "name", label: t("按名称") },
+              ]}
+            />
+          ) : null}
+        </FilterBar>
+      </div>
+
       {section === "market" || section === "enabled" ? (
         <div className="av-skills__scroll">
-          <QueryState
-            query={listQuery}
-            isEmpty={(items) => !items.length}
-            emptyText={
-              debouncedQ
-                ? t("没有匹配的技能")
-                : section === "enabled"
-                  ? t("暂无启用的技能")
-                  : t("技能审核通过后会显示在这里。")
-            }
-            emptyAction={
-              debouncedQ
-                ? clearSearchBtn
-                : section === "enabled"
-                  ? <Link className="av-btn av-btn--secondary" to="/skills/market">{t("去技能市场")}</Link>
-                  : uploadButton
-            }
-          >
-            {(items) => (
-              <div className="av-skills__grid">
-                {items.map((s) => (
-                  <article
-                    key={s.id}
-                    className={`av-panel av-skill-card${selectedSkillId === s.id ? " is-selected" : ""}`}
-                    onClick={onRowClick(s.id)}
-                  >
-                    <div className="av-skill-card__hd">
-                      <Tile tone="ask" icon="skill" size="sm" />
-                      <button type="button" className="av-skill-card__name" title={s.name} onClick={() => openSkill(s.id)}>
-                        {formatSkillTitle(s.name)}
-                      </button>
-                      <span className="av-skill-card__sw" onClick={(e) => e.stopPropagation()}>
-                        <Switch
-                          checked={s.enabled}
-                          disabled={s.status !== "listed" || togglingIds.has(s.id)}
-                          label={t("为我启用 {{name}}", { name: s.name })}
-                          onChange={(next) => handleToggle(s.id, next)}
-                        />
-                      </span>
+          <QueryState query={listQuery}>
+            {(rawItems) => {
+              const items = filterAndSort(rawItems);
+              if (!items.length) {
+                if (hasFilters) {
+                  return (
+                    <EmptyState
+                      bordered
+                      icon={<Icon name="search" />}
+                      title={t("没有匹配的技能")}
+                      actions={clearSearchBtn}
+                    />
+                  );
+                }
+                if (section === "enabled") {
+                  return (
+                    <EmptyState
+                      bordered
+                      icon={<Icon name="skill" />}
+                      title={t("暂无启用的技能")}
+                      description={t("从技能市场启用所需技能后，即可在分析对话中通过 / 快速调用。")}
+                      actions={<Link className="av-btn av-btn--secondary av-btn--sm" to="/skills/market">{t("去技能市场")}</Link>}
+                    />
+                  );
+                }
+                return (
+                  <div className="mx-auto flex max-w-3xl flex-col gap-5 py-6">
+                    <EmptyState
+                      bordered
+                      icon={<Icon name="skill" />}
+                      title={t("技能市场暂未上架技能")}
+                      description={t("技能把团队沉淀的分析框架、排查步骤与表达规范封装为可复用能力，经审核后全员可用。")}
+                      actions={uploadButton}
+                    />
+                    <div className="grid grid-cols-1 gap-3 tablet:grid-cols-3">
+                      {onboardingGuide.map((g) => (
+                        <div key={g.step} className="flex flex-col gap-1.5 rounded-lg border border-line-subtle bg-surface p-4">
+                          <div className="flex items-center gap-2">
+                            <Badge tone="accent" variant="soft" size="sm" numeric>{g.step}</Badge>
+                            <strong className="text-body-compact-strong text-fg">{g.title}</strong>
+                          </div>
+                          <p className="m-0 text-caption text-fg-tertiary">{g.desc}</p>
+                        </div>
+                      ))}
                     </div>
-                    <p className="av-skill-card__desc">{s.description}</p>
-                    <div className="av-skill-card__ft">
-                      <span className="av-avatar av-skill-avatar" aria-hidden>{s.owner.display_name.slice(0, 1)}</span>
-                      <span className="av-skill-card__owner">{s.owner.display_name}</span>
-                      <span className="av-skill-card__meta av-mono">/{s.name}</span>
-                      <span className="av-skill-card__meta av-mono">v{s.version ?? s.latest_version}</span>
-                      <span className="av-skill-card__meta">
-                        <Icon name="users" small />{t("{{count}} 人启用", { count: s.enabled_users })}
-                      </span>
-                      <span className="av-skills__spacer" />
-                      {s.has_scripts ? (
-                        <span className="av-tag av-skill-script-tag"><Icon name="lock" small />{t("脚本不执行")}</span>
-                      ) : null}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            )}
+                  </div>
+                );
+              }
+              return (
+                <div className="av-skills__grid">
+                  {items.map((s) => (
+                    <article
+                      key={s.id}
+                      className={`av-panel av-skill-card${selectedSkillId === s.id ? " is-selected" : ""}`}
+                      onClick={onRowClick(s.id)}
+                    >
+                      <div className="av-skill-card__hd">
+                        <Tile tone="ask" icon="skill" size="sm" />
+                        <button type="button" className="av-skill-card__name" title={s.name} onClick={() => openSkill(s.id)}>
+                          {formatSkillTitle(s.name)}
+                        </button>
+                        {s.has_scripts ? (
+                          <Badge tone="warn" variant="soft" size="sm" icon={<Icon name="lock" small />}>
+                            {t("脚本不执行")}
+                          </Badge>
+                        ) : null}
+                        <span className="av-skill-card__sw" onClick={(e) => e.stopPropagation()}>
+                          <Switch
+                            checked={s.enabled}
+                            disabled={s.status !== "listed" || togglingIds.has(s.id)}
+                            label={t("为我启用 {{name}}", { name: s.name })}
+                            onChange={(next) => handleToggle(s.id, next)}
+                          />
+                        </span>
+                      </div>
+                      <p className="av-skill-card__desc">{s.description}</p>
+                      <div className="av-skill-card__ft">
+                        <span className="av-avatar av-skill-avatar" aria-hidden>{s.owner.display_name.slice(0, 1)}</span>
+                        <span className="av-skill-card__owner">{s.owner.display_name}</span>
+                        <span className="av-skill-card__meta av-mono">/{s.name}</span>
+                        <span className="av-skill-card__meta av-mono">v{s.version ?? s.latest_version}</span>
+                        <span className="av-skill-card__meta">
+                          <Icon name="users" small />{t("{{count}} 人启用", { count: s.enabled_users })}
+                        </span>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              );
+            }}
           </QueryState>
         </div>
       ) : null}
@@ -309,7 +389,18 @@ export function SkillsPage() {
               emptyText={debouncedQ ? t("没有匹配的技能") : t("暂无上传的技能")}
               emptyAction={debouncedQ ? clearSearchBtn : uploadButton}
             >
-              {(items) => (
+              {(rawItems) => {
+                const items = filterAndSort(rawItems);
+                if (!items.length) {
+                  return (
+                    <EmptyState
+                      size="sm"
+                      title={hasFilters ? t("没有匹配的技能") : t("暂无上传的技能")}
+                      actions={hasFilters ? clearSearchBtn : uploadButton}
+                    />
+                  );
+                }
+                return (
                 <div className="av-table-wrap">
                   <table className="av-table av-skills__table">
                     <thead>
@@ -368,7 +459,8 @@ export function SkillsPage() {
                     </tbody>
                   </table>
                 </div>
-              )}
+                );
+              }}
             </QueryState>
           </div>
         </section>
@@ -385,7 +477,18 @@ export function SkillsPage() {
                 emptyText={debouncedQ ? t("没有匹配的技能") : t("暂无待审核的技能")}
                 emptyAction={debouncedQ ? clearSearchBtn : undefined}
               >
-                {(items) => (
+                {(rawItems) => {
+                  const items = filterAndSort(rawItems);
+                  if (!items.length) {
+                    return (
+                      <EmptyState
+                        size="sm"
+                        title={hasFilters ? t("没有匹配的技能") : t("暂无待审核的技能")}
+                        actions={hasFilters ? clearSearchBtn : undefined}
+                      />
+                    );
+                  }
+                  return (
                   <div className="av-table-wrap">
                     <table className="av-table av-skills__table">
                       <thead>
@@ -461,7 +564,8 @@ export function SkillsPage() {
                       </tbody>
                     </table>
                   </div>
-                )}
+                  );
+                }}
               </QueryState>
             </div>
           </section>

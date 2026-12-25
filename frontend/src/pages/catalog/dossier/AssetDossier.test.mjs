@@ -1,7 +1,8 @@
 // Run: node src/pages/catalog/dossier/AssetDossier.test.mjs (from frontend/).
 // 资产档案页各状态分支的服务端渲染：数据齐全、全空、视图三种情形，不需要后端。
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const require = createRequire(import.meta.url);
@@ -40,7 +41,13 @@ function load(file) {
     if (name === "react-dom") return { ...require("react-dom"), createPortal: (node) => node };
     if (name.endsWith("format")) return { formatTime: String, formatShortTime: (s) => `T(${s})`, formatDate: (s) => `D(${s})` };
     if (name === "react-router") return { Link: ({ to, children, ...props }) => React.createElement("a", { ...props, href: to }, children) };
-    if (name.startsWith("./")) return load(`./${name.slice(2)}${name.endsWith("dossier") ? ".ts" : ".tsx"}`);
+    if (name.startsWith(".")) {
+      const base = new URL(file, import.meta.url);
+      for (const suffix of [".tsx", ".ts", "/index.ts", "/index.tsx"]) {
+        const u = new URL(name + suffix, base);
+        if (existsSync(fileURLToPath(u))) return load(u.href);
+      }
+    }
     return require(name);
   };
   new Function("require", "module", "exports", output)(resolve, module, module.exports);

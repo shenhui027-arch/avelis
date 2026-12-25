@@ -1,3 +1,4 @@
+@layer legacy {
 .av-impact-cards {
   overflow-wrap: anywhere;
 }
@@ -82,4 +83,5 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-1) var(--space-2);
+}
 }

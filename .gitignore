@@ -42,3 +42,11 @@ Thumbs.db
 .tmp/
 test-results/
 playwright-report/
+
+# Impeccable CLI 本地运行缓存与审计输出（保留根目录 .impeccable/design.json）
+**/.impeccable/hook.cache.json
+**/.impeccable/hook.pending.json
+**/.impeccable/config.local.json
+**/.impeccable/audit/
+**/.impeccable/critique/
+frontend/.impeccable/

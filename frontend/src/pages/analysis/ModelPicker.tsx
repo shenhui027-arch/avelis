@@ -1,16 +1,12 @@
-// 输入框底栏的模型、思考强度与上下文（参照 Claude Code：只写模型名与档位，上下文是一个小圆环）。
-// 点模型名或档位打开同一个菜单；点圆环看用量，运行中可以手动压缩上下文。选择记在本机，下次默认沿用。
+// 输入框底栏的模型与思考强度选择器（参照 Claude Code：只写模型名与档位，点开同一菜单切换；选择记在本机，下次默认沿用）。
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { api, unwrap, type Schemas } from "../../api/client";
-import { errorText, useAction } from "../../api/hooks";
+import { api, unwrap } from "../../api/client";
 import { Icon } from "../../components/Icon";
 import { usePopover } from "../../components/overlay";
-import { Meter } from "../../components/ui";
 import { t } from "../../i18n";
 
-type Run = Schemas["AnalysisRunOut"];
 type Effort = { value: string; label: string };
 export type AnalysisModel = { provider_id: string; provider_name: string; model_id: string; efforts: Effort[];
   context_window: number | null; context_window_source?: string | null };
@@ -92,57 +88,6 @@ export function ModelPicker({ state }: { state: ReturnType<typeof useModelChoice
               ))}
             </div>
           </> : null}
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-const k = (n: number) => (n >= 1_000_000 ? `${+(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${+(n / 1000).toFixed(n >= 100_000 ? 0 : 1)}k` : String(n));
-
-/** 上下文：一个小圆环（最近一次请求的输入 token / 上下文窗口）。点开看用量；运行中可以手动压缩。 */
-export function ContextMeter({ run, live }: { run: Run; live?: boolean }) {
-  const list = useAnalysisModels();
-  const { open, setOpen, ref, triggerRef } = usePopover();
-  const [note, setNote] = useState<string | null>(null);
-  const compact = useAction(() => unwrap(api.POST("/api/analysis/runs/{run_id}/compact", {
-    params: { path: { run_id: run.id } } })), ["analysis-run"]);
-  const steps = run.steps ?? [];
-  const last = [...steps].reverse().find((s) => s.kind === "model" && (s.output as { input_tokens?: number } | null)?.input_tokens);
-  const used = Number((last?.output as { input_tokens?: number } | null)?.input_tokens ?? 0);
-  if (!used) return null;
-  const choice = (run as Run & { model_choice?: ModelChoice | null }).model_choice;
-  const modelId = choice?.model_id ?? run.model_adapter?.split(":").slice(1).join(":");
-  const window = (list.data?.models ?? []).find((m) => m.model_id === modelId
-    && (!choice || m.provider_id === choice.provider_id))?.context_window ?? null;
-  const ratio = window ? Math.min(1, used / window) : null;
-  const tone = ratio === null ? "" : ratio > 0.85 ? " is-danger" : ratio > 0.6 ? " is-warn" : "";
-  const label = window ? t("上下文 {{v1}} / {{v2}}（{{pct}}%）", { v1: k(used), v2: k(window), pct: Math.max(1, Math.round((ratio ?? 0) * 100)) }) : t("上下文 {{v1}} tokens", { v1: k(used) });
-  return (
-    <div className={`av-mbar${tone}`} ref={ref}>
-      <button ref={triggerRef} type="button" className="av-mbar__btn av-mbar__ring" aria-haspopup="dialog" aria-expanded={open} aria-label={label}
-        title={label} onClick={() => setOpen(!open)}>
-        <svg width="18" height="18" viewBox="0 0 18 18" aria-hidden="true">
-          <circle cx="9" cy="9" r="6.5" fill="none" stroke="var(--line-strong)" strokeWidth="2" />
-          <circle cx="9" cy="9" r="6.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"
-            strokeDasharray={`${Math.max(0.04, ratio ?? 0.04) * 40.8} 40.8`} transform="rotate(-90 9 9)" />
-        </svg>
-      </button>
-      {open ? (
-        <div className="av-menu av-menu--up av-mbar__menu av-mbar__ctx" role="dialog" aria-label={t("上下文")}>
-          <div className="av-mbar__sec">{t("上下文")}</div>
-          <div className="av-mbar__usage"><b>{k(used)}</b>{window ? <span> / {k(window)} tokens</span> : <span> tokens</span>}</div>
-          {ratio !== null && window ? <>
-            <Meter value={used} max={window} label={t("上下文")} />
-            <div className="av-mbar__remain">{t("剩余 {{v1}} tokens", { v1: k(Math.max(0, window - used)) })}</div>
-          </> : null}
-          {live ? (
-            <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={compact.isPending}
-              onClick={() => compact.mutate(undefined, {
-                onSuccess: () => setNote(t("将在下一步之前压缩")), onError: (e) => setNote(errorText(e)) })}>
-              <Icon name="fit" small />{compact.isPending ? t("提交中…") : t("压缩上下文")}</button>
-          ) : null}
-          {note ? <p className="av-mbar__hint">{note}</p> : null}
         </div>
       ) : null}
     </div>

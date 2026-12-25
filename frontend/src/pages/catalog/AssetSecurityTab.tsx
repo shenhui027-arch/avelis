@@ -9,6 +9,8 @@ import {
 import { Banner, Hint, Pill, QueryState, Select, Status, useMessage } from "../../components/ui";
 import { t } from "../../i18n";
 import { useRoles } from "../../layout/Shell";
+import { Badge, Button, Drawer, Select as UiSelect, Switch, Table, TBody, Td, Th, THead, Tr } from "../../ui";
+import { previewAssetSecurity, type SecurityPreviewResult } from "./governanceApi";
 
 const ALL_ROLES = ["admin", "steward", "reviewer", "analyst"] as const;
 
@@ -29,6 +31,28 @@ export function AssetSecurityTab({ assetId }: { assetId: string }) {
   const [rlsScopeType, setRlsScopeType] = useState<"all" | "role" | "domain" | "user">("all");
   const [rlsScopeValue, setRlsScopeValue] = useState("");
   const [rlsPredicate, setRlsPredicate] = useState("");
+
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [simRole, setSimRole] = useState<string>("analyst");
+  const [simForLlm, setSimForLlm] = useState(false);
+  const [simBusy, setSimBusy] = useState(false);
+  const [simResult, setSimResult] = useState<SecurityPreviewResult | null>(null);
+
+  const runPreview = async (role = simRole, forLlm = simForLlm) => {
+    setSimBusy(true);
+    try {
+      const res = await previewAssetSecurity(assetId, {
+        target_roles: [role],
+        target_username: `${role}_preview`,
+        for_llm: forLlm,
+      });
+      setSimResult(res);
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) });
+    } finally {
+      setSimBusy(false);
+    }
+  };
 
   const saveCol = useAction((column: string) => unwrap(
     api.PUT("/api/assets/{asset_id}/column-policies/{column}", {
@@ -104,9 +128,32 @@ export function AssetSecurityTab({ assetId }: { assetId: string }) {
     <QueryState query={sec}>
       {(data) => {
         const byCol = new Map(data.column_policies.map((p) => [p.column_name.toLowerCase(), p]));
+        const piiCount = data.column_policies.filter((p) => p.classification === "pii").length;
+        const sensCount = data.column_policies.filter((p) => p.classification === "sensitive").length;
+        const confCount = data.column_policies.filter((p) => p.classification === "confidential").length;
+        const activeRls = data.rls_policies.filter((p) => p.enabled).length;
         return (
           <>
             <Banner message={message} />
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-subtle bg-surface px-4 py-3">
+              <div className="flex flex-wrap items-center gap-2 text-caption">
+                <span className="text-fg-secondary">{t("安全覆盖概览")}</span>
+                <Badge tone={piiCount ? "warn" : "neutral"} variant="soft">PII {piiCount}</Badge>
+                <Badge tone={sensCount ? "warn" : "neutral"} variant="soft">{t("敏感")} {sensCount}</Badge>
+                <Badge tone={confCount ? "danger" : "neutral"} variant="soft">{t("机密")} {confCount}</Badge>
+                <Badge tone={activeRls ? "accent" : "neutral"} variant="soft">{t("启用 RLS")} {activeRls}</Badge>
+              </div>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setPreviewOpen(true);
+                  void runPreview(simRole, simForLlm);
+                }}
+              >
+                {t("按角色模拟预览")}
+              </Button>
+            </div>
             <section className="av-panel">
               <div className="av-panel__hd">
                 <h2 className="av-panel__title">
@@ -303,6 +350,73 @@ export function AssetSecurityTab({ assetId }: { assetId: string }) {
                 </div>
               ) : null}
             </section>
+            <Drawer
+              open={previewOpen}
+              onOpenChange={setPreviewOpen}
+              title={t("安全与脱敏模拟预览")}
+              description={t("只读模拟结果，不查询生产表真实数据")}
+              size="lg"
+            >
+              <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="text-caption text-fg-secondary">{t("模拟角色")}</span>
+                    <UiSelect
+                      size="sm"
+                      aria-label={t("模拟角色")}
+                      value={simRole}
+                      onValueChange={(v) => { setSimRole(v); void runPreview(v, simForLlm); }}
+                      options={ALL_ROLES.map((r) => ({ value: r, label: r }))}
+                    />
+                  </div>
+                  <Switch
+                    checked={simForLlm}
+                    onCheckedChange={(v) => { setSimForLlm(v); void runPreview(simRole, v); }}
+                    label={t("发送给外部模型（强制忽略豁免）")}
+                  />
+                  <Button variant="secondary" size="sm" disabled={simBusy} onClick={() => void runPreview(simRole, simForLlm)}>
+                    {simBusy ? t("计算中…") : t("重新模拟")}
+                  </Button>
+                </div>
+
+                {simResult ? (
+                  <>
+                    <div className="flex flex-col gap-1.5">
+                      <span className="text-caption-strong text-fg-secondary">{t("注入的行级过滤条件 (WHERE)")}</span>
+                      <pre className="rounded-md border border-line-subtle bg-raised p-3 font-code text-mono text-fg whitespace-pre-wrap">
+                        {simResult.combined_where_sql ?? t("当前角色无生效的行级过滤条件")}
+                      </pre>
+                    </div>
+                    <Table density="compact">
+                      <THead>
+                        <Tr>
+                          <Th>{t("字段")}</Th>
+                          <Th>{t("脱敏方式")}</Th>
+                          <Th>{t("样例输入")}</Th>
+                          <Th>{t("模拟输出")}</Th>
+                        </Tr>
+                      </THead>
+                      <TBody>
+                        {simResult.columns.map((c) => (
+                          <Tr key={c.column}>
+                            <Td className="font-code text-mono">{c.column}</Td>
+                            <Td>
+                              {c.effective_masked
+                                ? <Badge tone="warn" variant="soft">{strategyLabels[c.masking_strategy] ?? c.masking_strategy}</Badge>
+                                : c.exempt_matched
+                                  ? <Badge tone="ok" variant="soft">{t("角色豁免")}</Badge>
+                                  : <span className="text-fg-tertiary">—</span>}
+                            </Td>
+                            <Td className="font-code text-mono text-fg-secondary">{String(c.preview_input ?? "—")}</Td>
+                            <Td className={`font-code text-mono ${c.effective_masked ? "text-warn" : "text-fg"}`}>{String(c.preview_output ?? "—")}</Td>
+                          </Tr>
+                        ))}
+                      </TBody>
+                    </Table>
+                  </>
+                ) : null}
+              </div>
+            </Drawer>
           </>
         );
       }}

@@ -9,11 +9,14 @@ import {
 } from "../../components/ui";
 import { formatTime } from "../../format";
 import { useRoles } from "../../layout/Shell";
+import { askDock, usePageSubject } from "../../layout/askDock";
 import { t } from "../../i18n";
 import { AssetSecurityTab } from "./AssetSecurityTab";
+import { AssetVersionsDiff } from "./AssetVersionsDiff";
 import { AssetDossier } from "./dossier/AssetDossier";
 import { CopyName } from "./dossier/CopyName";
 import { FlowBand } from "./dossier/FlowBand";
+import "./governance.css";
 
 type Tab = "dossier" | "columns" | "security" | "definition" | "grain" | "link" | "versions";
 
@@ -32,6 +35,8 @@ function AssetContent({ a }: { a: AssetDetailT }) {
   }, [a.qualified]);
   const [message, setMessage] = useMessage();
   const dossier = useDossier(a.id);
+  const short = shortName(a.qualified);
+  usePageSubject({ kind: "asset", id: a.id, name: short });
   const external = a.kind === "external_table" || a.kind === "catalog_table" || a.linked_from.length > 0;
   return (
     <div className="av-pane__body">
@@ -42,6 +47,13 @@ function AssetContent({ a }: { a: AssetDetailT }) {
               items={[<><Plat kind={a.datasource.kind} /> {a.datasource.name}</>, <span className="av-mono">{a.qualified.split(".").slice(0, -1).join(".")}</span>]} />
             <div className="av-actions">
               <DomainSelect asset={a} />
+              <button
+                type="button"
+                className="av-btn av-btn--secondary av-btn--sm"
+                onClick={() => askDock.open({ subject: { kind: "asset", id: a.id, name: short } })}
+              >
+                <Icon name="sparkle" small />{t("问 AI")}
+              </button>
               <Link className="av-btn av-btn--secondary av-btn--sm" to={`/lineage?asset=${a.id}`}><Icon name="lineage" small />{t("血缘图")}</Link>
             </div>
           </div>
@@ -306,18 +318,21 @@ function Links({ a }: { a: AssetDetailT }) {
 function Versions({ a }: { a: AssetDetailT }) {
   const tz = useTimeZone();
   return (
-    <section className="av-panel">
-      <div className="av-table-wrap"><table className="av-table av-asset-table av-asset-table--versions">
-        <thead><tr><th>{t("版本")}</th><th>{t("名称")}</th><th>{t("首次观察")}</th><th>{t("最后观察")}</th><th>{t("状态")}</th></tr></thead>
-        <tbody>{a.versions.map((v) => (
-          <tr key={v.id}>
-            <td><span className="av-tag">v{v.version_no}</span></td>
-            <td className="av-mono">{v.name}</td>
-            <td className="av-mono">{formatTime(v.observed_at, tz)}</td>
-            <td className="av-mono">{formatTime(v.last_seen_at, tz)}</td>
-            <td>{v.superseded_at ? <span className="av-muted">{t("已被取代 ·")} {formatTime(v.superseded_at, tz)}</span> : <Status value="active" label={t("当前")} />}</td>
-          </tr>))}</tbody>
-      </table></div>
-    </section>
+    <div className="flex flex-col gap-3">
+      <AssetVersionsDiff asset={a} />
+      <section className="av-panel">
+        <div className="av-table-wrap"><table className="av-table av-asset-table av-asset-table--versions">
+          <thead><tr><th>{t("版本")}</th><th>{t("名称")}</th><th>{t("首次观察")}</th><th>{t("最后观察")}</th><th>{t("状态")}</th></tr></thead>
+          <tbody>{a.versions.map((v) => (
+            <tr key={v.id}>
+              <td><span className="av-tag">v{v.version_no}</span></td>
+              <td className="av-mono">{v.name}</td>
+              <td className="av-mono">{formatTime(v.observed_at, tz)}</td>
+              <td className="av-mono">{formatTime(v.last_seen_at, tz)}</td>
+              <td>{v.superseded_at ? <span className="av-muted">{t("已被取代 ·")} {formatTime(v.superseded_at, tz)}</span> : <Status value="active" label={t("当前")} />}</td>
+            </tr>))}</tbody>
+        </table></div>
+      </section>
+    </div>
   );
 }

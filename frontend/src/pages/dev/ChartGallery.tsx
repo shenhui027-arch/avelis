@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ChartPanel } from "../../components/charts/ChartPanel";
 import { CHART_FIXTURES } from "../../components/charts/chartFixtures";
 import type { AskResult } from "../ask/presentation";
-import { ResultTable } from "../ask/AskPage";
+import { ResultTable } from "../ask/AnswerPrimitives";
 import "./gallery.css";
 
 // 结果表格示例：量列画单元格内条形，变化列带方向箭头，可加列给合计行

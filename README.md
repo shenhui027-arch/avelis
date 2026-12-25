@@ -15,7 +15,7 @@
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#%E6%94%AF%E6%8C%81%E7%9A%84%E6%95%B0%E6%8D%AE%E5%BA%93)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.md)
-[![version](https://img.shields.io/badge/version-v1.10.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)
+[![version](https://img.shields.io/badge/version-v1.11.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.11.0)
 
 [快速开始](#快速开始) · [功能](#功能) · [截图](#截图) · [数据库](#支持的数据库) · [架构](#架构) · [开发](#开发) · [文档](#文档) · [版本](#版本) · [路线图](#路线图)
 
@@ -26,8 +26,8 @@ Avelis 用自然语言查询和分析业务数据。受治理的回答可追溯�
 ![销售经营看板，查看销售额、订单数、地区占比与每日趋势](docs/images/v1.10.0/zh-CN/sales.jpg)
 
 > [!NOTE]
-> **[v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)** · 2026-12-12
-> 销售和制造团队可以从已发布的指标创建看板，按日期筛选，点选地区或产线查看联动结果。升级前请阅读[迁移说明](docs/deployment.md)，看板 API 已统一使用 `presentation`。 [更新日志](CHANGELOG.md)
+> **[v1.11.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.11.0)** · 2026-12-25
+> 升级石墨·钴靛 v6 设计系统与商业组件库，新增统一 AI 对话工作区与全局助手抽屉、23 组件受治理智能界面（含确定性 What-If 推演与跨组件联动）以及三层数据治理中心，并修复看板滚动对比窗口、试点评测核验与离线跨架构打包文档问题（#249、#250、#251）。 [更新日志](CHANGELOG.md)
 
 ## 写在前面
 
@@ -125,7 +125,7 @@ TiDB 借用 MySQL 方言；TiDB 的只读事务只有空实现，问数的只读
 
 ## 快速开始
 
-需要 Docker Engine 24+ 与 Compose v2.24+，也可以使用 Docker Desktop。以下命令使用默认分支 `main`。如果要安装最新正式版，在复制配置前运行 `git checkout v1.10.0`。
+需要 Docker Engine 24+ 与 Compose v2.24+，也可以使用 Docker Desktop。以下命令使用默认分支 `main`。如果要安装最新正式版，在复制配置前运行 `git checkout v1.11.0`。
 
 ```bash
 git clone https://github.com/shenhui027-arch/avelis.git
@@ -229,6 +229,7 @@ pnpm dev
 
 | 系列 | 主题 | 版本 |
 |---|---|---|
+| 1.11 | 石墨·钴靛 v6 组件库、统一 AI 对话、23 组件受治理智能界面与三层数据治理中心 | [v1.11.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.11.0) |
 | 1.10 | 销售与制造看板、筛选联动、按日下钻和变更追溯 | [v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0) |
 | 1.9 | 问数表达能力、Google A2UI、独立看板卡片与移动端改进 | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 万表规模与多副本高可用 | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
@@ -243,7 +244,7 @@ pnpm dev
 
 ## 路线图
 
-M1–M5 已完成，覆盖认证安全、界面与无障碍、智能体、数据合规和高可用。v1.9.0 扩展了问数的时间分组、占比与派生指标能力，v1.9.1 加入 Google A2UI 和可独立编排的看板组件。v1.10.0 支持从变更集定位看板卡片，也能从问数结果按日下钻。 [开发路线图](docs/roadmap.md)
+M1–M5 已完成，覆盖认证安全、界面与无障碍、智能体、数据合规和高可用。v1.9.0 扩展了问数的时间分组、占比与派生指标能力，v1.9.1 加入 Google A2UI 和可独立编排的看板组件。v1.10.0 支持从变更集定位看板卡片，也能从问数结果按日下钻。v1.11.0 完成商业级设计系统与组件库升级、统一 AI 对话与全局助手抽屉、23 组件受治理智能界面和三层数据治理中心。 [开发路线图](docs/roadmap.md)
 
 - **更多引擎的外部 Catalog 与物化视图**：持续扩展跨引擎外部表与物化视图的元数据采集和血缘解析。
 

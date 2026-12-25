@@ -2,7 +2,7 @@
  "openapi": "3.1.0",
  "info": {
   "title": "Avelis API",
-  "version": "1.10.0"
+  "version": "1.11.0"
  },
  "paths": {
   "/api/health": {
@@ -3208,6 +3208,202 @@
     ]
    }
   },
+  "/api/assets/{asset_id}/versions/diff": {
+   "get": {
+    "tags": [
+     "目录与血缘"
+    ],
+    "summary": "Asset Versions Diff",
+    "description": "资产版本 Schema 与视图 SQL 定义 Diff（默认对比最新版本与上一版本）。",
+    "operationId": "asset_versions_diff_api_assets__asset_id__versions_diff_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "asset_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Asset Id"
+      }
+     },
+     {
+      "name": "from_version_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "From Version Id"
+      }
+     },
+     {
+      "name": "to_version_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "To Version Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AssetVersionDiffOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/assets/{asset_id}/fields/confirm-batch": {
+   "post": {
+    "tags": [
+     "目录与血缘"
+    ],
+    "summary": "Confirm Asset Fields Batch",
+    "description": "批量确认资产字段说明草稿（复用乐观锁、校验码与业务域维护权限）。",
+    "operationId": "confirm_asset_fields_batch_api_assets__asset_id__fields_confirm_batch_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "asset_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Asset Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/FieldConfirmBatchIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/FieldConfirmBatchOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/assets/{asset_id}/security/preview": {
+   "post": {
+    "tags": [
+     "目录与血缘"
+    ],
+    "summary": "Preview Asset Security",
+    "description": "只读模拟预览：不查询真实数据，返回指定角色/域下字段脱敏效果与注入的 RLS 谓词。",
+    "operationId": "preview_asset_security_api_assets__asset_id__security_preview_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "asset_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Asset Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SecurityPreviewIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/SecurityPreviewOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/api/lineage/graph": {
    "get": {
     "tags": [
@@ -3255,6 +3451,24 @@
        ],
        "title": "Asset Id"
       }
+     },
+     {
+      "name": "metric_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "可选：按指标 ID 反查血缘子图",
+       "title": "Metric Id"
+      },
+      "description": "可选：按指标 ID 反查血缘子图"
      }
     ],
     "responses": {
@@ -4720,6 +4934,235 @@
     }
    }
   },
+  "/api/governance/overview": {
+   "get": {
+    "tags": [
+     "口径与变更"
+    ],
+    "summary": "Governance Overview",
+    "description": "全局治理总览与健康度评分（按当前用户可见范围汇总元数据/血缘/语义/变更/安全）。",
+    "operationId": "governance_overview_api_governance_overview_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "domain_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "Domain Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/GovernanceOverviewOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/metrics/{metric_id}/versions/diff": {
+   "get": {
+    "tags": [
+     "口径与变更"
+    ],
+    "summary": "Metric Versions Diff",
+    "description": "结构化对比指标的两个版本（默认最新与上一版本）。",
+    "operationId": "metric_versions_diff_api_metrics__metric_id__versions_diff_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "metric_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Metric Id"
+      }
+     },
+     {
+      "name": "from_version_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "From Version Id"
+      }
+     },
+     {
+      "name": "to_version_id",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "title": "To Version Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MetricVersionDiffOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/metrics/batch": {
+   "post": {
+    "tags": [
+     "口径与变更"
+    ],
+    "summary": "Batch Metrics",
+    "description": "批量提交复核、批量归档或批量调整业务域（每条独立 savepoint，严格校验权限与防自审规则）。",
+    "operationId": "batch_metrics_api_metrics_batch_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/MetricsBatchIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/MetricsBatchOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
+  "/api/changesets/acknowledge-batch": {
+   "post": {
+    "tags": [
+     "口径与变更"
+    ],
+    "summary": "Acknowledge Changesets Batch",
+    "description": "批量知悉关闭无未决任务且无受影响拦截口径的变更集。",
+    "operationId": "acknowledge_changesets_batch_api_changesets_acknowledge_batch_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/ChangeSetAckBatchIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ChangeSetAckBatchOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
   "/api/change-sets/{change_set_id}": {
    "get": {
     "tags": [
@@ -4749,7 +5192,7 @@
       "content": {
        "application/json": {
         "schema": {
-         "$ref": "#/components/schemas/ChangeSetOut"
+         "$ref": "#/components/schemas/ChangeSetDetailOut"
         }
        }
       }
@@ -5993,6 +6436,52 @@
     ]
    }
   },
+  "/api/ask/compare": {
+   "post": {
+    "tags": [
+     "问数与审计"
+    ],
+    "summary": "Selection Compare",
+    "operationId": "selection_compare_api_ask_compare_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/SelectionIn"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnswerOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
   "/api/ask": {
    "post": {
     "tags": [
@@ -7031,7 +7520,7 @@
      "analysis"
     ],
     "summary": "Stream Run",
-    "description": "SSE 实时推送分析运行进度（step / status / thinking / delta / error / done）。",
+    "description": "SSE 实时推送分析运行进度。\n\n- protocol=v1（默认，向后兼容）：step / status / thinking / delta / error / done\n- protocol=v2（Picus 对齐标准事件流）：start / step_start / step_end / thinking / text /\n  dataset / ui_preview / notice / retry / done",
     "operationId": "stream_run_api_analysis_runs__run_id__stream_get",
     "security": [
      {
@@ -7057,6 +7546,20 @@
        "minimum": 0,
        "default": 0,
        "title": "After Seq"
+      }
+     },
+     {
+      "name": "protocol",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "v1",
+        "v2"
+       ],
+       "type": "string",
+       "default": "v1",
+       "title": "Protocol"
       }
      }
     ],
@@ -7186,6 +7689,343 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/AnalysisMessageOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/steer": {
+   "post": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Steer Run",
+    "description": "运行中追加指令（对齐 Picus steer 语义，复用 AnalysisMessage 队列并在下一次模型调用前消费）。",
+    "operationId": "steer_run_api_analysis_runs__run_id__steer_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AnalysisMessageIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisSteerOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/retry": {
+   "post": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Retry Run",
+    "description": "对失败、已停止或已完成的运行重新发起执行。",
+    "operationId": "retry_run_api_analysis_runs__run_id__retry_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "responses": {
+     "201": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisRunOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/steps/{step_id}/thinking": {
+   "get": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Get Step Thinking",
+    "description": "懒加载单步已落库的推理思考内容（遵循与 run_view 一致的受限来源权限投影）。",
+    "operationId": "get_step_thinking_api_analysis_runs__run_id__steps__step_id__thinking_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "step_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Step Id"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisStepThinkingOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/feedback": {
+   "post": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Run Feedback",
+    "description": "提交或清除对已完成分析运行的点赞/踩反馈。",
+    "operationId": "run_feedback_api_analysis_runs__run_id__feedback_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AnalysisFeedbackIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisRunOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/a2ui-action": {
+   "post": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Run A2Ui Action",
+    "description": "处理受治理 HITL 控件白名单动作（澄清选择、窗口重跑、确定性下钻、筛选追问、提议确认、固定看板）。",
+    "operationId": "run_a2ui_action_api_analysis_runs__run_id__a2ui_action_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AnalysisA2uiActionIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisA2uiActionOut"
+        }
+       }
+      }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/convert": {
+   "post": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Convert Run",
+    "description": "一键转化分析结果为报告导出契约、看板候选卡片或定时分析任务。",
+    "operationId": "convert_run_api_analysis_runs__run_id__convert_post",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/AnalysisConvertIn"
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/AnalysisConvertOut"
         }
        }
       }
@@ -13224,6 +14064,64 @@
     ],
     "title": "AdminResetPasswordOut"
    },
+   "AffectedVqrOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "title": {
+      "type": "string",
+      "title": "Title"
+     },
+     "question": {
+      "type": "string",
+      "title": "Question"
+     },
+     "domain_id": {
+      "type": "string",
+      "title": "Domain Id"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "metric_codes": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Metric Codes"
+     },
+     "match_reason": {
+      "type": "string",
+      "enum": [
+       "metric_code",
+       "asset_reference"
+      ],
+      "title": "Match Reason"
+     },
+     "matched_values": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Matched Values"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "title",
+     "question",
+     "domain_id",
+     "status",
+     "metric_codes",
+     "match_reason",
+     "matched_values"
+    ],
+    "title": "AffectedVqrOut"
+   },
    "AliasCreate": {
     "properties": {
      "datasource_id": {
@@ -13296,6 +14194,129 @@
      "port"
     ],
     "title": "AliasOut"
+   },
+   "AnalysisA2uiActionIn": {
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "clarify_select",
+       "rerun_window",
+       "drill_member",
+       "apply_filter",
+       "confirm_proposal",
+       "pin_to_dashboard"
+      ],
+      "title": "Action"
+     },
+     "component_id": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Component Id"
+     },
+     "surface_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 128
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Surface Id"
+     },
+     "payload": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Payload"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "action",
+     "component_id"
+    ],
+    "title": "AnalysisA2uiActionIn"
+   },
+   "AnalysisA2uiActionOut": {
+    "properties": {
+     "action": {
+      "type": "string",
+      "title": "Action"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "run": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run"
+     },
+     "answer": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer"
+     },
+     "dataset_ref": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dataset Ref"
+     },
+     "row_count": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Row Count"
+     },
+     "pinnable_source": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Pinnable Source"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "action",
+     "status"
+    ],
+    "title": "AnalysisA2uiActionOut"
    },
    "AnalysisAlignmentAnswerIn": {
     "properties": {
@@ -13529,6 +14550,131 @@
      "updated_at"
     ],
     "title": "AnalysisConversationOut"
+   },
+   "AnalysisConvertIn": {
+    "properties": {
+     "target": {
+      "type": "string",
+      "enum": [
+       "report",
+       "dashboard",
+       "schedule"
+      ],
+      "title": "Target"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "schedule_cron": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Schedule Cron"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "target"
+    ],
+    "title": "AnalysisConvertIn"
+   },
+   "AnalysisConvertOut": {
+    "properties": {
+     "target": {
+      "type": "string",
+      "enum": [
+       "report",
+       "dashboard",
+       "schedule"
+      ],
+      "title": "Target"
+     },
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Title"
+     },
+     "export_urls": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Export Urls"
+     },
+     "sources": {
+      "anyOf": [
+       {
+        "items": {
+         "additionalProperties": true,
+         "type": "object"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Sources"
+     },
+     "task": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Task"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "target"
+    ],
+    "title": "AnalysisConvertOut"
    },
    "AnalysisDatasetDetailOut": {
     "properties": {
@@ -14122,6 +15268,40 @@
     ],
     "title": "AnalysisEffortOut"
    },
+   "AnalysisFeedbackIn": {
+    "properties": {
+     "rating": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "up",
+         "down"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rating"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1000
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "AnalysisFeedbackIn"
+   },
    "AnalysisFollowupIn": {
     "properties": {
      "text": {
@@ -14174,6 +15354,30 @@
        }
       ],
       "title": "Reasoning Effort"
+     },
+     "selections": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AvelisSelectionRef"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selections"
+     },
+     "context": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageContextIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -14238,6 +15442,26 @@
       "additionalProperties": true,
       "type": "object",
       "title": "Args"
+     },
+     "ui_preview": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Ui Preview"
+     },
+     "notices": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Notices"
      },
      "elapsed_ms": {
       "anyOf": [
@@ -14708,6 +15932,72 @@
       "type": "object",
       "title": "Budget"
      },
+     "usage": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AnalysisUsageOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "feedback_rating": {
+      "anyOf": [
+       {
+        "type": "string",
+        "enum": [
+         "up",
+         "down"
+        ]
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Feedback Rating"
+     },
+     "feedback_note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Feedback Note"
+     },
+     "feedback_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Feedback At"
+     },
+     "selections": {
+      "items": {
+       "$ref": "#/components/schemas/SelectionOut"
+      },
+      "type": "array",
+      "title": "Selections"
+     },
+     "page_context": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page Context"
+     },
      "model_adapter": {
       "anyOf": [
        {
@@ -14974,8 +16264,58 @@
     ],
     "title": "AnalysisRunOut"
    },
+   "AnalysisSteerOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "text": {
+      "type": "string",
+      "title": "Text"
+     },
+     "accepted": {
+      "type": "boolean",
+      "title": "Accepted",
+      "default": true
+     },
+     "created_at": {
+      "type": "string",
+      "title": "Created At"
+     },
+     "consumed_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Consumed At"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "id",
+     "run_id",
+     "text",
+     "created_at"
+    ],
+    "title": "AnalysisSteerOut"
+   },
    "AnalysisStepOut": {
     "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id",
+      "default": ""
+     },
      "seq": {
       "type": "integer",
       "title": "Seq"
@@ -15040,6 +16380,46 @@
      "status"
     ],
     "title": "AnalysisStepOut"
+   },
+   "AnalysisStepThinkingOut": {
+    "properties": {
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "step_id": {
+      "type": "string",
+      "title": "Step Id"
+     },
+     "seq": {
+      "type": "integer",
+      "title": "Seq"
+     },
+     "thinking": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Thinking"
+     },
+     "restricted": {
+      "type": "boolean",
+      "title": "Restricted",
+      "default": false
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "run_id",
+     "step_id",
+     "seq"
+    ],
+    "title": "AnalysisStepThinkingOut"
    },
    "AnalysisTaskOut": {
     "properties": {
@@ -15149,6 +16529,64 @@
      "status"
     ],
     "title": "AnalysisTaskOut"
+   },
+   "AnalysisUsageOut": {
+    "properties": {
+     "input_tokens": {
+      "type": "integer",
+      "title": "Input Tokens",
+      "default": 0
+     },
+     "output_tokens": {
+      "type": "integer",
+      "title": "Output Tokens",
+      "default": 0
+     },
+     "context_window": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Context Window"
+     },
+     "parts": {
+      "$ref": "#/components/schemas/AnalysisUsagePartsOut"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "title": "AnalysisUsageOut"
+   },
+   "AnalysisUsagePartsOut": {
+    "properties": {
+     "system": {
+      "type": "integer",
+      "title": "System",
+      "default": 0
+     },
+     "tools": {
+      "type": "integer",
+      "title": "Tools",
+      "default": 0
+     },
+     "history": {
+      "type": "integer",
+      "title": "History",
+      "default": 0
+     },
+     "tool_results": {
+      "type": "integer",
+      "title": "Tool Results",
+      "default": 0
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "title": "AnalysisUsagePartsOut"
    },
    "AnswerFeedbackIn": {
     "properties": {
@@ -15794,6 +17232,112 @@
     ],
     "title": "AssetPatch"
    },
+   "AssetVersionBriefOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "version_no": {
+      "type": "integer",
+      "title": "Version No"
+     },
+     "observed_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Observed At"
+     },
+     "kind": {
+      "type": "string",
+      "title": "Kind"
+     },
+     "comment": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Comment"
+     },
+     "content_hash": {
+      "type": "string",
+      "title": "Content Hash"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "version_no",
+     "kind",
+     "content_hash"
+    ],
+    "title": "AssetVersionBriefOut"
+   },
+   "AssetVersionDiffOut": {
+    "properties": {
+     "asset_id": {
+      "type": "string",
+      "title": "Asset Id"
+     },
+     "has_previous": {
+      "type": "boolean",
+      "title": "Has Previous"
+     },
+     "from_version": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/AssetVersionBriefOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "to_version": {
+      "$ref": "#/components/schemas/AssetVersionBriefOut"
+     },
+     "columns": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Columns"
+     },
+     "table_comment": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Table Comment"
+     },
+     "definition": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Definition"
+     },
+     "summary": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Summary"
+     }
+    },
+    "type": "object",
+    "required": [
+     "asset_id",
+     "has_previous",
+     "to_version",
+     "columns",
+     "table_comment",
+     "definition",
+     "summary"
+    ],
+    "title": "AssetVersionDiffOut"
+   },
    "AssetVersionOut": {
     "properties": {
      "id": {
@@ -16202,6 +17746,172 @@
     ],
     "title": "AuthorizationOut"
    },
+   "AvelisSelectionRef": {
+    "properties": {
+     "run_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Run Id"
+     },
+     "answer_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Answer Id"
+     },
+     "dataset_ref": {
+      "anyOf": [
+       {
+        "type": "string",
+        "pattern": "^D[1-9]\\d*$"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dataset Ref"
+     },
+     "component_id": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Component Id"
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "rows",
+       "time_range",
+       "members",
+       "cells",
+       "dataset",
+       "message"
+      ],
+      "title": "Kind"
+     },
+     "rows": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "integer"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rows"
+     },
+     "dimension": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dimension"
+     },
+     "members": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Members"
+     },
+     "time_from": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Time From"
+     },
+     "time_to": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 64,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Time To"
+     },
+     "quote": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 1200,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quote"
+     },
+     "label": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Label"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "kind"
+    ],
+    "title": "AvelisSelectionRef",
+    "description": "Coordinate-only selection reference. Never accepts numeric values from the client."
+   },
    "BackupTarget": {
     "properties": {
      "provider_id": {
@@ -16237,6 +17947,46 @@
      "model_id"
     ],
     "title": "BackupTarget"
+   },
+   "BatchResultItem": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "status": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Status"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "id",
+     "ok"
+    ],
+    "title": "BatchResultItem"
    },
    "Body_login_api_auth_token_post": {
     "properties": {
@@ -17241,6 +18991,170 @@
      "chain_shard"
     ],
     "title": "ChangeRecordOut"
+   },
+   "ChangeSetAckBatchIn": {
+    "properties": {
+     "change_set_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Change Set Ids"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "title": "ChangeSetAckBatchIn"
+   },
+   "ChangeSetAckBatchOut": {
+    "properties": {
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "succeeded": {
+      "type": "integer",
+      "title": "Succeeded"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/BatchResultItem"
+      },
+      "type": "array",
+      "title": "Results"
+     }
+    },
+    "type": "object",
+    "required": [
+     "total",
+     "succeeded",
+     "failed",
+     "results"
+    ],
+    "title": "ChangeSetAckBatchOut"
+   },
+   "ChangeSetDetailOut": {
+    "properties": {
+     "id": {
+      "type": "string",
+      "title": "Id"
+     },
+     "run_id": {
+      "type": "string",
+      "title": "Run Id"
+     },
+     "datasource_id": {
+      "type": "string",
+      "title": "Datasource Id"
+     },
+     "status": {
+      "type": "string",
+      "title": "Status"
+     },
+     "summary": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Summary"
+     },
+     "created_at": {
+      "type": "string",
+      "title": "Created At"
+     },
+     "effective_window": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Effective Window"
+     },
+     "events": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ChangeEventOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Events"
+     },
+     "impacts": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/ImpactOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Impacts"
+     },
+     "tasks": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/TaskOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Tasks"
+     },
+     "cards": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/CardImpactOut"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Cards"
+     },
+     "verified_queries": {
+      "items": {
+       "$ref": "#/components/schemas/AffectedVqrOut"
+      },
+      "type": "array",
+      "title": "Verified Queries"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "id",
+     "run_id",
+     "datasource_id",
+     "status",
+     "summary",
+     "created_at",
+     "effective_window"
+    ],
+    "title": "ChangeSetDetailOut"
    },
    "ChangeSetOut": {
     "properties": {
@@ -23745,6 +25659,145 @@
     ],
     "title": "FetchedOut"
    },
+   "FieldConfirmBatchIn": {
+    "properties": {
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/FieldConfirmItemIn"
+      },
+      "type": "array",
+      "title": "Items"
+     },
+     "confirm_all_drafts": {
+      "type": "boolean",
+      "title": "Confirm All Drafts",
+      "default": false
+     }
+    },
+    "type": "object",
+    "title": "FieldConfirmBatchIn"
+   },
+   "FieldConfirmBatchOut": {
+    "properties": {
+     "asset_id": {
+      "type": "string",
+      "title": "Asset Id"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "succeeded": {
+      "type": "integer",
+      "title": "Succeeded"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/FieldConfirmBatchResultItem"
+      },
+      "type": "array",
+      "title": "Results"
+     }
+    },
+    "type": "object",
+    "required": [
+     "asset_id",
+     "total",
+     "succeeded",
+     "failed",
+     "results"
+    ],
+    "title": "FieldConfirmBatchOut"
+   },
+   "FieldConfirmBatchResultItem": {
+    "properties": {
+     "column": {
+      "type": "string",
+      "title": "Column"
+     },
+     "ok": {
+      "type": "boolean",
+      "title": "Ok"
+     },
+     "note": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Note"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Error"
+     }
+    },
+    "type": "object",
+    "required": [
+     "column",
+     "ok"
+    ],
+    "title": "FieldConfirmBatchResultItem"
+   },
+   "FieldConfirmItemIn": {
+    "properties": {
+     "column": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1,
+      "title": "Column"
+     },
+     "text": {
+      "type": "string",
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Text"
+     },
+     "expected_basis_hash": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Basis Hash"
+     },
+     "expected_updated_at": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Expected Updated At"
+     }
+    },
+    "type": "object",
+    "required": [
+     "column",
+     "text"
+    ],
+    "title": "FieldConfirmItemIn"
+   },
    "FilterAlignmentOut": {
     "properties": {
      "dimension": {
@@ -23911,6 +25964,88 @@
     ],
     "title": "GovernanceEventType"
    },
+   "GovernanceOverviewOut": {
+    "properties": {
+     "scope_domain_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Scope Domain Id"
+     },
+     "health_score": {
+      "additionalProperties": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "null"
+        }
+       ]
+      },
+      "type": "object",
+      "title": "Health Score"
+     },
+     "domains": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Domains"
+     },
+     "metadata": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Metadata"
+     },
+     "lineage": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Lineage"
+     },
+     "semantic": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Semantic"
+     },
+     "changes": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Changes"
+     },
+     "security": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Security"
+     },
+     "top_issues": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Top Issues"
+     }
+    },
+    "type": "object",
+    "required": [
+     "health_score",
+     "domains",
+     "metadata",
+     "lineage",
+     "semantic",
+     "changes",
+     "security",
+     "top_issues"
+    ],
+    "title": "GovernanceOverviewOut"
+   },
    "GrainDeclare": {
     "properties": {
      "columns": {
@@ -24017,6 +26152,18 @@
       },
       "type": "array",
       "title": "Origins"
+     },
+     "column_edge_count": {
+      "type": "integer",
+      "title": "Column Edge Count",
+      "default": 0
+     },
+     "relation_counts": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "type": "object",
+      "title": "Relation Counts"
      }
     },
     "additionalProperties": true,
@@ -24150,6 +26297,16 @@
        }
       ],
       "title": "Note"
+     },
+     "metric_count": {
+      "type": "integer",
+      "title": "Metric Count",
+      "default": 0
+     },
+     "affected_metric_count": {
+      "type": "integer",
+      "title": "Affected Metric Count",
+      "default": 0
      }
     },
     "additionalProperties": true,
@@ -24193,6 +26350,16 @@
       },
       "type": "array",
       "title": "Joins"
+     },
+     "stats": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/GraphStatsOut"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": true,
@@ -24203,6 +26370,51 @@
      "identity_links"
     ],
     "title": "GraphOut"
+   },
+   "GraphStatsOut": {
+    "properties": {
+     "node_count": {
+      "type": "integer",
+      "title": "Node Count"
+     },
+     "edge_count": {
+      "type": "integer",
+      "title": "Edge Count"
+     },
+     "column_edge_count": {
+      "type": "integer",
+      "title": "Column Edge Count"
+     },
+     "design_time_count": {
+      "type": "integer",
+      "title": "Design Time Count"
+     },
+     "join_count": {
+      "type": "integer",
+      "title": "Join Count"
+     },
+     "metric_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Metric Id"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "node_count",
+     "edge_count",
+     "column_edge_count",
+     "design_time_count",
+     "join_count"
+    ],
+    "title": "GraphStatsOut"
    },
    "HTTPValidationError": {
     "properties": {
@@ -26040,6 +28252,87 @@
     ],
     "title": "MetricOut"
    },
+   "MetricVersionDiffOut": {
+    "properties": {
+     "metric_id": {
+      "type": "string",
+      "title": "Metric Id"
+     },
+     "metric_code": {
+      "type": "string",
+      "title": "Metric Code"
+     },
+     "metric_name": {
+      "type": "string",
+      "title": "Metric Name"
+     },
+     "has_previous": {
+      "type": "boolean",
+      "title": "Has Previous"
+     },
+     "from_version": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From Version"
+     },
+     "to_version": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "To Version"
+     },
+     "changed_fields": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Changed Fields"
+     },
+     "fields": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Fields"
+     },
+     "dimensions": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Dimensions"
+     },
+     "joins": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Joins"
+     },
+     "components": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Components"
+     }
+    },
+    "type": "object",
+    "required": [
+     "metric_id",
+     "metric_code",
+     "metric_name",
+     "has_previous",
+     "to_version",
+     "changed_fields",
+     "fields",
+     "dimensions",
+     "joins",
+     "components"
+    ],
+    "title": "MetricVersionDiffOut"
+   },
    "MetricVersionOut": {
     "properties": {
      "id": {
@@ -26403,6 +28696,96 @@
      "domain_id"
     ],
     "title": "MetricVersionOut"
+   },
+   "MetricsBatchIn": {
+    "properties": {
+     "action": {
+      "type": "string",
+      "enum": [
+       "submit",
+       "archive",
+       "assign_domain"
+      ],
+      "title": "Action"
+     },
+     "metric_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Metric Ids"
+     },
+     "version_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Version Ids"
+     },
+     "domain_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Domain Id"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Reason"
+     }
+    },
+    "type": "object",
+    "required": [
+     "action"
+    ],
+    "title": "MetricsBatchIn"
+   },
+   "MetricsBatchOut": {
+    "properties": {
+     "action": {
+      "type": "string",
+      "title": "Action"
+     },
+     "total": {
+      "type": "integer",
+      "title": "Total"
+     },
+     "succeeded": {
+      "type": "integer",
+      "title": "Succeeded"
+     },
+     "failed": {
+      "type": "integer",
+      "title": "Failed"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/BatchResultItem"
+      },
+      "type": "array",
+      "title": "Results"
+     }
+    },
+    "type": "object",
+    "required": [
+     "action",
+     "total",
+     "succeeded",
+     "failed",
+     "results"
+    ],
+    "title": "MetricsBatchOut"
    },
    "ModelAssist": {
     "properties": {
@@ -26971,6 +29354,73 @@
      "display_name"
     ],
     "title": "OwnerRef"
+   },
+   "PageContextIn": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "metric",
+       "asset",
+       "dashboard_card",
+       "lineage_node",
+       "change_set",
+       "dashboard",
+       "domain"
+      ],
+      "title": "Kind"
+     },
+     "id": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Id"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 200
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     },
+     "from_date": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 32
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "From Date"
+     },
+     "to_date": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 32
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "To Date"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "required": [
+     "kind",
+     "id"
+    ],
+    "title": "PageContextIn",
+    "description": "Current page object attached from the global assistant drawer (Ctrl+I)."
    },
    "ParamsBody": {
     "properties": {
@@ -28542,6 +30992,30 @@
         "type": "null"
        }
       ]
+     },
+     "selections": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/AvelisSelectionRef"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Selections"
+     },
+     "context": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PageContextIn"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "type": "object",
@@ -28686,6 +31160,119 @@
     ],
     "title": "ScopeAddOut"
    },
+   "SecurityPreviewIn": {
+    "properties": {
+     "target_roles": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Target Roles"
+     },
+     "target_domain_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Target Domain Ids"
+     },
+     "target_username": {
+      "type": "string",
+      "title": "Target Username",
+      "default": "preview_user"
+     },
+     "target_user_id": {
+      "type": "string",
+      "title": "Target User Id",
+      "default": "preview-user-id"
+     },
+     "for_llm": {
+      "type": "boolean",
+      "title": "For Llm",
+      "default": false
+     },
+     "sample_values": {
+      "additionalProperties": true,
+      "type": "object",
+      "title": "Sample Values"
+     }
+    },
+    "type": "object",
+    "title": "SecurityPreviewIn"
+   },
+   "SecurityPreviewOut": {
+    "properties": {
+     "asset_id": {
+      "type": "string",
+      "title": "Asset Id"
+     },
+     "simulated_roles": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Simulated Roles"
+     },
+     "simulated_domain_ids": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Simulated Domain Ids"
+     },
+     "simulated_username": {
+      "type": "string",
+      "title": "Simulated Username"
+     },
+     "for_llm": {
+      "type": "boolean",
+      "title": "For Llm"
+     },
+     "columns": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Columns"
+     },
+     "rls_policies": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "type": "array",
+      "title": "Rls Policies"
+     },
+     "combined_where_sql": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Combined Where Sql"
+     },
+     "note": {
+      "type": "string",
+      "title": "Note"
+     }
+    },
+    "type": "object",
+    "required": [
+     "asset_id",
+     "simulated_roles",
+     "simulated_domain_ids",
+     "simulated_username",
+     "for_llm",
+     "columns",
+     "rls_policies",
+     "note"
+    ],
+    "title": "SecurityPreviewOut"
+   },
    "SelectionIn": {
     "properties": {
      "answer_id": {
@@ -28701,16 +31288,56 @@
       "title": "Dimension"
      },
      "value": {
-      "type": "string",
-      "maxLength": 2000,
-      "minLength": 1,
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 2000,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
       "title": "Value"
+     },
+     "values": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array",
+        "maxItems": 10,
+        "minItems": 2
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Values"
      },
      "time_grain": {
       "type": "string",
-      "const": "day",
+      "enum": [
+       "day",
+       "week",
+       "month"
+      ],
       "title": "Time Grain",
       "default": "day"
+     },
+     "drill_dimension": {
+      "anyOf": [
+       {
+        "type": "string",
+        "maxLength": 255,
+        "minLength": 1
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Drill Dimension"
      },
      "run_id": {
       "anyOf": [
@@ -28742,10 +31369,90 @@
     "type": "object",
     "required": [
      "answer_id",
-     "dimension",
-     "value"
+     "dimension"
     ],
     "title": "SelectionIn"
+   },
+   "SelectionOut": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "rows",
+       "time_range",
+       "members",
+       "cells",
+       "dataset",
+       "message"
+      ],
+      "title": "Kind"
+     },
+     "run_id": {
+      "type": "string",
+      "title": "Run Id",
+      "default": ""
+     },
+     "answer_id": {
+      "type": "string",
+      "title": "Answer Id",
+      "default": ""
+     },
+     "dataset_ref": {
+      "type": "string",
+      "title": "Dataset Ref",
+      "default": ""
+     },
+     "component_id": {
+      "type": "string",
+      "title": "Component Id",
+      "default": ""
+     },
+     "rows": {
+      "items": {
+       "type": "integer"
+      },
+      "type": "array",
+      "title": "Rows"
+     },
+     "dimension": {
+      "type": "string",
+      "title": "Dimension",
+      "default": ""
+     },
+     "members": {
+      "items": {
+       "type": "string"
+      },
+      "type": "array",
+      "title": "Members"
+     },
+     "time_from": {
+      "type": "string",
+      "title": "Time From",
+      "default": ""
+     },
+     "time_to": {
+      "type": "string",
+      "title": "Time To",
+      "default": ""
+     },
+     "quote": {
+      "type": "string",
+      "title": "Quote",
+      "default": ""
+     },
+     "label": {
+      "type": "string",
+      "title": "Label",
+      "default": ""
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "kind"
+    ],
+    "title": "SelectionOut"
    },
    "SettingsBody": {
     "properties": {

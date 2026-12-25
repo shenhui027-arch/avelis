@@ -696,15 +696,16 @@ def comment_gaps(
     from avelis.governance.column_docs import GAPS, asset_docs, summarize
 
     allowed = access.domain_ids(session, user)
+    roles = access.roles_of(session, user)
     stmt = select(Asset).where(Asset.status == "active").order_by(Asset.catalog_name, Asset.db_name, Asset.name)
     if datasource_id:
         stmt = stmt.where(Asset.datasource_id == datasource_id)
     by_ds: dict[str, list[dict]] = {}
     items = []
     for asset in session.scalars(stmt):
-        if not access.can_read_asset(session, user, asset, allowed):
+        if not access.can_read_asset(session, user, asset, allowed, roles):
             continue
-        docs = asset_docs(session, asset, can_see=lambda a: access.can_read_asset(session, user, a, allowed))
+        docs = asset_docs(session, asset, can_see=lambda a: access.can_read_asset(session, user, a, allowed, roles))
         by_ds.setdefault(asset.datasource_id, []).extend(docs)
         items += [
             {
@@ -856,21 +857,265 @@ def lineage_health_review(
     return health.review(session, user, body.asset_id)
 
 
-@router.get("/lineage/graph", response_model=S.GraphOut)
+class AssetVersionBriefOut(BaseModel):
+    id: str
+    version_no: int
+    observed_at: str | None = None
+    kind: str
+    comment: str | None = None
+    content_hash: str
+
+
+class AssetColumnDiffItem(BaseModel):
+    name: str
+    ordinal: int
+    data_type: str
+    nullable: bool
+    is_key: bool
+    comment: str | None = None
+
+
+class AssetColumnFieldChange(BaseModel):
+    field: str
+    before: Any = None
+    after: Any = None
+
+
+class AssetColumnModifiedItem(BaseModel):
+    name: str
+    changes: list[AssetColumnFieldChange]
+
+
+class AssetVersionDiffOut(BaseModel):
+    asset_id: str
+    has_previous: bool
+    from_version: AssetVersionBriefOut | None = None
+    to_version: AssetVersionBriefOut
+    columns: dict[str, Any]
+    table_comment: dict[str, Any]
+    definition: dict[str, Any]
+    summary: dict[str, Any]
+
+
+class FieldConfirmItemIn(BaseModel):
+    column: str = Field(min_length=1, max_length=255)
+    text: str = Field(min_length=1, max_length=500)
+    expected_basis_hash: str | None = None
+    expected_updated_at: str | None = None
+
+
+class FieldConfirmBatchIn(BaseModel):
+    items: list[FieldConfirmItemIn] = Field(default_factory=list)
+    confirm_all_drafts: bool = False
+
+
+class FieldConfirmBatchResultItem(BaseModel):
+    column: str
+    ok: bool
+    note: dict[str, Any] | None = None
+    error: str | None = None
+
+
+class FieldConfirmBatchOut(BaseModel):
+    asset_id: str
+    total: int
+    succeeded: int
+    failed: int
+    results: list[FieldConfirmBatchResultItem]
+
+
+class SecurityPreviewIn(BaseModel):
+    target_roles: list[str] = Field(default_factory=lambda: ["analyst"])
+    target_domain_ids: list[str] = Field(default_factory=list)
+    target_username: str = "preview_user"
+    target_user_id: str = "preview-user-id"
+    for_llm: bool = False
+    sample_values: dict[str, Any] = Field(default_factory=dict)
+
+
+class SecurityPreviewOut(BaseModel):
+    asset_id: str
+    simulated_roles: list[str]
+    simulated_domain_ids: list[str]
+    simulated_username: str
+    for_llm: bool
+    columns: list[dict[str, Any]]
+    rls_policies: list[dict[str, Any]]
+    combined_where_sql: str | None = None
+    note: str
+
+
+GraphEnhancedNodeOut = S.GraphNodeOut
+GraphEnhancedEdgeOut = S.GraphEdgeOut
+GraphStatsOut = S.GraphStatsOut
+GraphEnhancedOut = S.GraphOut
+
+
+@router.get("/assets/{asset_id}/versions/diff", response_model=AssetVersionDiffOut)
+def asset_versions_diff(
+    asset_id: str,
+    from_version_id: str | None = None,
+    to_version_id: str | None = None,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """资产版本 Schema 与视图 SQL 定义 Diff（默认对比最新版本与上一版本）。"""
+    from avelis.governance.diffs import diff_asset_versions
+
+    asset = readable_asset(session, user, asset_id)
+    return diff_asset_versions(session, asset, from_version_id, to_version_id)
+
+
+@router.post("/assets/{asset_id}/fields/confirm-batch", response_model=FieldConfirmBatchOut)
+def confirm_asset_fields_batch(
+    asset_id: str,
+    body: FieldConfirmBatchIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """批量确认资产字段说明草稿（复用乐观锁、校验码与业务域维护权限）。"""
+    from avelis.governance.batch import batch_confirm_field_notes
+
+    asset = readable_asset(session, user, asset_id)
+    items = [item.model_dump(exclude_unset=True) for item in body.items]
+    result = batch_confirm_field_notes(session, user, asset, items=items, confirm_all_drafts=body.confirm_all_drafts)
+    session.commit()
+    return result
+
+
+@router.post("/assets/{asset_id}/security/preview", response_model=SecurityPreviewOut)
+def preview_asset_security(
+    asset_id: str,
+    body: SecurityPreviewIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """只读模拟预览：不查询真实数据，返回指定角色/域下字段脱敏效果与注入的 RLS 谓词。"""
+    from avelis.governance.batch import simulate_security_preview
+
+    asset = readable_asset(session, user, asset_id)
+    return simulate_security_preview(
+        session,
+        asset,
+        target_roles=body.target_roles,
+        target_domain_ids=body.target_domain_ids,
+        target_username=body.target_username,
+        target_user_id=body.target_user_id,
+        for_llm=body.for_llm,
+        sample_values=body.sample_values,
+    )
+
+
+def _metric_seed_assets(
+    session: Session, metric_id: str, visible_assets: dict[str, Asset], allowed: set[str]
+) -> set[str]:
+    """按指标 ID 解析其最新版本直接引用的可见资产（含派生指标的组成指标递归）。"""
+    from avelis.models import MetricVersion
+
+    seeds: set[str] = set()
+    visited: set[str] = set()
+
+    def collect_for(mid: str) -> None:
+        if mid in visited:
+            return
+        visited.add(mid)
+        metric = session.get(Metric, mid)
+        if metric is None or metric.domain_id not in allowed:
+            return
+        mv = session.scalar(
+            select(MetricVersion)
+            .where(MetricVersion.metric_id == mid)
+            .order_by(MetricVersion.version_no.desc())
+            .limit(1)
+        )
+        if mv is None:
+            return
+        if mv.base_asset_id and mv.base_asset_id in visible_assets:
+            seeds.add(mv.base_asset_id)
+        for dep in mv.dependency or []:
+            aid = dep.get("asset_id")
+            if isinstance(aid, str) and aid in visible_assets:
+                seeds.add(aid)
+        for comp in mv.components or []:
+            cmid = comp.get("metric_id")
+            if isinstance(cmid, str):
+                collect_for(cmid)
+            elif isinstance(comp.get("metric_code"), str):
+                cm = session.scalar(select(Metric).where(Metric.code == comp["metric_code"]).limit(1))
+                if cm:
+                    collect_for(cm.id)
+
+    collect_for(metric_id)
+    return seeds
+
+
+def _asset_metric_counts(
+    session: Session, visible_assets: dict[str, Asset], allowed: set[str]
+) -> tuple[dict[str, int], dict[str, int]]:
+    """一次批量查询统计每张可见资产下游引用的可见指标数与受影响拦截口径数。"""
+    from collections import defaultdict
+
+    from avelis.db import table_exists
+    from avelis.models import MetricVersion
+
+    if (
+        not allowed
+        or not visible_assets
+        or not (table_exists(session, "metric") and table_exists(session, "metric_version"))
+    ):
+        return {}, {}
+    metrics_rows = list(session.scalars(select(Metric).where(Metric.domain_id.in_(allowed))))
+    if not metrics_rows:
+        return {}, {}
+    mids = [m.id for m in metrics_rows]
+    latest: dict[str, MetricVersion] = {}
+    for mv in session.scalars(
+        select(MetricVersion)
+        .where(MetricVersion.metric_id.in_(mids))
+        .order_by(MetricVersion.metric_id, MetricVersion.version_no.desc(), MetricVersion.id)
+    ):
+        latest.setdefault(mv.metric_id, mv)
+    total_by_asset: dict[str, set[str]] = defaultdict(set)
+    affected_by_asset: dict[str, set[str]] = defaultdict(set)
+    for mid, mv in latest.items():
+        if mv.status == "archived":
+            continue
+        refs: set[str] = set()
+        if mv.base_asset_id and mv.base_asset_id in visible_assets:
+            refs.add(mv.base_asset_id)
+        for dep in mv.dependency or []:
+            aid = dep.get("asset_id")
+            if isinstance(aid, str) and aid in visible_assets:
+                refs.add(aid)
+        for aid in refs:
+            total_by_asset[aid].add(mid)
+            if mv.status == "affected":
+                affected_by_asset[aid].add(mid)
+    return (
+        {aid: len(s) for aid, s in total_by_asset.items()},
+        {aid: len(s) for aid, s in affected_by_asset.items()},
+    )
+
+
+@router.get("/lineage/graph", response_model=S.GraphOut, response_model_exclude_unset=True)
 def lineage_graph(
     domain_ids: str | None = Query(None, description="逗号分隔；多个域会串联显示"),
     asset_id: str | None = None,
+    metric_id: str | None = Query(None, description="可选：按指标 ID 反查血缘子图"),
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict:
     """资产级节点、列级边、外部表身份映射与关联路径。只返回用户可见的资产。"""
     allowed = access.domain_ids(session, user)
+    roles = access.roles_of(session, user)
     assets = {
         a.id: a
         for a in session.scalars(select(Asset).where(Asset.status == "active"))
-        if access.can_read_asset(session, user, a, allowed)
+        if access.can_read_asset(session, user, a, allowed, roles)
     }
-    if domain_ids:
+    if metric_id:
+        seeds = _metric_seed_assets(session, metric_id, assets, allowed)
+    elif domain_ids:
         wanted = set(domain_ids.split(","))
         seeds = {i for i, a in assets.items() if a.domain_id in wanted}
     elif asset_id:
@@ -911,9 +1156,12 @@ def lineage_graph(
         included.add(node)
         stack.extend(neighbours.get(node, ()))
     fpmap = current_fingerprint_map(session)
+    metric_counts, affected_counts = _asset_metric_counts(session, assets, allowed)
     nodes = []
+    design_time_count = 0
     for i in included:
         if i.startswith("ref:"):
+            design_time_count += 1
             nodes.append(
                 {
                     "id": i,
@@ -922,6 +1170,8 @@ def lineage_graph(
                     "status": "not_collected",
                     "grains": [],
                     "in_scope": False,
+                    "metric_count": 0,
+                    "affected_metric_count": 0,
                     "note": gettext("导入代码中出现、尚未在数据源中采集到的表（设计时血缘）"),
                 }
             )
@@ -931,6 +1181,8 @@ def lineage_graph(
                     **asset_summary(session, assets[i]),
                     "grains": [_grain_view(g) for g in effective_grains(session, i, fpmap)],
                     "in_scope": i in seeds,
+                    "metric_count": metric_counts.get(i, 0),
+                    "affected_metric_count": affected_counts.get(i, 0),
                 }
             )
     grouped: dict[tuple, dict] = {}
@@ -946,6 +1198,7 @@ def lineage_graph(
                 "columns": [],
                 "relations": set(),
                 "origins": set(),
+                "relation_counts": {},
             },
         )
         g["columns"].append(
@@ -960,7 +1213,17 @@ def lineage_graph(
         )
         g["relations"].add(e.relation)
         g["origins"].add(e.origin)
-    edge_list = [{**g, "relations": sorted(g["relations"]), "origins": sorted(g["origins"])} for g in grouped.values()]
+        g["relation_counts"][e.relation] = g["relation_counts"].get(e.relation, 0) + 1
+    edge_list = [
+        {
+            **g,
+            "relations": sorted(g["relations"]),
+            "origins": sorted(g["origins"]),
+            "column_edge_count": len(g["columns"]),
+        }
+        for g in grouped.values()
+    ]
+    total_col_edges = sum(e["column_edge_count"] for e in edge_list)
     joins = [
         {
             "id": j.id,
@@ -977,12 +1240,22 @@ def lineage_graph(
         )
         if j.left_asset_id in included and j.right_asset_id in included
     ]
-    return {
+    out: dict[str, Any] = {
         "nodes": nodes,
         "edges": edge_list,
         "identity_links": [_link_view(session, x) for x in links if x.source_asset_id in included],
         "joins": joins,
     }
+    if nodes or metric_id:
+        out["stats"] = {
+            "node_count": len(nodes),
+            "edge_count": len(edge_list),
+            "column_edge_count": total_col_edges,
+            "design_time_count": design_time_count,
+            "join_count": len(joins),
+            "metric_id": metric_id,
+        }
+    return out
 
 
 def _404(message: str):

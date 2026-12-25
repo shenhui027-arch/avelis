@@ -20,7 +20,7 @@ from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from datetime import time as dtime
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -243,10 +243,15 @@ def create_run(
     deliverable_options: dict | None = None,
     request_key: str | None = None,
     request_fingerprint: str | None = None,
+    selections: list[Any] | None = None,
+    page_context: dict[str, Any] | None = None,
 ) -> AnalysisRun:
     access.require_role(session, user, "analyst", "steward", "reviewer")
     if not question.strip():
         raise Invalid("请输入要分析的问题")
+    from avelis.analysis.selections import resolve_selections
+
+    resolved_selections = resolve_selections(session, user, selections)
     options = {}
     if deliverable == "dashboard":
         from avelis.dashboards.refresh import refresh_schedule
@@ -265,6 +270,14 @@ def create_run(
         choice = modelcfg.analysis_model_choice(session, model, reasoning_effort)
     _resolve_analysis_model(session, choice, question=question, has_skills=bool(explicit_skills))
     tz = get_settings().business_timezone
+    initial_checkpoint: dict[str, Any] = {"request_locale": current_locale(), "explicit_skills": explicit_skills}
+    if resolved_selections:
+        initial_checkpoint["selections"] = resolved_selections
+        initial_checkpoint["selection_refs"] = [
+            ref.model_dump(exclude_none=True) if hasattr(ref, "model_dump") else dict(ref) for ref in (selections or [])
+        ]
+    if page_context:
+        initial_checkpoint["page_context"] = dict(page_context)
     run = AnalysisRun(
         task_id=task.id if task else None,
         user_id=user.id,
@@ -278,7 +291,7 @@ def create_run(
         deliverable_options=options,
         budget=Budget.for_deliverable(deliverable, options).view(),
         confirmation_mode=confirmation_mode,
-        checkpoint={"request_locale": current_locale(), "explicit_skills": explicit_skills},
+        checkpoint=initial_checkpoint,
         model_choice=choice,
     )
     session.add(run)
@@ -885,6 +898,8 @@ def followup_run(
     model: dict | None = None,
     reasoning_effort: str | None = None,
     skills: list[str] | None = None,
+    selections: list[Any] | None = None,
+    page_context: dict[str, Any] | None = None,
 ) -> AnalysisRun:
     parent = visible_run(session, user, run_id)
     if parent.user_id != user.id:
@@ -919,6 +934,8 @@ def followup_run(
         reasoning_effort=reasoning_effort,
         _model_choice=inherited_choice,
         skills=skills,
+        selections=selections,
+        page_context=page_context,
     )
     run.parent_run_id = parent.id
     run.conversation_id = parent.conversation_id or parent.id
@@ -947,6 +964,344 @@ def followup_run(
     audit.record(session, user, "analysis.followup", "analysis_run", run.id, parent_run_id=parent.id, user_text=text)
     session.flush()
     return run
+
+
+def _retry_selection_refs(saved: dict[str, Any]) -> list[Any] | None:
+    """Reconstruct coordinate-only AvelisSelectionRef list for retry without copying stale materialized rows."""
+    from avelis.analysis.selections import AvelisSelectionRef
+
+    raw_refs = saved.get("selection_refs")
+    if isinstance(raw_refs, list) and raw_refs:
+        return [AvelisSelectionRef.model_validate(item) for item in raw_refs]
+    legacy = saved.get("selections")
+    if not isinstance(legacy, list) or not legacy:
+        return None
+    allowed_keys = {
+        "run_id",
+        "answer_id",
+        "dataset_ref",
+        "component_id",
+        "kind",
+        "dimension",
+        "members",
+        "time_from",
+        "time_to",
+        "quote",
+        "label",
+    }
+    reconstructed = []
+    for item in legacy:
+        if not isinstance(item, dict):
+            continue
+        coords = {k: v for k, v in item.items() if k in allowed_keys and v is not None}
+        if coords.get("kind") in ("rows", "cells"):
+            # Legacy materialized items lacked row indices; force fail-closed dataset re-check.
+            coords["kind"] = "dataset"
+        reconstructed.append(AvelisSelectionRef.model_validate(coords))
+    return reconstructed or None
+
+
+def retry_run(session: Session, user: User, run_id: str) -> AnalysisRun:
+    """对失败、已停止或已完成的运行重新发起同参数执行（保持在同一会话链中）；选区必须按当前权限重新鉴权解析。"""
+    origin = visible_run(session, user, run_id)
+    if origin.user_id != user.id:
+        raise Forbidden("只有发起人可以重试分析")
+    if origin.status in ("queued", "running", "waiting"):
+        raise Conflict("运行尚未结束，无需重试")
+    _owned_conversation(session, user, origin.conversation_id or origin.id)
+    saved = origin.checkpoint or {}
+    window = {**origin.window, "kind": "fixed"} if (origin.window or {}).get("start") else None
+    inherited_choice = dict(origin.model_choice) if origin.model_choice is not None else None
+    retry_sels = _retry_selection_refs(saved)
+    run = create_run(
+        session,
+        user,
+        origin.question,
+        window,
+        confirmation_mode=origin.confirmation_mode,
+        _model_choice=inherited_choice,
+        skills=saved.get("explicit_skills") or None,
+        deliverable=origin.deliverable,
+        deliverable_options=origin.deliverable_options or None,
+        selections=retry_sels,
+        page_context=saved.get("page_context"),
+    )
+    run.parent_run_id = origin.parent_run_id
+    run.conversation_id = origin.conversation_id or origin.id
+    if saved.get("inherited"):
+        run.checkpoint = {**(run.checkpoint or {}), "inherited": dict(saved["inherited"])}
+    run.checkpoint = {**(run.checkpoint or {}), "retry_of": origin.id}
+    audit.record(session, user, "analysis.retry", "analysis_run", run.id, retry_of=origin.id)
+    session.flush()
+    return run
+
+
+def set_run_feedback(
+    session: Session, user: User, run_id: str, rating: str | None, note: str | None = None
+) -> AnalysisRun:
+    """记录或清除分析运行的点赞/踩反馈（存在独立键 checkpoint.user_feedback，不与 resume_run 的 feedback 冲突）。"""
+    run = visible_run(session, user, run_id)
+    if run.user_id != user.id:
+        raise Forbidden("只有发起人可以提交反馈")
+    if run.status in ("queued", "running", "waiting", "clarify"):
+        raise Conflict("运行尚未完成，暂不支持反馈")
+    cp = dict(run.checkpoint or {})
+    if rating is None:
+        cp.pop("user_feedback", None)
+    else:
+        cp["user_feedback"] = {
+            "rating": rating,
+            "note": (note or "").strip() or None,
+            "at": utcnow().isoformat(),
+            "by": user.id,
+        }
+    run.checkpoint = cp
+    audit.record(session, user, "analysis.feedback", "analysis_run", run.id, rating=rating)
+    session.flush()
+    return run
+
+
+def _run_has_restricted_sources(
+    session: Session,
+    user: User | None,
+    run: AnalysisRun,
+    steps: list[AnalysisStep],
+    datasets: list[AnalysisDataset],
+) -> bool:
+    """与 run_view() 完全一致的运行级受限判定（覆盖 dataset、lookup、filter_alignment 与 clarification candidates）。"""
+    from avelis.analysis.dataset_access import can_read_dataset
+    from avelis.models import Answer
+
+    checkpoint = run.checkpoint or {}
+    report = run.report or {}
+    _, candidates_restricted = ask_service.project_alignment_clarifications(session, user, checkpoint)
+    _, report_candidates_restricted = ask_service.project_alignment_clarifications(session, user, report)
+    candidates_restricted |= report_candidates_restricted
+
+    filter_alignment = (
+        (report.get("evidence") or {}).get("filter_alignment")
+        or (checkpoint.get("snapshot") or {}).get("state", {}).get("filter_alignment")
+        or []
+    )
+    alignment_restricted = candidates_restricted or (
+        user is not None and ask_service.filter_alignment_restricted(session, user, filter_alignment)
+    )
+
+    lookup_restricted = False
+    if user is not None and report.get("kind") == "lookup":
+        source = session.get(Answer, report.get("answer_id"))
+        if source is not None:
+            alignment_restricted = alignment_restricted or ask_service.filter_alignment_restricted(
+                session, user, (source.evidence or {}).get("filter_alignment") or []
+            )
+        lookup_restricted = source is None or not can_read_dataset(
+            session,
+            user,
+            AnalysisDataset(
+                kind="governed", answer_id=source.id, meta={"metric_version_ids": source.metric_version_ids}
+            ),
+        )
+
+    for step in steps:
+        _, hidden = ask_service.project_alignment_clarifications(session, user, step.output or {})
+        candidates_restricted |= hidden
+    alignment_restricted |= candidates_restricted
+    if user is not None:
+        alignment_restricted = alignment_restricted or ask_service.filter_alignment_restricted(
+            session,
+            user,
+            [entry for step in steps for entry in (step.output or {}).get("filter_alignment") or []],
+        )
+
+    known = {f"D{d.seq}": d for d in datasets}
+    restricted = {d.id for d in datasets if user is not None and not can_read_dataset(session, user, d, known)}
+    return bool(restricted or lookup_restricted or alignment_restricted)
+
+
+def step_thinking(session: Session, user: User, run_id: str, step_id: str) -> dict[str, Any]:
+    """懒加载单步已落库的推理思考内容；使用与 run_view() 完全一致的受限来源判定。"""
+    run = visible_run(session, user, run_id)
+    steps = list(session.scalars(select(AnalysisStep).where(AnalysisStep.run_id == run.id).order_by(AnalysisStep.seq)))
+    step = next((s for s in steps if s.id == step_id or (step_id.isdigit() and s.seq == int(step_id))), None)
+    if step is None:
+        raise NotFound("步骤不存在")
+    datasets = list(session.scalars(select(AnalysisDataset).where(AnalysisDataset.run_id == run.id)))
+    has_restricted = _run_has_restricted_sources(session, user, run, steps, datasets)
+    raw_thinking = (step.output or {}).get("thinking")
+    thinking = None if has_restricted else (raw_thinking if isinstance(raw_thinking, str) else None)
+    return {
+        "run_id": run.id,
+        "step_id": step.id,
+        "seq": step.seq,
+        "thinking": thinking,
+        "restricted": has_restricted,
+    }
+
+
+def handle_a2ui_action(
+    session: Session,
+    user: User,
+    run_id: str,
+    *,
+    action: str,
+    component_id: str,
+    surface_id: str | None = None,
+    payload: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """处理受治理 HITL 控件动作（仅白名单事件，严禁任意 SQL 或 URL 跳转）。"""
+    from avelis.analysis.ui import ALLOWED_A2UI_ACTIONS
+
+    if action not in ALLOWED_A2UI_ACTIONS:
+        raise Invalid(f"不支持的 A2UI 动作：{action}")
+    run = visible_run(session, user, run_id)
+    if run.user_id != user.id:
+        raise Forbidden("只有发起人可以执行交互动作")
+    body = payload or {}
+    if any(k in {"url", "href", "openUrl", "sql"} for k in body):
+        raise Invalid("动作载荷禁止包含 url/openUrl/sql 字段")
+
+    audit.record(
+        session,
+        user,
+        "analysis.a2ui_action",
+        "analysis_run",
+        run.id,
+        ui_action=action,
+        component_id=component_id,
+        surface_id=surface_id,
+    )
+
+    if action in ("clarify_select", "confirm_proposal"):
+        resumed = resume_run(session, user, run.id, body)
+        return {"action": action, "status": "ok", "run": run_view(session, resumed, user=user)}
+
+    if action == "rerun_window":
+        from avelis.analysis.rerun import rerun_dataset
+
+        ref = body.get("dataset_ref") or body.get("dataset")
+        window = body.get("window")
+        if not isinstance(ref, str) or not re.fullmatch(r"D[1-9]\d*", ref) or not isinstance(window, dict):
+            raise Invalid("rerun_window 需要提供有效的 dataset_ref 和 window")
+        ds = session.scalar(
+            select(AnalysisDataset).where(AnalysisDataset.run_id == run.id, AnalysisDataset.seq == int(ref[1:]))
+        )
+        if ds is None:
+            raise NotFound("数据集不存在")
+        rerun_ds = rerun_dataset(session, user, run, ds, window)
+        return {
+            "action": action,
+            "status": "ok",
+            "dataset_ref": f"D{rerun_ds.seq}",
+            "row_count": len(rerun_ds.rows),
+        }
+
+    if action == "drill_member":
+        from avelis.api.ask import answer_view
+        from avelis.ask.selection import SelectionIn, select_member
+
+        sel = SelectionIn.model_validate(body)
+        ans = select_member(session, user, sel, daily=True)
+        return {"action": action, "status": "ok", "answer": answer_view(ans, session, user=user, include_surface=False)}
+
+    if action == "apply_filter":
+        from avelis.analysis.selections import AvelisSelectionRef
+
+        text = str(body.get("text") or "按已选条件重新分析").strip()
+        raw_sels = body.get("selections")
+        sel_models = [AvelisSelectionRef.model_validate(s) for s in raw_sels] if isinstance(raw_sels, list) else None
+        next_run = followup_run(session, user, run.id, text, selections=sel_models)
+        return {"action": action, "status": "ok", "run": run_view(session, next_run, user=user)}
+
+    if action == "pin_to_dashboard":
+        from avelis.analysis.dataset_access import can_read_dataset
+        from avelis.dashboards.service import pinnable_dataset_source
+
+        ref = body.get("dataset_ref") or body.get("dataset")
+        if not isinstance(ref, str) or not re.fullmatch(r"D[1-9]\d*", ref):
+            raise Invalid("pin_to_dashboard 需要提供有效的 dataset_ref")
+        ds = session.scalar(
+            select(AnalysisDataset).where(AnalysisDataset.run_id == run.id, AnalysisDataset.seq == int(ref[1:]))
+        )
+        if ds is None or not can_read_dataset(session, user, ds):
+            raise NotFound("数据集不存在或无权访问")
+        pin_kind = pinnable_dataset_source(ds)
+        if not pin_kind:
+            raise Invalid("当前数据集不支持固定到看板")
+        return {
+            "action": action,
+            "status": "ok",
+            "pinnable_source": {"type": pin_kind, "run_id": run.id, "dataset_seq": ds.seq},
+        }
+
+    raise Invalid(f"未处理的 A2UI 动作：{action}")
+
+
+def convert_run(
+    session: Session,
+    user: User,
+    run_id: str,
+    *,
+    target: Literal["report", "dashboard", "schedule"],
+    title: str | None = None,
+    schedule_cron: str | None = None,
+) -> dict[str, Any]:
+    """一键将分析会话/运行转化为报告导出契约、看板草稿源或定时分析任务。"""
+    run = visible_run(session, user, run_id)
+    if run.user_id != user.id:
+        raise Forbidden("只有发起人可以转化分析结果")
+    if target == "schedule":
+        task = create_task(
+            session,
+            user,
+            title or _run_title(run.report or {}) or run.question[:60],
+            run.question,
+            {**run.window, "kind": "fixed"} if (run.window or {}).get("start") else None,
+            schedule_cron,
+            skills=(run.checkpoint or {}).get("explicit_skills") or None,
+            model={k: run.model_choice[k] for k in ("provider_id", "model_id")} if run.model_choice else None,
+            reasoning_effort=run.reasoning_effort,
+        )
+        audit.record(session, user, "analysis.convert", "analysis_run", run.id, target="schedule", task_id=task.id)
+        return {"target": "schedule", "task": task_view(task)}
+    if target == "report":
+        if run.status != "succeeded":
+            raise Conflict("分析尚未完成，不能导出报告")
+        audit.record(session, user, "analysis.convert", "analysis_run", run.id, target="report")
+        return {
+            "target": "report",
+            "run_id": run.id,
+            "title": title or _run_title(run.report or {}) or run.question,
+            "export_urls": {
+                fmt: f"/api/analysis/runs/{run.id}/export?format={fmt}" for fmt in ("pdf", "html", "md", "csv")
+            },
+        }
+    # dashboard: collect all pinnable governed/explore datasets in this run
+    from avelis.analysis.dataset_access import can_read_dataset
+    from avelis.dashboards.service import pinnable_dataset_source
+
+    datasets = list(
+        session.scalars(select(AnalysisDataset).where(AnalysisDataset.run_id == run.id).order_by(AnalysisDataset.seq))
+    )
+    known = {f"D{d.seq}": d for d in datasets}
+    sources = []
+    for d in datasets:
+        if can_read_dataset(session, user, d, known) and (kind := pinnable_dataset_source(d)):
+            sources.append(
+                {
+                    "type": kind,
+                    "run_id": run.id,
+                    "dataset_seq": d.seq,
+                    "ref": f"D{d.seq}",
+                    "title": d.title,
+                }
+            )
+    audit.record(session, user, "analysis.convert", "analysis_run", run.id, target="dashboard", count=len(sources))
+    return {
+        "target": "dashboard",
+        "run_id": run.id,
+        "title": title or _run_title(run.report or {}) or run.question,
+        "sources": sources,
+    }
 
 
 def _conversation_runs(session: Session, root: AnalysisRun) -> list[AnalysisRun]:
@@ -1512,6 +1867,11 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
             )
         )
     )
+    raw_budget = {k: v for k, v in (run.budget or {}).items() if k != "executor"}
+    budget_used = raw_budget.get("used") if isinstance(raw_budget.get("used"), dict) else {}
+    budget_usage = raw_budget.get("usage") if isinstance(raw_budget.get("usage"), dict) else {}
+    usage_parts = budget_usage.get("parts") if isinstance(budget_usage.get("parts"), dict) else {}
+    feedback_info = checkpoint.get("user_feedback") if isinstance(checkpoint.get("user_feedback"), dict) else {}
     data = {
         "id": run.id,
         "task_id": run.task_id,
@@ -1532,7 +1892,22 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         "status": run.status,
         "window": run.window,
         "pending": checkpoint.get("pending"),
-        "budget": {k: v for k, v in (run.budget or {}).items() if k != "executor"},
+        "budget": raw_budget,
+        "usage": {
+            "input_tokens": int(budget_usage.get("input_tokens", budget_used.get("input_tokens") or 0)),
+            "output_tokens": int(budget_usage.get("output_tokens", budget_used.get("output_tokens") or 0)),
+            "context_window": budget_usage.get("context_window"),
+            "parts": {key: int(usage_parts.get(key) or 0) for key in ("system", "tools", "history", "tool_results")},
+        },
+        "feedback_rating": feedback_info.get("rating"),
+        "feedback_note": feedback_info.get("note"),
+        "feedback_at": feedback_info.get("at"),
+        "selections": [
+            {k: v for k, v in item.items() if k != "rows"}
+            for item in (checkpoint.get("selections") or [])
+            if isinstance(item, dict)
+        ],
+        "page_context": checkpoint.get("page_context"),
         "model_adapter": run.model_adapter,
         "reasoning_effort": run.reasoning_effort,
         "model_choice": run.model_choice,
@@ -1724,21 +2099,60 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         return projected
 
     def step_output(step) -> dict:
-        if step.tool == "show_ui" and step.status == "ok" and step.dataset_id in readable:
-            from avelis.analysis.ui import surface_messages
+        if step.tool == "show_ui" and step.status == "ok":
+            from avelis.analysis.ui import is_v2_args, referenced_datasets, surface_messages
             from avelis.dashboards.service import pinnable_dataset_source
 
-            ref = step.args["dataset"]
-            ds = known[ref]
-            sources = [ref, *ds.inputs, *(ds.meta.get("closure") or [])]
-            if lookup_ui_step is not None and step is not lookup_ui_step and ds.answer_id == lookup_answer.id:
-                return step.output  # Retain the earlier audit step; only the final layout renders the answer.
-            output = {"dataset": ref, "ui": surface_messages(step.seq, step.args, lookup=step is lookup_ui_step)}
-            if any(known[source].meta.get("preview") for source in sources if source in known):
-                output["preview"] = True
-            elif can_pin_surface and (pin_source := pinnable_dataset_source(ds)):
-                output["pinnable_source"] = pin_source
-            return output
+            refs = referenced_datasets(step.args or {})
+            if is_v2_args(step.args or {}):
+                if not refs or any(ref not in known or known[ref].id not in readable for ref in refs):
+                    return {"rows": [], "restricted": True}
+                ds_map = {ref: known[ref] for ref in refs}
+                meta_map = {ref: metadata[known[ref].id] for ref in refs}
+                primary_ref = refs[0]
+                primary_ds = ds_map[primary_ref]
+                if (
+                    lookup_ui_step is not None
+                    and step is not lookup_ui_step
+                    and primary_ds.answer_id == lookup_answer.id
+                ):
+                    return step.output
+                ui_msgs = surface_messages(
+                    step.seq,
+                    step.args,
+                    lookup=step is lookup_ui_step,
+                    datasets_by_ref=ds_map,
+                    meta_by_ref=meta_map,
+                )
+                output = {
+                    "dataset": primary_ref,
+                    "datasets": refs,
+                    "catalog": "avelis:ui:v2",
+                    "ui": ui_msgs,
+                    **({"panel_id": step.args["panel_id"]} if isinstance(step.args.get("panel_id"), str) else {}),
+                }
+                if any(
+                    known[src].meta.get("preview")
+                    for ref in refs
+                    for src in [ref, *known[ref].inputs, *(known[ref].meta.get("closure") or [])]
+                    if src in known
+                ):
+                    output["preview"] = True
+                elif can_pin_surface and (pin_source := pinnable_dataset_source(primary_ds)):
+                    output["pinnable_source"] = pin_source
+                return output
+            if step.dataset_id in readable:
+                ref = step.args["dataset"]
+                ds = known[ref]
+                sources = [ref, *ds.inputs, *(ds.meta.get("closure") or [])]
+                if lookup_ui_step is not None and step is not lookup_ui_step and ds.answer_id == lookup_answer.id:
+                    return step.output  # Retain the earlier audit step; only the final layout renders the answer.
+                output = {"dataset": ref, "ui": surface_messages(step.seq, step.args, lookup=step is lookup_ui_step)}
+                if any(known[source].meta.get("preview") for source in sources if source in known):
+                    output["preview"] = True
+                elif can_pin_surface and (pin_source := pinnable_dataset_source(ds)):
+                    output["pinnable_source"] = pin_source
+                return output
         if not has_restricted or step.kind == "user" and not candidates_restricted:
             return step.output
         if step.kind == "clarify" and candidates_restricted and not restricted and not lookup_restricted:
@@ -1776,6 +2190,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
         confirmed_items=checkpoint.get("confirmed_items") or [],
         steps=[
             {
+                "id": s.id,
                 "seq": s.seq,
                 "kind": s.kind,
                 "tool": s.tool,

@@ -1,8 +1,13 @@
 import { A2uiSurface, createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 import { Catalog, ChildListSchema, MessageProcessor, STRICT_VALIDATION, type AgentToRendererMessage, type SurfaceModel } from "@a2ui/web_core/v1_0";
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
 import { z } from "zod/v3";
+
+import { isV2Messages } from "../../genui/SurfaceV2";
+import type { AskResult } from "./presentation";
 import { withinSurfaceBudget } from "./surfaceBudget";
+
+const SurfaceV2 = lazy(() => import("../../genui/SurfaceV2"));
 
 const componentNames = [
   "AnswerSummary", "MetricCards", "ResultChart", "ResultTable", "AnswerEvidence", "AnswerActions", "AnswerNarrative",
@@ -30,12 +35,12 @@ const column = (name: string) => createComponentImplementation(
 // The protocol chooses which widgets to mount. Their data and handlers come
 // from the existing permission-checked answer, without a second query.
 const widget = (name: string) => createComponentImplementation(
-    { name, schema: z.object({}) },
-    function AnswerWidget() {
-      const content = useContext(Widgets)[name];
-      return content == null ? null : <div data-a2ui-component={name}>{content}</div>;
-    },
-  );
+  { name, schema: z.object({}) },
+  function AnswerWidget() {
+    const content = useContext(Widgets)[name];
+    return content == null ? null : <div data-a2ui-component={name}>{content}</div>;
+  },
+);
 const askCatalog = new Catalog<ReactCatalogComponent>("avelis:ask:v1", "1.0", [
   column("AskColumn"), ...componentNames.map(widget),
 ]);
@@ -49,17 +54,36 @@ const analysisCatalog = new Catalog<ReactCatalogComponent>("avelis:analysis:v1",
     }),
 ]);
 
-export default function AskSurface({ messages, widgets, fallback, surfaceId = "ask-result", renderChart, requiredComponent }: {
+export default function AskSurface({
+  messages,
+  widgets,
+  fallback,
+  surfaceId = "ask-result",
+  renderChart,
+  requiredComponent,
+  datasets,
+  runId,
+  answerId,
+  onOpenDataset,
+  onActionResult,
+}: {
   messages: unknown[];
   widgets: Record<string, ReactNode>;
   fallback: ReactNode;
   surfaceId?: string;
   requiredComponent?: string;
   renderChart?: (kind?: string, hasTable?: boolean) => ReactNode;
+  datasets?: Record<string, AskResult>;
+  runId?: string;
+  answerId?: string;
+  onOpenDataset?: (ref: string) => void;
+  onActionResult?: (result: unknown) => void;
 }) {
+  const v2 = isV2Messages(messages);
   const [rendered, setRendered] = useState<{ messages: unknown[]; surface?: SurfaceModel<ReactCatalogComponent> }>();
 
   useEffect(() => {
+    if (v2) return;
     if (!withinSurfaceBudget(messages)) {
       setRendered({ messages });
       return;
@@ -79,7 +103,25 @@ export default function AskSurface({ messages, widgets, fallback, surfaceId = "a
       setRendered({ messages });
     }
     return () => processor.dispose();
-  }, [messages, surfaceId, requiredComponent]);
+  }, [messages, surfaceId, requiredComponent, v2]);
+
+  if (v2 && datasets) {
+    return (
+      <Suspense fallback={fallback}>
+        <SurfaceV2
+          messages={messages}
+          datasets={datasets}
+          surfaceId={surfaceId}
+          runId={runId}
+          answerId={answerId}
+          lookupWidgets={widgets}
+          onOpenDataset={onOpenDataset}
+          onActionResult={onActionResult}
+          fallback={fallback}
+        />
+      </Suspense>
+    );
+  }
 
   if (rendered?.messages !== messages) return null;
   if (!rendered.surface) return fallback;

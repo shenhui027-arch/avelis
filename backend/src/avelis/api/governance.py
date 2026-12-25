@@ -657,8 +657,149 @@ def list_change_sets(
     return out
 
 
-@router.get("/change-sets/{change_set_id}", response_model=S.ChangeSetOut)
+class AffectedVqrOut(BaseModel):
+    id: str
+    title: str
+    question: str
+    domain_id: str
+    status: str
+    metric_codes: list[str]
+    match_reason: Literal["metric_code", "asset_reference"]
+    matched_values: list[str]
+
+
+class ChangeSetDetailOut(S.ChangeSetOut):
+    verified_queries: list[AffectedVqrOut] = Field(default_factory=list)
+
+
+class MetricVersionDiffOut(BaseModel):
+    metric_id: str
+    metric_code: str
+    metric_name: str
+    has_previous: bool
+    from_version: dict[str, Any] | None = None
+    to_version: dict[str, Any]
+    changed_fields: list[str]
+    fields: list[dict[str, Any]]
+    dimensions: dict[str, Any]
+    joins: dict[str, Any]
+    components: dict[str, Any]
+
+
+class GovernanceOverviewOut(BaseModel):
+    scope_domain_id: str | None = None
+    health_score: dict[str, float | None]
+    domains: list[dict[str, Any]]
+    metadata: dict[str, Any]
+    lineage: dict[str, Any]
+    semantic: dict[str, Any]
+    changes: dict[str, Any]
+    security: dict[str, Any]
+    top_issues: list[dict[str, Any]]
+
+
+class MetricsBatchIn(BaseModel):
+    action: Literal["submit", "archive", "assign_domain"]
+    metric_ids: list[str] = Field(default_factory=list)
+    version_ids: list[str] = Field(default_factory=list)
+    domain_id: str | None = None
+    reason: str | None = None
+
+
+class BatchResultItem(BaseModel):
+    id: str
+    ok: bool
+    status: str | None = None
+    error: str | None = None
+
+
+class MetricsBatchOut(BaseModel):
+    action: str
+    total: int
+    succeeded: int
+    failed: int
+    results: list[BatchResultItem]
+
+
+class ChangeSetAckBatchIn(BaseModel):
+    change_set_ids: list[str] = Field(default_factory=list)
+    note: str | None = None
+
+
+class ChangeSetAckBatchOut(BaseModel):
+    total: int
+    succeeded: int
+    failed: int
+    results: list[BatchResultItem]
+
+
+@router.get("/governance/overview", response_model=GovernanceOverviewOut)
+def governance_overview(
+    domain_id: str | None = None,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """全局治理总览与健康度评分（按当前用户可见范围汇总元数据/血缘/语义/变更/安全）。"""
+    from avelis.governance.overview import build_overview
+
+    return build_overview(session, user, domain_id=domain_id)
+
+
+@router.get("/metrics/{metric_id}/versions/diff", response_model=MetricVersionDiffOut)
+def metric_versions_diff(
+    metric_id: str,
+    from_version_id: str | None = None,
+    to_version_id: str | None = None,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """结构化对比指标的两个版本（默认最新与上一版本）。"""
+    from avelis.governance.diffs import diff_metric_versions
+
+    metric = _visible_metric(session, user, metric_id)
+    return diff_metric_versions(session, metric, from_version_id, to_version_id)
+
+
+@router.post("/metrics/batch", response_model=MetricsBatchOut)
+def batch_metrics(
+    body: MetricsBatchIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """批量提交复核、批量归档或批量调整业务域（每条独立 savepoint，严格校验权限与防自审规则）。"""
+    from avelis.governance.batch import batch_metrics_action
+
+    result = batch_metrics_action(
+        session,
+        user,
+        action=body.action,
+        metric_ids=body.metric_ids,
+        version_ids=body.version_ids,
+        domain_id=body.domain_id,
+        reason=body.reason,
+    )
+    session.commit()
+    return result
+
+
+@router.post("/changesets/acknowledge-batch", response_model=ChangeSetAckBatchOut)
+def acknowledge_changesets_batch(
+    body: ChangeSetAckBatchIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """批量知悉关闭无未决任务且无受影响拦截口径的变更集。"""
+    from avelis.governance.batch import acknowledge_change_sets_batch
+
+    result = acknowledge_change_sets_batch(session, user, change_set_ids=body.change_set_ids, note=body.note)
+    session.commit()
+    return result
+
+
+@router.get("/change-sets/{change_set_id}", response_model=ChangeSetDetailOut)
 def get_change_set(change_set_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    from avelis.governance.batch import affected_verified_queries
+
     cs = session.get(ChangeSet, change_set_id)
     if cs is None:
         raise HTTPException(404, "变更集不存在")
@@ -670,6 +811,7 @@ def get_change_set(change_set_id: str, user: User = Depends(current_user), sessi
     for card in data["cards"]:
         if card["task_id"] not in task_ids:
             card["task_id"] = None
+    data["verified_queries"] = affected_verified_queries(session, user, cs.id)
     return data
 
 

@@ -1,3 +1,4 @@
+@layer legacy {
 .av-dash-link-target__title {
   overflow-wrap: anywhere;
   min-width: 0;
@@ -67,4 +68,5 @@
 
 .av-board-filters .av-board-filters__error {
   color: var(--danger);
+}
 }

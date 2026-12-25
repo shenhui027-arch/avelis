@@ -165,7 +165,12 @@ def _answer_contract(a: Answer, session: Session | None) -> dict:
 
 
 def answer_view(
-    a: Answer, session: Session | None = None, *, user: User | None = None, include_surface: bool = True
+    a: Answer,
+    session: Session | None = None,
+    *,
+    user: User | None = None,
+    include_surface: bool = True,
+    surface_version: str = "v1",
 ) -> dict:
     evidence = a.evidence or {}
     alignments = evidence.get("filter_alignment") or []
@@ -215,7 +220,7 @@ def answer_view(
         "feedback_note": getattr(a, "feedback_note", None),
         "feedback_at": a.feedback_at.isoformat() if getattr(a, "feedback_at", None) else None,
     }
-    if include_surface and (surface := answer_surface(view)) is not None:
+    if include_surface and (surface := answer_surface(view, version=surface_version)) is not None:
         view["a2ui"] = surface
     return view
 
@@ -303,6 +308,13 @@ def selection_basis(body: SelectionIn, user: User = Depends(current_user), sessi
 @router.post("/ask/drill", response_model=S.AnswerOut)
 def selection_drill(body: SelectionIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
     return answer_view(select_member(session, user, body, daily=True), session, user=user, include_surface=False)
+
+
+@router.post("/ask/compare", response_model=S.AnswerOut)
+def selection_compare(body: SelectionIn, user: User = Depends(current_user), session: Session = Depends(get_session)):
+    return answer_view(
+        select_member(session, user, body, daily=True, mode="compare"), session, user=user, include_surface=False
+    )
 
 
 @router.post("/ask", response_model=S.AnswerOut)

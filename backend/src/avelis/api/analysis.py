@@ -21,6 +21,7 @@ from avelis.analysis.dataset_access import require_dataset_access
 from avelis.analysis.dataset_projection import build_column_roles, dataset_meta
 from avelis.analysis.export import _export_metadata
 from avelis.analysis.rerun import rerun_dataset
+from avelis.analysis.selections import AvelisSelectionRef, PageContextIn
 from avelis.api import schemas as S
 from avelis.api.deps import ACCESS_COOKIE, current_user, get_session
 from avelis.api.sse import KEEPALIVE_FRAME, format_sse, sse_response
@@ -65,6 +66,8 @@ class RunCreate(BaseModel):
     reasoning_effort: str | None = None
     deliverable: Literal["report", "dashboard"] = "report"
     dashboard: DashboardDeliverableIn | None = None
+    selections: list[AvelisSelectionRef] | None = None
+    context: PageContextIn | None = None
 
 
 class TaskCreate(BaseModel):
@@ -160,6 +163,8 @@ def create_run(
         reasoning_effort=body.reasoning_effort,
         deliverable=body.deliverable,
         deliverable_options=body.dashboard.model_dump() if body.deliverable == "dashboard" and body.dashboard else None,
+        selections=body.selections,
+        page_context=body.context.model_dump(exclude_none=True) if body.context else None,
     )
     # 运行与 Job 同一事务提交，之后才执行或唤醒 worker：不会留下没有 Job、恢复器回收不到的分析
     job_id = jobs._enqueue(session, "analysis_run", {"run_id": run.id}, user.id)
@@ -249,10 +254,16 @@ def stream_run(
     run_id: str,
     request: Request,
     after_seq: int = Query(0, ge=0),
+    protocol: Literal["v1", "v2"] = Query("v1"),
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ):
-    """SSE 实时推送分析运行进度（step / status / thinking / delta / error / done）。"""
+    """SSE 实时推送分析运行进度。
+
+    - protocol=v1（默认，向后兼容）：step / status / thinking / delta / error / done
+    - protocol=v2（Picus 对齐标准事件流）：start / step_start / step_end / thinking / text /
+      dataset / ui_preview / notice / retry / done
+    """
     last_event_id = request.headers.get("last-event-id", "").strip()
     if after_seq == 0 and last_event_id.isdigit():
         after_seq = int(last_event_id)
@@ -320,6 +331,22 @@ def stream_run(
 
     def _diff_events(view: dict[str, Any], state: dict[str, Any]) -> list[tuple[str, dict[str, Any], int | None]]:
         events: list[tuple[str, dict[str, Any], int | None]] = []
+        v2 = protocol == "v2"
+        if v2 and not state["started"]:
+            state["started"] = True
+            events.append(
+                (
+                    "start",
+                    {
+                        "run_id": run_id,
+                        "conversation_id": view.get("conversation_id"),
+                        "status": view.get("status"),
+                        "after_seq": state["last_seq"],
+                    },
+                    None,
+                )
+            )
+
         for step in view.get("steps") or []:
             seq = step.get("seq")
             if isinstance(seq, int) and seq > state["last_seq"]:
@@ -329,24 +356,45 @@ def stream_run(
                     dataset = next((d for d in view["datasets"] if d["ref"] == step["dataset"]), None)
                     if dataset and not dataset.get("restricted"):
                         payload["dataset"] = dataset
-                events.append(("step", payload, seq))
+                events.append(("step_end" if v2 else "step", payload, seq))
+                if v2 and step.get("kind") == "model" and (step.get("output") or {}).get("failover_from"):
+                    events.append(
+                        (
+                            "retry",
+                            {
+                                "run_id": run_id,
+                                "seq": seq,
+                                "from": step["output"].get("failover_from"),
+                                "adapter": step["output"].get("adapter"),
+                            },
+                            None,
+                        )
+                    )
+
+        if v2:
+            for ds in view.get("datasets") or []:
+                ref = ds.get("ref")
+                if isinstance(ref, str) and not ds.get("restricted") and ref not in state["seen_datasets"]:
+                    state["seen_datasets"].add(ref)
+                    events.append(("dataset", {"run_id": run_id, "dataset": ds}, None))
 
         status_val = view.get("status")
         live_state = view.get("live") if isinstance(view.get("live"), dict) else None
         if status_val != state["last_status"]:
             state["last_status"] = status_val
-            events.append(
-                (
-                    "status",
-                    {
-                        "run_id": run_id,
-                        "status": status_val,
-                        "phase": live_state.get("phase") if live_state else None,
-                        "after_seq": state["last_seq"],
-                    },
-                    None,
+            if not v2:
+                events.append(
+                    (
+                        "status",
+                        {
+                            "run_id": run_id,
+                            "status": status_val,
+                            "phase": live_state.get("phase") if live_state else None,
+                            "after_seq": state["last_seq"],
+                        },
+                        None,
+                    )
                 )
-            )
 
         if live_state is not None and (live_state.get("after_seq") or 0) >= state["last_seq"]:
             live_key = (
@@ -359,21 +407,38 @@ def stream_run(
                 state["last_live_key"] = live_key
                 state["last_thinking"] = ""
                 state["last_text"] = ""
-                events.append(
-                    (
-                        "status",
-                        {
-                            "run_id": run_id,
-                            "status": status_val,
-                            "phase": live_state.get("phase"),
-                            "after_seq": live_state.get("after_seq"),
-                            "tool": live_state.get("tool"),
-                            "args": live_state.get("args"),
-                            "restricted": bool(live_state.get("restricted")),
-                        },
-                        None,
+                if v2:
+                    if live_state.get("phase") == "tool" and live_state.get("tool"):
+                        events.append(
+                            (
+                                "step_start",
+                                {
+                                    "run_id": run_id,
+                                    "after_seq": live_state.get("after_seq"),
+                                    "tool": live_state.get("tool"),
+                                    "args": live_state.get("args"),
+                                    "started_at": live_state.get("started_at"),
+                                    "restricted": bool(live_state.get("restricted")),
+                                },
+                                None,
+                            )
+                        )
+                else:
+                    events.append(
+                        (
+                            "status",
+                            {
+                                "run_id": run_id,
+                                "status": status_val,
+                                "phase": live_state.get("phase"),
+                                "after_seq": live_state.get("after_seq"),
+                                "tool": live_state.get("tool"),
+                                "args": live_state.get("args"),
+                                "restricted": bool(live_state.get("restricted")),
+                            },
+                            None,
+                        )
                     )
-                )
             if not live_state.get("restricted"):
                 cur_thinking = live_state.get("thinking") or ""
                 if cur_thinking and cur_thinking != state["last_thinking"]:
@@ -399,7 +464,7 @@ def stream_run(
                     state["last_text"] = cur_text
                     events.append(
                         (
-                            "delta",
+                            "text" if v2 else "delta",
                             {
                                 "delta": delta_x,
                                 "content": cur_text,
@@ -409,6 +474,28 @@ def stream_run(
                             None,
                         )
                     )
+                if v2:
+                    cur_preview = live_state.get("ui_preview")
+                    if isinstance(cur_preview, dict) and cur_preview != state["last_ui_preview"]:
+                        state["last_ui_preview"] = cur_preview
+                        events.append(
+                            (
+                                "ui_preview",
+                                {
+                                    "run_id": run_id,
+                                    "after_seq": live_state.get("after_seq"),
+                                    "preview": cur_preview,
+                                },
+                                None,
+                            )
+                        )
+                    cur_notices = live_state.get("notices") or []
+                    if isinstance(cur_notices, list) and len(cur_notices) > state["notice_count"]:
+                        for item in cur_notices[state["notice_count"] :]:
+                            if isinstance(item, dict):
+                                ev_name = "retry" if item.get("kind") == "retry" else "notice"
+                                events.append((ev_name, {"run_id": run_id, **item}, None))
+                        state["notice_count"] = len(cur_notices)
 
         if status_val in _ANALYSIS_TERMINAL:
             if status_val == "failed":
@@ -420,11 +507,15 @@ def stream_run(
     async def event_stream() -> AsyncIterator[str]:
         loop = asyncio.get_running_loop()
         state: dict[str, Any] = {
+            "started": False,
             "last_seq": after_seq,
             "last_status": None,
             "last_live_key": None,
             "last_thinking": "",
             "last_text": "",
+            "last_ui_preview": None,
+            "notice_count": 0,
+            "seen_datasets": set(),
             "done": False,
         }
         view = initial_view
@@ -493,6 +584,114 @@ def add_message(
     return analysis.message_view(message)
 
 
+@router.post("/analysis/runs/{run_id}/steer", status_code=201, response_model=S.AnalysisSteerOut)
+def steer_run(
+    run_id: str, body: S.AnalysisMessageIn, user: User = Depends(current_user), session: Session = Depends(get_session)
+) -> dict:
+    """运行中追加指令（对齐 Picus steer 语义，复用 AnalysisMessage 队列并在下一次模型调用前消费）。"""
+    message = analysis.add_message(session, user, run_id, body.text)
+    session.commit()
+    live.notify(run_id)
+    view = analysis.message_view(message)
+    return {**view, "run_id": run_id, "accepted": True}
+
+
+@router.post("/analysis/runs/{run_id}/retry", status_code=201, response_model=S.AnalysisRunOut)
+def retry_run(
+    run_id: str,
+    request: Request,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """对失败、已停止或已完成的运行重新发起执行。"""
+    usage.enforce_llm_preflight(request, session, user, action="analysis")
+    analysis.warm_up()
+    run = analysis.retry_run(session, user, run_id)
+    job_id = jobs._enqueue(session, "analysis_run", {"run_id": run.id}, user.id)
+    session.commit()
+    jobs._wake(job_id)
+    return analysis.run_view(session, run, user=user)
+
+
+@router.get("/analysis/runs/{run_id}/steps/{step_id}/thinking", response_model=S.AnalysisStepThinkingOut)
+def get_step_thinking(
+    run_id: str,
+    step_id: str,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """懒加载单步已落库的推理思考内容（遵循与 run_view 一致的受限来源权限投影）。"""
+    return analysis.step_thinking(session, user, run_id, step_id)
+
+
+@router.post("/analysis/runs/{run_id}/feedback", response_model=S.AnalysisRunOut)
+def run_feedback(
+    run_id: str,
+    body: S.AnalysisFeedbackIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """提交或清除对已完成分析运行的点赞/踩反馈。"""
+    run = analysis.set_run_feedback(session, user, run_id, body.rating, body.note)
+    session.commit()
+    return analysis.run_view(session, run, user=user)
+
+
+@router.post("/analysis/runs/{run_id}/a2ui-action", response_model=S.AnalysisA2uiActionOut)
+def run_a2ui_action(
+    run_id: str,
+    body: S.AnalysisA2uiActionIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """处理受治理 HITL 控件白名单动作（澄清选择、窗口重跑、确定性下钻、筛选追问、提议确认、固定看板）。"""
+    result = analysis.handle_a2ui_action(
+        session,
+        user,
+        run_id,
+        action=body.action,
+        component_id=body.component_id,
+        surface_id=body.surface_id,
+        payload=body.payload,
+    )
+    job_id = None
+    notify_ids = [run_id]
+    if body.action in ("clarify_select", "confirm_proposal"):
+        run = session.get(AnalysisRun, run_id)
+        if run is not None:
+            job_id = (run.budget or {}).get("job_id")
+    elif body.action == "apply_filter" and isinstance(result.get("run"), dict):
+        next_run_id = result["run"]["id"]
+        job_id = jobs._enqueue(session, "analysis_run", {"run_id": next_run_id}, user.id)
+        notify_ids.append(next_run_id)
+    session.commit()
+    if job_id:
+        jobs._wake(job_id)
+        for target_id in notify_ids:
+            live.notify(target_id)
+    return result
+
+
+@router.post("/analysis/runs/{run_id}/convert", response_model=S.AnalysisConvertOut)
+def convert_run(
+    run_id: str,
+    body: S.AnalysisConvertIn,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> dict:
+    """一键转化分析结果为报告导出契约、看板候选卡片或定时分析任务。"""
+    result = analysis.convert_run(
+        session,
+        user,
+        run_id,
+        target=body.target,
+        title=body.title,
+        schedule_cron=body.schedule_cron,
+    )
+    session.commit()
+    return result
+
+
 @router.post("/analysis/runs/{run_id}/stop", response_model=S.AnalysisRunOut)
 def stop_run(run_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)) -> dict:
     """请求在下一个安全点停止；等待确认的运行立即结束。"""
@@ -530,6 +729,8 @@ def followup_run(
         skills=body.skills,
         model=body.model.model_dump() if body.model else None,
         reasoning_effort=body.reasoning_effort,
+        selections=body.selections,
+        page_context=body.context.model_dump(exclude_none=True) if body.context else None,
     )
     job_id = jobs._enqueue(session, "analysis_run", {"run_id": run.id}, user.id)
     session.commit()

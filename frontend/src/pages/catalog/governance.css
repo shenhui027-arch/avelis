@@ -1,0 +1,247 @@
+/* 数据治理模块补充样式（严格包在 @layer components 内，100% 使用 tokens.css 已定义令牌） */
+@layer components {
+  .av-gov-rail-group {
+    display: grid;
+    gap: 2px;
+  }
+
+  .av-gov-rail-group + .av-gov-rail-group {
+    margin-top: var(--space-2);
+    padding-top: var(--space-2);
+    border-top: 1px solid var(--line-subtle);
+  }
+
+  .av-gov-rail-label {
+    padding: 0 var(--space-2) var(--space-1);
+    color: var(--text-tertiary);
+    font-size: var(--fs-caption);
+    font-weight: 500;
+    letter-spacing: 0.02em;
+  }
+
+  .av-gov-rail-group > a {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: var(--space-1) var(--space-2);
+    border-radius: var(--radius-sm);
+    color: var(--text-secondary);
+    font-size: var(--fs-body-compact);
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+
+  .av-gov-rail-group > a:hover {
+    background: var(--bg-raised);
+    color: var(--text-primary);
+  }
+
+  .av-gov-rail-group > a[aria-current="page"] {
+    background: var(--accent-subtle);
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+
+  .av-gov-rail-group > a .av-count {
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .av-catalog-page__rail-title {
+    font-size: var(--fs-heading);
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.3;
+  }
+
+  .av-gov-overview {
+    container-type: inline-size;
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-5) var(--space-6);
+    max-width: 1320px;
+    width: 100%;
+    margin: 0 auto;
+  }
+
+  .av-gov-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: var(--space-3);
+  }
+
+  @container (max-width: 760px) {
+    .av-gov-kpi-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .av-gov-kpi-grid > :last-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 1180px) {
+    .av-gov-kpi-grid {
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    }
+  }
+
+  .av-gov-kpi-link {
+    display: flex;
+    flex-direction: column;
+    text-decoration: none;
+    color: inherit;
+    border-radius: var(--radius-lg);
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .av-gov-kpi-link:focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+  }
+
+  .av-gov-kpi-link > * {
+    flex: 1;
+    transition: border-color 120ms ease, background-color 120ms ease;
+  }
+
+  .av-gov-kpi-link:hover > * {
+    border-color: var(--line-strong);
+    background: var(--bg-raised);
+  }
+
+  .av-gov-score-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-4);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+  }
+
+  .av-gov-score-main {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+  }
+
+  .av-gov-score-value {
+    font-size: var(--fs-figure);
+    line-height: 1.1;
+    font-weight: 600;
+    color: var(--text-primary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .av-gov-batch-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-3);
+    margin-bottom: var(--space-2);
+    border: 1px solid var(--accent-subtle);
+    border-radius: var(--radius-md);
+    background: var(--accent-subtle);
+  }
+
+  .av-gov-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: var(--space-4);
+  }
+
+  .av-gov-issue-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--line-subtle);
+    transition: background-color 120ms ease;
+  }
+
+  .av-gov-issue-row:last-child {
+    border-bottom: none;
+  }
+
+  .av-gov-issue-row:hover {
+    background: var(--bg-raised);
+  }
+
+  /* 血缘图谱：无连线引导卡 + 左下角水平并排孤立表托盘 + 小地图 */
+  .av-lineage-empty-card {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--space-6);
+    pointer-events: none;
+  }
+
+  .av-lineage-empty-card__inner {
+    pointer-events: auto;
+    width: min(560px, 100%);
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-4);
+    padding: var(--space-6);
+    border: 1px solid var(--line-subtle);
+    border-radius: var(--radius-lg);
+    background: var(--bg-surface);
+  }
+
+  .av-lineage-orphan-tray {
+    position: absolute;
+    left: 108px;
+    bottom: var(--space-4);
+    z-index: 20;
+    max-width: min(380px, calc(100% - 140px));
+  }
+
+  .av-lineage-orphan-tray__list {
+    max-height: 280px;
+    overflow-y: auto;
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2);
+  }
+
+  .av-lineage-minimap {
+    margin: 0;
+    right: var(--space-4);
+    bottom: 58px;
+    background: var(--bg-surface);
+    border: 1px solid var(--line-default);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-overlay);
+    overflow: hidden;
+  }
+
+  @container app-main (max-width: 767px) {
+    .av-gov-rail-group {
+      display: contents;
+    }
+
+    .av-gov-rail-group + .av-gov-rail-group {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: none;
+    }
+
+    .av-gov-rail-label {
+      display: none;
+    }
+
+    .av-gov-rail-group > a {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+  }
+}

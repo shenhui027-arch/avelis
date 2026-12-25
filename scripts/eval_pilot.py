@@ -321,6 +321,16 @@ def _labels(q: dict, truth: list) -> dict[str, str]:
 
 
 _TOP = re.compile(r"最高|最多|最大|第一(?:名|位)?|冠军|居首|领先|居首位|拔得头筹|夺冠|highest|top\s*1\b", re.I)
+_TOP_NEG_PREFIX = re.compile(
+    r"(?:并不是|并不|并非是|并非|绝不是|绝非|远非|并没有|不是|不再是|算不上|称不上|不算|未必是|未必|未能|未达|不居|从不|从未|不曾)"
+    r"[^，,、。；;！!？?\n]{0,4}$"
+    r"|(?:非|不|没)$"
+    r"|\b(?:not|never|isn['’]t|wasn['’]t|no\s+longer)(?:\s+(?:the|a|actually|really))?\s*$",
+    re.I,
+)
+_TOP_NEG_SUFFIX = re.compile(
+    r"并不是|并不|并非是|并非|绝不是|绝非|远非|并没有|不是|不再是|算不上|称不上|不算|未必是|未必|没有|未曾"
+)
 _NO_RESULT = re.compile(
     r"(?:没有(?:任何)?|暂无|无|未查到|未找到|未发现|不存在)(?:相关|对应|任何|可用|销售|交易|渠道|的)*"
     r"(?:数据|记录|结果|销售额)|(?:查询结果|结果集|数据集)为空|(?:未|没有)覆盖|超出.{0,8}范围|(?<!\d)0\s*行"
@@ -354,7 +364,7 @@ def _answer_checks(q: dict, truth: list, mode: str, text: str) -> dict:
             # “最高的是目录”和“目录最高，超过门店”分别取断言右边和左边的主体。
             prefix = re.split(r"[，,、]", sentence[: top.start()])[-1]
             suffix = sentence[top.end() : after[0].start()].strip() if after else ""
-            if re.search(r"(?:不是|并非|未能|不居|非)$", prefix) or re.search(r"不是|并非", suffix):
+            if _TOP_NEG_PREFIX.search(prefix) or _TOP_NEG_SUFFIX.search(suffix):
                 winners.add(None)
             elif after and re.fullmatch(r"(?:的[^，,、\d]{0,8})?(?:为|是|[:：])?[\s“「]*", suffix):
                 winners.add(labels[after[0].group().casefold()])

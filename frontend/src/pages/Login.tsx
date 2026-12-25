@@ -8,8 +8,9 @@ import { errorText, useAuthConfig } from "../api/hooks";
 import {
   AuthStage, AuthTopControls, PasswordInput, PasswordRulesBar, passwordPolicyChecks, safeBrandingUrl, useCountdown,
 } from "../components/AuthShared";
-import { Hint, Icon } from "../components/Icon";
+import { Icon } from "../components/Icon";
 import { t } from "../i18n";
+import { Popover } from "../ui";
 import "../styles/login.css";
 
 /** 登录卡片上的改密：先用当前密码登录，再改密并换用新凭证；不需要先进入系统。 */
@@ -390,10 +391,6 @@ export function Login() {
                       />
                       <span>{t("记住登录（7 天）")}</span>
                     </label>
-                    <span className="av-login__forgot">
-                      {t("忘记密码")}
-                      <Hint text={t("忘记密码请联系管理员重置")} />
-                    </span>
                   </div>
                   {lockout.remaining > 0 ? (
                     <div className="av-banner av-banner--warn" role="alert">
@@ -412,7 +409,7 @@ export function Login() {
                   >
                     {busy ? t("登录中…") : <>{t("登录")}<Icon name="arrow" small /></>}
                   </button>
-                  <p className="av-login__foot">
+                  <div className="mt-1 flex items-center justify-center gap-4 text-caption">
                     <button
                       type="button"
                       className="av-login__switch"
@@ -421,7 +418,23 @@ export function Login() {
                     >
                       {t("修改密码")}
                     </button>
-                  </p>
+                    <span className="text-line-strong" aria-hidden>·</span>
+                    <Popover
+                      align="center"
+                      side="top"
+                      padding="md"
+                      trigger={
+                        <button type="button" className="av-login__switch border-0 bg-transparent p-0 text-caption">
+                          {t("忘记密码")}
+                        </button>
+                      }
+                    >
+                      <div className="flex max-w-64 flex-col gap-1.5">
+                        <span className="text-body-compact-strong text-fg">{t("忘记密码")}</span>
+                        <p className="m-0 text-caption text-fg-secondary">{t("忘记密码请联系管理员重置")}</p>
+                      </div>
+                    </Popover>
+                  </div>
                 </>
               ) : !oidc ? (
                 <div className="av-banner av-banner--info" role="status">

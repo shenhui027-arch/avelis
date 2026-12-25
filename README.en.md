@@ -15,7 +15,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 [![agent](https://img.shields.io/badge/agent-LangGraph-1C3C3C?style=flat&logo=langchain&logoColor=white)](docs/architecture.en.md)
 [![SQL](https://img.shields.io/badge/SQL-SQLGlot%20%C2%B7%2011%20engines-6E56CF?style=flat)](#supported-databases)
 [![deploy](https://img.shields.io/badge/deploy-Docker%20%C2%B7%20Compose%20%C2%B7%20Helm-2496ED?style=flat&logo=docker&logoColor=white)](docs/deployment.en.md)
-[![version](https://img.shields.io/badge/version-v1.10.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)
+[![version](https://img.shields.io/badge/version-v1.11.0-2EA44F?style=flat)](https://github.com/shenhui027-arch/avelis/releases/tag/v1.11.0)
 
 [Quick start](#quick-start) · [Features](#features) · [Screenshots](#screenshots) · [Databases](#supported-databases) · [Architecture](#architecture) · [Development](#development) · [Docs](#documentation) · [Releases](#releases) · [Roadmap](#roadmap)
 
@@ -26,8 +26,8 @@ Avelis answers business questions in natural language. Governed answers link to 
 ![Sales dashboard with revenue, order count, regional shares and daily sales (Simplified Chinese UI)](docs/images/v1.10.0/zh-CN/sales.jpg)
 
 > [!NOTE]
-> **[v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0)** · 2026-12-12
-> Build sales and manufacturing dashboards from published metrics. Filter by date and select a region or production line to update linked cards. The dashboard API now uses `presentation`. Read the [upgrade guide](docs/deployment.en.md) before migrating. [Changelog](CHANGELOG.md)
+> **[v1.11.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.11.0)** · 2026-12-25
+> Introduces the Graphite Cobalt v6 design system and UI library, a unified AI chat workspace with a global dockable assistant drawer, 23 governed Intelligent-UI components (including deterministic What-If simulation and cross-highlight), a three-layer data governance center, and fixes for rolling comparison dashboard windows, pilot grading checks, and cross-architecture offline deployment docs (#249, #250, #251). [Changelog](CHANGELOG.md)
 
 ## A note from the author
 
@@ -125,7 +125,7 @@ TiDB borrows the MySQL dialect; its read-only transactions are a no-op, so read-
 
 ## Quick start
 
-Use Docker Engine 24+ with Compose v2.24+, or Docker Desktop. These commands use the default `main` branch. To install the latest stable release, run `git checkout v1.10.0` before copying the configuration.
+Use Docker Engine 24+ with Compose v2.24+, or Docker Desktop. These commands use the default `main` branch. To install the latest stable release, run `git checkout v1.11.0` before copying the configuration.
 
 ```bash
 git clone https://github.com/shenhui027-arch/avelis.git
@@ -229,6 +229,7 @@ Version links open the stable release notes. Builds from `main` also include unr
 
 | Series | Theme | Versions |
 |---|---|---|
+| 1.11 | Graphite Cobalt v6 UI library, unified AI chat, 23 governed Intelligent-UI components and three-layer governance center | [v1.11.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.11.0) |
 | 1.10 | Sales and manufacturing dashboards, linked filters, daily drill-down and change tracking | [v1.10.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.10.0) |
 | 1.9 | Richer queries, Google A2UI, independent dashboard cards and mobile improvements | [v1.9.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.1) · [v1.9.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.9.0) |
 | 1.8 | 10k-table scale and multi-replica HA | [v1.8.3](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.3) · [v1.8.2](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.2) · [v1.8.1](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.1) · [v1.8.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.8.0) |
@@ -243,7 +244,7 @@ Version links open the stable release notes. Builds from `main` also include unr
 
 ## Roadmap
 
-Phases M1–M5 covered authentication, accessibility, agent capabilities, data compliance and high availability. v1.9.0 expanded time grouping, shares and derived metrics. v1.9.1 added Google A2UI and independently editable dashboard cards. v1.10.0 links change sets to affected dashboard cards and adds daily drill-down to query results. [Development roadmap](docs/roadmap.en.md)
+Phases M1–M5 covered authentication, accessibility, agent capabilities, data compliance and high availability. v1.9.0 expanded time grouping, shares and derived metrics. v1.9.1 added Google A2UI and independently editable dashboard cards. v1.10.0 links change sets to affected dashboard cards and adds daily drill-down to query results. v1.11.0 upgrades the design system and component library, unifies AI chat with a global assistant drawer, expands governed Intelligent-UI to 23 components, and introduces a three-layer data governance center. [Development roadmap](docs/roadmap.en.md)
 
 - **External catalogs and materialized views for more engines**: broader metadata collection and lineage for cross-engine external tables and materialized views.
 

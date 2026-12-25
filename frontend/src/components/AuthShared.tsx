@@ -303,9 +303,6 @@ export function AuthStage({
             tabIndex={0}
           >
             <div className="av-login__stage-chrome">
-              <div className="av-login__stage-dots" aria-hidden="true">
-                <span /><span /><span />
-              </div>
               <span className="av-login__stage-label av-mono">
                 {STAGE_STEPS[step].num} · {STAGE_STEPS[step].title}
               </span>

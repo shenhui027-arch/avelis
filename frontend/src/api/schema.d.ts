@@ -1053,6 +1053,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/assets/{asset_id}/versions/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Asset Versions Diff
+         * @description 资产版本 Schema 与视图 SQL 定义 Diff（默认对比最新版本与上一版本）。
+         */
+        get: operations["asset_versions_diff_api_assets__asset_id__versions_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/fields/confirm-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Asset Fields Batch
+         * @description 批量确认资产字段说明草稿（复用乐观锁、校验码与业务域维护权限）。
+         */
+        post: operations["confirm_asset_fields_batch_api_assets__asset_id__fields_confirm_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/assets/{asset_id}/security/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Asset Security
+         * @description 只读模拟预览：不查询真实数据，返回指定角色/域下字段脱敏效果与注入的 RLS 谓词。
+         */
+        post: operations["preview_asset_security_api_assets__asset_id__security_preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/lineage/graph": {
         parameters: {
             query?: never;
@@ -1427,6 +1487,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/governance/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Governance Overview
+         * @description 全局治理总览与健康度评分（按当前用户可见范围汇总元数据/血缘/语义/变更/安全）。
+         */
+        get: operations["governance_overview_api_governance_overview_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/metrics/{metric_id}/versions/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Metric Versions Diff
+         * @description 结构化对比指标的两个版本（默认最新与上一版本）。
+         */
+        get: operations["metric_versions_diff_api_metrics__metric_id__versions_diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/metrics/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Batch Metrics
+         * @description 批量提交复核、批量归档或批量调整业务域（每条独立 savepoint，严格校验权限与防自审规则）。
+         */
+        post: operations["batch_metrics_api_metrics_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/changesets/acknowledge-batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Acknowledge Changesets Batch
+         * @description 批量知悉关闭无未决任务且无受影响拦截口径的变更集。
+         */
+        post: operations["acknowledge_changesets_batch_api_changesets_acknowledge_batch_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/change-sets/{change_set_id}": {
         parameters: {
             query?: never;
@@ -1724,6 +1864,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/ask/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Selection Compare */
+        post: operations["selection_compare_api_ask_compare_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/ask": {
         parameters: {
             query?: never;
@@ -2011,7 +2168,11 @@ export interface paths {
         };
         /**
          * Stream Run
-         * @description SSE 实时推送分析运行进度（step / status / thinking / delta / error / done）。
+         * @description SSE 实时推送分析运行进度。
+         *
+         *     - protocol=v1（默认，向后兼容）：step / status / thinking / delta / error / done
+         *     - protocol=v2（Picus 对齐标准事件流）：start / step_start / step_end / thinking / text /
+         *       dataset / ui_preview / notice / retry / done
          */
         get: operations["stream_run_api_analysis_runs__run_id__stream_get"];
         put?: never;
@@ -2056,6 +2217,126 @@ export interface paths {
          * @description 记录插话；只在下一次模型调用前生效，等待确认期间不消费。
          */
         post: operations["add_message_api_analysis_runs__run_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/steer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Steer Run
+         * @description 运行中追加指令（对齐 Picus steer 语义，复用 AnalysisMessage 队列并在下一次模型调用前消费）。
+         */
+        post: operations["steer_run_api_analysis_runs__run_id__steer_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Retry Run
+         * @description 对失败、已停止或已完成的运行重新发起执行。
+         */
+        post: operations["retry_run_api_analysis_runs__run_id__retry_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/steps/{step_id}/thinking": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Step Thinking
+         * @description 懒加载单步已落库的推理思考内容（遵循与 run_view 一致的受限来源权限投影）。
+         */
+        get: operations["get_step_thinking_api_analysis_runs__run_id__steps__step_id__thinking_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Feedback
+         * @description 提交或清除对已完成分析运行的点赞/踩反馈。
+         */
+        post: operations["run_feedback_api_analysis_runs__run_id__feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/a2ui-action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run A2Ui Action
+         * @description 处理受治理 HITL 控件白名单动作（澄清选择、窗口重跑、确定性下钻、筛选追问、提议确认、固定看板）。
+         */
+        post: operations["run_a2ui_action_api_analysis_runs__run_id__a2ui_action_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/convert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Convert Run
+         * @description 一键转化分析结果为报告导出契约、看板候选卡片或定时分析任务。
+         */
+        post: operations["convert_run_api_analysis_runs__run_id__convert_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3712,6 +3993,28 @@ export interface components {
             temporary_password: string;
             user: components["schemas"]["UserOut"];
         };
+        /** AffectedVqrOut */
+        AffectedVqrOut: {
+            /** Id */
+            id: string;
+            /** Title */
+            title: string;
+            /** Question */
+            question: string;
+            /** Domain Id */
+            domain_id: string;
+            /** Status */
+            status: string;
+            /** Metric Codes */
+            metric_codes: string[];
+            /**
+             * Match Reason
+             * @enum {string}
+             */
+            match_reason: "metric_code" | "asset_reference";
+            /** Matched Values */
+            matched_values: string[];
+        };
         /** AliasCreate */
         AliasCreate: {
             /** Datasource Id */
@@ -3733,6 +4036,47 @@ export interface components {
             port: number;
             /** Note */
             note?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisA2uiActionIn */
+        AnalysisA2uiActionIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "clarify_select" | "rerun_window" | "drill_member" | "apply_filter" | "confirm_proposal" | "pin_to_dashboard";
+            /** Component Id */
+            component_id: string;
+            /** Surface Id */
+            surface_id?: string | null;
+            /** Payload */
+            payload?: {
+                [key: string]: unknown;
+            };
+        };
+        /** AnalysisA2uiActionOut */
+        AnalysisA2uiActionOut: {
+            /** Action */
+            action: string;
+            /** Status */
+            status: string;
+            /** Run */
+            run?: {
+                [key: string]: unknown;
+            } | null;
+            /** Answer */
+            answer?: {
+                [key: string]: unknown;
+            } | null;
+            /** Dataset Ref */
+            dataset_ref?: string | null;
+            /** Row Count */
+            row_count?: number | null;
+            /** Pinnable Source */
+            pinnable_source?: {
+                [key: string]: unknown;
+            } | null;
         } & {
             [key: string]: unknown;
         };
@@ -3812,6 +4156,44 @@ export interface components {
             started_at?: string | null;
             /** Finished At */
             finished_at?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisConvertIn */
+        AnalysisConvertIn: {
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "report" | "dashboard" | "schedule";
+            /** Title */
+            title?: string | null;
+            /** Schedule Cron */
+            schedule_cron?: string | null;
+        };
+        /** AnalysisConvertOut */
+        AnalysisConvertOut: {
+            /**
+             * Target
+             * @enum {string}
+             */
+            target: "report" | "dashboard" | "schedule";
+            /** Run Id */
+            run_id?: string | null;
+            /** Title */
+            title?: string | null;
+            /** Export Urls */
+            export_urls?: {
+                [key: string]: string;
+            } | null;
+            /** Sources */
+            sources?: {
+                [key: string]: unknown;
+            }[] | null;
+            /** Task */
+            task?: {
+                [key: string]: unknown;
+            } | null;
         } & {
             [key: string]: unknown;
         };
@@ -4036,6 +4418,13 @@ export interface components {
             /** Label */
             label: string;
         };
+        /** AnalysisFeedbackIn */
+        AnalysisFeedbackIn: {
+            /** Rating */
+            rating?: ("up" | "down") | null;
+            /** Note */
+            note?: string | null;
+        };
         /** AnalysisFollowupIn */
         AnalysisFollowupIn: {
             /** Text */
@@ -4051,6 +4440,9 @@ export interface components {
             model?: components["schemas"]["AnalysisModelIn"] | null;
             /** Reasoning Effort */
             reasoning_effort?: string | null;
+            /** Selections */
+            selections?: components["schemas"]["AvelisSelectionRef"][] | null;
+            context?: components["schemas"]["PageContextIn"] | null;
         };
         /**
          * AnalysisLiveOut
@@ -4079,6 +4471,14 @@ export interface components {
             args?: {
                 [key: string]: unknown;
             };
+            /** Ui Preview */
+            ui_preview?: {
+                [key: string]: unknown;
+            } | null;
+            /** Notices */
+            notices?: {
+                [key: string]: unknown;
+            }[];
             /**
              * Elapsed Ms
              * @description 读取时距开始的毫秒数（按服务器时钟计算）
@@ -4253,6 +4653,19 @@ export interface components {
             budget?: {
                 [key: string]: unknown;
             };
+            usage?: components["schemas"]["AnalysisUsageOut"] | null;
+            /** Feedback Rating */
+            feedback_rating?: ("up" | "down") | null;
+            /** Feedback Note */
+            feedback_note?: string | null;
+            /** Feedback At */
+            feedback_at?: string | null;
+            /** Selections */
+            selections?: components["schemas"]["SelectionOut"][];
+            /** Page Context */
+            page_context?: {
+                [key: string]: unknown;
+            } | null;
             /** Model Adapter */
             model_adapter?: string | null;
             model_choice?: components["schemas"]["AnalysisModelChoice"] | null;
@@ -4324,8 +4737,33 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** AnalysisSteerOut */
+        AnalysisSteerOut: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Text */
+            text: string;
+            /**
+             * Accepted
+             * @default true
+             */
+            accepted?: boolean;
+            /** Created At */
+            created_at: string;
+            /** Consumed At */
+            consumed_at?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
         /** AnalysisStepOut */
         AnalysisStepOut: {
+            /**
+             * Id
+             * @default
+             */
+            id?: string;
             /** Seq */
             seq: number;
             /** Kind */
@@ -4346,6 +4784,24 @@ export interface components {
             output?: {
                 [key: string]: unknown;
             };
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisStepThinkingOut */
+        AnalysisStepThinkingOut: {
+            /** Run Id */
+            run_id: string;
+            /** Step Id */
+            step_id: string;
+            /** Seq */
+            seq: number;
+            /** Thinking */
+            thinking?: string | null;
+            /**
+             * Restricted
+             * @default false
+             */
+            restricted?: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -4377,6 +4833,49 @@ export interface components {
             /** Reasoning Effort */
             reasoning_effort?: string | null;
             delivery?: components["schemas"]["TaskDeliveryOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisUsageOut */
+        AnalysisUsageOut: {
+            /**
+             * Input Tokens
+             * @default 0
+             */
+            input_tokens?: number;
+            /**
+             * Output Tokens
+             * @default 0
+             */
+            output_tokens?: number;
+            /** Context Window */
+            context_window?: number | null;
+            parts?: components["schemas"]["AnalysisUsagePartsOut"];
+        } & {
+            [key: string]: unknown;
+        };
+        /** AnalysisUsagePartsOut */
+        AnalysisUsagePartsOut: {
+            /**
+             * System
+             * @default 0
+             */
+            system?: number;
+            /**
+             * Tools
+             * @default 0
+             */
+            tools?: number;
+            /**
+             * History
+             * @default 0
+             */
+            history?: number;
+            /**
+             * Tool Results
+             * @default 0
+             */
+            tool_results?: number;
         } & {
             [key: string]: unknown;
         };
@@ -4566,6 +5065,46 @@ export interface components {
             /** Domain Id */
             domain_id: string | null;
         };
+        /** AssetVersionBriefOut */
+        AssetVersionBriefOut: {
+            /** Id */
+            id: string;
+            /** Version No */
+            version_no: number;
+            /** Observed At */
+            observed_at?: string | null;
+            /** Kind */
+            kind: string;
+            /** Comment */
+            comment?: string | null;
+            /** Content Hash */
+            content_hash: string;
+        };
+        /** AssetVersionDiffOut */
+        AssetVersionDiffOut: {
+            /** Asset Id */
+            asset_id: string;
+            /** Has Previous */
+            has_previous: boolean;
+            from_version?: components["schemas"]["AssetVersionBriefOut"] | null;
+            to_version: components["schemas"]["AssetVersionBriefOut"];
+            /** Columns */
+            columns: {
+                [key: string]: unknown;
+            };
+            /** Table Comment */
+            table_comment: {
+                [key: string]: unknown;
+            };
+            /** Definition */
+            definition: {
+                [key: string]: unknown;
+            };
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+        };
         /** AssetVersionOut */
         AssetVersionOut: {
             /** Id */
@@ -4697,6 +5236,39 @@ export interface components {
             /** Revoked At */
             revoked_at: string | null;
         };
+        /**
+         * AvelisSelectionRef
+         * @description Coordinate-only selection reference. Never accepts numeric values from the client.
+         */
+        AvelisSelectionRef: {
+            /** Run Id */
+            run_id?: string | null;
+            /** Answer Id */
+            answer_id?: string | null;
+            /** Dataset Ref */
+            dataset_ref?: string | null;
+            /** Component Id */
+            component_id?: string | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rows" | "time_range" | "members" | "cells" | "dataset" | "message";
+            /** Rows */
+            rows?: number[] | null;
+            /** Dimension */
+            dimension?: string | null;
+            /** Members */
+            members?: string[] | null;
+            /** Time From */
+            time_from?: string | null;
+            /** Time To */
+            time_to?: string | null;
+            /** Quote */
+            quote?: string | null;
+            /** Label */
+            label?: string | null;
+        };
         /** BackupTarget */
         BackupTarget: {
             /** Provider Id */
@@ -4705,6 +5277,17 @@ export interface components {
             model_id: string;
             /** Reasoning Effort */
             reasoning_effort?: ("off" | "low" | "medium" | "high" | "max") | null;
+        };
+        /** BatchResultItem */
+        BatchResultItem: {
+            /** Id */
+            id: string;
+            /** Ok */
+            ok: boolean;
+            /** Status */
+            status?: string | null;
+            /** Error */
+            error?: string | null;
         };
         /** Body_login_api_auth_token_post */
         Body_login_api_auth_token_post: {
@@ -5026,6 +5609,57 @@ export interface components {
             chain_seq?: number | null;
             /** Row Hash */
             row_hash?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ChangeSetAckBatchIn */
+        ChangeSetAckBatchIn: {
+            /** Change Set Ids */
+            change_set_ids?: string[];
+            /** Note */
+            note?: string | null;
+        };
+        /** ChangeSetAckBatchOut */
+        ChangeSetAckBatchOut: {
+            /** Total */
+            total: number;
+            /** Succeeded */
+            succeeded: number;
+            /** Failed */
+            failed: number;
+            /** Results */
+            results: components["schemas"]["BatchResultItem"][];
+        };
+        /** ChangeSetDetailOut */
+        ChangeSetDetailOut: {
+            /** Id */
+            id: string;
+            /** Run Id */
+            run_id: string;
+            /** Datasource Id */
+            datasource_id: string;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary: {
+                [key: string]: unknown;
+            };
+            /** Created At */
+            created_at: string;
+            /** Effective Window */
+            effective_window: {
+                [key: string]: unknown;
+            };
+            /** Events */
+            events?: components["schemas"]["ChangeEventOut"][] | null;
+            /** Impacts */
+            impacts?: components["schemas"]["ImpactOut"][] | null;
+            /** Tasks */
+            tasks?: components["schemas"]["TaskOut"][] | null;
+            /** Cards */
+            cards?: components["schemas"]["CardImpactOut"][] | null;
+            /** Verified Queries */
+            verified_queries?: components["schemas"]["AffectedVqrOut"][];
         } & {
             [key: string]: unknown;
         };
@@ -7179,6 +7813,53 @@ export interface components {
             /** Models */
             models: string[];
         };
+        /** FieldConfirmBatchIn */
+        FieldConfirmBatchIn: {
+            /** Items */
+            items?: components["schemas"]["FieldConfirmItemIn"][];
+            /**
+             * Confirm All Drafts
+             * @default false
+             */
+            confirm_all_drafts?: boolean;
+        };
+        /** FieldConfirmBatchOut */
+        FieldConfirmBatchOut: {
+            /** Asset Id */
+            asset_id: string;
+            /** Total */
+            total: number;
+            /** Succeeded */
+            succeeded: number;
+            /** Failed */
+            failed: number;
+            /** Results */
+            results: components["schemas"]["FieldConfirmBatchResultItem"][];
+        };
+        /** FieldConfirmBatchResultItem */
+        FieldConfirmBatchResultItem: {
+            /** Column */
+            column: string;
+            /** Ok */
+            ok: boolean;
+            /** Note */
+            note?: {
+                [key: string]: unknown;
+            } | null;
+            /** Error */
+            error?: string | null;
+        };
+        /** FieldConfirmItemIn */
+        FieldConfirmItemIn: {
+            /** Column */
+            column: string;
+            /** Text */
+            text: string;
+            /** Expected Basis Hash */
+            expected_basis_hash?: string | null;
+            /** Expected Updated At */
+            expected_updated_at?: string | null;
+        };
         /** FilterAlignmentOut */
         FilterAlignmentOut: {
             /** Dimension */
@@ -7230,6 +7911,43 @@ export interface components {
          * @enum {string}
          */
         GovernanceEventType: "metric_version.submitted" | "metric_version.published" | "metric_version.rejected" | "metric_version.affected" | "metric_version.invalidated" | "join_path.approved" | "join_path.affected" | "collect.completed" | "collect.failed" | "collect.schema_changed" | "lineage_import.completed" | "lineage_import.failed" | "attribution.unavailable" | "auth.login_failure_threshold" | "auth.login_failed" | "auth.login_locked" | "user.totp_enabled" | "user.totp_disabled" | "user.pat_created" | "user.pat_revoked" | "user.anonymized" | "data_policy.changed" | "analysis.exported" | "analysis.report_ready" | "history.verify_failed" | "webhook.test" | "dashboard.refreshed";
+        /** GovernanceOverviewOut */
+        GovernanceOverviewOut: {
+            /** Scope Domain Id */
+            scope_domain_id?: string | null;
+            /** Health Score */
+            health_score: {
+                [key: string]: number | null;
+            };
+            /** Domains */
+            domains: {
+                [key: string]: unknown;
+            }[];
+            /** Metadata */
+            metadata: {
+                [key: string]: unknown;
+            };
+            /** Lineage */
+            lineage: {
+                [key: string]: unknown;
+            };
+            /** Semantic */
+            semantic: {
+                [key: string]: unknown;
+            };
+            /** Changes */
+            changes: {
+                [key: string]: unknown;
+            };
+            /** Security */
+            security: {
+                [key: string]: unknown;
+            };
+            /** Top Issues */
+            top_issues: {
+                [key: string]: unknown;
+            }[];
+        };
         /** GrainDeclare */
         GrainDeclare: {
             /** Columns */
@@ -7266,6 +7984,15 @@ export interface components {
             relations: string[];
             /** Origins */
             origins: string[];
+            /**
+             * Column Edge Count
+             * @default 0
+             */
+            column_edge_count?: number;
+            /** Relation Counts */
+            relation_counts?: {
+                [key: string]: number;
+            };
         } & {
             [key: string]: unknown;
         };
@@ -7312,6 +8039,16 @@ export interface components {
             datasource?: components["schemas"]["DatasourceRef"] | null;
             /** Note */
             note?: string | null;
+            /**
+             * Metric Count
+             * @default 0
+             */
+            metric_count?: number;
+            /**
+             * Affected Metric Count
+             * @default 0
+             */
+            affected_metric_count?: number;
         } & {
             [key: string]: unknown;
         };
@@ -7325,6 +8062,24 @@ export interface components {
             identity_links: components["schemas"]["LinkOut"][];
             /** Joins */
             joins?: components["schemas"]["GraphJoinOut"][];
+            stats?: components["schemas"]["GraphStatsOut"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** GraphStatsOut */
+        GraphStatsOut: {
+            /** Node Count */
+            node_count: number;
+            /** Edge Count */
+            edge_count: number;
+            /** Column Edge Count */
+            column_edge_count: number;
+            /** Design Time Count */
+            design_time_count: number;
+            /** Join Count */
+            join_count: number;
+            /** Metric Id */
+            metric_id?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -8009,6 +8764,43 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** MetricVersionDiffOut */
+        MetricVersionDiffOut: {
+            /** Metric Id */
+            metric_id: string;
+            /** Metric Code */
+            metric_code: string;
+            /** Metric Name */
+            metric_name: string;
+            /** Has Previous */
+            has_previous: boolean;
+            /** From Version */
+            from_version?: {
+                [key: string]: unknown;
+            } | null;
+            /** To Version */
+            to_version: {
+                [key: string]: unknown;
+            };
+            /** Changed Fields */
+            changed_fields: string[];
+            /** Fields */
+            fields: {
+                [key: string]: unknown;
+            }[];
+            /** Dimensions */
+            dimensions: {
+                [key: string]: unknown;
+            };
+            /** Joins */
+            joins: {
+                [key: string]: unknown;
+            };
+            /** Components */
+            components: {
+                [key: string]: unknown;
+            };
+        };
         /** MetricVersionOut */
         MetricVersionOut: {
             /** Id */
@@ -8130,6 +8922,35 @@ export interface components {
             }[];
         } & {
             [key: string]: unknown;
+        };
+        /** MetricsBatchIn */
+        MetricsBatchIn: {
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "submit" | "archive" | "assign_domain";
+            /** Metric Ids */
+            metric_ids?: string[];
+            /** Version Ids */
+            version_ids?: string[];
+            /** Domain Id */
+            domain_id?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** MetricsBatchOut */
+        MetricsBatchOut: {
+            /** Action */
+            action: string;
+            /** Total */
+            total: number;
+            /** Succeeded */
+            succeeded: number;
+            /** Failed */
+            failed: number;
+            /** Results */
+            results: components["schemas"]["BatchResultItem"][];
         };
         /** ModelAssist */
         ModelAssist: {
@@ -8346,6 +9167,25 @@ export interface components {
             display_name: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * PageContextIn
+         * @description Current page object attached from the global assistant drawer (Ctrl+I).
+         */
+        PageContextIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "metric" | "asset" | "dashboard_card" | "lineage_node" | "change_set" | "dashboard" | "domain";
+            /** Id */
+            id: string;
+            /** Name */
+            name?: string | null;
+            /** From Date */
+            from_date?: string | null;
+            /** To Date */
+            to_date?: string | null;
         };
         /** ParamsBody */
         ParamsBody: {
@@ -8863,6 +9703,9 @@ export interface components {
              */
             deliverable?: "report" | "dashboard";
             dashboard?: components["schemas"]["DashboardDeliverableIn"] | null;
+            /** Selections */
+            selections?: components["schemas"]["AvelisSelectionRef"][] | null;
+            context?: components["schemas"]["PageContextIn"] | null;
         };
         /** RunOut */
         RunOut: {
@@ -8908,6 +9751,57 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** SecurityPreviewIn */
+        SecurityPreviewIn: {
+            /** Target Roles */
+            target_roles?: string[];
+            /** Target Domain Ids */
+            target_domain_ids?: string[];
+            /**
+             * Target Username
+             * @default preview_user
+             */
+            target_username?: string;
+            /**
+             * Target User Id
+             * @default preview-user-id
+             */
+            target_user_id?: string;
+            /**
+             * For Llm
+             * @default false
+             */
+            for_llm?: boolean;
+            /** Sample Values */
+            sample_values?: {
+                [key: string]: unknown;
+            };
+        };
+        /** SecurityPreviewOut */
+        SecurityPreviewOut: {
+            /** Asset Id */
+            asset_id: string;
+            /** Simulated Roles */
+            simulated_roles: string[];
+            /** Simulated Domain Ids */
+            simulated_domain_ids: string[];
+            /** Simulated Username */
+            simulated_username: string;
+            /** For Llm */
+            for_llm: boolean;
+            /** Columns */
+            columns: {
+                [key: string]: unknown;
+            }[];
+            /** Rls Policies */
+            rls_policies: {
+                [key: string]: unknown;
+            }[];
+            /** Combined Where Sql */
+            combined_where_sql?: string | null;
+            /** Note */
+            note: string;
+        };
         /** SelectionIn */
         SelectionIn: {
             /** Answer Id */
@@ -8915,17 +9809,80 @@ export interface components {
             /** Dimension */
             dimension: string;
             /** Value */
-            value: string;
+            value?: string | null;
+            /** Values */
+            values?: string[] | null;
             /**
              * Time Grain
              * @default day
-             * @constant
+             * @enum {string}
              */
-            time_grain?: "day";
+            time_grain?: "day" | "week" | "month";
+            /** Drill Dimension */
+            drill_dimension?: string | null;
             /** Run Id */
             run_id?: string | null;
             /** Step Seq */
             step_seq?: number | null;
+        };
+        /** SelectionOut */
+        SelectionOut: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rows" | "time_range" | "members" | "cells" | "dataset" | "message";
+            /**
+             * Run Id
+             * @default
+             */
+            run_id?: string;
+            /**
+             * Answer Id
+             * @default
+             */
+            answer_id?: string;
+            /**
+             * Dataset Ref
+             * @default
+             */
+            dataset_ref?: string;
+            /**
+             * Component Id
+             * @default
+             */
+            component_id?: string;
+            /** Rows */
+            rows?: number[];
+            /**
+             * Dimension
+             * @default
+             */
+            dimension?: string;
+            /** Members */
+            members?: string[];
+            /**
+             * Time From
+             * @default
+             */
+            time_from?: string;
+            /**
+             * Time To
+             * @default
+             */
+            time_to?: string;
+            /**
+             * Quote
+             * @default
+             */
+            quote?: string;
+            /**
+             * Label
+             * @default
+             */
+            label?: string;
+        } & {
+            [key: string]: unknown;
         };
         /** SettingsBody */
         SettingsBody: {
@@ -12236,12 +13193,118 @@ export interface operations {
             };
         };
     };
+    asset_versions_diff_api_assets__asset_id__versions_diff_get: {
+        parameters: {
+            query?: {
+                from_version_id?: string | null;
+                to_version_id?: string | null;
+            };
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssetVersionDiffOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    confirm_asset_fields_batch_api_assets__asset_id__fields_confirm_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FieldConfirmBatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FieldConfirmBatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_asset_security_api_assets__asset_id__security_preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                asset_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecurityPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecurityPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     lineage_graph_api_lineage_graph_get: {
         parameters: {
             query?: {
                 /** @description 逗号分隔；多个域会串联显示 */
                 domain_ids?: string | null;
                 asset_id?: string | null;
+                /** @description 可选：按指标 ID 反查血缘子图 */
+                metric_id?: string | null;
             };
             header?: never;
             path?: never;
@@ -13110,6 +14173,137 @@ export interface operations {
             };
         };
     };
+    governance_overview_api_governance_overview_get: {
+        parameters: {
+            query?: {
+                domain_id?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GovernanceOverviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    metric_versions_diff_api_metrics__metric_id__versions_diff_get: {
+        parameters: {
+            query?: {
+                from_version_id?: string | null;
+                to_version_id?: string | null;
+            };
+            header?: never;
+            path: {
+                metric_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricVersionDiffOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    batch_metrics_api_metrics_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MetricsBatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricsBatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    acknowledge_changesets_batch_api_changesets_acknowledge_batch_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeSetAckBatchIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChangeSetAckBatchOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_change_set_api_change_sets__change_set_id__get: {
         parameters: {
             query?: never;
@@ -13127,7 +14321,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ChangeSetOut"];
+                    "application/json": components["schemas"]["ChangeSetDetailOut"];
                 };
             };
             /** @description Validation Error */
@@ -13697,6 +14891,39 @@ export interface operations {
         };
     };
     selection_drill_api_ask_drill_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SelectionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnswerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    selection_compare_api_ask_compare_post: {
         parameters: {
             query?: never;
             header?: never;
@@ -14314,6 +15541,7 @@ export interface operations {
         parameters: {
             query?: {
                 after_seq?: number;
+                protocol?: "v1" | "v2";
             };
             header?: never;
             path: {
@@ -14401,6 +15629,209 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AnalysisMessageOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    steer_run_api_analysis_runs__run_id__steer_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisMessageIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisSteerOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    retry_run_api_analysis_runs__run_id__retry_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_step_thinking_api_analysis_runs__run_id__steps__step_id__thinking_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+                step_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisStepThinkingOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_feedback_api_analysis_runs__run_id__feedback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisFeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRunOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    run_a2ui_action_api_analysis_runs__run_id__a2ui_action_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisA2uiActionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisA2uiActionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    convert_run_api_analysis_runs__run_id__convert_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisConvertIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisConvertOut"];
                 };
             };
             /** @description Validation Error */

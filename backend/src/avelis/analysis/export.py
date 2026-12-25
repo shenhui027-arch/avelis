@@ -1302,8 +1302,8 @@ def _bar_chart(
 
 
 # 浅色主题图表令牌；测试核对 tokens.json，运行时不依赖前端文件。
-VIZ_PALETTE = ("#0e8de1", "#009a67", "#b17e06", "#e0245e", "#8b5cf6", "#11969f", "#dd5d06", "#64748b")
-VIZ_NEUTRAL = "#788591"
+VIZ_PALETTE = ("#3a4fd0", "#b26b00", "#0f8282", "#c2512b", "#a1457f", "#5f7f1f", "#6f55c8", "#6b7280")
+VIZ_NEUTRAL = "#7c828d"
 VIZ_DIM = "#dfe5ea"
 
 

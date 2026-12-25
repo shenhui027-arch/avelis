@@ -1,16 +1,18 @@
 // 血缘表格视图：每条列级边一行（表级边、外部表身份映射各一行），可搜索、按关系筛选、点表头排序、分页，导出 CSV。
 // 数据与画布同一份 GET /api/lineage/graph；“选中路径”范围用画布当前的追溯结果（pathEdges）。
-// 复用约定：搜索框 .av-input、关系下拉 controls.tsx 的 Select、范围 ui.tsx 的 Seg、分页 Pager、空态 Empty、表格 .av-table；
+// 复用约定：搜索框 .av-input、关系下拉 src/ui 的 Select、范围 ui.tsx 的 Seg、分页 Pager、空态 Empty、表格 .av-table；
 // 表头排序按钮沿用问数结果表的 .av-answer-table__sort 写法（AskPage.tsx ResultTable）；CSV 用 src/csv.ts。不新造控件。
 import { useEffect, useMemo, useState } from "react";
 
 import type { Graph } from "../../api/hooks";
-import { Select } from "../../components/controls";
 import { Icon } from "../../components/Icon";
 import { Empty, Pager, RELATION_LABEL, Seg, shortName } from "../../components/ui";
 import { downloadText, toCsv } from "../../csv";
 import { t } from "../../i18n";
+import { Select } from "../../ui";
 import { edgeRows, filterRows, IDENTITY_RELATION, rowsToMatrix, sortRows, type EdgeRow, type SortKey } from "./trace";
+
+const ALL_RELATIONS = "__all__";
 
 export const PAGE_SIZE = 100;
 
@@ -87,15 +89,15 @@ export function EdgeTable({ graph, pathEdges, pathColSteps, originLabel, onLocat
         />
         <Select
           className="av-lineage__table-select"
-          value={relation}
-          label={t("关系")}
-          onChange={(v) => { setRelation(v); setOffset(0); }}
-        >
-          <option value="">{t("全部关系")}</option>
-          {relations.map((rel) => (
-            <option key={rel} value={rel}>{relationLabel(rel)}</option>
-          ))}
-        </Select>
+          size="sm"
+          value={relation || ALL_RELATIONS}
+          aria-label={t("关系")}
+          onValueChange={(v) => { setRelation(v === ALL_RELATIONS ? "" : v); setOffset(0); }}
+          options={[
+            { value: ALL_RELATIONS, label: t("全部关系") },
+            ...relations.map((rel) => ({ value: rel, label: relationLabel(rel) })),
+          ]}
+        />
         {pathEdges ? (
           <Seg
             value={scope}

@@ -560,7 +560,7 @@ test.describe("M3B SSE Streaming & Multi-Model Governance", () => {
     await page.goto("/settings/models");
 
     // Tab 1: Providers & Capabilities
-    await expect(page.getByRole("tab", { name: "提供方与模型" })).toHaveAttribute("aria-selected", "true");
+    await expect(page.getByRole("tab", { name: /接入配置/ })).toHaveAttribute("aria-selected", "true");
     await expect(page.getByRole("cell", { name: "gpt-5", exact: true })).toBeVisible();
     await expect(page.locator(".av-models__caps").first().getByText("流式")).toBeVisible();
     await expect(page.locator(".av-models__caps").first().getByText("思考")).toBeVisible();
@@ -568,7 +568,7 @@ test.describe("M3B SSE Streaming & Multi-Model Governance", () => {
     await expect(page.getByRole("button", { name: "$1.25 / 10" })).toBeVisible();
 
     // Tab 2: Failover & Complexity Routing
-    await page.getByRole("tab", { name: "默认、容灾与路由" }).click();
+    await page.getByRole("tab", { name: "用途路由" }).click();
     await expect(page).toHaveURL(/tab=routing/);
 
     // Add backup model for ask
@@ -588,7 +588,7 @@ test.describe("M3B SSE Streaming & Multi-Model Governance", () => {
     expect((savedSettingsPayload as { routing: { simple_target: { model_id: string } } }).routing.simple_target.model_id).toBe("gpt-4o-mini");
 
     // Tab 3: Pricing & Quotas
-    await page.getByRole("tab", { name: "定价与配额" }).click();
+    await page.getByRole("tab", { name: "配额管控" }).click();
     await expect(page).toHaveURL(/tab=quotas/);
     await expect(page.getByRole("meter", { name: "日 Token 用量" })).toBeVisible();
 
@@ -606,7 +606,7 @@ test.describe("M3B SSE Streaming & Multi-Model Governance", () => {
     await expect(page.getByText("配额规则已保存")).toBeVisible();
 
     // Tab 4: Usage & Cost Ledger + Chart + Dark Theme check
-    await page.getByRole("tab", { name: "用量与费用账本" }).click();
+    await page.getByRole("tab", { name: "用量统计" }).click();
     await expect(page).toHaveURL(/tab=usage/);
     await expect(page.getByText("总消耗 Tokens")).toBeVisible();
     await expect(page.getByText("预估总费用")).toBeVisible();

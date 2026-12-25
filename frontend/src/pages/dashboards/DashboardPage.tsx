@@ -11,12 +11,13 @@ import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import { KIND_LABEL } from "../../components/charts/ChartPanel";
 import type { ChartKind, ChartSpec } from "../../components/charts/chartOption";
-import { Select } from "../../components/controls";
 import { usePopover } from "../../components/overlay";
 import { ConfirmDialog, Crumbs, Dot, Drawer, Empty, Hint, Icon, Pill, Seg, Skeleton, Tile } from "../../components/ui";
 import { formatRelative, formatTime } from "../../format";
 import { t } from "../../i18n";
+import { askDock, usePageSubject } from "../../layout/askDock";
 import { MEDIA } from "../../layout/breakpoints";
+import { Button, Popover, Select } from "../../ui";
 import { describeCron } from "../analysis/CronPicker";
 import { datasetMessages } from "../ask/datasetMessages";
 import { columnLabel, columnRole, type AskResult } from "../ask/presentation";
@@ -73,6 +74,7 @@ export function DashboardPage() {
   const copied = (location.state as { copiedSkipped?: number } | null)?.copiedSkipped;
   useEffect(() => { setEditing(false); setPanel(null); }, [id]);
   useEffect(() => { if (query.data) document.title = `${query.data.title} · ${t("看板")} · Avelis`; }, [query.data]);
+  usePageSubject(query.data ? { kind: "dashboard", id: query.data.id, name: query.data.title } : null);
 
   if (query.isPending) return <div className="av-page"><Skeleton rows={4} height={120} /></div>;
   if (query.isError) {
@@ -217,6 +219,14 @@ function BoardHeader({ d, onEdit, onPanel, onCopied }: {
         {slow ? <div className="av-banner av-banner--info" role="status">{t("刷新仍在后台进行，完成后重新打开看板即可看到新数据")}</div> : null}
       </div>
       <div className="av-actions av-dash__actions">
+        <Button
+          variant="secondary"
+          size="sm"
+          iconStart={<Icon name="sparkle" small />}
+          onClick={() => askDock.open({ subject: { kind: "dashboard", id: d.id, name: d.title } })}
+        >
+          {t("问 AI")}
+        </Button>
         {canEdit(d.role) ? <>
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={refresh.isPending || waiting !== undefined}
             title={t("在后台按创建人的权限重新查询全部卡片；完成后各读者打开时按自己的权限取到新数据")}
@@ -386,6 +396,17 @@ function CardView({ d, card, editing = false, selected = false, onSelect, filter
           {explore ? <span className="av-tag" title={t("未经口径审核的探索查询：按你本人的权限重新校验与执行")}>{t("探索查询")}</span> : null}
           {state?.status === "error" ? <Pill tone="danger" title={t("最近一次计划刷新时这张卡片查询失败")}>{t("刷新失败")}</Pill> : null}
           {settings ?? <>
+            {!isText ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm"
+              title={t("问 AI")} aria-label={t("问 AI")}
+              onClick={() => askDock.open({
+                subject: {
+                  kind: "dashboard_card",
+                  id: card.id,
+                  name: card.title,
+                  from_date: filters?.start_date ?? undefined,
+                  to_date: filters?.end_date ?? undefined,
+                },
+              })}><Icon name="sparkle" small /></button> : null}
             {out?.status === "ok" && out.rows?.length ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm"
               title={t("放大查看")} aria-label={t("放大查看")} onClick={() => setExpanded(true)}><Icon name="expand" small /></button> : null}
             {out?.answer_id || out?.explore ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm" title={t("查看取数依据")}
@@ -410,7 +431,7 @@ function CardView({ d, card, editing = false, selected = false, onSelect, filter
       </div>
       {out?.status === "ok" ? <footer className="av-dash-card__ft av-caption">
         {windowText(out.window)}
-        {out.row_count ? <span>{t("{{count}} 行", { count: out.row_count })}{out.truncated ? t("（已截断）") : ""}</span> : null}
+        {out.row_count && component !== "kpi" ? <span>{t("{{count}} 行", { count: out.row_count })}{out.truncated ? t("（已截断）") : ""}</span> : null}
       </footer> : null}
       {evidence && out?.answer_id ? <EvidenceDrawer dashboardId={d.id} cardId={card.id} answerId={out.answer_id} title={card.title} onClose={() => setEvidence(false)} />
         : evidence && out?.explore ? <ExploreEvidenceDrawer evidence={out.explore as ExploreEvidence} title={card.title} onClose={() => setEvidence(false)} /> : null}
@@ -564,16 +585,38 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
     onRemove={() => current && remove(current.id)} />;
   return (
     <>
-      <header className="av-dash__hd av-dash__hd--edit">
-        <div className="av-dash__hd-main">
-          <label className="av-field"><span className="av-label">{t("看板名称")}</span>
-            <input className="av-input" value={draft.title} maxLength={200} onChange={(e) => setDraft({ ...draft, title: e.target.value })} /></label>
-          <label className="av-field"><span className="av-label">{t("说明")}</span>
-            <textarea className="av-textarea" rows={2} maxLength={2000} value={draft.description}
-              onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></label>
-          {error ? <div className="av-banner av-banner--danger av-dash__conflict" role="alert">{error}
-            {conflict ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => {
-              void qc.invalidateQueries({ queryKey: ["dashboard", d.id] }); onDone(); }}>{t("放弃修改并重新载入")}</button> : null}</div> : null}
+      <header className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line-subtle bg-surface px-3 py-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <input
+            className="h-8 min-w-[180px] max-w-sm flex-1 rounded-md border border-line-input bg-field px-2.5 text-body-strong text-fg focus:border-accent focus:outline-none focus:ring-2 focus:ring-focus/30"
+            value={draft.title}
+            maxLength={200}
+            aria-label={t("看板名称")}
+            placeholder={t("看板名称")}
+            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+          />
+          <Popover
+            align="start"
+            padding="md"
+            trigger={
+              <Button variant="ghost" size="sm" iconStart={<Icon name="text" small />}>
+                {t("说明")}
+              </Button>
+            }
+          >
+            <div className="flex w-80 flex-col gap-2">
+              <span className="text-caption-strong text-fg-secondary">{t("看板说明")}</span>
+              <textarea
+                className="av-textarea"
+                rows={3}
+                maxLength={2000}
+                value={draft.description}
+                placeholder={t("这张看板给谁看、看什么（可选）")}
+                onChange={(e) => setDraft({ ...draft, description: e.target.value })}
+              />
+            </div>
+          </Popover>
+          <Hint text={t("拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。")} />
         </div>
         <div className="av-actions av-dash__actions">
           <div className="av-dash-add" role="group" aria-label={t("添加组件")}>
@@ -587,7 +630,9 @@ function EditBoard({ d, onDone }: { d: Dashboard; onDone: () => void }) {
             {save.isPending ? t("保存中…") : t("保存")}</button>
         </div>
       </header>
-      <p className="av-caption av-dash-edit__instructions">{t("拖动卡片标题栏移动位置，拖动左右下边缘或下方两角调整大小，其他卡片会自动让位；点选卡片后在右侧修改。数据卡片的口径、维度与筛选来自固定时的问数。保存后生成新版本，可在版本历史里恢复。")}</p>
+      {error ? <div className="av-banner av-banner--danger av-dash__conflict mb-2" role="alert">{error}
+        {conflict ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => {
+          void qc.invalidateQueries({ queryKey: ["dashboard", d.id] }); onDone(); }}>{t("放弃修改并重新载入")}</button> : null}</div> : null}
       <div className="av-dash-edit">
         <div className="av-dash-edit__canvas">
           {cards.length ? <Canvas cards={cards} editing onLayout={onLayout}>
@@ -606,7 +651,7 @@ function CardSettings({ d, cards, card, onChange, onRemove, inDrawer }: {
   d: Dashboard; card: DashboardCard | null; onChange: (patch: Partial<DashboardCard>) => void; onRemove: () => void; inDrawer: boolean;
 }) {
   if (!card) return (
-    <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
+    <aside className="av-panel av-dash-panel" aria-label={t("卡片设置")}>
       <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
       <p className="av-caption">{t("点选画布上的卡片，在这里修改标题、呈现方式和时间窗口。")}</p>
     </aside>
@@ -619,7 +664,7 @@ function CardSettings({ d, cards, card, onChange, onRemove, inDrawer }: {
   // 改宽度时把卡片收回画布内，保证 x + 宽度 ≤ 12
   const resize = (width: number) => onChange({ width, x: Math.min(card.x ?? 0, COLS - width) });
   return (
-    <aside className="av-panel av-modbar tone-ask av-dash-panel" aria-label={t("卡片设置")}>
+    <aside className="av-panel av-dash-panel" aria-label={t("卡片设置")}>
       {inDrawer ? null : <div className="av-dash-panel__hd">
         <h2 className="av-dash-panel__title">{t("卡片设置")}</h2>
         {kindLabel ? <span className="av-tag">{kindLabel}</span> : null}
@@ -674,12 +719,15 @@ function ExplorerSettings({ d, card, component, onChange }: {
         options={[{ value: "first_two", label: t("前两行") }, { value: "highest_lowest", label: t("最高与最低") }]}
         onChange={order => onChange({ ...layout, compare: { ...compare, order } })} /></div> : null}
     {measures.length > 0 && (component === "ranking" || compare.order === "highest_lowest") ? <div className="av-field">
-      <span className="av-label">{t("指标")}</span><Select label={t("指标")}
+      <span className="av-label">{t("指标")}</span>
+      <Select
+        aria-label={t("指标")}
         value={measure && measures.includes(measure) ? measure : measures[0]}
-        onChange={measure => onChange(component === "ranking" ? { ...layout, ranking: { ...ranking, measure } }
-          : { ...layout, compare: { ...compare, measure } })}>
-        {measures.map(column => <option value={column} key={column}>{columnLabel(result, column)}</option>)}
-      </Select></div> : null}
+        onValueChange={(m) => onChange(component === "ranking" ? { ...layout, ranking: { ...ranking, measure: m } }
+          : { ...layout, compare: { ...compare, measure: m } })}
+        options={measures.map((column) => ({ value: column, label: columnLabel(result, column) }))}
+      />
+    </div> : null}
     {component === "ranking" ? <>
       <div className="av-field"><span className="av-label">{t("排序")}</span>
         <Seg<"asc" | "desc"> label={t("排序")} value={ranking.order ?? "desc"}
@@ -693,6 +741,8 @@ function ExplorerSettings({ d, card, component, onChange }: {
   </>;
 }
 
+const AUTO_CHART_KIND = "__auto__";
+
 /** 图表卡片的图种：候选来自这张卡片最近一次取数（与画布上同一份缓存），保存后作为卡片的图表偏好。 */
 function ChartKindField({ d, card, onChange }: {
   d: Dashboard; card: DashboardCard; onChange: (patch: Partial<DashboardCard>) => void;
@@ -703,12 +753,18 @@ function ChartKindField({ d, card, onChange }: {
   if (!presentation) return null;
   const current = (presentation.chart_kind ?? presentation.preference?.kind ?? "") as ChartKind | "";
   if (!kinds.length && !current) return null;
+  const chartOptions = [
+    { value: AUTO_CHART_KIND, label: t("按数据自动选择") },
+    ...kinds.map((k) => ({ value: k, label: KIND_LABEL[k] })),
+    ...(current && !kinds.includes(current as ChartKind) ? [{ value: current, label: KIND_LABEL[current as ChartKind] ?? current }] : []),
+  ];
   return (
     <div className="av-field"><span className="av-label">{t("图种")} <Hint text={t("候选按这张卡片的数据给出；所选图种不适用于之后的数据时按数据自动选择")} /></span>
-      <Select label={t("图种")} value={current} onChange={kind => onChange({ presentation: withKind(presentation, kind) })}>
-        <option value="">{t("按数据自动选择")}</option>
-        {kinds.map((k) => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
-        {current && !kinds.includes(current as ChartKind) ? <option value={current}>{KIND_LABEL[current as ChartKind] ?? current}</option> : null}
-      </Select></div>
+      <Select
+        aria-label={t("图种")}
+        value={current || AUTO_CHART_KIND}
+        onValueChange={(kind) => onChange({ presentation: withKind(presentation, kind === AUTO_CHART_KIND ? "" : kind) })}
+        options={chartOptions}
+      /></div>
   );
 }

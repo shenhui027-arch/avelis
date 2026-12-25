@@ -4,9 +4,10 @@ import { Link, useNavigate } from "react-router";
 
 import { api, unwrap } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import { Dot, Drawer, Hint, Icon, PageHeader, Pill, QueryState, Seg, Tile } from "../../components/ui";
+import { Drawer, Hint, Icon, PageHeader, QueryState, Seg } from "../../components/ui";
 import { formatRelative } from "../../format";
 import { t } from "../../i18n";
+import { Badge, StatusDot } from "../../ui";
 import { describeCron } from "../analysis/CronPicker";
 import { REFRESH_LABEL, ROLE_LABEL, useDashboards, type DashboardScope, type DashboardSummary } from "./dashboardApi";
 import { GenerateDashboardDrawer } from "./GenerateDashboard";
@@ -24,12 +25,12 @@ export function DashboardsPage() {
           <Seg<DashboardScope> label={t("看板范围")} value={scope} onChange={setScope} options={[
             { value: "all", label: t("全部") }, { value: "mine", label: t("我创建的") }, { value: "shared", label: t("分享给我的") }]} /></>} as="header">
         <div className="av-actions">
-          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setCreating(true)}>
-            <Icon name="plus" small />{t("新建看板")}</button>
           <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setTemplating(true)}>
             <Icon name="view" small />{t("从模板创建")}</button>
-          <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setGenerating(true)}>
+          <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setGenerating(true)}>
             <Icon name="sparkle" small />{t("AI 生成看板")}</button>
+          <button type="button" className="av-btn av-btn--primary av-btn--sm" onClick={() => setCreating(true)}>
+            <Icon name="plus" small />{t("新建看板")}</button>
         </div>
       </PageHeader>
       <QueryState query={list} rows={4} isEmpty={(d) => !d.length}
@@ -47,26 +48,42 @@ export function DashboardsPage() {
 
 function DashboardTile({ d }: { d: DashboardSummary }) {
   const tz = useTimeZone();
-  const tone = d.refresh_status === "succeeded" ? "ok" : d.refresh_status === "partial" ? "warn" : d.refresh_status === "failed" ? "danger" : "";
+  const tone = d.refresh_status === "succeeded" ? "ok" : d.refresh_status === "partial" ? "warn" : d.refresh_status === "failed" ? "danger" : "neutral";
   return (
-    <Link to={`/dashboards/${d.id}`} className="av-panel av-modbar tone-ask av-dash-tile">
-      <span className="av-dash-tile__hd">
-        <Tile icon="chart" tone="ask" size="sm" />
-        <span className="av-dash-tile__title" title={d.title}>{d.title}</span>
-        {d.shared ? <Pill tone="info" title={t("已分享")}><Icon name="share" small />{t("已分享")}</Pill> : null}
-      </span>
-      {d.description ? <span className="av-dash-tile__desc">{d.description}</span> : <span className="av-dash-tile__desc av-muted">{t("暂无说明")}</span>}
-      <span className="av-dash-tile__meta">
-        <span className="av-tag">{ROLE_LABEL[d.role]}</span>
-        <span>{t("{{count}} 张卡片", { count: d.card_count })}</span>
-        <span>{d.owner.display_name}</span>
-      </span>
-      <span className="av-dash-tile__ft">
-        {d.refresh_status ? <span className="av-dash-tile__state"><Dot tone={tone} />{REFRESH_LABEL[d.refresh_status]}
-          {d.last_refreshed_at ? ` · ${formatRelative(d.last_refreshed_at, tz)}` : ""}</span>
-          : <span className="av-caption">{t("尚未刷新")}</span>}
-        <span className="av-caption">{d.refresh_cron ? describeCron(d.refresh_cron) : t("手动刷新")}</span>
-      </span>
+    <Link
+      to={`/dashboards/${d.id}`}
+      className="flex h-full min-w-0 flex-col justify-between gap-3 rounded-lg border border-line-subtle bg-surface p-4 text-fg no-underline transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+    >
+      <div className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-raised text-fg-secondary">
+            <Icon name="dashboard" small />
+          </span>
+          <span className="min-w-0 flex-1 truncate text-title text-fg" title={d.title}>{d.title}</span>
+          {d.shared ? <Badge tone="accent" variant="soft" size="sm">{t("已分享")}</Badge> : null}
+        </div>
+        {d.description ? (
+          <span className="line-clamp-2 text-body-compact text-fg-secondary">{d.description}</span>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 text-caption text-fg-tertiary">
+          <Badge tone="neutral" variant="outline" size="sm">{ROLE_LABEL[d.role]}</Badge>
+          <span>{t("{{count}} 张卡片", { count: d.card_count })}</span>
+          <span>·</span>
+          <span>{d.owner.display_name}</span>
+        </div>
+        <div className="flex items-center justify-between gap-2 border-t border-line-subtle pt-2 text-caption text-fg-tertiary">
+          {d.refresh_status ? (
+            <span className="inline-flex items-center gap-1.5 text-fg-secondary">
+              <StatusDot tone={tone} size="sm" />
+              {REFRESH_LABEL[d.refresh_status]}
+              {d.last_refreshed_at ? ` · ${formatRelative(d.last_refreshed_at, tz)}` : ""}
+            </span>
+          ) : <span>{t("尚未刷新")}</span>}
+          <span>{d.refresh_cron ? describeCron(d.refresh_cron) : t("手动刷新")}</span>
+        </div>
+      </div>
     </Link>
   );
 }

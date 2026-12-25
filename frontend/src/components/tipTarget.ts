@@ -1,7 +1,7 @@
 // 提示层借用 title 的规则：提示显示期间暂时移除原生 title，没有可见文字的元素临时补 aria-label，收起时原样放回。
 
 /** 借用的 title：收起时放回；为没有可见文字的元素临时补的 aria-label 一并撤掉。 */
-export type Borrowed = { title: string; label: boolean };
+type Borrowed = { title: string; label: boolean };
 export type Tip = { el: HTMLElement; text: string; borrowed?: Borrowed; seq: number };
 let seq = 0;
 

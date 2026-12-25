@@ -1,3 +1,4 @@
+@layer legacy {
 .av-template-picker {
   min-width: 0;
   margin: 0;
@@ -127,4 +128,5 @@
 
 @media (max-width: 639px) {
   .av-template-picker__options { grid-template-columns: minmax(0, 1fr); }
+}
 }

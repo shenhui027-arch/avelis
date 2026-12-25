@@ -1,5 +1,7 @@
 // 图表规格（后端 charts.recommend 产出，已排序、截断、合并“其他”）→ ECharts 配置。纯函数：不读 DOM，便于单测。
-// 视觉规则：细线 2px、柱宽 ≤ 24px 且数据端 4px 圆角、网格线退后、文字用文字色而不用系列色、≥ 2 个系列才有图例。
+// 视觉规则（石墨·钴靛）：线宽 2px、面积渐变约 16% → 0、柱宽 ≤ 24px 且数据端 3px 圆角、网格线细虚线退后、
+// 文字用文字色而不用系列色、数值用无衬线字体（tabular-nums 由 HTML 部分落实）、≥ 2 个系列才有图例；
+// 矩形树图 / 热力用 6 档顺序色阶，跨零与正负变化用发散色（朱 ↔ 钴蓝），不用红绿。
 import { t } from "../../i18n";
 import { formatAxis, formatValue, type NumberStyle, type UnitMeta } from "../../numbers";
 
@@ -48,16 +50,43 @@ export type ChartSpec = { kind: ChartKind; orientation: "vertical" | "horizontal
 export type ChartMark = { type: "max" | "min" | "average"; series: string; series_index: number;
   x: string | number | null; value: number | null };
 
+/** 发散色阶：负端（朱）→ 中性 → 正端（钴蓝）。 */
+export type DivergingScale = { neg: string; negSoft: string; mid: string; posSoft: string; pos: string };
+
 /** 主题取值：由组件从 CSS 令牌读出后传入。 */
-export type ChartTheme = { series: string[]; treeColors: string[]; treeText: string; neutral: string; good: string; bad: string; grid: string; axis: string;
+export type ChartTheme = { series: string[];
+  /** 6 档顺序色阶（--viz-seq-1..6），由低到高。 */
+  seq: string[];
+  /** 发散色阶（--viz-div-*）。 */
+  div: DivergingScale;
+  treeText: string; neutral: string; good: string; bad: string; grid: string; axis: string;
   text: string; muted: string; surface: string; raised?: string; font: string; mono: string;
+  /** 事件标注：上游变更用 warn，口径发布用 accent；缺省时退回分类色。 */
+  warn?: string; accent?: string;
+  /** 浮层阴影（--shadow-overlay），用于提示框。 */
+  shadow?: string;
+  /** 当前 <html data-theme>，决定注册的 ECharts 主题名。 */
+  mode?: "light" | "dark";
   /** 字号比例：chartOption 按卡片尺寸算出，图表文字的设计字号都乘以它。 */
   scale?: number };
+
+/** 时间序列事件标注：上游变更（change）或口径发布（release）。at 与横轴类目对齐（完全相同或前缀匹配）。 */
+export type ChartEvent = { at: string; kind: "change" | "release"; label: string };
+/** 区间框选结果：from / to 为首尾类目，indices 为框中的类目下标；单系列时带上系列名。 */
+export type BrushRange = { series?: string; from: string; to: string; indices: number[] };
+/** 可选的交互与标注；都不传时与旧配置完全一致。 */
+export type ChartExtras = { brush?: boolean; events?: ChartEvent[] | null };
 
 type Option = Record<string, unknown>;
 export type ChartSize = { width: number; height: number };
 
 const BAR = 24;
+/** 柱子数据端圆角。 */
+const RADIUS = 3;
+/** 面积渐变顶端的不透明度。 */
+const AREA = 0.16;
+/** 网格线：细虚线。 */
+const GRID_DASH = [3, 3];
 
 /** 估算单行文字宽度（px）：汉字与全角符号约 1 个字号（等宽字体回退到中文字体时略宽）；等宽字体的半角字符都是 0.6 个字号；
  *  比例字体里标点与空格更窄、大写更宽。纯函数不量 DOM，各项都取略偏宽的值，挑字号和留边时不溢出。 */
@@ -122,10 +151,43 @@ export function changeColorTone(value: number | null, polarity: Polarity): "ok" 
   return (value > 0) === (polarity === "up_good") ? "ok" : "danger";
 }
 
-/** 变化条的颜色：好为 ok、坏为 danger，未知为中性。 */
+/** 变化条的颜色：用发散色而不是红绿；好为正端（钴蓝）、坏为负端（朱），未知为中性。 */
 export function changeColor(value: number | null, polarity: Polarity, theme: ChartTheme): string {
   const tone = changeColorTone(value, polarity);
-  return tone === "ok" ? theme.good : tone === "danger" ? theme.bad : theme.neutral;
+  return tone === "ok" ? theme.div.pos : tone === "danger" ? theme.div.neg : theme.neutral;
+}
+
+/** #rgb / #rrggbb / rgb() / rgba() → [r, g, b]（0–255）；其他写法返回 null。 */
+function parseColor(color: string): [number, number, number] | null {
+  const text = color.trim();
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})([0-9a-f]{2})?$/i.exec(text);
+  if (hex) {
+    const h = hex[1].length === 3 ? hex[1].split("").map((c) => c + c).join("") : hex[1];
+    const n = parseInt(h, 16);
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+  const rgb = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(text);
+  return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : null;
+}
+
+/** WCAG 相对亮度。 */
+function luminance([r, g, b]: [number, number, number]): number {
+  const ch = (c: number) => { const s = c / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4; };
+  return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b);
+}
+
+/** 在两种文字色里挑与底色对比度更高的一个；颜色解析不了时用第一个。 */
+export function inkOn(background: string, ink: string, alternative: string): string {
+  const bg = parseColor(background), a = parseColor(ink), b = parseColor(alternative);
+  if (!bg || !a || !b) return ink;
+  const contrast = (x: number, y: number) => (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  const l = luminance(bg);
+  return contrast(l, luminance(a)) >= contrast(l, luminance(b)) ? ink : alternative;
+}
+
+/** 顺序色阶第 i 档（0 起），色阶不足 6 档时取最后一档。 */
+function seqAt(theme: ChartTheme, i: number): string {
+  return theme.seq[Math.max(0, Math.min(i, theme.seq.length - 1))];
 }
 
 /** 推荐高度：横向条按类目数，多图按面板数，其余固定。 */
@@ -160,7 +222,7 @@ function axisLabel(theme: ChartTheme) {
 
 function valueAxis(unit: UnitMeta, style: NumberStyle, theme: ChartTheme, extra: Option = {}): Option {
   return { type: "value", splitNumber: 4, axisLabel: { ...axisLabel(theme), formatter: (v: number) => formatAxis(v, unit, style) },
-    splitLine: { lineStyle: { color: theme.grid, width: 1 } }, axisLine: { show: false }, axisTick: { show: false }, ...extra };
+    splitLine: { lineStyle: { color: theme.grid, width: 1, type: GRID_DASH } }, axisLine: { show: false }, axisTick: { show: false }, ...extra };
 }
 
 function categoryAxis(spec: ChartSpec, theme: ChartTheme, extra: Option = {}): Option {
@@ -324,14 +386,17 @@ function layoutAxes(axis: Option | Option[] | undefined, vertical: boolean, comp
   }
 }
 
-/** 规格 → ECharts 配置；KPI 用 HTML 渲染。所有图种共享动效、无障碍与紧凑档规则。 */
-export function chartOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, size?: ChartSize): Option & { series: Option[] } {
+/** 规格 → ECharts 配置；KPI 用 HTML 渲染。所有图种共享动效、无障碍与紧凑档规则。
+ *  extras：可选的区间框选与事件标注，只对横轴为类目 / 时间的图生效。 */
+export function chartOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, size?: ChartSize,
+  extras: ChartExtras = {}): Option & { series: Option[] } {
   const compact = !!size && (size.width < 360 || size.height < Math.min(200, chartHeight(spec)));
   const scaled = { ...theme, scale: fontScale(spec, size) };
   const option = additionalOption(spec, style, scaled, compact, size) ?? standardOption(spec, style, scaled, compact, size);
   if (compact) option.legend = { show: false };
   layoutAxes(option.xAxis as Option | Option[] | undefined, false, compact, scaled, size?.width, spec.x?.role === "time");
   layoutAxes(option.yAxis as Option | Option[] | undefined, true, compact, scaled, size?.width);
+  annotate(option, spec, scaled, extras, compact);
   const series = (option.series as Option[] | undefined) ?? [];
   const motion = { animationDuration: 250, animationDurationUpdate: 250, animationEasing: "cubicOut", animationEasingUpdate: "cubicOut" };
   return { ...option, color: theme.series, aria: { enabled: true }, backgroundColor: "transparent",
@@ -348,7 +413,7 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
   const top = !compact && spec.series.length > 1 ? 36 : 12;
   const unit = spec.series[0]?.unit ?? {};
   const horizontal = spec.orientation === "horizontal";
-  const radius = horizontal ? [0, 4, 4, 0] : [4, 4, 0, 0];
+  const radius = horizontal ? [0, RADIUS, RADIUS, 0] : [RADIUS, RADIUS, 0, 0];
   const many = spec.categories.length > 60;
 
   if (spec.kind === "kpi") return { series: [] };
@@ -373,7 +438,7 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
           data: s.values.map((v, j) => ({ name: category(spec.categories[j]), value: v, itemStyle: { opacity: dimmed(spec, j) ? DIM : 1 } })) }),
         color: seriesColor(spec, i, theme),
         lineStyle: { width: 2 }, barMaxWidth: BAR,
-        itemStyle: s.mark === "bar" ? { borderRadius: [4, 4, 0, 0] } : undefined, ...markOptions(spec, i, style, theme) })) };
+        itemStyle: s.mark === "bar" ? { borderRadius: [RADIUS, RADIUS, 0, 0] } : undefined, ...markOptions(spec, i, style, theme) })) };
   }
 
   if (spec.kind === "heatmap" && spec.heatmap) return heatmapOption(spec, spec.heatmap, style, theme, compact);
@@ -401,11 +466,10 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
   const series = spec.series.map((s, i) => {
     const color = seriesColor(spec, i, theme);
     if (lineLike) {
-      // 单条折线与面积图带纵向渐变；面积图多系列时每条都淡一些，互相不遮挡
-      const fill = spec.kind === "area" ? areaFill(color, spec.series.length > 1 ? 0.22 : 0.38)
-        : spec.kind === "line" && spec.series.length === 1 ? areaFill(color, 0.24) : undefined;
+      // 单条折线与面积图带纵向渐变（约 16% → 0）；多系列折线不填充，互相不遮挡
+      const fill = spec.kind === "area" || (spec.kind === "line" && spec.series.length === 1) ? areaFill(color, AREA) : undefined;
       return { type: "line", name: s.name, color, ...lineAppearance(spec, i, style, theme, compact, endWidth),
-        lineStyle: { width: spec.kind === "area" ? 2.5 : 2 }, itemStyle: { borderColor: theme.surface, borderWidth: 2 },
+        lineStyle: { width: 2 }, itemStyle: { borderColor: theme.surface, borderWidth: 2 },
         step: spec.kind === "step_line" ? "end" : undefined, areaStyle: fill,
         ...markOptions(spec, i, style, theme) };
     }
@@ -422,10 +486,10 @@ function standardOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
       // 数值标注放在条形末端外侧：负值在左（或下），正值在右（或上）
       data: s.values.map((v, j) => ({ name: category(spec.categories[j]), value: v, label: labelled ? { position: v != null && v < 0 ? (horizontal ? "left" : "bottom") : (horizontal ? "right" : "top") } : undefined, itemStyle: {
         color: diverging ? changeColor(v, s.polarity, theme) : color, opacity: dimmed(spec, j) ? DIM : 1,
-        borderRadius: diverging && v != null && v < 0 ? (horizontal ? [4, 0, 0, 4] : [0, 0, 4, 4]) : spec.kind === "stacked_bar" || histogram ? 0 : radius,
+        borderRadius: diverging && v != null && v < 0 ? (horizontal ? [RADIUS, 0, 0, RADIUS] : [0, 0, RADIUS, RADIUS]) : spec.kind === "stacked_bar" || histogram ? 0 : radius,
         borderColor: labels?.extrema.has(j) ? theme.text : spec.kind === "stacked_bar" ? theme.surface : undefined,
         borderWidth: labels?.extrema.has(j) ? 2 : spec.kind === "stacked_bar" ? 1 : 0 } })),
-      label: labels ? { show: true, position: horizontal ? "right" : "top", color: theme.muted, fontFamily: theme.mono,
+      label: labels ? { show: true, position: horizontal ? "right" : "top", color: theme.muted, fontFamily: theme.font,
         fontSize: px(theme, compact ? 10 : 11), formatter: labels.formatter } : undefined,
       ...markOptions(spec, i, style, theme, { horizontal, extremaInLabel: labelled }) };
   });
@@ -455,9 +519,9 @@ function donutOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, com
   const room = Math.floor(inner * Math.min(box.width, box.height) * 0.84);
   const centerValues = [hasTotal ? formatValue(spec.total, s.unit, style) : "",
     ...(s?.values ?? []).map((v) => formatValue(v, s?.unit, style))].filter(Boolean);
-  const valueSize = fitFont(centerValues, room, Math.min(32, Math.max(14, Math.round(room / 5))), 10, true);
+  const valueSize = fitFont(centerValues, room, Math.min(32, Math.max(14, Math.round(room / 5))), 10);
   const captionSize = Math.max(10, Math.min(13, Math.round(valueSize * 0.55)));
-  const rich = { value: { color: theme.text, fontFamily: theme.mono, fontSize: valueSize, fontWeight: 600,
+  const rich = { value: { color: theme.text, fontFamily: theme.font, fontSize: valueSize, fontWeight: 600,
     lineHeight: Math.round(valueSize * 1.3) },
     caption: { color: theme.muted, fontFamily: theme.font, fontSize: captionSize, lineHeight: Math.round(captionSize * 1.5) } };
   const center = { position: "center", rich, width: room, overflow: "truncate", ellipsis: "…" };
@@ -491,9 +555,12 @@ function donutOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, com
       } } : undefined };
 }
 
+/** 提示框：bg-overlay 底、shadow-overlay、圆角 8px；阴影自带 1px 描边，不再画边框。 */
 function tipBox(theme: ChartTheme): Option {
-  return { confine: true, backgroundColor: theme.surface, borderColor: theme.grid, padding: [10, 12],
-    extraCssText: `border-radius:8px;box-shadow:0 4px 20px ${fade(theme.neutral, 0.24)};max-width:95%;`,
+  const shadow = theme.shadow || `0 4px 20px ${fade(theme.neutral, 0.24)}`;
+  return { confine: true, backgroundColor: theme.surface, borderColor: theme.shadow ? "transparent" : theme.grid,
+    borderWidth: theme.shadow ? 0 : 1, padding: [10, 12],
+    extraCssText: `border-radius:8px;box-shadow:${shadow};max-width:95%;font-variant-numeric:tabular-nums;`,
     textStyle: { color: theme.text, fontFamily: theme.font, fontSize: 12 } };
 }
 
@@ -503,10 +570,10 @@ function tipHead(text: string): string {
 
 function tipRow(label: string, value: string, theme: ChartTheme, color = theme.series[0]): string {
   return `<div style="display:flex;align-items:center;gap:7px"><span style="width:8px;height:8px;border-radius:50%;flex:none;background:${escape(color)}"></span>` +
-    `<span>${escape(label)}</span><span style="margin-left:auto;padding-left:12px;font-family:${escape(theme.mono)}">${escape(value)}</span></div>`;
+    `<span>${escape(label)}</span><span style="margin-left:auto;padding-left:12px;text-align:right;font-variant-numeric:tabular-nums;font-family:${escape(theme.font)}">${escape(value)}</span></div>`;
 }
 
-/** 热力：时间 × 成员，颜色由浅到品牌色，格子之间留缝。 */
+/** 热力：时间 × 成员，颜色用 6 档顺序色阶（跨零时用发散色），格子之间留缝。 */
 function heatmapOption(spec: ChartSpec, h: NonNullable<ChartSpec["heatmap"]>, style: NumberStyle, theme: ChartTheme, compact: boolean): Option {
   const s = spec.series[0];
   const unit = s?.unit ?? {};
@@ -607,8 +674,8 @@ function waterfallOption(spec: ChartSpec, w: NonNullable<ChartSpec["waterfall"]>
   if ((w.start.value ?? 0) < 0 || (w.end.value ?? 0) < 0 || floor.some((v) => v != null && v < 0)) {
     return standardOption({ ...spec, kind: "diverging_bar", waterfall: null }, style, theme, compact, size);
   }
-  // 期望方向已知时增减按好坏着色；未知时增为绿、减为红，只表示方向
-  const tone = (d: number) => s?.polarity ? changeColor(d, s.polarity, theme) : d >= 0 ? theme.series[1] : theme.series[3];
+  // 期望方向已知时增减按好坏取发散色两端；未知时增为正端、减为负端，只表示方向
+  const tone = (d: number) => s?.polarity ? changeColor(d, s.polarity, theme) : d >= 0 ? theme.div.pos : theme.div.neg;
   const cats = [w.start.label, ...spec.categories.map(category), w.end.label];
   const bars = [
     { value: w.start.value, delta: null as number | null, itemStyle: { color: theme.neutral, opacity: 1 } },
@@ -630,9 +697,9 @@ function waterfallOption(spec: ChartSpec, w: NonNullable<ChartSpec["waterfall"]>
       { type: "bar", stack: "waterfall", data: floor, itemStyle: { color: "transparent" }, silent: true, tooltip: { show: false },
         emphasis: { disabled: true } },
       { type: "bar", stack: "waterfall", name: s?.name, barMaxWidth: 32, data: bars.map(({ value, itemStyle }) => ({ value, itemStyle })),
-        itemStyle: { borderRadius: 4 },
+        itemStyle: { borderRadius: RADIUS },
         labelLayout: { hideOverlap: true },
-        label: { show: cats.length <= 16, position: "top", color: theme.muted, fontFamily: theme.mono, fontSize: px(theme, compact ? 10 : 11),
+        label: { show: cats.length <= 16, position: "top", color: theme.muted, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11),
           formatter: (p: { dataIndex: number }) => text(p.dataIndex) } },
     ] };
 }
@@ -661,7 +728,7 @@ function paretoOption(spec: ChartSpec, cumulative: (number | null)[], style: Num
     series: [
       { type: "bar", name: s?.name, barMaxWidth: BAR, color, data: (s?.values ?? []).map((v, j) => ({ value: v, itemStyle: {
         color: spec.others && j === spec.categories.length - 1 ? theme.neutral : color, opacity: dimmed(spec, j) ? DIM : 1,
-        borderRadius: [4, 4, 0, 0] } })), ...markOptions(spec, 0, style, theme) },
+        borderRadius: [RADIUS, RADIUS, 0, 0] } })), ...markOptions(spec, 0, style, theme) },
       { type: "line", name: share, yAxisIndex: 1, color: theme.series[2], lineStyle: { width: 2 },
         ...lineAppearance(spec, 0, style, theme, compact, 0, { ...s, name: share, unit: { kind: "share" }, values: cumulative }),
         endLabel: { show: false },
@@ -689,7 +756,7 @@ function comboOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, com
           ...(axis === 1 ? { endLabel: { show: false } } : {}),
           itemStyle: { borderColor: theme.surface, borderWidth: 2 }, z: 3, ...markOptions(spec, i, style, theme) }
         : { type: "bar", name: s.name, yAxisIndex: axis, barMaxWidth: BAR, color,
-          data: s.values.map((v, j) => ({ name: category(spec.categories[j]), value: v, itemStyle: { color, opacity: dimmed(spec, j) ? DIM : 1, borderRadius: [4, 4, 0, 0] } })),
+          data: s.values.map((v, j) => ({ name: category(spec.categories[j]), value: v, itemStyle: { color, opacity: dimmed(spec, j) ? DIM : 1, borderRadius: [RADIUS, RADIUS, 0, 0] } })),
           ...markOptions(spec, i, style, theme) };
     }) };
 }
@@ -780,6 +847,21 @@ function funnelOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, co
   };
 }
 
+/** 矩形树图着色：父节点取顺序色阶第 1 档作底，叶子按值在全部叶子的范围里线性落到第 2–6 档；
+ *  同一颜色代表同一量级。标签色按底色在文字色与底面色里挑对比更高的一个。 */
+export function treeColors(tree: NonNullable<ChartSpec["tree"]>, theme: ChartTheme) {
+  const leaves = tree.flatMap((node) => node.children?.length ? node.children.map((c) => c.value) : [node.value]);
+  const lo = Math.min(...leaves), hi = Math.max(...leaves);
+  const tier = (v: number) => hi > lo ? 1 + Math.min(4, Math.floor(((v - lo) / (hi - lo)) * 5)) : 3;
+  const paint = (color: string) => {
+    const ink = inkOn(color, theme.treeText, theme.surface);
+    return { itemStyle: { color }, label: { color: ink }, upperLabel: { color: ink } };
+  };
+  return tree.map((node) => node.children?.length
+    ? { ...node, ...paint(seqAt(theme, 0)), children: node.children.map((c) => ({ ...c, ...paint(seqAt(theme, tier(c.value))) })) }
+    : { ...node, ...paint(seqAt(theme, tier(node.value))) });
+}
+
 function treemapOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, compact: boolean): Option {
   const s = spec.series[0];
   type TreeItem = { name: string; value: number; treeAncestors?: { name: string }[]; treePathInfo?: { name: string }[] };
@@ -792,16 +874,15 @@ function treemapOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, c
     series: spec.kind === "sunburst" ? [{ type: "sunburst", name: s?.label, data: spec.tree, radius: ["12%", "93%"],
       sort: null, nodeClick: "rootToNode", minAngle: 0, itemStyle: { borderColor: theme.surface, borderWidth: 1 },
       label: { fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 12), minAngle: 15, overflow: "truncate" },
-      emphasis: { focus: "ancestor" } }] : [{ type: "treemap", name: s?.label, data: spec.tree, left: 4, right: 4, top: 4, bottom: compact ? 4 : 30,
+      emphasis: { focus: "ancestor" } }] : [{ type: "treemap", name: s?.label, data: treeColors(spec.tree ?? [], theme), left: 4, right: 4, top: 4, bottom: compact ? 4 : 30,
       sort: false, nodeClick: "zoomToNode", roam: false, visibleMin: 0,
       label: { ...label, show: true, padding: compact ? 2 : 3,
         formatter: (p: TreeItem) => `${p.name}\n${formatValue(p.value, s?.unit, style)}` },
       upperLabel: { ...label, show: true, height: px(theme, compact ? 14 : 18), fontWeight: 600 },
       labelLayout: { hideOverlap: true },
-      // 第 0 层是虚拟根，不能为它的标签预留一行。
-      levels: [{ color: theme.treeColors, colorMappingBy: "value", upperLabel: { show: false },
-        itemStyle: { borderWidth: 0, gapWidth: 3 } },
-        { color: theme.treeColors, colorMappingBy: "value", itemStyle: { borderColor: theme.surface, borderWidth: 1, gapWidth: 2 } }],
+      // 第 0 层是虚拟根，不能为它的标签预留一行。颜色已在节点上按 6 档顺序色阶写好。
+      levels: [{ upperLabel: { show: false }, itemStyle: { borderWidth: 0, gapWidth: 3 } },
+        { itemStyle: { borderColor: theme.surface, borderWidth: 1, gapWidth: 2 } }],
       breadcrumb: { show: !compact, left: 4, bottom: 3, height: 20, itemStyle: { color: theme.surface,
         borderColor: theme.grid, textStyle: { color: theme.text, fontFamily: theme.font, fontSize: px(theme, 11) } } },
       emphasis: { focus: "descendant", itemStyle: { borderColor: theme.series[0] } } }],
@@ -860,7 +941,7 @@ function dumbbellOption(spec: ChartSpec, style: NumberStyle, theme: ChartTheme, 
               ...(labels.extrema.has(j) ? { borderColor: theme.text, borderWidth: 3 } : {}) } };
         }),
         label: { show: true, formatter: labels.formatter, fontSize: px(theme, compact ? 10 : 11),
-          color: theme.text, fontFamily: theme.mono },
+          color: theme.text, fontFamily: theme.font },
         labelLayout: { hideOverlap: true },
         itemStyle: { color: i === 0 ? theme.surface : color, borderColor: color, borderWidth: 2 },
         markLine: i === 0 ? { symbol: "none", silent: true, label: { show: false }, lineStyle: {
@@ -903,7 +984,7 @@ function gaugeOption(spec: ChartSpec, gauge: NonNullable<ChartSpec["gauge"]>, st
   const box = boxOf(spec, size);
   const radius = 0.8 * Math.min(box.width, box.height) / 2;
   const room = Math.max(40, Math.floor((radius - width - 4) * 2 * 0.8));
-  const valueSize = fitFont([valueText(gauge.value)], room, Math.min(34, Math.max(14, Math.round(radius / 3.8))), 12, true);
+  const valueSize = fitFont([valueText(gauge.value)], room, Math.min(34, Math.max(14, Math.round(radius / 3.8))), 12);
   return {
     tooltip: { ...tipBox(theme), trigger: "item",
       formatter: () => tipRow(gauge.label, valueText(gauge.value), theme) },
@@ -912,24 +993,24 @@ function gaugeOption(spec: ChartSpec, gauge: NonNullable<ChartSpec["gauge"]>, st
       progress: { show: true, roundCap: true, width, itemStyle: { color: theme.series[0] } },
       pointer: { show: false }, splitNumber: 1, axisTick: { show: false }, splitLine: { show: false, length: 0, distance: 0 },
       axisLabel: { show: true, distance: width + 4, formatter: valueText,
-        color: theme.muted, fontFamily: theme.mono, fontSize: px(theme, compact ? 10 : 11) },
+        color: theme.muted, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 11) },
       detail: { formatter: valueText, valueAnimation: false, offsetCenter: [0, "-4%"],
-        color: theme.text, fontFamily: theme.mono, fontSize: valueSize, fontWeight: 600, width: room, overflow: "truncate" },
+        color: theme.text, fontFamily: theme.font, fontSize: valueSize, fontWeight: 600, width: room, overflow: "truncate" },
       title: { offsetCenter: [0, "30%"], color: theme.muted, fontFamily: theme.font, fontSize: px(theme, compact ? 10 : 12),
         width: room, overflow: "truncate" }, data: [{ name: gauge.label, value: gauge.value }] }],
   };
 }
 
-/** 跨零色阶围绕零对称，保证中性色对应零；常数区间也给 visualMap 非零跨度。 */
+/** 跨零时用发散色阶并围绕零对称，保证中性色对应零；否则用 6 档顺序色阶。常数区间也给 visualMap 非零跨度。 */
 function heatScale(min: number | null, max: number | null, theme: ChartTheme) {
   const low = min ?? 0;
   const high = max ?? low;
   if (low < 0 && high > 0) {
     const extent = Math.max(-low, high);
-    return { min: -extent, max: extent, inRange: { color: [theme.bad, fade(theme.neutral, 0.24), theme.good] } };
+    const d = theme.div;
+    return { min: -extent, max: extent, inRange: { color: [d.neg, d.negSoft, d.mid, d.posSoft, d.pos] } };
   }
-  return { min: low, max: high === low ? low + 1 : high,
-    inRange: { color: [fade(theme.series[0], 0.12), theme.series[0]] } };
+  return { min: low, max: high === low ? low + 1 : high, inRange: { color: [...theme.seq] } };
 }
 
 function calendarOption(spec: ChartSpec, cal: NonNullable<ChartSpec["calendar"]>, style: NumberStyle,
@@ -975,6 +1056,96 @@ function calendarOption(spec: ChartSpec, cal: NonNullable<ChartSpec["calendar"]>
     series: [{ type: "heatmap", name: s?.name, coordinateSystem: "calendar",
       data: cal.cells.map(([date, v]) => [date, v ?? "-"]), itemStyle: { borderColor: theme.surface, borderWidth: 1 },
       emphasis: { itemStyle: { borderColor: theme.text, borderWidth: 1.5 } } }],
+  };
+}
+
+/** 横轴为类目 / 时间、可以框选区间和画事件标注的图种。 */
+const TIMELINE = new Set<ChartKind>(["line", "area", "step_line", "bar", "column", "grouped_bar", "stacked_bar", "diverging_bar",
+  "histogram", "combo", "pareto", "multiples", "stacked_area", "percent_stacked_bar"]);
+
+/** 是否支持区间框选 / 事件标注：纵向、横轴为类目且至少两个类目。 */
+export function brushable(spec: ChartSpec): boolean {
+  return TIMELINE.has(spec.kind) && (spec.orientation !== "horizontal" || spec.kind === "stacked_area") && spec.categories.length > 1;
+}
+
+/** 事件落在哪个类目：先找完全相同的，再找互为前缀的（如 2026-03-15 落到月粒度的 2026-03）；找不到返回 -1。 */
+export function eventIndex(spec: ChartSpec, at: string): number {
+  const names = spec.categories.map(category);
+  const exact = names.indexOf(at);
+  if (exact >= 0) return exact;
+  return names.findIndex((name) => name !== "—" && (at.startsWith(name) || name.startsWith(at)));
+}
+
+/** 框选的类目下标区间 → 回调参数；下标取整并裁到类目范围内，区间无效时返回 null。 */
+export function brushRange(spec: ChartSpec, a: number, b: number): BrushRange | null {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || !spec.categories.length) return null;
+  const last = spec.categories.length - 1;
+  const lo = Math.max(0, Math.min(last, Math.round(Math.min(a, b))));
+  const hi = Math.max(0, Math.min(last, Math.round(Math.max(a, b))));
+  const indices = Array.from({ length: hi - lo + 1 }, (_, k) => lo + k);
+  const range: BrushRange = { from: category(spec.categories[lo]), to: category(spec.categories[hi]), indices };
+  if (spec.series.length === 1 && spec.series[0]) range.series = spec.series[0].name;
+  return range;
+}
+
+/** 区间框选与事件标注：都是可选的，只加在横轴为类目的图上，不改变已有的系列与标注。 */
+function annotate(option: Option, spec: ChartSpec, theme: ChartTheme, extras: ChartExtras, compact: boolean): void {
+  if (!brushable(spec)) return;
+  const series = (option.series as Option[] | undefined) ?? [];
+  const accent = theme.accent || theme.series[0];
+  if (extras.brush) {
+    option.brush = { toolbox: [], xAxisIndex: spec.kind === "multiples" ? "all" : 0, brushType: "lineX", brushMode: "single",
+      transformable: false, removeOnClick: true, throttleType: "debounce", throttleDelay: 120,
+      brushStyle: { borderWidth: 1, color: fade(accent, 0.12), borderColor: fade(accent, 0.6) }, outOfBrush: { colorAlpha: 0.35 } };
+    // 拖动用于框选：内置缩放只保留滚轮，不再拖动平移
+    if (Array.isArray(option.dataZoom)) {
+      option.dataZoom = (option.dataZoom as Option[]).map((z) => z.type === "inside" ? { ...z, moveOnMouseMove: false } : z);
+    }
+  }
+  const events = (extras.events ?? []).flatMap((event) => {
+    const j = eventIndex(spec, event.at);
+    return j < 0 ? [] : [{ ...event, x: category(spec.categories[j]) }];
+  });
+  if (!events.length || !series.length) return;
+  const showLabel = !compact && events.length <= 6;
+  const fontSize = px(theme, 10);
+  const targets = spec.kind === "multiples" ? series : series.slice(0, 1);
+  targets.forEach((s, i) => {
+    const data = events.map((event) => {
+      const color = event.kind === "change" ? theme.warn || theme.series[1] : accent;
+      return { name: event.label, xAxis: event.x, lineStyle: { color, type: "dashed", width: 1 }, itemStyle: { color },
+        label: { show: showLabel && i === 0, position: "end", formatter: event.label, color, fontFamily: theme.font, fontSize,
+          width: px(theme, 96), overflow: "truncate", distance: 4 } };
+    });
+    const existing = s.markLine as Option | undefined;
+    // 顶部小标记画在线的终点；已有的平均线等显式不画端点。
+    const kept = ((existing?.data as Option[] | undefined) ?? []).map((d) => ({ symbol: "none", ...d }));
+    s.markLine = { silent: true, lineStyle: { color: theme.muted, type: "dashed", width: 1 }, ...existing,
+      symbol: ["none", "diamond"], symbolSize: 7, data: [...kept, ...data] };
+  });
+  if (showLabel && option.grid && !Array.isArray(option.grid)) {
+    const grid = option.grid as Option;
+    grid.top = (typeof grid.top === "number" ? grid.top : 12) + fontSize + 8;
+  }
+}
+
+/** 注册给 ECharts 的主题（avelis-light / avelis-dark）：配置里没写到的组件也跟随令牌。 */
+export function echartsTheme(theme: ChartTheme): Option {
+  const text = { color: theme.text, fontFamily: theme.font };
+  const axis = { axisLine: { show: true, lineStyle: { color: theme.axis } }, axisTick: { show: false },
+    axisLabel: { color: theme.muted, fontFamily: theme.font }, splitArea: { show: false },
+    splitLine: { show: true, lineStyle: { color: theme.grid, width: 1, type: GRID_DASH } } };
+  return {
+    color: theme.series, backgroundColor: "transparent", textStyle: text,
+    title: { textStyle: { color: theme.text, fontFamily: theme.font, fontWeight: 500 }, subtextStyle: { color: theme.muted } },
+    legend: { textStyle: text, pageTextStyle: { color: theme.muted }, pageIconColor: theme.text, pageIconInactiveColor: theme.axis },
+    tooltip: tipBox(theme),
+    categoryAxis: { ...axis, splitLine: { show: false } }, valueAxis: { ...axis, axisLine: { show: false } }, timeAxis: axis, logAxis: axis,
+    line: { lineStyle: { width: 2 }, symbol: "circle", symbolSize: 6, smooth: false },
+    bar: { itemStyle: { borderRadius: RADIUS } },
+    visualMap: { color: [...theme.seq].reverse(), textStyle: { color: theme.muted } },
+    dataZoom: { borderColor: theme.grid, fillerColor: fade(theme.neutral, 0.12), textStyle: { color: theme.muted } },
+    markLine: { lineStyle: { color: theme.muted, type: "dashed", width: 1 } },
   };
 }
 

@@ -211,6 +211,52 @@ class LiveSink:
             }
             self._write(self._state)
 
+    def ui_preview(self, after_seq: int, preview: dict[str, Any]) -> None:
+        """推送经后端校验的只读流式 UI 预览帧（不改变已落库步骤）。"""
+        with self._lock:
+            base = (
+                dict(self._state)
+                if isinstance(self._state, dict)
+                else {
+                    "phase": "tool",
+                    "after_seq": after_seq,
+                    "started_at": utcnow().isoformat(),
+                    "tool": "show_ui",
+                    "args": {},
+                }
+            )
+            base["after_seq"] = after_seq
+            base["ui_preview"] = preview
+            self._state = base
+            self._write(self._state)
+
+    def notice(self, after_seq: int, kind: str, message: str, detail: dict[str, Any] | None = None) -> None:
+        """推送运行中提示或重试通知（如 failover/retry、上下文压缩、追问已采纳）。"""
+        with self._lock:
+            base = (
+                dict(self._state)
+                if isinstance(self._state, dict)
+                else {
+                    "phase": "model",
+                    "after_seq": after_seq,
+                    "started_at": utcnow().isoformat(),
+                    "thinking": "",
+                    "text": "",
+                }
+            )
+            notices = list(base.get("notices") or [])
+            notices.append(
+                {
+                    "kind": kind,
+                    "message": message,
+                    "at": utcnow().isoformat(),
+                    **({"detail": detail} if detail else {}),
+                }
+            )
+            base["notices"] = notices[-16:]
+            self._state = base
+            self._write(self._state)
+
     def clear(self) -> None:
         with self._lock:
             self._state = None
@@ -254,6 +300,8 @@ def view(
         started = started.astimezone(timezone.utc).replace(tzinfo=None)
     args = state.get("args") if isinstance(state.get("args"), dict) else {}
     text = {key: state.get(key) if isinstance(state.get(key), str) else None for key in ("thinking", "text")}
+    preview = state.get("ui_preview") if isinstance(state.get("ui_preview"), dict) else None
+    notices = state.get("notices") if isinstance(state.get("notices"), list) else []
     return {
         "phase": state["phase"],
         "after_seq": after_seq,
@@ -263,6 +311,8 @@ def view(
         "args": project_args(args) if restricted else args,
         "thinking": None if restricted else text["thinking"],
         "text": None if restricted else text["text"],
+        "ui_preview": None if restricted else preview,
+        "notices": [] if restricted else notices,
         "restricted": restricted,
     }
 

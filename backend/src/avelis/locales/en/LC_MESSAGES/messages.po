@@ -3778,3 +3778,108 @@ msgstr "The dashboard date range is invalid"
 
 msgid "所选成员不可用，请重新选择"
 msgstr "The selected value is unavailable. Select another value."
+
+msgid "pin_to_dashboard 需要提供有效的 dataset_ref"
+msgstr "pin_to_dashboard requires a valid dataset_ref"
+
+msgid "rerun_window 需要提供有效的 dataset_ref 和 window"
+msgstr "rerun_window requires valid dataset_ref and window"
+
+msgid "不支持的批量操作类型"
+msgstr "Unsupported batch action type"
+
+msgid "你没有访问该选区数据集的权限"
+msgstr "You do not have permission to access the selected dataset"
+
+msgid "你没有访问该选区答案口径的权限"
+msgstr "You do not have permission to access the selected answer's metric"
+
+msgid "分析尚未完成，不能导出报告"
+msgstr "Analysis is not finished yet and cannot be exported as a report"
+
+msgid "动作载荷禁止包含 url/openUrl/sql 字段"
+msgstr "Action payload must not contain url, openUrl, or sql fields"
+
+msgid "变更集不存在或无权访问"
+msgstr "Change set not found or access denied"
+
+msgid "变更集列表不能为空"
+msgstr "Change set list cannot be empty"
+
+msgid "变更集已处理，无需重复确认"
+msgstr "Change set has already been handled"
+
+msgid "只有发起人可以执行交互动作"
+msgstr "Only the run owner can trigger interactive actions"
+
+msgid "只有发起人可以提交反馈"
+msgstr "Only the run owner can submit feedback"
+
+msgid "只有发起人可以转化分析结果"
+msgstr "Only the run owner can convert analysis results"
+
+msgid "只有发起人可以重试分析"
+msgstr "Only the run owner can retry this analysis"
+
+msgid "基准版本不存在或不属于此指标"
+msgstr "Base version not found or does not belong to this metric"
+
+msgid "基准版本不存在或不属于此资产"
+msgstr "Base version not found or does not belong to this asset"
+
+msgid "存在仍被拦截的受影响口径，请先完成复核"
+msgstr "Some impacted metrics are still blocked; complete review first"
+
+msgid "存在未处理的复核任务，不能批量知悉关闭"
+msgstr "Open review tasks remain; cannot batch acknowledge and close"
+
+msgid "当前数据集不支持固定到看板"
+msgstr "This dataset cannot be pinned to a dashboard"
+
+msgid "批量操作目标列表不能为空"
+msgstr "Batch action target list cannot be empty"
+
+msgid "批量调整业务域必须提供 domain_id"
+msgstr "domain_id is required when reassigning domains in batch"
+
+msgid "指标暂无版本记录"
+msgstr "This metric has no version history yet"
+
+msgid "指标版本不存在或无权访问"
+msgstr "Metric version not found or access denied"
+
+msgid "数据集不存在或无权访问"
+msgstr "Dataset not found or access denied"
+
+msgid "无效的数据集编号"
+msgstr "Invalid dataset reference"
+
+msgid "无权将指标移至目标业务域"
+msgstr "You do not have permission to move metrics to the target domain"
+
+msgid "步骤不存在"
+msgstr "Step not found"
+
+msgid "目标业务域不存在"
+msgstr "Target domain not found"
+
+msgid "目标版本不存在或不属于此指标"
+msgstr "Target version not found or does not belong to this metric"
+
+msgid "目标版本不存在或不属于此资产"
+msgstr "Target version not found or does not belong to this asset"
+
+msgid "资产暂无版本记录"
+msgstr "This asset has no version history yet"
+
+msgid "运行尚未完成，暂不支持反馈"
+msgstr "Run is not finished yet; feedback is not available"
+
+msgid "运行尚未结束，无需重试"
+msgstr "Run is still in progress and cannot be retried"
+
+msgid "选区引用的数据集不存在"
+msgstr "Selected dataset not found"
+
+msgid "选区引用的答案不存在或无权访问"
+msgstr "Selected answer not found or access denied"

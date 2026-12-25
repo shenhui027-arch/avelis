@@ -11,6 +11,7 @@ import { SettingsHeader, useMe, useRoles } from "../../layout/Shell";
 import {
   Banner, ConfirmDialog, Drawer, Empty, Hint, Icon, PaneHeader, Pill, Plat, QueryState, Select, Status, Switch, useMessage,
 } from "../../components/ui";
+import { Badge, Disclosure } from "../../ui";
 import { RunStrip, useRuns } from "../../components/RunStrip";
 import { t } from "../../i18n";
 import { bannerText, errorParts } from "./collectError";
@@ -57,11 +58,11 @@ function credentialOptional(engine: Schemas["EngineOut"] | undefined, value: (ke
 
 function Capabilities({ engine }: { engine: Schemas["EngineOut"] }) {
   const extra = engine.capabilities.filter((c) => !CORE_CAPABILITIES.includes(c));
-  return <span className="av-datasources__capabilities">
+  return <span className="inline-flex flex-wrap items-center gap-1.5">
     {CORE_CAPABILITIES.map((c) => engine.capabilities.includes(c)
-      ? <Pill key={c} tone="ok">{CAPABILITY_LABEL[c]}</Pill>
-      : <Pill key={c} title={t("适配器未声明该能力")}>{t("{{capability}}：不支持", { capability: CAPABILITY_LABEL[c] })}</Pill>)}
-    {extra.map((c) => <Pill key={c} tone="ok">{CAPABILITY_LABEL[c] ?? c}</Pill>)}
+      ? <Badge key={c} tone="neutral" variant="soft" size="sm">{CAPABILITY_LABEL[c]}</Badge>
+      : <Badge key={c} tone="neutral" variant="outline" size="sm" className="text-fg-tertiary" title={t("适配器未声明该能力")}>{t("{{capability}}：不支持", { capability: CAPABILITY_LABEL[c] })}</Badge>)}
+    {extra.map((c) => <Badge key={c} tone="neutral" variant="soft" size="sm">{CAPABILITY_LABEL[c] ?? c}</Badge>)}
     {engine.note ? <Hint text={engine.note} /> : null}
   </span>;
 }
@@ -261,19 +262,53 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
               <dt>{t("地址")}</dt><dd className="av-mono">{ds.host}:{ds.port}</dd>
               <dt>{t("实例")}</dt><dd className="av-mono">{Object.entries(ds.server_identity).filter(([, v]) => v).map(([k, v]) => `${k}=${String(v)}`).join(" · ") || "—"}</dd>
             </dl>
-            <PaneHeader title={<>{t("端点别名")} <Hint text={t("同一实例在其他系统中的地址，用于追溯外部表")} /></>} count={ds.aliases.length}>
-              {canEdit && !ds.aliases.length && !addingAlias ? (
-                <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setAddingAlias(true)}>
-                  <Icon name="plus" small />{t("添加别名")}
-                </button>
-              ) : null}
-            </PaneHeader>
-            {/* 无端点别名时仅显示紧凑提示，不展示大空态插画与常驻表单 */}
-            {ds.aliases.length ? <div className="av-table-wrap"><table className="av-table">
-              <thead><tr><th>{t("地址")}</th><th>{t("说明")}</th></tr></thead>
-              <tbody>{ds.aliases.map((a) => <tr key={a.id}><td className="av-mono">{a.host}:{a.port}</td><td>{a.note ?? "—"}</td></tr>)}</tbody>
-            </table></div> : !addingAlias ? <span className="av-caption">{t("暂无端点别名")}</span> : null}
-            {canEdit && (ds.aliases.length > 0 || addingAlias) ? <form className="av-alias-form" aria-busy={addAlias.isPending} onSubmit={(e) => {
+            {ds.aliases.length ? (
+              <div className="mt-2">
+                <PaneHeader title={<>{t("端点别名")} <Hint text={t("同一实例在其他系统中的地址，用于追溯外部表")} /></>} count={ds.aliases.length} />
+                <div className="av-table-wrap"><table className="av-table">
+                  <thead><tr><th>{t("地址")}</th><th>{t("说明")}</th></tr></thead>
+                  <tbody>{ds.aliases.map((a) => <tr key={a.id}><td className="av-mono">{a.host}:{a.port}</td><td>{a.note ?? "—"}</td></tr>)}</tbody>
+                </table></div>
+              </div>
+            ) : canEdit ? (
+              <Disclosure
+                variant="plain"
+                size="sm"
+                open={addingAlias}
+                onOpenChange={(open) => { setAddingAlias(open); if (!open) setAlias({ host: "", port: "" }); }}
+                title={
+                  <span className="inline-flex items-center gap-1.5 text-caption text-fg-tertiary">
+                    {t("端点别名")}
+                    <Hint text={t("同一实例在其他系统中的地址，用于追溯外部表")} />
+                  </span>
+                }
+                summary={t("暂无端点别名")}
+              >
+                <form className="av-alias-form mt-2" aria-busy={addAlias.isPending} onSubmit={(e) => {
+                  e.preventDefault();
+                  if (addAlias.isPending || !alias.host.trim() || !validPort(alias.port)) return;
+                  addAlias.mutate(undefined, {
+                    onSuccess: () => { setAlias({ host: "", port: "" }); setAddingAlias(false); setMessage({ ok: true, text: t("已登记端点别名") }); },
+                    onError: (error) => setMessage({ ok: false, text: errorText(error) }),
+                  });
+                }}>
+                  <label className="av-field"><span className="av-label">{t("主机")}</span><input className="av-input av-mono" required maxLength={255} disabled={addAlias.isPending}
+                    value={alias.host} onChange={(e) => setAlias({ ...alias, host: e.target.value })} /></label>
+                  <label className="av-field"><span className="av-label">{t("端口")}</span><input className="av-input av-mono" type="number" min={1} max={65535} required disabled={addAlias.isPending}
+                    value={alias.port} onChange={(e) => setAlias({ ...alias, port: e.target.value })} /></label>
+                  <div className="av-actions">
+                    <button type="submit" className="av-btn av-btn--secondary" disabled={!alias.host.trim() || !validPort(alias.port) || addAlias.isPending}>
+                      {addAlias.isPending ? t("添加中…") : t("添加")}
+                    </button>
+                    <button type="button" className="av-btn av-btn--ghost" disabled={addAlias.isPending}
+                      onClick={() => { setAddingAlias(false); setAlias({ host: "", port: "" }); }}>
+                      {t("取消")}
+                    </button>
+                  </div>
+                </form>
+              </Disclosure>
+            ) : null}
+            {canEdit && ds.aliases.length > 0 ? <form className="av-alias-form" aria-busy={addAlias.isPending} onSubmit={(e) => {
               e.preventDefault();
               if (addAlias.isPending || !alias.host.trim() || !validPort(alias.port)) return;
               addAlias.mutate(undefined, {
@@ -289,12 +324,6 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
                 <button type="submit" className="av-btn av-btn--secondary" disabled={!alias.host.trim() || !validPort(alias.port) || addAlias.isPending}>
                   {addAlias.isPending ? t("添加中…") : t("添加")}
                 </button>
-                {!ds.aliases.length ? (
-                  <button type="button" className="av-btn av-btn--ghost" disabled={addAlias.isPending}
-                    onClick={() => { setAddingAlias(false); setAlias({ host: "", port: "" }); }}>
-                    {t("取消")}
-                  </button>
-                ) : null}
               </div>
             </form> : null}
           </section>

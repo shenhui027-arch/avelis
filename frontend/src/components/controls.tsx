@@ -13,6 +13,9 @@ import { currentLanguage, t } from "../i18n";
 import { Icon } from "./Icon";
 import { hasOverlayAbove, useOverlay } from "./overlay";
 
+// v6 兼容层：本文件的 Select / DateInput / SuggestInput / ConfirmDialog 接入旧 Esc 栈，样式已随令牌换肤，供尚未迁移的旧浮层与表单使用。
+// 新写的表单直接从 src/ui 引入 Radix 版 Select / DateRange / ConfirmDialog。
+
 // --- 浮层定位 -----------------------------------------------------------------------
 
 const GAP = 4;
@@ -52,13 +55,13 @@ function useFloating(open: boolean, anchor: RefObject<HTMLElement | null>, float
   }, [open, anchor, floating, minWidth, height]);
   useEffect(() => {
     if (!open) return;
-    const outside = (e: MouseEvent) => {
+    const outside = (e: PointerEvent) => {
       if (hasOverlayAbove(overlayId.current)) return;
       const target = e.target as Node;
       if (!anchor.current?.contains(target) && !floating.current?.contains(target)) onClose();
     };
-    window.addEventListener("mousedown", outside);
-    return () => window.removeEventListener("mousedown", outside);
+    window.addEventListener("pointerdown", outside);
+    return () => window.removeEventListener("pointerdown", outside);
   }, [open, anchor, floating, onClose, overlayId]);
   return { place, overlayId };
 }
@@ -172,7 +175,7 @@ export function Select({ value, onChange, children, disabled, label, style, id, 
 
 // --- 搜索选择 -----------------------------------------------------------------------
 
-export type SearchOption = { value: string; label: string; hint?: string };
+type SearchOption = { value: string; label: string; hint?: string };
 const MORE = "__search_select_more__";
 
 /** 选项来自服务端搜索的选择框：未聚焦时显示已选项，输入即搜索（防抖与取数由调用方负责）。
@@ -522,7 +525,7 @@ export function ConfirmDialog({ title, body, confirm, danger, onConfirm, onCance
     return () => { window.removeEventListener("keydown", onKey); opener?.focus?.(); };
   }, [opener, overlayId]);
   return createPortal(
-    <div className="av-root av-dialog__scrim" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
+    <div className="av-root av-dialog__scrim" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>
       <div ref={dialog} className="av-dialog" role="alertdialog" aria-modal="true" aria-label={title}
         aria-describedby={body ? bodyId : undefined}>
         <h2>{title}</h2>

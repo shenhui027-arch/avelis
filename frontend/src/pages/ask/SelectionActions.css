@@ -1,3 +1,4 @@
+@layer legacy {
 .av-selection-actions {
   display: flex;
   flex-wrap: wrap;
@@ -76,4 +77,5 @@
     flex: 1 1 auto;
     min-height: calc(var(--size-control-lg) + var(--space-1));
   }
+}
 }

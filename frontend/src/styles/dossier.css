@@ -6,7 +6,7 @@
 .av-dossier-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 /* --- 流向带：上游 → 这张表 → 被谁用 -------------------------------------------------------------- */
-.av-dossier-flow { display: grid; grid-template-columns: minmax(0, 1fr) var(--space-8) minmax(0, 1.5fr) var(--space-8) minmax(0, 1fr); align-items: stretch; }
+.av-dossier-flow { display: grid; grid-template-columns: minmax(0, 1fr) var(--space-8) minmax(0, 1.5fr) var(--space-8) minmax(0, 1fr); align-items: stretch; gap: var(--space-3); }
 .av-dossier-flow__col { display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); min-width: 0; }
 .av-dossier-flow__cap { color: var(--text-tertiary); font: var(--type-caption); }
 .av-dossier-flow__none { padding: 10px 12px; border: 1px dashed var(--line-default); border-radius: var(--radius-md); color: var(--text-tertiary); font: var(--type-caption); }
@@ -20,8 +20,8 @@
 .av-dossier-node--link:hover { border-color: var(--line-strong); }
 .av-dossier-node--link:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
-/* 主卡：沿用 .av-hero-card 的渐变，去掉它在工作台里的外边距 */
-.av-dossier-hero.av-hero-card { display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); min-width: 0; margin: 0; padding: var(--space-4) var(--space-5); }
+/* 主卡：沿用 .av-hero-card 的卡面样式（v6 起为普通卡面），去掉它在工作台里的外边距 */
+.av-dossier-hero.av-hero-card { display: flex; flex-direction: column; justify-content: center; gap: var(--space-2); min-width: 0; margin: 0; padding: var(--space-3) var(--space-4); }
 .av-dossier-hero__tags { flex-wrap: wrap; justify-content: flex-start; gap: var(--space-2); }
 .av-dossier-hero__tags .av-tag { display: inline-flex; align-items: center; gap: 4px; }
 .av-dossier-hero .av-plat { height: auto; min-width: 0; padding: 0; background: transparent; color: inherit; font: inherit; }
@@ -32,7 +32,7 @@
 .av-dossier-hero__say p.is-stale { opacity: .88; font-style: italic; }
 .av-dossier-hero__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .av-dossier-hero__meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-1); font: var(--type-body-compact); opacity: .92; }
-.av-dossier-hero__meta .av-avatar { width: 28px; height: 28px; background: color-mix(in srgb, var(--text-on-accent) 22%, transparent); color: var(--text-on-accent); font-size: var(--fs-caption); }
+.av-dossier-hero__meta .av-avatar { width: 28px; height: 28px; background: var(--bg-active); color: var(--text-primary); font-size: var(--fs-caption); }
 
 /* --- 并排卡片与通用列表行 ------------------------------------------------------------------------- */
 .av-dossier-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--space-3); align-items: stretch; }
@@ -61,7 +61,8 @@
 .av-dossier-lineage__table th.av-dossier-lineage__src { width: 30%; }
 .av-dossier-lineage__table th.av-dossier-lineage__arrow { width: var(--space-8); }
 .av-dossier-lineage__table th.av-dossier-lineage__col { width: 22%; }
-.av-dossier-lineage__table td { height: auto; padding: var(--space-3); vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
+.av-dossier-lineage__table th { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+.av-dossier-lineage__table td { height: auto; padding: var(--space-2) var(--space-3); vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
 .av-dossier-lineage__table td.av-dossier-lineage__arrow { color: var(--mod-lineage); }
 .av-dossier-lineage__table .av-dossier-row__main > * { white-space: normal; overflow-wrap: anywhere; }
 .av-dossier-src { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -116,4 +117,4 @@
 .av-dossier-hero__title { display: flex; align-items: center; gap: var(--space-1); min-width: 0; }
 .av-dossier-copy { flex: none; }
 .av-dossier-hero .av-dossier-copy { color: inherit; opacity: .85; }
-.av-dossier-hero .av-dossier-copy:hover { background: color-mix(in srgb, var(--text-on-accent) 18%, transparent); color: inherit; opacity: 1; }
+.av-dossier-hero .av-dossier-copy:hover { background: var(--bg-raised); color: inherit; opacity: 1; }

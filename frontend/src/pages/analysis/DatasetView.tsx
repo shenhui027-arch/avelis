@@ -7,6 +7,8 @@ import { Link, useSearchParams } from "react-router";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useNumberStyle } from "../../api/hooks";
 import { Code, DateInput, Drawer, Empty, Icon, Pager, Pill } from "../../components/ui";
+import { useGenUiSelection } from "../../genui/selection";
+import { Button, Checkbox } from "../../ui";
 import { ChartSpecSurface } from "./ChartSpecSurface";
 import type { ChartSpec } from "../../components/charts/chartOption";
 import { t } from "../../i18n";
@@ -79,6 +81,8 @@ export function DatasetView({ runId, refId, onClose, onOpen, onDownload, canReru
   const [rerun, setRerun] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [pickedRows, setPickedRows] = useState<number[]>([]);
+  const selectionCtx = useGenUiSelection();
   const detail = useDetail(runId, refId, offset);
   // 翻页时先保留上一页的行（避免表格闪空），页码跟着“正在显示的数据”走，不跟请求走；新页到达前暂停翻页。
   const [shown, setShown] = useState(0);
@@ -112,6 +116,16 @@ export function DatasetView({ runId, refId, onClose, onOpen, onDownload, canReru
             defaultTitle={d.title} defaultKind={d.rows.length === 1 ? "kpi" : "chart"} /> : null}
           {d.rerunnable && canRerun ? <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => setRerun(true)}>
             <Icon name="refresh" small />{t("换时间重跑")}</button> : null}
+          {selectionCtx.enabled ? <Button size="sm" variant="secondary" onClick={() => {
+            selectionCtx.addSelection({
+              id: `dataset:${runId}:${refId}:${pickedRows.length ? pickedRows.join(",") : "all"}`,
+              run_id: runId,
+              dataset_ref: refId,
+              kind: pickedRows.length ? "rows" : "dataset",
+              rows: pickedRows.length ? pickedRows : undefined,
+              label: pickedRows.length ? `${refId} · ${t("已选 {{count}} 项", { count: pickedRows.length })}` : `${refId} · ${d.title}`,
+            });
+          }}><Icon name="ask" small />{pickedRows.length ? t("引用已选 ({{count}})", { count: pickedRows.length }) : t("引用到追问")}</Button> : null}
           <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={downloading} onClick={() => {
             setDownloading(true); setDownloadError(null);
             onDownload(Number(refId.slice(1)), refId).catch((e) => setDownloadError(errorText(e))).finally(() => setDownloading(false));
@@ -132,8 +146,20 @@ export function DatasetView({ runId, refId, onClose, onOpen, onDownload, canReru
           <ChartSpecSurface charts={d.charts as ChartSpec[]} title={d.title} surfaceId={`dataset-${runId}-${refId}`} />
         </div> : null}
         <div className="av-table-wrap av-dsview__table" aria-busy={paging}><table className="av-table">
-          <thead><tr>{d.columns.map((c, j) => <th key={c} className={numCols[j] ? "num" : undefined}>{datasetLabel(d, c)}</th>)}</tr></thead>
-          <tbody>{d.rows.map((row, i) => <tr key={shown + i}>{row.map((v, j) => <td key={j} className={numCols[j] ? "av-mono num" : "av-mono"}>{datasetCell(d, d.columns[j], v, style)}</td>)}</tr>)}</tbody>
+          <thead><tr>
+            {selectionCtx.enabled ? <th scope="col" className="w-8" /> : null}
+            {d.columns.map((c, j) => <th key={c} className={numCols[j] ? "num" : undefined}>{datasetLabel(d, c)}</th>)}
+          </tr></thead>
+          <tbody>{d.rows.map((row, i) => {
+            const absIdx = shown + i;
+            const checked = pickedRows.includes(absIdx);
+            return <tr key={absIdx}>
+              {selectionCtx.enabled ? <td><Checkbox size="sm" checked={checked} onCheckedChange={(v) => {
+                setPickedRows((prev) => v ? [...prev, absIdx] : prev.filter((x) => x !== absIdx));
+              }} /></td> : null}
+              {row.map((v, j) => <td key={j} className={numCols[j] ? "av-mono num" : "av-mono"}>{datasetCell(d, d.columns[j], v, style)}</td>)}
+            </tr>;
+          })}</tbody>
         </table></div>
         <Pager offset={shown} page={PAGE} total={d.total} paging={paging} align="center"
           label={paging ? t("加载第 {{page}} 页…", { page: offset / PAGE + 1 }) : t("第 {{page}} / {{pages}} 页", { page: shown / PAGE + 1, pages })}

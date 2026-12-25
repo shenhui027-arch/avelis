@@ -71,7 +71,7 @@ export function useOverlay(active: boolean, onEscape: () => void): RefObject<sym
   return idRef;
 }
 
-export type PopoverOptions = {
+type PopoverOptions = {
   /** 打开时优先聚焦已选中的 menuitemradio / radio，而不是第一项。 */
   focusChecked?: boolean;
   /** 菜单内包含额外交互区（如 ChipMenu 嵌 DateInput）时，不阻止 Tab 移入额外区域。 */
@@ -94,14 +94,14 @@ export function usePopover(options: PopoverOptions = {}) {
 
   useEffect(() => {
     if (!open) return;
-    const onMouseDown = (e: MouseEvent) => {
+    const onPointerDown = (e: PointerEvent) => {
       if (hasOverlayAbove(overlayId.current)) return;
       const target = e.target as Node | null;
       const inside = !!ref.current?.contains(target) || !!(target as Element | null)?.closest?.(".av-float-root");
       if (!inside) setOpen(false);
     };
-    window.addEventListener("mousedown", onMouseDown);
-    return () => window.removeEventListener("mousedown", onMouseDown);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [open, overlayId]);
 
   useEffect(() => {

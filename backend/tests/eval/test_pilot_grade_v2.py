@@ -292,3 +292,47 @@ def test_p01_v2_rejects_an_extra_plain_claim_with_wrong_annual_amount(question, 
     result = eval_pilot.grade(question, truth_rows, structured_run, grader=V2)
 
     assert result["passed"] is False
+
+
+P01_AMOUNTS = "门店 103647656.19 元；目录 73005998.13 元；网站 35693387.03 元。"
+P01_WINNER_CASES = [
+    ("门店最高。", True),
+    ("销售额最高的是门店。", True),
+    ("目录最高。", False),
+    ("门店不是最高。", False),
+    ("门店并不最高。", False),
+    ("门店并不是最高。", False),
+    ("门店并非最高。", False),
+    ("门店绝非最高。", False),
+    ("门店并没有最高。", False),
+    ("门店其实不是最高。", False),
+    ("门店最高。门店并不最高。", False),
+    ("门店最高。门店并不是最高。", False),
+    ("门店最高。门店不是最高。", False),
+    ("最高的是门店。最高的并非门店。", False),
+    ("最高的并不是门店。", False),
+    ("最高的其实不是门店。", False),
+    ("门店并不一定最高。", False),
+    ("门店不再是最高。", False),
+    ("门店算不上最高。", False),
+    ("门店最高，但门店并不最高。", False),
+]
+
+
+@pytest.mark.parametrize(("winner_sentence", "expected"), P01_WINNER_CASES)
+def test_p01_answer_checks_handles_negation_and_contradiction(truth_rows, winner_sentence, expected):
+    text = f"{winner_sentence}{P01_AMOUNTS}"
+    checks = eval_pilot._answer_checks({"aliases": "channel"}, truth_rows, "pairs", text)
+
+    assert checks["winner"] is expected
+    assert checks["pairs"] is True
+
+
+@pytest.mark.parametrize(("winner_sentence", "expected"), P01_WINNER_CASES)
+def test_p01_grade_v2_rejects_negated_and_contradictory_winners(question, truth_rows, run, winner_sentence, expected):
+    run["report"]["summary"] = f"{winner_sentence}{P01_AMOUNTS}"
+    result = eval_pilot.grade(question, truth_rows, run, grader=V2)
+
+    assert result["checks"]["winner"] is expected
+    assert result["passed"] is expected
+    assert result["verdict"] == ("passed" if expected else "failed")

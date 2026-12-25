@@ -1,5 +1,6 @@
 /* 登录与改密商业化分栏界面：左建筑感数据叙事舞台（血缘溯源 → 口径校验 → 归因结论联动预览），右表单面板。
    深浅双主题均经过层级与对比度调校；1100px 以下切换紧凑舞台，900px 以下上下堆叠不遮挡表单。 */
+@layer legacy {
 .av-login {
   display: grid;
   grid-template-columns: minmax(0, 1.18fr) minmax(430px, 1fr);
@@ -31,25 +32,7 @@
     radial-gradient(48% 45% at 88% 82%, color-mix(in srgb, var(--mod-catalog) 10%, transparent), transparent 70%),
     var(--bg-base);
 }
-/* 精密点阵坐标网：向边缘径向淡出 */
-.av-login__brand::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image:
-    radial-gradient(color-mix(in srgb, var(--mod-collect) 26%, transparent) 1.25px, transparent 1.35px),
-    linear-gradient(to right, var(--line-subtle) 1px, transparent 1px),
-    linear-gradient(to bottom, var(--line-subtle) 1px, transparent 1px);
-  background-size: 24px 24px, 96px 96px, 96px 96px;
-  -webkit-mask-image: radial-gradient(88% 82% at 45% 45%, #000 35%, transparent 100%);
-  mask-image: radial-gradient(88% 82% at 45% 45%, #000 35%, transparent 100%);
-  opacity: 0.72;
-}
-:root:not([data-theme="light"]) .av-login__brand::before {
-  opacity: 0.55;
-}
+/* 柔和品牌背景，不叠加装饰性坐标网格 */
 
 .av-login__brand-top {
   display: flex;
@@ -73,7 +56,7 @@
   overflow: hidden;
   background: linear-gradient(150deg, var(--brand-mark-from), var(--brand-mark-to));
   color: var(--text-on-accent);
-  box-shadow: 0 8px 20px -6px color-mix(in srgb, var(--brand-mark-to) 55%, transparent), inset 0 1px 0 rgba(255, 255, 255, .35);
+  box-shadow: var(--shadow-brand);
   --accent: var(--text-on-accent);
   --text-primary: var(--text-on-accent);
   --flow: var(--brand-mark-flow);
@@ -81,7 +64,7 @@
 }
 .av-login__mark--custom {
   background: var(--bg-surface);
-  box-shadow: 0 0 0 1px var(--line-default), 0 6px 16px -6px rgba(15, 20, 25, 0.14);
+  box-shadow: var(--shadow-node);
 }
 .av-login__mark--custom img {
   width: 100%;
@@ -203,16 +186,13 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  padding: 18px 20px 20px;
-  border-radius: 20px;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border-radius: var(--radius-xl);
   background: var(--bg-surface);
   border: 1px solid var(--line-default);
-  box-shadow: 0 24px 54px -28px rgba(14, 52, 114, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  box-shadow: var(--shadow-overlay);
   animation: av-login-rise .55s cubic-bezier(.22, 1, .36, 1) both;
-}
-:root:not([data-theme="light"]) .av-login__stage-card {
-  box-shadow: 0 28px 60px -24px rgba(0, 0, 0, 0.85), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 .av-login__stage-card::after {
   content: "";
@@ -231,19 +211,9 @@
 .av-login__stage-chrome {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding-bottom: 12px;
+  gap: var(--space-2);
+  padding-bottom: var(--space-3);
   border-bottom: 1px solid var(--line-subtle);
-}
-.av-login__stage-dots {
-  display: inline-flex;
-  gap: 5px;
-}
-.av-login__stage-dots span {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--line-strong);
 }
 .av-login__stage-label {
   color: var(--text-tertiary);
@@ -484,16 +454,6 @@
   background: var(--bg-surface);
   color: var(--text-secondary);
 }
-.av-login__lang .av-select--button {
-  height: auto;
-  padding: 0 18px 0 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  color: var(--text-primary);
-  font: 500 12px/18px var(--font-sans);
-}
-.av-login__lang .av-select-wrap .av-icon { right: 0; }
 .av-login__lang:focus-within {
   border-color: var(--line-strong);
   outline: 2px solid var(--focus-ring);
@@ -625,21 +585,20 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 48px;
+  height: var(--size-control-auth);
   margin-top: 2px;
   border: 1px solid transparent;
-  border-radius: var(--radius-full);
-  /* 文字在整段渐变上都要达到 4.5:1：从按钮色起，向更深的蓝过渡，不从明亮的模块色起（contrast.test.mjs 校验） */
-  background: linear-gradient(135deg, var(--brand-gradient), color-mix(in srgb, var(--brand-gradient) 80%, #0a2a6b));
+  border-radius: var(--radius-sm);
+  /* 钴蓝实底白字（accent-solid / text-on-primary，contrast.test.mjs 按令牌校验 ≥4.5:1） */
+  background: var(--accent-solid);
   color: var(--text-on-primary);
   font: 500 15px/22px var(--font-sans);
   cursor: pointer;
-  box-shadow: 0 12px 24px -12px color-mix(in srgb, var(--brand-gradient) 68%, transparent);
+  box-shadow: var(--shadow-brand);
   transition: transform var(--dur-fast) var(--ease-out), filter var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
 .av-login__submit:hover:not(:disabled) {
-  filter: brightness(1.06);
-  transform: translateY(-1px);
+  background: var(--accent-solid-hover);
 }
 .av-login__submit:active:not(:disabled) {
   transform: scale(0.985);
@@ -656,10 +615,13 @@
   box-shadow: none;
   cursor: not-allowed;
 }
-/* 深色主题登录提交按钮：实色品牌蓝配深色字、禁用态实混底配次级字，均保证 ≥4.5:1 */
+/* 深色主题登录提交按钮：钴蓝实底白字、禁用态实混底配次级字，均保证 ≥4.5:1 */
 :root:not([data-theme="light"]) .av-login__submit {
-  background: var(--brand-gradient);
+  background: var(--accent-solid);
   color: var(--text-on-primary);
+}
+:root:not([data-theme="light"]) .av-login__submit:hover:not(:disabled) {
+  background: var(--accent-solid-hover);
 }
 :root:not([data-theme="light"]) .av-login__submit:disabled {
   opacity: 1;
@@ -764,7 +726,6 @@
   color: var(--text-tertiary);
   font: 400 13px/20px var(--font-sans);
 }
-.av-login__forgot { display: inline-flex; align-items: center; gap: 4px; }
 .av-login__switch {
   padding: 0;
   border: none;
@@ -797,10 +758,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 48px;
-  padding: 0 20px;
+  height: var(--size-control-auth);
+  padding: 0 var(--space-5);
   border: 1px solid var(--line-default);
-  border-radius: var(--radius-full);
+  border-radius: var(--radius-sm);
   background: var(--bg-surface);
   color: var(--text-primary);
   font: 500 14px/20px var(--font-sans);
@@ -851,4 +812,5 @@
   .av-pw-rules__meter span { transition: none; }
   .av-login__submit:hover:not(:disabled),
   .av-login__submit:active:not(:disabled) { transform: none; }
+}
 }

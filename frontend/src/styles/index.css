@@ -1,0 +1,29 @@
+/* Avelis UI v6 样式入口。层序决定覆盖关系，和 import 顺序无关：
+   theme（Tailwind 主题变量）→ tokens（Avelis 令牌）→ vendor（第三方组件库样式）→ legacy（v5 的 av-* 样式，逐步迁移）
+   → components（src/ui 新组件）→ utilities（Tailwind 工具类，最高）。
+   不引入 Tailwind Preflight：全局 reset 会打乱 legacy 样式。页面私有 CSS 文件请把内容包进 @layer legacy { … }。 */
+@layer theme, tokens, vendor, legacy, components, utilities;
+
+@import "tailwindcss/theme.css" layer(theme);
+@import "./tw-theme.css";
+@import "./tokens.css" layer(tokens);
+
+@import "@xyflow/react/dist/style.css" layer(vendor);
+@import "react-grid-layout/css/styles.css" layer(vendor);
+
+@import "./avelis-ui.css" layer(legacy);
+@import "./app.css" layer(legacy);
+@import "./pages.css" layer(legacy);
+@import "./kit.css" layer(legacy);
+@import "./dossier.css" layer(legacy);
+@import "./skills.css" layer(legacy);
+@import "./dashboards.css" layer(legacy);
+@import "./motion.css" layer(legacy);
+
+@import "../ui/ui.css" layer(components);
+
+@import "tailwindcss/utilities.css" layer(utilities);
+
+@source not "../../dist";
+@source not "../../e2e";
+@source not "../**/*.test.*";

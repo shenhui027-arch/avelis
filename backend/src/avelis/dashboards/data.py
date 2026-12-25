@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 from avelis.analysis.ui import surface_messages
 from avelis.api.ask import _answer_charts, _answer_contract, display_column_roles
 from avelis.ask import service as ask
-from avelis.ask.intent import Intent, business_today, comparison_range
+from avelis.ask.intent import Intent, business_today, comparison_range, comparison_window
 from avelis.config import get_settings
 from avelis.connectors.base import QueryError
 from avelis.dashboards import links, service
@@ -50,6 +50,19 @@ def resolve_window(card: dict[str, Any], *, today: date) -> dict[str, Any]:
         if intent.get(key):
             intent[key] = (date.fromisoformat(intent[key]) + shift).isoformat()
     return intent
+
+
+def _effective_window(intent: Intent, resolved: dict[str, Any]) -> dict[str, Any]:
+    """返回已生效的卡片时间窗口；非 custom 对比按实际执行口径推算对比期（ADR 0032）。"""
+    window = {name: resolved[field] for name, field in _DATES.items() if resolved.get(field) is not None}
+    if intent.compare and intent.start_date and intent.end_date:
+        try:
+            compare_start, compare_end = comparison_window(intent)
+        except (Invalid, ValueError, OverflowError):
+            return window
+        window["compare_start"] = compare_start.isoformat()
+        window["compare_end"] = compare_end.isoformat()
+    return window
 
 
 def origin_key(dashboard: Dashboard, card: dict[str, Any], intent: dict[str, Any]) -> str:
@@ -217,6 +230,10 @@ def card_data(
                 automatic = None
             if automatic != (intent.compare_start, intent.compare_end):
                 intent.compare = "custom"
+    effective_window = _effective_window(intent, resolved)
+    if intent.compare and intent.compare != "custom" and "compare_start" in effective_window:
+        intent.compare_start = date.fromisoformat(effective_window["compare_start"])
+        intent.compare_end = date.fromisoformat(effective_window["compare_end"])
     key = origin_key(dashboard, card, resolved)
     previous = (
         _recent_answer(session, user, key, settings.answer_cache_seconds)
@@ -239,7 +256,7 @@ def card_data(
         "card_id": card_id,
         "answer_id": answer.id,
         "explore": None,
-        "window": {name: resolved[field] for name, field in _DATES.items() if resolved.get(field) is not None},
+        "window": effective_window,
         "metric_versions": versions,
         "version_changed": any(item["pinned"] != item["current"] for item in versions.values()),
         "cache_hit": reused or answer.cache_hit,

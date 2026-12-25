@@ -3777,3 +3777,108 @@ msgstr "看板篩選日期無效"
 
 msgid "所选成员不可用，请重新选择"
 msgstr "所選成員無法使用，請重新選擇"
+
+msgid "pin_to_dashboard 需要提供有效的 dataset_ref"
+msgstr "pin_to_dashboard 需要提供有效的 dataset_ref"
+
+msgid "rerun_window 需要提供有效的 dataset_ref 和 window"
+msgstr "rerun_window 需要提供有效的 dataset_ref 與 window"
+
+msgid "不支持的批量操作类型"
+msgstr "不支援的批次操作類型"
+
+msgid "你没有访问该选区数据集的权限"
+msgstr "您沒有存取該選區資料集的權限"
+
+msgid "你没有访问该选区答案口径的权限"
+msgstr "您沒有存取該選區答案口徑的權限"
+
+msgid "分析尚未完成，不能导出报告"
+msgstr "分析尚未完成，無法匯出報告"
+
+msgid "动作载荷禁止包含 url/openUrl/sql 字段"
+msgstr "動作載荷禁止包含 url/openUrl/sql 欄位"
+
+msgid "变更集不存在或无权访问"
+msgstr "變更集不存在或無權存取"
+
+msgid "变更集列表不能为空"
+msgstr "變更集清單不能為空"
+
+msgid "变更集已处理，无需重复确认"
+msgstr "變更集已處理，無需重複確認"
+
+msgid "只有发起人可以执行交互动作"
+msgstr "只有發起人可以執行互動動作"
+
+msgid "只有发起人可以提交反馈"
+msgstr "只有發起人可以提交回饋"
+
+msgid "只有发起人可以转化分析结果"
+msgstr "只有發起人可以轉換分析結果"
+
+msgid "只有发起人可以重试分析"
+msgstr "只有發起人可以重試分析"
+
+msgid "基准版本不存在或不属于此指标"
+msgstr "基準版本不存在或不屬於此指標"
+
+msgid "基准版本不存在或不属于此资产"
+msgstr "基準版本不存在或不屬於此資產"
+
+msgid "存在仍被拦截的受影响口径，请先完成复核"
+msgstr "存在仍被攔截的受影響口徑，請先完成覆核"
+
+msgid "存在未处理的复核任务，不能批量知悉关闭"
+msgstr "存在未處理的覆核任務，無法批次知悉關閉"
+
+msgid "当前数据集不支持固定到看板"
+msgstr "目前資料集不支援釘選到看板"
+
+msgid "批量操作目标列表不能为空"
+msgstr "批次操作目標清單不能為空"
+
+msgid "批量调整业务域必须提供 domain_id"
+msgstr "批次調整業務域必須提供 domain_id"
+
+msgid "指标暂无版本记录"
+msgstr "指標尚無版本紀錄"
+
+msgid "指标版本不存在或无权访问"
+msgstr "指標版本不存在或無權存取"
+
+msgid "数据集不存在或无权访问"
+msgstr "資料集不存在或無權存取"
+
+msgid "无效的数据集编号"
+msgstr "無效的資料集編號"
+
+msgid "无权将指标移至目标业务域"
+msgstr "無權將指標移至目標業務域"
+
+msgid "步骤不存在"
+msgstr "步驟不存在"
+
+msgid "目标业务域不存在"
+msgstr "目標業務域不存在"
+
+msgid "目标版本不存在或不属于此指标"
+msgstr "目標版本不存在或不屬於此指標"
+
+msgid "目标版本不存在或不属于此资产"
+msgstr "目標版本不存在或不屬於此資產"
+
+msgid "资产暂无版本记录"
+msgstr "資產尚無版本紀錄"
+
+msgid "运行尚未完成，暂不支持反馈"
+msgstr "執行尚未完成，暫不支援回饋"
+
+msgid "运行尚未结束，无需重试"
+msgstr "執行尚未結束，無需重試"
+
+msgid "选区引用的数据集不存在"
+msgstr "選區參照的資料集不存在"
+
+msgid "选区引用的答案不存在或无权访问"
+msgstr "選區參照的答案不存在或無權存取"

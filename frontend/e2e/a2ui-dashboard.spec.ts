@@ -350,19 +350,34 @@ test("linked filters send only affected card requests, survive rapid selection, 
     await expectRows(tableRows(other), south, east);
 
     const toolbar = page.getByTestId("board-filters");
-    const setDate = async (name: string, date: string) => {
-      await toolbar.getByRole("button", { name, exact: true }).click();
-      const dialog = page.getByRole("dialog", { name, exact: true });
-      const input = dialog.getByRole("textbox", { name: "输入日期（YYYY-MM-DD）" });
-      await input.fill(date);
-      await input.press("Enter");
-      await expect(dialog).toHaveCount(0);
+    const dayLabel = (iso: string) => {
+      const [y, m, d] = iso.split("-").map(Number);
+      return new RegExp(`^${y}年${m}月${d}日`);
+    };
+    const monthText = (iso: string) => {
+      const [y, m] = iso.split("-").map(Number);
+      return `${y}年${m}月`;
+    };
+    const ensureMonthVisible = async (iso: string) => {
+      const target = monthText(iso);
+      const [ty, tm] = iso.split("-").map(Number);
+      for (let i = 0; i < 24; i++) {
+        if (await page.getByRole("grid", { name: target }).isVisible().catch(() => false)) return;
+        const grids = page.getByRole("grid");
+        const firstLabel = (await grids.first().getAttribute("aria-label")) ?? "";
+        const match = firstLabel.match(/(\d+)年(\d+)月/);
+        const currentKey = match ? Number(match[1]) * 12 + Number(match[2]) : ty * 12 + tm;
+        const targetKey = ty * 12 + tm;
+        await page.getByRole("button", { name: targetKey < currentKey ? "上个月" : "下个月" }).click();
+      }
     };
     const dates = { start_date: "2026-12-01", end_date: "2026-12-02" };
-    await setDate("开始日期", dates.start_date);
-    await setDate("结束日期", dates.end_date);
+    await toolbar.getByTestId("board-date-range").getByRole("button", { name: "日期" }).click();
+    await ensureMonthVisible(dates.start_date);
+    await page.getByRole("button", { name: dayLabel(dates.start_date) }).click();
     const datedChart = page.waitForResponse(response => new URL(response.url()).pathname === chartPath && response.request().method() === "POST");
-    await toolbar.getByTestId("board-apply-date").click();
+    await ensureMonthVisible(dates.end_date);
+    await page.getByRole("button", { name: dayLabel(dates.end_date) }).click();
     const chartResponse = await datedChart;
     expect(chartResponse.ok()).toBeTruthy();
     const chartRows = (await chartResponse.json()).rows;

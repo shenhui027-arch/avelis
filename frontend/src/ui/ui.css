@@ -1,0 +1,101 @@
+/* Avelis UI v6 组件层（@layer components，由 styles/index.css 引入）。
+   组件以 Tailwind 工具类为主；这里只放工具类表达不了的共用规则（浮层动画、滚动条、选区等）。
+   本层低于 utilities，组件上的工具类总能覆盖这里的默认值。 */
+
+.avu-root ::selection, .av-root ::selection { background: var(--accent-subtle); color: var(--text-primary); }
+
+/* Radix 模态浮层会给 body 设 pointer-events:none；旧浮层（下拉、菜单）与新浮层并存时要保持可点。 */
+.av-float-root, .av-menu { pointer-events: auto; }
+
+/* 不开 Preflight：原生 button/input/textarea/table 自带边框、底色、字体，组件用 avu-reset 归零后再上工具类。 */
+.avu-reset {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0 solid;
+  background: none;
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-transform: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+.avu-reset::-moz-focus-inner { border: 0; }
+.avu-reset:disabled { cursor: not-allowed; }
+input.avu-reset::placeholder, textarea.avu-reset::placeholder { color: var(--text-tertiary); opacity: 1; }
+input.avu-reset[type="search"]::-webkit-search-cancel-button { display: none; }
+table.avu-reset { border-collapse: separate; border-spacing: 0; }
+ol.avu-reset, ul.avu-reset { list-style: none; }
+
+/* 浮层进出场：Radix 用 data-state / data-side 标记，工具类不好写关键帧组合。 */
+@keyframes avu-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes avu-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes avu-pop-in { from { opacity: 0; transform: scale(0.97); } to { opacity: 1; transform: scale(1); } }
+@keyframes avu-pop-out { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.97); } }
+@keyframes avu-dialog-in { from { opacity: 0; transform: translate(-50%, -48%) scale(0.98); } to { opacity: 1; transform: translate(-50%, -50%) scale(1); } }
+@keyframes avu-dialog-out { from { opacity: 1; transform: translate(-50%, -50%) scale(1); } to { opacity: 0; transform: translate(-50%, -48%) scale(0.98); } }
+@keyframes avu-drawer-in { from { transform: translateX(100%); } to { transform: translateX(0); } }
+@keyframes avu-drawer-out { from { transform: translateX(0); } to { transform: translateX(100%); } }
+@keyframes avu-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes avu-view-enter { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes avu-spin { to { transform: rotate(360deg); } }
+@keyframes avu-shimmer { from { background-position: 150% 0; } to { background-position: -50% 0; } }
+@keyframes avu-collapse-open { from { grid-template-rows: 0fr; opacity: 0; } to { grid-template-rows: 1fr; opacity: 1; } }
+@keyframes avu-collapse-close { from { grid-template-rows: 1fr; opacity: 1; } to { grid-template-rows: 0fr; opacity: 0; } }
+
+.avu-pop { transform-origin: var(--radix-popper-transform-origin, center); }
+.avu-pop[data-state="open"], .avu-pop[data-state="delayed-open"], .avu-pop[data-state="instant-open"] { animation: avu-pop-in 140ms var(--ease-out); }
+.avu-pop[data-state="closed"] { animation: avu-pop-out 90ms ease-in forwards; }
+.avu-scrim[data-state="open"] { animation: avu-fade-in 160ms var(--ease-out); }
+.avu-scrim[data-state="closed"] { animation: avu-fade-out 110ms ease-in forwards; }
+.avu-dialog[data-state="open"] { animation: avu-dialog-in 180ms var(--ease-out); }
+.avu-dialog[data-state="closed"] { animation: avu-dialog-out 120ms ease-in forwards; }
+.avu-drawer[data-state="open"] { animation: avu-drawer-in 220ms var(--ease-out); }
+.avu-drawer[data-state="closed"] { animation: avu-drawer-out 140ms ease-in forwards; }
+.avu-toast[data-state="open"] { animation: avu-toast-in 180ms var(--ease-out); }
+.avu-toast[data-state="closed"] { animation: avu-fade-out 120ms ease-in forwards; }
+.avu-toast[data-swipe="move"] { transform: translateX(var(--radix-toast-swipe-move-x)); }
+.avu-toast[data-swipe="cancel"] { transform: translateX(0); transition: transform 160ms var(--ease-out); }
+.avu-toast[data-swipe="end"] { animation: avu-fade-out 120ms ease-in forwards; }
+.avu-collapse { display: grid; grid-template-rows: 1fr; overflow: hidden; }
+.avu-collapse__inner { min-height: 0; overflow: hidden; }
+.avu-collapse[data-state="open"] { animation: avu-collapse-open 180ms var(--ease-out); }
+.avu-collapse[data-state="closed"] { animation: avu-collapse-close 120ms ease-in forwards; }
+.avu-view-enter { animation: avu-view-enter 150ms var(--ease-out); }
+.avu-spin { animation: avu-spin 0.8s linear infinite; }
+
+/* 裸控件点击热区扩展：桌面端 ≥24px，粗指针触屏设备 ≥44px（WCAG 2.5.8）。 */
+.avu-hit-expand { position: relative; }
+.avu-hit-expand::before { content: ""; position: absolute; inset: -5px; }
+@media (pointer: coarse) {
+  .avu-hit-expand::before { inset: -14px; }
+}
+
+/* 骨架屏：底色上扫过一道浅光。 */
+.avu-skeleton {
+  background-color: var(--bg-raised);
+  background-image: linear-gradient(90deg, transparent 0%, var(--bg-active) 50%, transparent 100%);
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  animation: avu-shimmer 1.4s ease-in-out infinite;
+}
+
+/* 细滚动条（表格、代码块、浮层列表）。 */
+.avu-scroll { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+
+/* 代码高亮：SqlBlock / DiffCode 的 token 着色。 */
+.avu-code .tok-kw { color: var(--accent-text); font-weight: 500; }
+.avu-code .tok-fn { color: var(--viz-3); }
+.avu-code .tok-str { color: var(--viz-2); }
+.avu-code .tok-num { color: var(--viz-4); }
+.avu-code .tok-com { color: var(--text-tertiary); font-style: italic; }
+.avu-code .tok-op { color: var(--text-secondary); }
+
+@media (prefers-reduced-motion: reduce) {
+  .avu-pop, .avu-scrim, .avu-dialog, .avu-drawer, .avu-toast, .avu-collapse { animation-duration: 1ms !important; animation-iteration-count: 1 !important; }
+  .avu-view-enter { animation: none; }
+  .avu-skeleton { animation: none !important; background-image: none; }
+  .avu-spin { animation-duration: 1.6s; }
+}

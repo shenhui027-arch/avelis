@@ -1,11 +1,13 @@
 // 字段来源：来源字段 → 本表字段 → 一句人话说明（表达式收起）。说明可由模型起草，负责人确认或改写（ADR 0022）。
 import { Fragment, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router";
 
 import { api, unwrap } from "../../../api/client";
 import { errorText, useAction, type AssetDossier } from "../../../api/hooks";
 import { Banner, Icon, Pill, RELATION_LABEL, Tile, useMessage } from "../../../components/ui";
 import { t } from "../../../i18n";
+import { batchConfirmFieldNotes } from "../governanceApi";
 import { needsConfirm, noteCounts, noteState, sourceLabel, visible } from "./dossier";
 import { isConflict, NoteEditor, noteRevision, useSaveNote, type NoteSeen } from "./notes";
 
@@ -21,16 +23,44 @@ const SKIPPED: Record<string, string> = {
 
 export function FieldLineage({ assetId, d }: { assetId: string; d: AssetDossier }) {
   const fields = d.fields ?? [];
+  const qc = useQueryClient();
   const [expanded, setExpanded] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "pending" | "none" | "confirmed">("all");
+  const [batchBusy, setBatchBusy] = useState(false);
   const [message, setMessage] = useMessage();
   const save = useSaveNote(assetId);
   const generate = useAction(() => unwrap(api.POST("/api/assets/{asset_id}/lineage-notes/generate", {
     params: { path: { asset_id: assetId } }, body: { summary: true } })), ["dossier"]);
   if (!fields.length) return null;
   const counts = noteCounts(fields);
-  const { shown, hidden } = visible(fields, FIELD_LIMIT, expanded);
+  const filteredFields = filter === "all"
+    ? fields
+    : fields.filter((f) => {
+        const st = noteState(f.note ?? null);
+        if (filter === "pending") return st === "draft" || st === "stale";
+        return st === filter;
+      });
+  const { shown, hidden } = visible(filteredFields, FIELD_LIMIT, expanded);
   const canEdit = !!d.can_edit_notes;
+  const draftCount = fields.filter((f) => noteState(f.note ?? null) === "draft").length;
+
+  const confirmAllDrafts = async () => {
+    setBatchBusy(true);
+    setMessage(null);
+    try {
+      const res = await batchConfirmFieldNotes(assetId, { confirm_all_drafts: true });
+      setMessage({
+        ok: res.failed === 0,
+        text: t("已确认 {{ok}} 条草稿（失败 {{fail}}）", { ok: res.succeeded, fail: res.failed }),
+      });
+      void qc.invalidateQueries({ queryKey: ["dossier", assetId] });
+    } catch (e) {
+      setMessage({ ok: false, text: errorText(e) });
+    } finally {
+      setBatchBusy(false);
+    }
+  };
 
   // 确认的是页面上这一版：带上字段当前显示的来历版本与说明修订，来源在此期间变了后端会拒绝
   const saveNote = (column: string, text: string, confirm: boolean) => save.mutate({ column, text, seen: seenOf(fields, column) }, {
@@ -56,11 +86,29 @@ export function FieldLineage({ assetId, d }: { assetId: string; d: AssetDossier 
         <span className="av-dossier-card__aside">
           {counts.confirmed ? <Pill tone="ok">{t("{{count}} 已确认", { count: counts.confirmed })}</Pill> : null}
           {counts.pending ? <Pill tone="warn">{t("{{count}} 待确认", { count: counts.pending })}</Pill> : null}
+          {canEdit && draftCount > 0 ? (
+            <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={batchBusy} onClick={() => void confirmAllDrafts()}>
+              {batchBusy ? t("确认中…") : t("批量确认 {{count}} 条草稿", { count: draftCount })}
+            </button>
+          ) : null}
           {canEdit && d.model_available ? (
             <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={generate.isPending} onClick={runGenerate}>
               <Icon name="edit" small />{generate.isPending ? t("正在补写…") : t("AI 补写说明")}</button>
           ) : null}
         </span>
+      </div>
+      <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2">
+        {(["all", "pending", "none", "confirmed"] as const).map((key) => (
+          <button
+            key={key}
+            type="button"
+            className={`av-btn av-btn--sm ${filter === key ? "av-btn--secondary" : "av-btn--ghost"}`}
+            aria-pressed={filter === key}
+            onClick={() => setFilter(key)}
+          >
+            {key === "all" ? t("全部") : key === "pending" ? t("待确认") : key === "none" ? t("暂无说明") : t("已确认")}
+          </button>
+        ))}
       </div>
       <Banner message={message} />
       <table className="av-table av-dossier-lineage__table">

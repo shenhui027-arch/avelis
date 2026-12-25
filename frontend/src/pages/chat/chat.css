@@ -1,0 +1,212 @@
+/* AI Chat 商业级布局与动效（复刻 Picus assistant.css 结构，使用 Avelis v6 石墨·钴靛令牌）：
+ * 全文件包在 @layer components 内，无裸色值，遵循 prefers-reduced-motion。 */
+@layer components {
+  .chat-root {
+    --chat-measure: 760px;
+    --chat-inset: 24px;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    height: 100%;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+  }
+
+  .chat-root[data-variant="panel"] {
+    --chat-inset: 16px;
+  }
+
+  .chat-scroll {
+    position: relative;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+
+  .chat-root[data-variant="page"] .chat-scroll {
+    container: chat-reply / inline-size;
+  }
+
+  .chat-scroll[data-at-bottom] {
+    overflow-anchor: none;
+  }
+
+  .chat-measure {
+    width: 100%;
+    max-width: calc(var(--chat-measure) + 2 * var(--chat-inset));
+    margin-inline: auto;
+    padding-inline: var(--chat-inset);
+  }
+
+  /* 正文保持 744px 黄金阅读宽，仅图表对比块在宽容器内可放宽至 1040px（复刻 Picus） */
+  @container chat-reply (width >= 832px) {
+    .chat-figure-wide {
+      width: max(100%, min(1040px, 100cqi - 2 * var(--chat-inset)));
+      align-self: center;
+    }
+  }
+
+  /* 平滑网格高度折叠（用于 Composer 选区芯片区、ActivityBlock 过程流） */
+  .chat-fold {
+    display: grid;
+    grid-template-rows: 0fr;
+    transition: grid-template-rows 150ms var(--ease-out);
+  }
+
+  .chat-fold[data-open="true"] {
+    grid-template-rows: 1fr;
+    transition: grid-template-rows 200ms var(--ease-out);
+  }
+
+  .chat-fold > div {
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  /* 证据栏 D# 点击定位闪烁（1.2s 钴蓝高亮环） */
+  @keyframes chat-evidence-pulse {
+    0% {
+      box-shadow: 0 0 0 0 var(--focus-ring);
+    }
+    25% {
+      box-shadow: 0 0 0 3px var(--focus-ring);
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+
+  .chat-evidence-flash {
+    animation: chat-evidence-pulse 1.2s ease-out;
+  }
+
+  /* 全局右侧停靠抽屉（>=1440px 挤占布局第 3 列；<1440px 浮层停靠右缘，非模态无遮罩；关闭态彻底不可聚焦；内壳固定宽度防重排） */
+  .chat-ask-dock {
+    position: fixed;
+    inset-block: 0;
+    inset-inline-end: 0;
+    z-index: 40;
+    width: min(440px, 100vw);
+    height: 100dvh;
+    background: var(--bg-canvas);
+    border-inline-start: 1px solid var(--line-default);
+    box-shadow: var(--shadow-overlay);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    visibility: visible;
+    transition:
+      transform 200ms var(--ease-out),
+      opacity 160ms var(--ease-out),
+      visibility 0s linear 0s;
+  }
+
+  .chat-ask-dock[data-state="closed"] {
+    transform: translateX(100%);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition:
+      transform 140ms var(--ease-out),
+      opacity 120ms var(--ease-out),
+      visibility 0s linear 140ms;
+  }
+
+  .chat-ask-dock[data-state="open"] {
+    transform: translateX(0);
+    opacity: 1;
+    visibility: visible;
+  }
+
+  .chat-ask-dock__inner {
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    transform: translateX(0);
+    opacity: 1;
+    transition:
+      transform 200ms var(--ease-out),
+      opacity 160ms var(--ease-out);
+  }
+
+  .chat-ask-dock[data-state="closed"] .chat-ask-dock__inner {
+    transform: translateX(8px);
+    opacity: 0;
+    transition:
+      transform 140ms var(--ease-out),
+      opacity 110ms var(--ease-out);
+  }
+
+  @media (min-width: 1440px) {
+    .chat-ask-dock {
+      position: sticky;
+      top: 0;
+      z-index: auto;
+      box-shadow: none;
+      width: 400px;
+      transition:
+        width 200ms var(--ease-out),
+        opacity 160ms var(--ease-out),
+        border-color 160ms var(--ease-out),
+        visibility 0s linear 0s;
+    }
+
+    .chat-ask-dock__inner {
+      width: 400px;
+    }
+
+    .chat-ask-dock[data-state="closed"] {
+      transform: none;
+      width: 0;
+      overflow: hidden;
+      border-inline-start-color: transparent;
+      visibility: hidden;
+      transition:
+        width 140ms var(--ease-out),
+        opacity 120ms var(--ease-out),
+        border-color 120ms var(--ease-out),
+        visibility 0s linear 140ms;
+    }
+  }
+
+  @media (min-width: 1600px) {
+    .chat-ask-dock[data-state="open"],
+    .chat-ask-dock__inner {
+      width: 440px;
+    }
+  }
+
+  /* 会话栏固定最小宽，折叠过渡时标题与按钮绝不逐帧挤压重排 */
+  .chat-conv-pane {
+    min-width: 248px;
+    width: 256px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  /* 抽屉模式输入框聚焦克制：程序自动聚焦仅轻描边，键盘 :focus-visible 才显焦点环 */
+  .chat-root[data-variant="panel"] .chat-composer:focus-within {
+    box-shadow: none;
+    border-color: var(--line-strong);
+  }
+
+  .chat-root[data-variant="panel"] .chat-composer:has(textarea:focus-visible) {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--focus-ring);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chat-fold,
+    .chat-ask-dock,
+    .chat-ask-dock__inner,
+    .chat-conv-pane,
+    .chat-evidence-flash {
+      transition: none;
+      animation: none;
+    }
+  }
+}

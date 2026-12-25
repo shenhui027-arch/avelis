@@ -12,7 +12,9 @@ import { Banner, CARD_LABEL, Code, Crumbs, DomainDot, Drawer, Empty, Hint, Icon,
 import { formatTime } from "../../format";
 import { AssetPicker } from "../../components/AssetPicker";
 import { useMe, useRoles } from "../../layout/Shell";
+import { askDock, usePageSubject } from "../../layout/askDock";
 import { t } from "../../i18n";
+import { MetricVersionsDiff } from "./MetricVersionsDiff";
 
 const ROLE_LABEL: Record<string, string> = { measure: t("度量"), time: t("时间"), dimension: t("维度"), filter: t("过滤"), join_key: t("关联键") };
 const METRIC_TABS = [{ id: "definition", label: t("口径") }, { id: "dependency", label: t("依赖") }, { id: "history", label: t("历史") },
@@ -88,6 +90,8 @@ function MetricContent({ metric, versionId, setVersionId }: {
     document.title = `${metric.name} · ${t("指标口径")} · Avelis`;
   }, [metric.name]);
 
+  usePageSubject({ kind: "metric", id: metric.id, name: metric.name });
+
   return <div className="av-metric-detail">
     <header className="av-metric-detail__header">
       <Crumbs back={{ label: t("指标", { context: "list" }), to: "/catalog/metrics" }}
@@ -96,6 +100,15 @@ function MetricContent({ metric, versionId, setVersionId }: {
           {domain ? <Link className="av-tag" to={`/catalog/domains/${domain.id}`}><DomainDot id={domain.id} /> {domain.name}</Link> : null}
           {metric.aliases.map((a) => <span key={a} className="av-tag">{a}</span>)}</>}>
         <div className="av-actions av-metric-detail__actions">
+          <button
+            type="button"
+            className="av-btn av-btn--secondary av-btn--sm"
+            onClick={() => askDock.open({ subject: { kind: "metric", id: metric.id, name: metric.name } })}
+          >
+            <Icon name="sparkle" small />{t("问 AI")}
+          </button>
+          <Link className="av-btn av-btn--secondary av-btn--sm"
+            to={`/lineage?metric=${encodeURIComponent(metric.id)}`}>{t("血缘")}</Link>
           <Link className="av-btn av-btn--secondary av-btn--sm"
             to={`/analysis?${new URLSearchParams({ metric_id: metric.id, ...(current ? { version_id: current } : {}) })}`}>{t("问数")}</Link>
           {canEdit && current === metric.versions[0]?.id ? <button type="button" className="av-btn av-btn--primary av-btn--sm"
@@ -130,7 +143,7 @@ function MetricContent({ metric, versionId, setVersionId }: {
         ? <button type="button" className="av-btn av-btn--primary" onClick={() => setEditing("new")}>{t("新建版本")}</button> : undefined} />
         : version.isError && version.error instanceof ApiError && version.error.status === 404
           ? <Empty text={t("版本不存在")} compact action={<button type="button" className="av-btn av-btn--secondary" onClick={() => setVersionId(undefined)}>{t("返回当前版本")}</button>} />
-          : <QueryState query={version}>{(v) => <VersionBody key={versionSnapshot} v={v} tab={tab} canEdit={canEdit} onEdit={() => setEditing("edit")} />}</QueryState>}
+          : <QueryState query={version}>{(v) => <VersionBody key={versionSnapshot} v={v} tab={tab} canEdit={canEdit} onEdit={() => setEditing("edit")} metric={metric} />}</QueryState>}
     </div>
     {editing && canEdit ? <VersionEditor metricId={metric.id} base={version.data} mode={editing}
       onClose={() => setEditing(null)} onSaved={(id) => { setEditing(null); setVersionId(id); setTab("definition"); }} /> : null}
@@ -221,7 +234,7 @@ function AiContextForm({ metricId, value, onCancel, onSaved }: {
   </form>;
 }
 
-function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: MetricTab; canEdit: boolean; onEdit: () => void }) {
+function VersionBody({ v, tab, canEdit, onEdit, metric }: { v: MetricVersion; tab: MetricTab; canEdit: boolean; onEdit: () => void; metric?: Metric }) {
   const tz = useTimeZone();
   const me = useMe();
   const roles = useRoles();
@@ -235,11 +248,25 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
   const submit = useAction(() => unwrap(api.POST("/api/metric-versions/{version_id}/submit", path)), invalidate);
   const approve = useAction(() => unwrap(api.POST("/api/metric-versions/{version_id}/approve", { ...path, body: { note: note.trim() || null } })), invalidate);
   const reject = useAction(() => unwrap(api.POST("/api/metric-versions/{version_id}/reject", { ...path, body: { note: note.trim() } })), invalidate);
+  const archive = useAction(() => unwrap(api.POST("/api/metric-versions/{version_id}/archive", { ...path, body: { note: t("手动归档") } })), invalidate);
   const check = useAction(() => unwrap(api.POST("/api/metric-versions/{version_id}/check", path)), []);
   const selfReview = me.data && (me.data.id === v.submitted_by || me.data.id === v.created_by);
   const canReview = me.isSuccess && !selfReview && (roles.has("reviewer") || roles.has("admin"));
+  const canArchive = (roles.has("admin") || (metric && me.data?.id === metric.owner.id)) && v.status === "published";
   const reviewPending = approve.isPending || reject.isPending;
   const pc = (check.data ?? v.publish_check) as Schemas["PublishCheckOut"] | Record<string, never>;
+  const fixAction = (text: string) => {
+    if (text.includes("注释") && v.base_asset?.id) {
+      return <Link className="av-btn av-btn--secondary av-btn--sm" to={`/catalog/assets/${String(v.base_asset.id)}`}>{t("去资产补全")}</Link>;
+    }
+    if (text.includes("关联") || text.includes("路径")) {
+      return <Link className="av-btn av-btn--secondary av-btn--sm" to="/catalog/joins">{t("查看关联路径")}</Link>;
+    }
+    if (text.includes("单位") && canEdit && (v.status === "draft" || v.status === "rejected")) {
+      return <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={onEdit}>{t("补填单位")}</button>;
+    }
+    return null;
+  };
 
   return <>
     <Banner message={message} />
@@ -253,6 +280,9 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
               aria-busy={check.isPending} onClick={() => { if (!check.isPending) check.mutate(undefined, done(t("检查完成"))); }}>{check.isPending ? t("检查中…") : t("发布前检查")}</button>
             <button type="button" className="av-btn av-btn--primary av-btn--sm" disabled={submit.isPending || check.isPending}
               aria-busy={submit.isPending} onClick={() => { if (!submit.isPending) submit.mutate(undefined, done(t("已提交复核"))); }}>{submit.isPending ? t("提交中…") : t("提交复核")}</button>
+          </div> : canArchive ? <div className="av-actions av-metric-detail__actions">
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={archive.isPending}
+              onClick={() => { if (!archive.isPending) archive.mutate(undefined, done(t("已归档"))); }}>{archive.isPending ? t("归档中…") : t("归档")}</button>
           </div> : null}
         </div>
         <div className="av-panel__bd">
@@ -305,8 +335,8 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
           <span className="av-caption av-mono">{formatTime(pc.checked_at, tz)}</span>
         </div>
         {pc.blockers.length || pc.warnings.length || pc.joins.length ? <div className="av-panel__bd av-metric-detail__stack">
-          {pc.blockers.map((b) => <div key={b} className="av-banner av-banner--danger" role="alert">{b}</div>)}
-          {pc.warnings.map((w) => <span key={w} className="av-status av-status--warn">{w}</span>)}
+          {pc.blockers.map((b) => <div key={b} className="av-banner av-banner--danger flex items-center justify-between gap-2" role="alert"><span>{b}</span>{fixAction(b)}</div>)}
+          {pc.warnings.map((w) => <div key={w} className="flex items-center justify-between gap-2"><span className="av-status av-status--warn">{w}</span>{fixAction(w)}</div>)}
           {pc.joins.length ? <div className="av-table-wrap"><table className="av-table av-metric-detail__table">
             <thead><tr><th>{t("关联")}</th><th>{t("路径")}</th><th>{t("基数")}</th><th>{t("依据")}</th></tr></thead>
             <tbody>{pc.joins.map((j) => <tr key={String(j.alias)}>
@@ -342,17 +372,20 @@ function VersionBody({ v, tab, canEdit, onEdit }: { v: MetricVersion; tab: Metri
         <Link to={`/changes/${impact.change_set_id}`}>{formatTime(impact.created_at, tz)} · {impact.reason}</Link>
       </li>)}</ul>
     </section> : null}
-    {tab === "history" ? <section className="av-panel">
-      <div className="av-panel__hd"><h2 className="av-panel__title">{t("状态历史")}</h2></div>
-      {v.transitions?.length ? <div className="av-panel__bd"><ol className="av-steps">
-        {[...v.transitions].reverse().map((step, i) => <li key={i} className={`av-step${step.to === "published" ? " is-ok" : ["affected", "retired", "rejected"].includes(step.to) ? " is-blocked" : ""}`}>
-          <span className="av-step__dot" /><span className="av-step__body">
-            <span className="av-step__title"><Status value={step.to} /> {name(step.actor_id)}</span>
-            <span className="av-step__meta">{step.reason} · {formatTime(step.at, tz)}</span>
-          </span>
-        </li>)}
-      </ol></div> : <Empty text={t("暂无状态历史")} compact />}
-    </section> : null}
+    {tab === "history" ? <div className="flex flex-col gap-3">
+      {metric ? <MetricVersionsDiff metric={metric} /> : null}
+      <section className="av-panel">
+        <div className="av-panel__hd"><h2 className="av-panel__title">{t("状态历史")}</h2></div>
+        {v.transitions?.length ? <div className="av-panel__bd"><ol className="av-steps">
+          {[...v.transitions].reverse().map((step, i) => <li key={i} className={`av-step${step.to === "published" ? " is-ok" : ["affected", "retired", "rejected"].includes(step.to) ? " is-blocked" : ""}`}>
+            <span className="av-step__dot" /><span className="av-step__body">
+              <span className="av-step__title"><Status value={step.to} /> {name(step.actor_id)}</span>
+              <span className="av-step__meta">{step.reason} · {formatTime(step.at, tz)}</span>
+            </span>
+          </li>)}
+        </ol></div> : <Empty text={t("暂无状态历史")} compact />}
+      </section>
+    </div> : null}
   </>;
 }
 

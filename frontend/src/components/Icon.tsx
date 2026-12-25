@@ -1,75 +1,69 @@
-// Avelis UI 线性图标：16px 网格、1.5px 描边、圆角端点，颜色随 currentColor。
-const PATHS: Record<string, string> = {
-  home: "M2.5 7.5 8 3l5.5 4.5V13a.5.5 0 0 1-.5.5H10V10H6v3.5H3a.5.5 0 0 1-.5-.5z",
-  lineage: "M4 4.5h3m2 7h3M4 4.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zm11 7a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM7 4.5c2.5 0 2 7 4.5 7",
-  catalog: "M3 3.5h10M3 8h10M3 12.5h6",
-  change: "M3 5h8.5L9 2.5M13 11H4.5L7 13.5",
-  skill: "M3 3.5h3.5A1.5 1.5 0 0 1 8 5v8.5A1.5 1.5 0 0 0 6.5 12H3zM13 3.5H9.5A1.5 1.5 0 0 0 8 5v8.5A1.5 1.5 0 0 1 9.5 12H13z",
-  ask: "M3 3.5h10v7H7l-3 2.5v-2.5H3z",
-  settings: "M8 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4zm5-2 1.2-.7-1-1.8-1.3.4a4.5 4.5 0 0 0-1-.6L10.5 4h-2l-.4 1.3a4.5 4.5 0 0 0-1 .6l-1.3-.4-1 1.8L6 8l-1.2.7 1 1.8 1.3-.4a4.5 4.5 0 0 0 1 .6l.4 1.3h2l.4-1.3a4.5 4.5 0 0 0 1-.6l1.3.4 1-1.8z",
-  plus: "M8 3v10M3 8h10",
-  refresh: "M13 8a5 5 0 1 1-1.5-3.5M13 3v2.5h-2.5",
-  more: "M4 8.01V8M8 8.01V8M12 8.01V8",
-  archive: "M2.5 3.5h11v3h-11zM3.5 6.5v6h9v-6M6.5 9h3",
-  edit: "M10.5 3 13 5.5 6 12.5H3.5V10z",
-  copy: "M5.5 5.5h7v7h-7zM3.5 10.5v-7h7",
-  calendar: "M3 4.5h10v9H3zM3 7.5h10M5.5 3v3M10.5 3v3",
-  clock: "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM8 5v3.25l2.25 1.5",
-  check: "M3.5 8.5 6.5 11.5 12.5 4.5",
-  lock: "M4 7.5h8v6H4zM5.75 7.5V5.25a2.25 2.25 0 0 1 4.5 0V7.5M8 10v1.5",
-  key: "M10 6.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0zM8.5 8.5 13 13m-2-2 1.5-1.5",
-  chip: "M5 5h6v6H5zM6.5 2.5v2.5m3-2.5v2.5m-3 6v2.5m3-2.5v2.5M2.5 6.5H5m-2.5 3H5m6-3h2.5m-2.5 3h2.5",
-  chevron: "M5.5 6.5 8 9l2.5-2.5",
-  back: "M9.5 4 5.5 8l4 4",
-  trash: "M3.5 4.5h9M6.5 4.5V3h3v1.5m-5 0 .5 8.5h5l.5-8.5",
-  logout: "M9.5 3H12.5v10H9.5M6.5 5 3.5 8l3 3M3.5 8h6",
-  info: "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zm0-3.5V7.5m0-2v-.01",
-  shield: "M8 2.5 13 4.5v3.5c0 3-2.2 4.8-5 5.5-2.8-.7-5-2.5-5-5.5V4.5z",
-  close: "M4 4l8 8M12 4l-8 8",
-  search: "M7 11.25a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5zm3.2-1.05 3.3 3.3",
-  upload: "M8 10.5V2.5M5 5.5l3-3 3 3M3 10.5v2.5h10v-2.5",
-  download: "M8 2.5v8M5 7.5l3 3 3-3M3 10.5v2.5h10v-2.5",
-  db: "M3 3.8C3 2.8 5.2 2 8 2s5 .8 5 1.8v8.4c0 1-2.2 1.8-5 1.8s-5-.8-5-1.8zM3 3.8c0 1 2.2 1.8 5 1.8s5-.8 5-1.8M3 8c0 1 2.2 1.8 5 1.8S13 9 13 8",
-  link: "M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 0 1 3.5 3.5l-1 1M9 11.5l-1 1a2.5 2.5 0 0 1-3.5-3.5l1-1",
-  chart: "M2.5 13.5h11M4.5 11V8.5M7 11V5M9.5 11V7M12 11V3.5",
-  sparkle: "M7 2l1.3 3.7L12 7l-3.7 1.3L7 12l-1.3-3.7L2 7l3.7-1.3zM12.5 10.5l.6 1.4 1.4.6-1.4.6-.6 1.4-.6-1.4-1.4-.6 1.4-.6z",
-  expand: "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10",
-  heading: "M3.5 3v10M10.5 3v10M3.5 8h7M12.5 13h1.5",
-  divider: "M2 8h12M5 4.5h6M5 11.5h6",
-  text: "M3 4h10M3 7h10M3 10h7M3 13h5",
-  analysis: "M2.5 12.5l3-4 2.5 2 3-5 2.5 3M2.5 2.5v11h11",
-  view: "M2.5 3.5h11v9h-11zM2.5 6.5h11M6 6.5v6",
-  table: "M2.5 3.5h11v9h-11zM2.5 6.5h11M2.5 9.5h11M6.5 6.5v6",
-  arrow: "M3 8h10M9.5 4.5 13 8l-3.5 3.5",
-  send: "M2.5 8 13.5 3 10 13.5 7.5 9z M7.5 9l6-6",
-  play: "M5 3.5v9l7-4.5z",
-  users: "M6 7.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM1.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4M11 7.5a2 2 0 1 0 0-4M12.5 9.7c1.2.5 2 1.6 2 3.3",
-  audit: "M4 2.5h6l2.5 2.5v8.5H4zM6.5 7.5h4M6.5 10h4",
-  zoomin: "M7 11.25a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5zm3.2-1.05 3.3 3.3M5 7h4M7 5v4",
-  zoomout: "M7 11.25a4.25 4.25 0 1 0 0-8.5 4.25 4.25 0 0 0 0 8.5zm3.2-1.05 3.3 3.3M5 7h4",
-  bell: "M4 11.5V7a4 4 0 0 1 8 0v4.5l1 1H3zM6.5 13.5a1.5 1.5 0 0 0 3 0",
-  fit: "M2.5 5.5v-3h3M10.5 2.5h3v3M13.5 10.5v3h-3M5.5 13.5h-3v-3",
-  sidebar: "M2.5 3h11v10h-11zM6.5 3v10",
-  menu: "M2.5 4.5h11M2.5 8h11M2.5 11.5h11",
-  globe: "M8 14A6 6 0 1 0 8 2a6 6 0 0 0 0 12zM2 8h12M8 2c1.7 1.6 2.5 3.6 2.5 6S9.7 12.4 8 14M8 2C6.3 3.6 5.5 5.6 5.5 8s.8 4.4 2.5 6",
-  palette: "M8 2.5a5.5 5.5 0 1 0 0 11c1 0 1.5-.6 1.5-1.3 0-1 .9-1.7 1.9-1.7h.6a2 2 0 0 0 2-2A5.5 5.5 0 0 0 8 2.5zM5 8.5h.01M6.5 5.5h.01M9.5 5.5h.01",
-  eye: "M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8zM8 9.8a1.8 1.8 0 1 0 0-3.6 1.8 1.8 0 0 0 0 3.6z",
-  eyeOff: "M2.5 2.5l11 11M6.4 4.1A6.6 6.6 0 0 1 8 3.5c4 0 6.5 4.5 6.5 4.5a11.7 11.7 0 0 1-2.1 2.7M4.1 5.6A11.4 11.4 0 0 0 1.5 8s2.5 4.5 6.5 4.5c.9 0 1.7-.2 2.4-.5",
-  sun: "M8 4.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zM8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1",
-  moon: "M13 9.7A5.5 5.5 0 0 1 6.3 3a5.5 5.5 0 1 0 6.7 6.7z",
-  thumbUp: "M5.5 7.5 8 2.5a1.5 1.5 0 0 1 1.5 1.5v2h3a1.5 1.5 0 0 1 1.5 1.7l-.7 4.2a1.5 1.5 0 0 1-1.5 1.3H5.5m0-5.7H3a.5.5 0 0 0-.5.5v4.7a.5.5 0 0 0 .5.5h2.5m0-5.7v5.7",
-  thumbDown: "M5.5 8.5 8 13.5a1.5 1.5 0 0 0 1.5-1.5v-2h3a1.5 1.5 0 0 0 1.5-1.7l-.7-4.2a1.5 1.5 0 0 0-1.5-1.3H5.5m0 5.7H3a.5.5 0 0 1-.5-.5V3.3a.5.5 0 0 1 .5-.5h2.5m0 5.7V2.8",
-  share: "M11.5 5a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5zm-7 4.75a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5zm7 4.75a1.75 1.75 0 1 0 0-3.5 1.75 1.75 0 0 0 0 3.5zM6 7.1l4-2.8M6 8.9l4 2.8",
-  alert: "M8 2.5 14 13H2zM8 6.5v3M8 11.2v-.01",
-};
+// Avelis UI 图标：统一用 Lucide（ISC 许可），16px、描边 2、圆角端点，颜色随 currentColor。
+// 只在这里显式命名导入（不要 import * 或按名字动态取，否则会把整套图标打进包里）；
+// 页面一律写 <Icon name="…" />，名字是 Avelis 的语义名，下面的表把它映射到具体图形。
+import {
+  Activity, AlignLeft, Archive, ArrowDown, ArrowRight, ArrowUp, ArrowUpDown, BadgeCheck, Ban, Bell, Blocks, BookOpen, Bot, Boxes,
+  Brain, Calendar, CalendarClock, ChartArea, ChartColumn, ChartLine, ChartPie, ChartScatter, Check, ChevronDown, ChevronLeft,
+  ChevronRight, ChevronUp, CircleCheck, CircleDot, CircleHelp, CircleX, Clipboard, ClipboardList, Clock, Code, Columns3, Command,
+  Copy, CornerDownLeft, Cpu, Database, Download, Ellipsis, ExternalLink, Eye, EyeOff, FileCode, FileDiff, FileText, Filter,
+  Fingerprint, Flag, Folder, Funnel, Gauge, GitBranch, GitCompareArrows, GitMerge, Globe, GripVertical, Hash, Heading, History,
+  House, Info, KeyRound, Layers, LayoutDashboard, LayoutGrid, LibraryBig, Lightbulb, Link, Link2, List, ListChecks, LoaderCircle,
+  Lock, LogOut, Mail, Maximize2, Menu, MessageSquareText, MessagesSquare, Minimize2, Minus, Moon, Network, Palette, PanelLeft,
+  PanelRight, PanelsTopLeft, Paperclip, Pause, Pencil, Pin, Play, Plug, Plus, Quote, RefreshCw, Repeat, Rows3, Scan, ScanSearch,
+  Search, SendHorizontal, SeparatorHorizontal, Server, Settings, Share2, Shield, ShieldCheck, Sigma, Sparkles, Square,
+  SquareTerminal, Star, Sun, Table, TableProperties, Tag, Target, ThumbsDown, ThumbsUp, Timer, Trash2, TrendingDown, TrendingUp,
+  TriangleAlert, Unlink, Upload, User, Users, Webhook, WandSparkles, Workflow, X, ZoomIn, ZoomOut, type LucideIcon,
+} from "lucide-react";
 
-export function Icon({ name, small, title }: { name: keyof typeof PATHS | string; small?: boolean; title?: string }) {
+const ICONS = {
+  // 导航与模块
+  home: House, ask: MessageSquareText, chat: MessagesSquare, chart: ChartColumn, lineage: Workflow, catalog: LibraryBig,
+  change: GitCompareArrows, skill: Blocks, settings: Settings, experience: Lightbulb, schedule: CalendarClock, dashboard: LayoutDashboard,
+  // 操作
+  plus: Plus, refresh: RefreshCw, more: Ellipsis, archive: Archive, edit: Pencil, copy: Copy, trash: Trash2, upload: Upload,
+  download: Download, share: Share2, send: SendHorizontal, play: Play, pause: Pause, stop: Square, search: Search, filter: Funnel,
+  filterAlt: Filter, sort: ArrowUpDown, expand: Maximize2, collapse: Minimize2, fit: Scan, zoomin: ZoomIn, zoomout: ZoomOut,
+  close: X, check: Check, minus: Minus, pin: Pin, star: Star, external: ExternalLink, link: Link, link2: Link2, unlink: Unlink,
+  attach: Paperclip, logout: LogOut, enter: CornerDownLeft, command: Command, drag: GripVertical, repeat: Repeat,
+  // 方向
+  chevron: ChevronDown, chevronDown: ChevronDown, chevronUp: ChevronUp, chevronRight: ChevronRight, back: ChevronLeft,
+  arrow: ArrowRight, arrowUp: ArrowUp, arrowDown: ArrowDown, trendUp: TrendingUp, trendDown: TrendingDown,
+  // 状态与提示
+  info: Info, alert: TriangleAlert, success: CircleCheck, error: CircleX, help: CircleHelp, ban: Ban, dot: CircleDot,
+  loading: LoaderCircle, bell: Bell, flag: Flag, verified: BadgeCheck,
+  // 时间
+  calendar: Calendar, clock: Clock, timer: Timer, history: History,
+  // 数据与治理
+  db: Database, table: Table, tableProps: TableProperties, column: Columns3, rows: Rows3, metric: Sigma, domain: Boxes,
+  version: Tag, tag: Tag, lock: Lock, key: KeyRound, shield: Shield, shieldCheck: ShieldCheck, pii: Fingerprint, mask: EyeOff,
+  source: Quote, audit: ClipboardList, checklist: ListChecks, diff: FileDiff, merge: GitMerge, branch: GitBranch, network: Network,
+  layers: Layers, sql: FileCode, code: Code, terminal: SquareTerminal, server: Server, plug: Plug, webhook: Webhook, chip: Cpu,
+  hash: Hash, gauge: Gauge, activity: Activity, target: Target, inspect: ScanSearch,
+  // 图表与视图
+  analysis: ChartLine, area: ChartArea, pie: ChartPie, scatter: ChartScatter, view: PanelsTopLeft, grid: LayoutGrid, list: List,
+  sidebar: PanelLeft, inspector: PanelRight, menu: Menu,
+  // 内容
+  heading: Heading, divider: SeparatorHorizontal, text: AlignLeft, file: FileText, folder: Folder, clipboard: Clipboard,
+  book: BookOpen,
+  // AI
+  sparkle: Sparkles, bot: Bot, brain: Brain, wand: WandSparkles,
+  // 账号与界面
+  users: Users, user: User, mail: Mail, globe: Globe, palette: Palette, eye: Eye, eyeOff: EyeOff, sun: Sun, moon: Moon,
+  thumbUp: ThumbsUp, thumbDown: ThumbsDown,
+} satisfies Record<string, LucideIcon>;
+
+export type IconName = keyof typeof ICONS;
+
+export function Icon({ name, small, title, className }: { name: IconName | (string & {}); small?: boolean; title?: string; className?: string }) {
+  const Glyph: LucideIcon | undefined = (ICONS as Record<string, LucideIcon>)[name];
+  if (!Glyph && import.meta.env.DEV) console.error(`Icon: 未登记的图标名「${name}」，请在 components/Icon.tsx 的 ICONS 里加上`);
+  const Svg = Glyph ?? CircleHelp;
+  const cls = `${small ? "av-icon av-icon--sm" : "av-icon"}${className ? ` ${className}` : ""}`;
   return (
-    <svg className={small ? "av-icon av-icon--sm" : "av-icon"} viewBox="0 0 16 16" aria-hidden={title ? undefined : true}
-      role={title ? "img" : undefined}>
+    <Svg className={cls} size={small ? 14 : 16} strokeWidth={2} aria-hidden={title ? undefined : true}
+      role={title ? "img" : undefined} aria-label={title}>
       {title ? <title>{title}</title> : null}
-      <path d={PATHS[name] ?? PATHS.info} />
-    </svg>
+    </Svg>
   );
 }
 

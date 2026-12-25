@@ -33,7 +33,14 @@ from sqlglot.errors import ParseError, TokenError
 from avelis.analysis import attribution, calc, exploration, explore, investigation, measures, retrieval, sandbox
 from avelis.analysis.grounding import Cause, NumberRef, Part, decode_parts, describe_scope, resolve, scope_key
 from avelis.analysis.measures import col, like
-from avelis.analysis.ui import ShowUiArgs, Widget, validate_widgets
+from avelis.analysis.ui import (
+    CATALOG_V2,
+    ShowUiArgs,
+    Widget,
+    is_v2_args,
+    referenced_datasets,
+    validate_show_ui_v2,
+)
 from avelis.ask import service
 from avelis.ask.intent import MAX_LIMIT, MAX_SHARE_DIMENSIONS, DimensionFilter, Intent, comparison_range
 from avelis.charts import ChartPreference, model_selectable_chart
@@ -223,6 +230,10 @@ class Budget:
     _last_input_messages: tuple[Any, ...] = field(default=(), init=False, repr=False)
     _blocked_input_estimate: int | None = field(default=None, init=False, repr=False)
     _blocked_output_tokens: bool = field(default=False, init=False, repr=False)
+    context_window: int | None = None
+    context_parts: dict[str, int] = field(
+        default_factory=lambda: {"system": 0, "tools": 0, "history": 0, "tool_results": 0}
+    )
 
     # 与 E1 注入字符的口径一致：按 1 字符 ≤ 1 token 预留输入，作为保守上界，避免下一次请求越过累计上限。
     _INPUT_TOKENS_PER_CHAR = 1
@@ -280,11 +291,73 @@ class Budget:
                     )
         return (self._last_input_tokens if same_prefix else 0) + chars * self._INPUT_TOKENS_PER_CHAR
 
-    def remember_model_input(self, messages: list[Any], input_tokens: int | None) -> None:
-        """只缓存成功请求的实际输入量；不写进 view，恢复后的首次请求重新估算全部消息。"""
+    def remember_model_input(
+        self,
+        messages: list[Any],
+        input_tokens: int | None,
+        *,
+        tools: list[StructuredTool] | None = None,
+        context_window: int | None = None,
+    ) -> None:
+        """缓存成功请求的实际输入量，并按 system/tools/history/tool_results 估算四段上下文占比供 ContextRing 使用。"""
         if self.input_tokens is not None:
             self._last_input_tokens = input_tokens
             self._last_input_messages = tuple(messages) if input_tokens is not None else ()
+        if isinstance(context_window, int) and context_window > 0:
+            self.context_window = context_window
+
+        raw_parts = {"system": 0, "tools": 0, "history": 0, "tool_results": 0}
+        if tools:
+            raw_parts["tools"] = len(
+                json.dumps(
+                    [
+                        {
+                            "name": tool.name,
+                            "description": tool.description,
+                            "parameters": tool.get_input_schema().model_json_schema(),
+                        }
+                        for tool in tools
+                    ],
+                    ensure_ascii=False,
+                    default=str,
+                )
+            )
+        for message in messages:
+            msg_chars = 0
+            for value in (
+                getattr(message, "content", None),
+                getattr(message, "tool_calls", None),
+                getattr(message, "additional_kwargs", None),
+            ):
+                if value:
+                    msg_chars += len(
+                        value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, default=str)
+                    )
+            mtype = str(getattr(message, "type", "") or type(message).__name__).lower()
+            if "system" in mtype:
+                raw_parts["system"] += msg_chars
+            elif "tool" in mtype:
+                raw_parts["tool_results"] += msg_chars
+            else:
+                raw_parts["history"] += msg_chars
+
+        raw_total = sum(raw_parts.values())
+        if raw_total > 0:
+            target = input_tokens if isinstance(input_tokens, int) and input_tokens > 0 else max(1, raw_total // 4)
+            scaled = {k: int(round(v * target / raw_total)) for k, v in raw_parts.items()}
+            drift = target - sum(scaled.values())
+            if drift != 0:
+                largest = max(scaled, key=lambda k: raw_parts[k])
+                scaled[largest] = max(0, scaled[largest] + drift)
+            self.context_parts = scaled
+
+    def usage_view(self) -> dict[str, Any]:
+        return {
+            "input_tokens": self.used_input_tokens,
+            "output_tokens": self.used_output_tokens,
+            "context_window": self.context_window,
+            "parts": dict(self.context_parts),
+        }
 
     def view(self) -> dict[str, Any]:
         return {
@@ -312,6 +385,7 @@ class Budget:
                 "current_reports": self.used_reports,
                 "seconds": round(time.monotonic() - self.started, 1),
             },
+            "usage": self.usage_view(),
             "blocked": {"input_estimate": self._blocked_input_estimate, "output": self._blocked_output_tokens},
         }
 
@@ -363,6 +437,14 @@ class Budget:
         budget.started = time.monotonic() - float(used.get("seconds") or 0)
         budget._blocked_input_estimate = (view.get("blocked") or {}).get("input_estimate")
         budget._blocked_output_tokens = bool((view.get("blocked") or {}).get("output"))
+        saved_usage = view.get("usage") if isinstance(view.get("usage"), dict) else {}
+        if isinstance(saved_usage.get("context_window"), int):
+            budget.context_window = saved_usage["context_window"]
+        parts = saved_usage.get("parts")
+        if isinstance(parts, dict):
+            budget.context_parts = {
+                key: int(parts.get(key) or 0) for key in ("system", "tools", "history", "tool_results")
+            }
         return budget
 
     def queries_exhausted(self) -> str | None:
@@ -1912,18 +1994,62 @@ class AnalysisToolbox:
 
         return self._guard("view_dataset", {"ref": ref, "offset": offset, "limit": limit}, run)
 
-    def show_ui(self, dataset: str, components: list[Widget], chart_kind: str | None = None) -> str:
+    def show_ui(
+        self,
+        dataset: str | None = None,
+        components: list[Widget] | None = None,
+        chart_kind: str | None = None,
+        *,
+        datasets: list[str] | None = None,
+        panel_id: str | None = None,
+        nodes: list[dict[str, Any]] | None = None,
+        data_model: dict[str, Any] | None = None,
+    ) -> str:
         from avelis.analysis.dataset_access import can_read_dataset
         from avelis.analysis.dataset_projection import dataset_meta
 
-        def run():
-            ds, _ = self._rows(dataset)
-            if not can_read_dataset(self.session, self.user, ds, self._datasets):
-                self._deny("你已没有该数据的访问权限", dataset=dataset)
-            validate_widgets(components, chart_kind, ds, dataset_meta(self.session, ds))
-            return {"ok": True, "dataset": dataset}, ds, "ok"
+        raw_args = {
+            key: value
+            for key, value in {
+                "dataset": dataset,
+                "components": components,
+                "chart_kind": chart_kind,
+                "datasets": datasets,
+                "panel_id": panel_id,
+                "nodes": nodes,
+                "data_model": data_model,
+            }.items()
+            if value is not None
+        }
 
-        return self._guard("show_ui", {"dataset": dataset, "components": components, "chart_kind": chart_kind}, run)
+        def run():
+            parsed = ShowUiArgs.model_validate(raw_args)
+            dumped = parsed.model_dump(exclude_none=True)
+            refs = referenced_datasets(dumped)
+            datasets_by_ref: dict[str, AnalysisDataset] = {}
+            meta_by_ref: dict[str, dict[str, Any]] = {}
+            for ref in refs:
+                ds, _ = self._rows(ref)
+                if not can_read_dataset(self.session, self.user, ds, self._datasets):
+                    self._deny("你已没有该数据的访问权限", dataset=ref)
+                datasets_by_ref[ref] = ds
+                meta_by_ref[ref] = dataset_meta(self.session, ds)
+            provenance = validate_show_ui_v2(parsed, datasets_by_ref, meta_by_ref)
+            primary_ref = refs[0] if refs else None
+            primary_ds = datasets_by_ref[primary_ref] if primary_ref else None
+            if is_v2_args(dumped):
+                out: dict[str, Any] = {
+                    "ok": True,
+                    "dataset": primary_ref,
+                    "datasets": refs,
+                    "catalog": CATALOG_V2,
+                    "provenance": provenance,
+                }
+            else:
+                out = {"ok": True, "dataset": primary_ref}
+            return out, primary_ds, "ok"
+
+        return self._guard("show_ui", raw_args, run)
 
     def chart(self, dataset: str, *args, **preference) -> str:
         # 兼容已有内部位置调用；工具 schema 及新增偏好均由同一契约决定。
@@ -4800,8 +4926,12 @@ class AnalysisToolbox:
             t(
                 self.show_ui,
                 ShowUiArgs,
-                "将本次已有数据集展示为交互卡片。组合 chart（图表）、ranking（分类排名）、compare（两行比较）、"
-                "table（明细表）、kpi（指标卡）。构成分析可指定 chart_kind=pie。工具按真实数据校验，不用抄写数值。",
+                "将本次已有数据集（最多 4 个）展示为交互卡片。"
+                "v1 可用 dataset + components(chart/ranking/compare/table/kpi)；"
+                "v2 可用 nodes 编排 Grid/Section/Tabs/Summary/Callout/Steps/KpiStrip/Chart/BarList/DataTable/"
+                "CompareMatrix/AttributionCard/GovernanceImpactCard/WhatIfSimulator/OperationView/StatGrid/"
+                "KeyValue/ProgressList/Timeline/ChoicePicker/DateRangePicker/FilterBar/ActionBar。"
+                "严禁手填业务数字，数据组件必须绑定已有数据集编号 Dn。",
             ),
             t(
                 self.chart,

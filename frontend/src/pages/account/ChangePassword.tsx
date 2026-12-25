@@ -63,7 +63,7 @@ export function ChangePassword() {
         <section className="av-login__panel">
           <form className="av-login__card" onSubmit={submit} noValidate>
             <div className="av-login__card-hd">
-              <h1>{forced ? t("设置新密码") : t("修改密码")}</h1>
+              <h2>{forced ? t("设置新密码") : t("修改密码")}</h2>
               <p>{forced ? t("首次登录或密码被重置，需先设置新密码") : t("修改后，其他设备上的登录将失效")}</p>
             </div>
             {forced ? (

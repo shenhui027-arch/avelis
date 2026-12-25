@@ -1,10 +1,12 @@
+import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
 // 前端通过 /api 访问后端；MCP 与 OAuth 端点（/mcp、/oauth、/.well-known）也代理过去，开发时外部客户端可以连 5173。
 // 生产环境由后端单端口同时提供，不经过 Vite。
+// Tailwind v4 经 @tailwindcss/vite 接入；入口与层序见 src/styles/index.css（不启用 Preflight）。
 export default defineConfig({
-  plugins: [react()],
+  plugins: [tailwindcss(), react()],
   // A2UI 0.17 inspects Zod 3 schema internals. Match only bare imports, never zod/v4.
   resolve: { alias: [{ find: /^zod$/, replacement: "zod/v3" }] },
   server: {

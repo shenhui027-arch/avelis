@@ -6,7 +6,7 @@ import { Select } from "../../components/ui";
 import { MemberLabel } from "../../components/charts/MemberSelection";
 import { t } from "../../i18n";
 import { formatValue, toNumber } from "../../numbers";
-import { ResultTable } from "./AskPage";
+import { ResultTable } from "./AnswerPrimitives";
 import { cellText, columnLabel, columnRole, type AskResult } from "./presentation";
 
 function rowDimensions(result: AskResult) {

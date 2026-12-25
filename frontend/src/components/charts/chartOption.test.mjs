@@ -18,7 +18,10 @@ const numbers = url("../../numbers.ts", withLocale);
 const mod = await import(url("./chartOption.ts", (s) => withLocale(s).replace('from "../../numbers"', `from "${numbers}"`)));
 const { CHART_FIXTURES } = await import(url("./chartFixtures.ts", withLocale));
 
-const theme = { series: ["#s1", "#s2", "#s3", "#s4", "#s5", "#s6", "#s7", "#s8"], treeColors: ["#e8f1f9", "#8fc6ec"], treeText: "#0f1419", neutral: "#n", good: "#g", bad: "#b",
+const theme = { series: ["#s1", "#s2", "#s3", "#s4", "#s5", "#s6", "#s7", "#s8"],
+  seq: ["#eef1fd", "#c9d1fa", "#93a3f2", "#5b70e0", "#3a4fd0", "#26338f"],
+  div: { neg: "#dneg", negSoft: "#dnegs", mid: "#dmid", posSoft: "#dposs", pos: "#dpos" },
+  treeText: "#0f1419", neutral: "#n", good: "#g", bad: "#b", warn: "#warn", accent: "#accent", shadow: "0 4px 10px shadow",
   grid: "#grid", axis: "#axis", text: "#t", muted: "#m", surface: "#bg", font: "sans", mono: "mono" };
 const unit = { kind: "level", unit: "元" };
 const series = (name, values, extra = {}) => ({ name, column: "value", label: "指标", axis: 0, mark: "bar", unit, polarity: null, values, ...extra });
@@ -44,12 +47,13 @@ const days = Array.from({ length: 90 }, (_, i) => `d${i}`);
 option = mod.chartOption(spec({ kind: "line", orientation: "vertical", categories: days, series: [series("指标", days.map((_, i) => i))] }), "cn", theme);
 assert.ok(Array.isArray(option.dataZoom));
 
-// 变化条：期望方向已知时好坏着色，未知时中性；负值的圆角在左
+// 变化条：期望方向已知时按好坏取发散色两端（好 = 钴蓝正端、坏 = 朱负端，不用红绿），未知时中性；负值的 3px 圆角在左
 const change = (polarity) => mod.chartOption(spec({ kind: "diverging_bar", categories: ["甲", "乙"], series: [series("变化", [5, -3], { polarity, unit: { kind: "delta", unit: "元" } })] }), "cn", theme);
-assert.deepEqual(change("up_good").series[0].data.map((d) => d.itemStyle.color), ["#g", "#b"]);
-assert.deepEqual(change("down_good").series[0].data.map((d) => d.itemStyle.color), ["#b", "#g"]);
+assert.deepEqual(change("up_good").series[0].data.map((d) => d.itemStyle.color), ["#dpos", "#dneg"]);
+assert.deepEqual(change("down_good").series[0].data.map((d) => d.itemStyle.color), ["#dneg", "#dpos"]);
 assert.deepEqual(change(null).series[0].data.map((d) => d.itemStyle.color), ["#n", "#n"]);
-assert.deepEqual(change("up_good").series[0].data[1].itemStyle.borderRadius, [4, 0, 0, 4]);
+assert.deepEqual(change("up_good").series[0].data[1].itemStyle.borderRadius, [3, 0, 0, 3]);
+assert.deepEqual(change("up_good").series[0].data[0].itemStyle.borderRadius, [0, 3, 3, 0]);
 assert.equal(mod.changeColorTone(0, "up_good"), "");
 
 // 环形：“其他”是最后一个类目，用中性色
@@ -420,7 +424,11 @@ for (const kind of ["funnel", "treemap", "sankey"]) {
     assert.ok(visible(small.upperLabel));
     assert.equal(small.upperLabel.color, theme.treeText);
     assert.equal(small.label.color, theme.treeText);
-    assert.deepEqual(small.levels[0].color, theme.treeColors);
+    // 不再是两档 treeRamp：节点颜色都来自 6 档顺序色阶，父节点取第 1 档作底
+    assert.equal(small.levels[0].color, undefined);
+    const nodes = small.data.flatMap((n) => [n, ...(n.children ?? [])]);
+    for (const n of nodes) assert.ok(theme.seq.includes(n.itemStyle.color), n.name);
+    for (const n of small.data.filter((n) => n.children?.length)) assert.equal(n.itemStyle.color, theme.seq[0]);
   }
 }
 for (const size of [wide, narrow]) {
@@ -513,7 +521,7 @@ assert.ok(render("calendar", narrow).calendar.cellSize[0] < calendar.calendar.ce
   const centerOf = (size) => mod.chartOption(longDonut, "cn", theme, size).series[0].label;
   const fits = (label) => {
     const text = label.formatter({ dataIndex: 0 }).match(/\{value\|([^}]*)\}/)[1];
-    return mod.textWidth(text, label.rich.value.fontSize, true) <= label.width;
+    return mod.textWidth(text, label.rich.value.fontSize) <= label.width;
   };
   const cardSizes = [{ width: 380, height: 250 }, { width: 300, height: 200 }, { width: 900, height: 520 }];
   for (const size of cardSizes) assert.ok(fits(centerOf(size)), `环形图中心合计放得进内圈：${JSON.stringify(size)}`);
@@ -523,7 +531,7 @@ assert.ok(render("calendar", narrow).calendar.cellSize[0] < calendar.calendar.ce
   const gaugeSpec = fixtureOf("gauge");
   for (const size of [narrow, wide, { width: 260, height: 180 }]) {
     const detail = mod.chartOption(gaugeSpec, "cn", theme, size).series[0].detail;
-    assert.ok(mod.textWidth(detail.formatter(gaugeSpec.gauge.value), detail.fontSize, true) <= detail.width);
+    assert.ok(mod.textWidth(detail.formatter(gaugeSpec.gauge.value), detail.fontSize) <= detail.width);
   }
 
   const named = (name) => ({ ...smallLine, series: smallLine.series.slice(0, 1).map((s) => ({ ...s, name })) });
@@ -532,3 +540,135 @@ assert.ok(render("calendar", narrow).calendar.cellSize[0] < calendar.calendar.ce
   assert.ok(rightOf("华东区域线上渠道合计（含退款冲减后的净额口径）") <= wide.width * 0.26 + 12, "末端标签留边有上限");
 }
 console.log("chartOption gallery, responsive layout and materialized specs: ok");
+
+// 石墨·钴靛视觉规范：线宽 2px、面积渐变约 16% → 0、柱圆角 3px、网格细虚线、数值标签无衬线、提示框 overlay + 阴影 + 数字右对齐。
+{
+  const hex = { ...theme, series: ["#3a4fd0", "#b26b00", "#0f8282", "#c2512b", "#a1457f", "#5f7f1f", "#6f55c8", "#6b7280"] };
+  const area = mod.chartOption(fixtureOf("area"), "cn", hex, wide).series[0];
+  assert.equal(area.lineStyle.width, 2);
+  const stops = area.areaStyle.color.colorStops;
+  assert.equal(stops[0].color, mod.fade(hex.series[0], 0.16));
+  assert.equal(stops.at(-1).color, mod.fade(hex.series[0], 0));
+  assert.equal(render("line").series[0].lineStyle.width, 2);
+
+  const columns = mod.chartOption({ ...fixtureOf("bar"), orientation: "vertical" }, "cn", theme, wide);
+  assert.deepEqual(columns.series[0].data[0].itemStyle.borderRadius, [3, 3, 0, 0]);
+  assert.deepEqual(render("combo").series.find((s) => s.type === "bar").data[0].itemStyle.borderRadius, [3, 3, 0, 0]);
+  assert.deepEqual(columns.yAxis.splitLine.lineStyle.type, [3, 3]);
+  assert.equal(columns.yAxis.splitLine.lineStyle.width, 1);
+
+  // 数值标签、末端标签、环形中心、仪表读数都用无衬线字体，不再用等宽
+  assert.equal(render("bar").series[0].label.fontFamily, "sans");
+  assert.equal(render("line").series[0].endLabel.fontFamily, "sans");
+  assert.equal(render("waterfall").series[1].label.fontFamily, "sans");
+  assert.equal(render("dumbbell").series[1].label.fontFamily, "sans");
+  assert.equal(render("donut").series[0].label.rich.value.fontFamily, "sans");
+  assert.equal(render("gauge").series[0].detail.fontFamily, "sans");
+  const fonts = [];
+  const collect = (node) => {
+    if (Array.isArray(node)) node.forEach(collect);
+    else if (node && typeof node === "object") for (const [k, v] of Object.entries(node)) k === "fontFamily" ? fonts.push(v) : collect(v);
+  };
+  for (const { spec: example } of CHART_FIXTURES) collect(mod.chartOption(example, "cn", theme, wide));
+  assert.ok(fonts.length && !fonts.includes("mono"), "图表里不再出现等宽字体");
+
+  const box = render("line").tooltip;
+  assert.equal(box.backgroundColor, theme.surface);
+  assert.match(box.extraCssText, /border-radius:8px/);
+  assert.ok(box.extraCssText.includes(`box-shadow:${theme.shadow}`));
+  const row = mod.chartOption(spec({ categories: ["甲"], series: [series("指标", [12])] }), "cn", theme)
+    .tooltip.formatter([{ seriesIndex: 0, dataIndex: 0, name: "甲", seriesName: "指标" }]);
+  assert.ok(row.includes("text-align:right") && row.includes("tabular-nums") && !row.includes("mono"));
+
+  // 热力：非负用 6 档顺序色阶，跨零用发散色阶（朱 ↔ 钴蓝）
+  const heat = (min, max) => mod.chartOption(spec({ kind: "heatmap", orientation: "vertical", categories: ["01"], series: [series("指标", [])],
+    heatmap: { y: { column: "d", label: "维度" }, y_categories: ["甲"], cells: [[0, 0, max]], min, max } }), "cn", theme).visualMap.inRange.color;
+  assert.deepEqual(heat(1, 9), theme.seq);
+  assert.equal(heat(1, 9).length, 6);
+  assert.deepEqual(heat(-3, 9), ["#dneg", "#dnegs", "#dmid", "#dposs", "#dpos"]);
+  assert.deepEqual(render("calendar").visualMap.inRange.color, theme.seq);
+
+  // 矩形树图：叶子按值落到第 2–6 档，值越大档位越高；标签色按底色挑对比更高的那个
+  const tree = mod.treeColors([{ name: "A", value: 10, children: [{ name: "a1", value: 1 }, { name: "a2", value: 9 }] },
+    { name: "B", value: 5 }], { ...theme, treeText: "#15171c", surface: "#ffffff" });
+  assert.equal(tree[0].itemStyle.color, theme.seq[0]);
+  assert.equal(tree[0].children[0].itemStyle.color, theme.seq[1]);
+  assert.equal(tree[0].children[1].itemStyle.color, theme.seq[5]);
+  assert.equal(tree[1].itemStyle.color, theme.seq[3]);
+  assert.equal(tree[0].children[0].label.color, "#15171c");
+  assert.equal(tree[0].children[1].label.color, "#ffffff");
+  assert.equal(mod.inkOn("#1a2040", "#eceef2", "#202329"), "#eceef2");
+  assert.equal(mod.inkOn("#d4dbff", "#eceef2", "#202329"), "#202329");
+
+  // 注册给 ECharts 的主题沿用同一套令牌
+  const registered = mod.echartsTheme(theme);
+  assert.deepEqual(registered.color, theme.series);
+  assert.equal(registered.line.lineStyle.width, 2);
+  assert.equal(registered.bar.itemStyle.borderRadius, 3);
+  assert.deepEqual(registered.valueAxis.splitLine.lineStyle.type, [3, 3]);
+  assert.equal(registered.tooltip.backgroundColor, theme.surface);
+  console.log("chartOption visual spec: ok");
+}
+
+// 区间框选与事件标注：可选、只对横轴为类目 / 时间的图生效，不传时配置与以前一致。
+{
+  const line = fixtureOf("line");
+  const plain = mod.chartOption(line, "cn", theme, wide);
+  assert.equal(plain.brush, undefined);
+  assert.deepEqual(mod.chartOption(line, "cn", theme, wide, {}).series[0].markLine, plain.series[0].markLine);
+
+  const brushed = mod.chartOption(line, "cn", theme, wide, { brush: true });
+  assert.equal(brushed.brush.brushType, "lineX");
+  assert.equal(brushed.brush.xAxisIndex, 0);
+  assert.equal(brushed.brush.brushMode, "single");
+  assert.equal(mod.chartOption(fixtureOf("multiples"), "cn", theme, wide, { brush: true }).brush.xAxisIndex, "all");
+  for (const kind of ["donut", "treemap", "scatter", "heatmap", "radar", "funnel", "sankey"]) {
+    assert.equal(mod.chartOption(fixtureOf(kind), "cn", theme, wide, { brush: true }).brush, undefined, kind);
+  }
+  assert.equal(mod.chartOption(fixtureOf("bar"), "cn", theme, wide, { brush: true }).brush, undefined, "横向条形不框选");
+  const zoomed = mod.chartOption(spec({ kind: "line", orientation: "vertical", categories: days, series: [series("指标", days.map((_, i) => i))] }),
+    "cn", theme, wide, { brush: true });
+  assert.equal(zoomed.dataZoom.find((z) => z.type === "inside").moveOnMouseMove, false);
+
+  const range = mod.brushRange(line, 3.4, 1.2);
+  assert.deepEqual(range.indices, [1, 2, 3]);
+  assert.equal(range.from, String(line.categories[1]));
+  assert.equal(range.to, String(line.categories[3]));
+  assert.equal(range.series, line.series.length === 1 ? line.series[0].name : undefined);
+  assert.deepEqual(mod.brushRange(line, -5, 999).indices.length, line.categories.length);
+  assert.equal(mod.brushRange(line, NaN, 2), null);
+  const multi = spec({ kind: "line", orientation: "vertical", categories: ["1月", "2月"], series: [series("甲", [1, 2]), series("乙", [2, 3])] });
+  assert.equal(mod.brushRange(multi, 0, 1).series, undefined);
+  assert.equal(mod.brushRange(spec({ kind: "line", orientation: "vertical", categories: ["1月", "2月"] }), 0, 1).series, "指标");
+
+  // 事件：change 用 warn、release 用 accent；虚线 + 顶部小标记；对不上类目的事件跳过；已有平均线保留且不画端点
+  const months = ["2026-01", "2026-02", "2026-03", "2026-04"];
+  const trend = spec({ kind: "line", orientation: "vertical", categories: months, series: [series("指标", [1, 2, 3, 4], { mark: "line" })],
+    marks: [{ type: "average", series: "value", series_index: 0, x: null, value: 2.5 }] });
+  const events = [{ at: "2026-02", kind: "change", label: "上游表结构变更" }, { at: "2026-03-15", kind: "release", label: "口径 v2" },
+    { at: "2030-01", kind: "change", label: "不在图上" }];
+  const marked = mod.chartOption(trend, "cn", theme, wide, { events });
+  const ml = marked.series[0].markLine;
+  assert.deepEqual(ml.symbol, ["none", "diamond"]);
+  assert.equal(ml.data.length, 3);
+  assert.equal(ml.data[0].symbol, "none");
+  assert.equal(ml.data[0].yAxis, 2.5);
+  const [changeLine, releaseLine] = ml.data.slice(1);
+  assert.deepEqual([changeLine.xAxis, releaseLine.xAxis], ["2026-02", "2026-03"]);
+  assert.deepEqual([changeLine.lineStyle.color, releaseLine.lineStyle.color], ["#warn", "#accent"]);
+  assert.equal(changeLine.lineStyle.type, "dashed");
+  assert.equal(changeLine.label.formatter, "上游表结构变更");
+  assert.equal(changeLine.label.fontFamily, "sans");
+  assert.ok(marked.grid.top > mod.chartOption(trend, "cn", theme, wide).grid.top, "事件标签在图区上方留出一行");
+  assert.equal(mod.eventIndex(trend, "2026-04"), 3);
+  assert.equal(mod.eventIndex(trend, "2026-04-30"), 3);
+  assert.equal(mod.eventIndex(trend, "1999"), -1);
+  // 横向条形、环形等不画事件
+  assert.equal(mod.chartOption(fixtureOf("donut"), "cn", theme, wide, { events }).series[0].markLine, undefined);
+  // 分图：每个面板都画事件线，标签只在第一个面板
+  const panelsWithEvents = mod.chartOption({ ...fixtureOf("multiples") }, "cn", theme, wide,
+    { events: [{ at: String(fixtureOf("multiples").categories[1]), kind: "release", label: "发布" }] });
+  assert.ok(panelsWithEvents.series.every((s) => s.markLine.data.some((d) => d.label?.formatter === "发布")));
+  assert.deepEqual(panelsWithEvents.series.map((s) => s.markLine.data.at(-1).label.show), panelsWithEvents.series.map((_, i) => i === 0));
+  console.log("chartOption brush / events: ok");
+}

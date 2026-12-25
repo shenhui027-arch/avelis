@@ -7,7 +7,9 @@ import { api, apiFetch, unwrap, type Schemas } from "../../api/client";
 import { errorText, useDatasources, useTimeZone } from "../../api/hooks";
 import { Banner, Count, DateInput, Hint, Icon, PageHeader, Pager, Pill, QueryState, Select, shortName, Status, Tile, type KitTone, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
-import { useMe } from "../../layout/Shell";
+import { useMe, useRoles } from "../../layout/Shell";
+import { Badge } from "../../ui";
+import { useHistoryStatus } from "../catalog/governanceApi";
 import { recordQuery, type RecordFilters } from "./recordFilters";
 import { AssetPicker } from "../../components/AssetPicker";
 import { t } from "../../i18n";
@@ -107,8 +109,17 @@ export function ChangeRecords() {
     }
   }, [records.isSuccess, records.isPlaceholderData, records.data, offset]);
   const isAdmin = !!me.data?.roles.includes("admin");
+  const roles = useRoles();
+  const canSeeStatus = isAdmin || roles.has("steward");
+  const historyStatus = useHistoryStatus(canSeeStatus);
   const [verify, setVerify] = useState<Verify | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const applyRecent7Days = () => {
+    const d = new Date(Date.now() - 7 * 86_400_000);
+    const iso = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    set("since")(iso);
+  };
 
   const download = async (format: "csv" | "json") => {
     setBusy(true);
@@ -144,7 +155,13 @@ export function ChangeRecords() {
     <section className="av-pane" aria-label={t("变更记录")} style={{ gridColumn: "2 / -1" }}>
       <div className="av-pane__body">
         <div className="av-page">
-          <PageHeader crumbs={{ back: { label: t("变更集"), to: "/changes" }, items: [t("变更记录")] }} title={<>{t("变更记录")} <Hint text={t("数据库结构与定义的每一次变化都留底：只追加、哈希链防篡改，默认保留 3 年。数据库用户来自数据库自己的 DDL 审计，匹配不上时如实写“未知”")} /></>}>
+          <PageHeader crumbs={{ back: { label: t("变更集"), to: "/changes" }, items: [t("变更记录")] }} title={<>{t("变更记录")} <Hint text={t("数据库结构与定义的每一次变化都留底：只追加、哈希链防篡改，默认保留 3 年。数据库用户来自数据库自己的 DDL 审计，匹配不上时如实写“未知”")} />
+            {historyStatus.data ? (
+              <Badge tone="ok" variant="soft">
+                {t("哈希链")} · {historyStatus.data.chained_rows}
+              </Badge>
+            ) : null}
+          </>}>
             <div className="av-actions">
               <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={busy} onClick={() => download("csv")}><Icon name="download" />CSV</button>
               <button type="button" className="av-btn av-btn--secondary av-btn--sm" disabled={busy} onClick={() => download("json")}><Icon name="download" />JSON</button>
@@ -155,6 +172,11 @@ export function ChangeRecords() {
           {invalid.length ? <Banner message={{ ok: false, text: t("所选日期在业务时区 {{tz}} 中不存在（整天被跳过），该日期条件未生效，请换一天", { tz }) }} /> : null}
           {verify ? <VerifyResult v={verify} tz={tz} /> : null}
 
+          <div className="mb-2 flex flex-wrap items-center gap-1.5">
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={applyRecent7Days}>{t("近 7 天")}</button>
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => set("attribution_status")("ambiguous,unmatched,unavailable,unsupported")}>{t("归因未知")}</button>
+            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => set("kind")("definition_changed,column_type_changed,column_removed")}>{t("结构变更")}</button>
+          </div>
           <div className="av-filters" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 8 }}>
             <Select label={t("数据源")} value={filters.datasource_id} onChange={set("datasource_id")}>
               <option value="">{t("全部数据源")}</option>

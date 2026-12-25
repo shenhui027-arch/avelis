@@ -1,7 +1,7 @@
 // 分析的人机协作（ADR 0013）：预检后确认依据、对报告质疑或补充、把确认过的内容保存为个人经验。
 // 只有用户明确保存的内容才进入经验库；本次确认只对本次分析生效。
 import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Link } from "react-router";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useDomains, useExperiences as useExperiencesQuery, useTimeZone, type Experience } from "../../api/hooks";
@@ -9,8 +9,6 @@ import { Banner, Drawer, Icon, Pill, QueryState, Seg, Select, shortName, Status,
 import { submitOnEnter } from "../../components/shortcuts";
 import { formatTime } from "../../format";
 import { useMe, useRoles } from "../../layout/Shell";
-import { SkillPickerTrigger, SkillTags, useSkillPicker } from "./ComposeOptions";
-import { ContextMeter, ModelPicker, useModelChoice, type ModelChoice } from "./ModelPicker";
 import { t } from "../../i18n";
 
 type Ref = { object_type: string; object_id: string; version?: number | null };
@@ -292,75 +290,6 @@ export function SourcesPanel({ items, experiences, skills }: {
         </div>
       ) : null}
     </details>
-  );
-}
-
-/** 对已完成的报告质疑或补充规则：带着已确认的范围与依据重新分析一次。 */
-/** 回答下方常驻的输入框：继续追问、指出哪里不对或补充规则，都会基于这次分析开一轮新的。 */
-/** 在同一个对话里接着分析：发出后跳到新的一轮（同一对话的页面会把它接在下面）。模型与档位沿用上一轮。 */
-export function useContinue(runId: string) {
-  const navigate = useNavigate();
-  const [error, setError] = useState<string | null>(null);
-  const m = useAction((text: string) => unwrap(api.POST("/api/analysis/runs/{run_id}/followup", {
-    params: { path: { run_id: runId } }, body: { text } as never })), ["analysis-runs", "analysis-conversations", "analysis-conversation"]);
-  return {
-    pending: m.isPending, error,
-    send: (text: string) => { setError(null); m.mutate(text, { onSuccess: (r) => navigate(`/analysis/runs/${r.id}`), onError: (e) => setError(errorText(e)) }); },
-  };
-}
-
-export function FollowupForm({ run }: { run: Schemas["AnalysisRunOut"] }) {
-  const runId = run.id;
-  const navigate = useNavigate();
-  const [text, setText] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const picker = useModelChoice((run as { model_choice?: ModelChoice | null }).model_choice);
-  const skillPicker = useSkillPicker(text, setText);
-  const followup = useAction(() => unwrap(api.POST("/api/analysis/runs/{run_id}/followup", {
-    params: { path: { run_id: runId } },
-    body: { text, ...(skillPicker.skills.length ? { skills: skillPicker.skills } : {}), ...picker.body } as never,
-  })), ["analysis-runs", "analysis-conversations", "analysis-conversation"]);
-  return (
-    <form className="av-analysis__followup av-compose" onSubmit={(e) => {
-      e.preventDefault();
-      if (followup.isPending || !text.trim()) return;
-      setError(null);
-      followup.mutate(undefined, {
-        onSuccess: (r) => { setText(""); skillPicker.clear(); navigate(`/analysis/runs/${r.id}`); },
-        onError: (err) => setError(errorText(err)),
-      });
-    }}>
-      {error ? <div className="av-banner av-banner--danger" role="alert">{error}</div> : null}
-      <SkillTags skills={skillPicker.skills} onRemove={skillPicker.remove} />
-      <div className="av-compose__row av-compose__row--followup">
-        <SkillPickerTrigger state={skillPicker} />
-        <label htmlFor={`fu-${runId}`} className="av-sr">{t("质疑或补充")}</label>
-        {/* 追问框占位文案改为精炼书面短语 */}
-        <textarea
-          ref={skillPicker.textareaRef}
-          id={`fu-${runId}`}
-          rows={1}
-          maxLength={4000}
-          value={text}
-          placeholder={t("追问、指正或补充规则")}
-          {...skillPicker.textareaProps}
-          onKeyDown={(e) => {
-            if (skillPicker.onTextareaKeyDown(e)) return;
-            if (submitOnEnter(e, "enter")) {
-              e.preventDefault();
-              e.currentTarget.form?.requestSubmit();
-            }
-          }}
-        />
-      </div>
-      <div className="av-compose__bar">
-        <span className="av-compose__spacer" />
-        <ModelPicker state={picker} />
-        <ContextMeter run={run} />
-        <button className="av-compose__send" type="submit" aria-label={t("发送")}
-          disabled={followup.isPending || !text.trim()}><Icon name="send" /></button>
-      </div>
-    </form>
   );
 }
 

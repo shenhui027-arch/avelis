@@ -38,22 +38,11 @@
   border-radius: var(--radius-full); background: var(--bg-raised); color: var(--text-secondary); font: var(--type-caption-strong); white-space: nowrap; }
 /* 语气胶囊：在中性基础定义之后覆盖底色与文字色 */
 .av-pill--ok { border-color: transparent; background: var(--ok-subtle); color: var(--ok); }
-.av-pill--warn { border-color: transparent; background: var(--warn-subtle); color: var(--warn); }
-.av-pill--danger { border-color: transparent; background: var(--danger-subtle); color: var(--danger); }
 .av-pill--info { border-color: transparent; background: var(--accent-subtle); color: var(--accent-text); }
 
-/* --- 进度轨：用量、比例、采集状态条共用 ------------------------------------------------------------- */
+/* --- 进度轨：用量与比例共用 ------------------------------------------------------------------------- */
 .av-meter { position: relative; display: block; height: 6px; overflow: hidden; border-radius: 3px; background: var(--bg-active); }
 .av-meter > i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--tone, var(--accent)); transform-origin: left center; transition: transform .5s var(--ease-out); }
-/* 分段比例条：每段一个语气色，段间留 2px 缝 */
-.av-parts { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 4px; }
-.av-parts > i { min-width: 2px; height: 100%; background: var(--tone, var(--text-tertiary)); }
-.av-parts > i:first-child { border-radius: 4px 0 0 4px; } .av-parts > i:last-child { border-radius: 0 4px 4px 0; }
-.av-parts > i:only-child { border-radius: 4px; }
-.av-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-secondary); font: var(--type-caption); }
-.av-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.av-legend span::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--tone, var(--text-tertiary)); }
-.av-legend b { color: var(--text-primary); font: var(--type-mono); }
 
 /* --- 采集状态条：最近 N 次运行，一根一次（成功 / 失败 / 进行中 / 空） -------------------------------- */
 .av-strip { display: flex; align-items: stretch; gap: 2px; height: 14px; }
@@ -62,16 +51,6 @@
 .av-strip > i.is-danger { background: color-mix(in srgb, var(--danger) 60%, var(--bg-surface)); }
 .av-strip > i.is-warn { background: color-mix(in srgb, var(--warn) 60%, var(--bg-surface)); }
 .av-strip > i:last-child.is-ok { background: var(--ok); } .av-strip > i:last-child.is-danger { background: var(--danger); }
-
-/* --- 热力格：一格一个时段，强度 0–4 用强调色的深浅，发现变化的格用赭石 ------------------------------ */
-.av-heat { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 3px; }
-.av-heat > i { aspect-ratio: 1; border-radius: 3px; background: var(--bg-active); }
-.av-heat > i[data-level="1"] { background: color-mix(in srgb, var(--accent) 25%, var(--bg-surface)); }
-.av-heat > i[data-level="2"] { background: color-mix(in srgb, var(--accent) 45%, var(--bg-surface)); }
-.av-heat > i[data-level="3"] { background: color-mix(in srgb, var(--accent) 68%, var(--bg-surface)); }
-.av-heat > i[data-level="4"] { background: var(--accent); }
-.av-heat > i.is-change { box-shadow: inset 0 0 0 2px var(--flow); }
-.av-heat > i.is-future { background: transparent; box-shadow: inset 0 0 0 1px var(--line-subtle); }
 
 /* --- 提示条：信息 / 成功 / 注意 / 错误，左侧图标随语气（图标用遮罩画，所有 .av-banner 自动带上） -------- */
 .av-banner { display: flex; position: relative; align-items: flex-start; gap: 10px; padding: 10px 12px 10px 36px; border: 1px solid color-mix(in srgb, var(--tone, var(--accent)) 22%, transparent);
@@ -88,21 +67,10 @@
 .av-banner--warn { --banner-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 2.5 14 13H2z'/%3E%3Cpath d='M8 6.5v3M8 11.2v-.01'/%3E%3C/svg%3E"); }
 .av-banner--danger { --banner-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round'%3E%3Ccircle cx='8' cy='8' r='6'/%3E%3Cpath d='M6 6l4 4M10 6l-4 4'/%3E%3C/svg%3E"); }
 
-/* --- 空态：三块叠放的图标块 + 一句话 + 一个主操作 ------------------------------------------------- */
+/* --- 空态容器：具体图标与排版由 src/ui/EmptyState 承接，保留 .av-empty 类名兼容旧布局 ---------------- */
 .av-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); min-height: 200px; height: 100%;
   padding: var(--space-6); color: var(--text-secondary); text-align: center; font: var(--type-body-compact); }
 .av-empty--compact { height: auto; min-height: 140px; padding: var(--space-5); }
-.av-empty__art { position: relative; display: flex; justify-content: center; width: 120px; height: 48px; margin-bottom: var(--space-2); }
-.av-empty__art .av-tile { position: absolute; top: 4px; width: 36px; height: 36px; border: 1px solid var(--line-subtle); border-radius: 10px;
-  background: var(--bg-surface); color: var(--text-tertiary); box-shadow: 0 1px 2px rgba(0, 0, 0, .05); }
-.av-empty__art .av-tile:nth-child(1) { left: 14px; transform: rotate(-10deg) translateY(6px); }
-.av-empty__art .av-tile:nth-child(3) { right: 14px; transform: rotate(10deg) translateY(6px); }
-.av-empty__art .av-tile:nth-child(2) { z-index: 1; top: 0; left: 42px; color: var(--text-secondary); box-shadow: 0 2px 6px rgba(0, 0, 0, .08); }
-/* 空态三块图标带模块色：左蓝、中强调、右紫，空页面也有颜色 */
-.av-empty__art .av-tile:nth-child(1) { border-color: transparent; background: var(--mod-collect-subtle); color: var(--mod-collect-text); }
-.av-empty__art .av-tile:nth-child(2) { border-color: transparent; background: var(--accent-subtle); color: var(--accent-text); }
-.av-empty__art .av-tile:nth-child(3) { border-color: transparent; background: var(--mod-catalog-subtle); color: var(--mod-catalog-text); }
-.av-empty__text { max-width: 36ch; }
 .av-empty .av-actions { justify-content: center; }
 
 /* --- 来源角标：正文里的依据做成小药丸，编号 + 名称，点开看数据集 ------------------------------------- */
@@ -111,7 +79,7 @@
   transition: background-color var(--dur-fast) var(--ease-out); }
 /* 引用角标实底蓝块使用主按钮前景色保证深浅主题对比度 */
 .av-cite b { display: inline-grid; place-items: center; min-width: 16px; height: 16px; padding: 0 3px; border-radius: 4px;
-  background: var(--accent); color: var(--text-on-primary); font: var(--type-mono-micro); line-height: 1; }
+  background: var(--accent-solid); color: var(--text-on-primary); font: var(--type-mono-micro); line-height: 1; }
 .av-cite:hover { background: color-mix(in srgb, var(--accent) 18%, transparent); }
 .av-cite:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 /* 正文数字上的依据编号：与 .av-cite 的编号块同一种样式 */
@@ -180,7 +148,7 @@
 .av-audit__tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
 .av-audit__tags a.av-tag { text-decoration: none; }
 .av-audit__tags a.av-tag:hover { border-color: var(--line-strong); color: var(--text-primary); }
-.av-audit__time { padding-top: 5px; color: var(--text-tertiary); font: var(--type-mono); white-space: nowrap; }
+.av-audit__time { padding-top: 5px; color: var(--text-tertiary); font: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* --- 确认卡（人在回路）：图标块 + 问题与说明，操作靠右；整张卡与其他卡同一套圆角与阴影 ------------------- */
 .av-approve { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4) var(--space-5); border: 1px solid var(--line-default);
@@ -192,57 +160,23 @@
 .av-approve.av-analysis__confirm { border-color: color-mix(in srgb, var(--accent) 35%, var(--line-default)); box-shadow: var(--shadow-glass), 0 0 0 3px var(--accent-subtle); }
 .av-approve > .av-actions:last-child { justify-content: flex-end; padding-top: var(--space-1); }
 
-/* 主视觉卡渐变两端用令牌 --hero-from / --hero-to（contrast.test.mjs 从 tokens.css 读取校验） */
-.av-tree__children { position: relative; margin-left: 18px; padding-left: 8px; }
-.av-tree__children::before { content: ""; position: absolute; left: 0; top: 2px; bottom: 2px; width: 1px; background: var(--line-default); }
-.av-tree__caret { color: var(--text-tertiary); transition: transform var(--dur-base) var(--ease-out); }
-[aria-expanded="false"] > .av-tree__caret { transform: rotate(-90deg); }
-
-/* 上下文用量弹出层间距与余量说明 */
-.av-mbar__remain { margin-top: 6px; color: var(--text-tertiary); font: var(--type-caption); }
-.av-mbar__ctx .av-meter { margin-top: 8px; }
-
-/* --- 晴蓝 v5：统计卡下划线、主视觉卡、侧栏、胶囊按钮 ------------------------------------------------- */
-/* 模块色条：卡片下沿 3px，颜色取 tone-* 给的 --tone-solid。全站只有这一种写法（统计卡、档案卡、看板卡、MCP 模式卡）。
-   position 用零特异性，宿主自己是 sticky 等定位时以宿主为准 */
+/* --- v6 石墨·钴靛：兼容旧类名覆写与侧栏/按钮形态统一 ------------------------------------------------ */
 :where(.av-modbar) { position: relative; }
 .av-modbar { overflow: hidden; }
-.av-modbar::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--tone-solid, var(--accent)); pointer-events: none; }
-/* 主视觉卡渐变令牌默认值 --hero-from: #0868b0; --hero-to: #064a85（contrast.test.mjs 校验） */
-.av-hero-card { margin: var(--space-3) var(--space-4); padding: var(--space-4); border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, var(--hero-from), var(--hero-to)); color: var(--text-on-accent); }
-.av-hero-card__hd { display: flex; align-items: center; justify-content: space-between; color: rgba(255, 255, 255, .9); font: var(--type-body-compact-strong); }
-.av-hero-card__hd .av-tag { border-color: transparent; background: rgba(6, 26, 52, .35); color: var(--text-on-accent); }
-.av-hero-card__val { display: flex; align-items: baseline; gap: 6px; margin: 6px 0 2px; font: var(--type-display); line-height: 1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-.av-hero-card__val small { color: rgba(255, 255, 255, .9); font: var(--type-body-compact); letter-spacing: 0; }
-.av-hero-card__meta { color: rgba(255, 255, 255, .9); font: var(--type-caption); }
-.av-hero-card .av-heat { margin-top: var(--space-3); }
-.av-hero-card .av-heat > i { background: rgba(255, 255, 255, .14); }
-.av-hero-card .av-heat > i[data-level="1"] { background: rgba(255, 255, 255, .35); }
-.av-hero-card .av-heat > i[data-level="2"] { background: rgba(255, 255, 255, .55); }
-.av-hero-card .av-heat > i[data-level="3"] { background: rgba(255, 255, 255, .78); }
-.av-hero-card .av-heat > i[data-level="4"] { background: var(--text-on-accent); }
-.av-hero-card .av-heat > i.is-change { box-shadow: 0 0 0 1px rgba(6, 18, 28, .85), 0 0 0 2.5px #f7b928; }
-.av-hero-card .av-heat > i.is-future { background: transparent; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .25); }
-.av-hero-card .av-cadence-axis { margin-top: 6px; color: rgba(255, 255, 255, .9); }
-/* 侧栏：浅色主题白底，导航图标带模块色，当前项是淡蓝底 + 蓝字 */
-:root[data-theme="light"] .av-sb { border-right-color: var(--line-subtle); background: var(--bg-surface); }
-.av-sb__nv[data-mod] .av-icon { color: var(--tone-solid); }
+.av-modbar::after { content: none; }
+/* 主视觉卡（v6）：普通卡面，不再使用饱和蓝渐变块 */
+.av-hero-card { margin: var(--space-3) var(--space-4); padding: var(--space-4); border: 1px solid var(--line-subtle); border-radius: var(--radius-lg);
+  background: var(--bg-surface); color: var(--text-primary); }
+.av-hero-card__hd { display: flex; align-items: center; justify-content: space-between; color: var(--text-secondary); font: var(--type-body-compact-strong); }
+
+/* 侧栏：导航图标单色，当前项是钴蓝淡底 + 钴蓝文字（v6 起不再按模块上彩色） */
 .av-sb__nv[aria-current="page"] { color: var(--accent-text); }
-.av-sb__nv[aria-current="page"] .av-icon { color: var(--tone-solid, var(--accent-text)); }
+.av-sb__nv[aria-current="page"] .av-icon { color: var(--accent-text); }
 .av-sb__pill, :root:not([data-theme="light"]) .av-sb__pill { background: var(--bg-active); box-shadow: none; }
-/* 胶囊按钮（Twitter 主题的圆角） */
-.av-btn, .av-sb__new, .av-login__submit { border-radius: var(--radius-full); }
+/* 按钮一律矩形小圆角（v6 起不再用胶囊）；胶囊只给状态胶囊与 Chip */
+.av-btn, .av-sb__new, .av-login__submit { border-radius: var(--radius-sm); }
 .av-btn--icon { border-radius: var(--radius-sm); }
 
 @media (prefers-reduced-motion: reduce) {
-  .av-meter > i, .av-parts > i, .av-cite, .av-table tbody tr, .av-group-row__toggle .av-icon, .av-tree__caret,
-  .av-fold > summary::before, .av-disclosure > summary::before, .av-disclosure > summary { transition: none; }
+  .av-meter > i, .av-cite, .av-table tbody tr, .av-group-row__toggle .av-icon, .av-fold > summary::before, .av-disclosure > summary::before, .av-disclosure > summary { transition: none; }
 }
-
-/* 目录二级导航：指标紫、资产蓝、业务域绿、关联路径黄、标准查询绿（顺序与 CatalogPage 的导航一致） */
-.av-catalog-nav > a:nth-child(1) .av-icon { color: var(--mod-catalog); }
-.av-catalog-nav > a:nth-child(2) .av-icon { color: var(--mod-collect); }
-.av-catalog-nav > a:nth-child(3) .av-icon { color: var(--mod-ask); }
-.av-catalog-nav > a:nth-child(4) .av-icon { color: var(--mod-lineage); }
-.av-catalog-nav > a:nth-child(5) .av-icon { color: var(--mod-ask); }

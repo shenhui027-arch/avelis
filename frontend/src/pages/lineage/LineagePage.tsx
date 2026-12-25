@@ -4,28 +4,38 @@
 // 外部表与真实表是“同一张表”（点线 + 链条标记），导入的设计时表为虚线占位节点。点击列高亮列级路径。
 import dagre from "@dagrejs/dagre";
 import {
-  BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore,
+  BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore,
   type Edge, type EdgeProps, type Node, type NodeProps,
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
+// @xyflow/react 的样式在 styles/index.css 里按 vendor 层引入（不在这里 import，否则未分层样式会盖过 legacy 层）
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 
-import { useAsset, useDomains, useGraph, type Graph } from "../../api/hooks";
-import { Select } from "../../components/controls";
+import { useAsset, useDomains, useMetrics, type Graph } from "../../api/hooks";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import {
   Dot, Empty, Hint, Icon, KIND_LABEL, Plat, QueryState, RELATION_LABEL, Seg, Status, domainSwatch, Switch, statusOf, shortName,
 } from "../../components/ui";
 import { useOverlay } from "../../components/overlay";
 import { t } from "../../i18n";
+import { Badge, Button, Popover, Select } from "../../ui";
+import { GlobalHealthView } from "../catalog/GlobalHealthView";
+import { useEnhancedGraph, type EnhancedGraphNode } from "../catalog/governanceApi";
+import "../catalog/governance.css";
 import { EdgeTable } from "./EdgeTable";
 import { HealthPanel } from "./HealthPanel";
 import { BADGE_ORDER, BADGE_SYMBOL, badgeTip, edgeBadge, type BadgeKind, type EdgeBadge } from "./edgeBadges";
 import { buildFlowIndex, endsGraph, trace, TRACE_RELATION, type Direction, type TraceResult } from "./trace";
 
-type GNode = Graph["nodes"][number];
+type GNode = EnhancedGraphNode;
 type ColKey = string; // `${nodeId}::${column}`
+
+/** 中间省略：长表名保留前缀与关键后缀（对齐 Picus ComponentCard）。 */
+function middleEllipsis(text: string, max = 26): string {
+  if (text.length <= max) return text;
+  const keep = Math.max(4, Math.floor((max - 1) / 2));
+  return `${text.slice(0, keep)}…${text.slice(-(max - keep - 1))}`;
+}
 
 const MAX_COLS = 6;
 const VALUE = new Set(["value_direct", "value_computed", "value_aggregated", "table", TRACE_RELATION]);
@@ -72,6 +82,9 @@ function AssetNode({ data }: NodeProps<Node<AssetData>>) {
   const [tone] = statusOf(grain?.status);
   const parts = node.qualified.split(".");
   const schema = parts.slice(-3, -1).join(".");
+  const tableName = parts[parts.length - 1];
+  const metricCount = node.metric_count ?? 0;
+  const affectedCount = node.affected_metric_count ?? 0;
   return (
     <div className={`av-node${selected ? " is-selected" : ""}${placeholder ? " is-placeholder" : ""}`}>
       <Handle type="target" position={Position.Left} className="av-lineage__handle" />
@@ -81,12 +94,19 @@ function AssetNode({ data }: NodeProps<Node<AssetData>>) {
           <span className="av-node__path">
             {domainSwatch ? <span className={`av-swatch av-swatch--${domainSwatch}`} /> : null}
             {node.datasource ? <Plat kind={node.datasource.kind} /> : <span className="av-plat">{t("导入")}</span>}
-            {/* 包裹库名以支持超长省略号并悬停展示完整限定名 */}
-            {schema ? <span className="av-node__schema" data-tip={node.qualified}>{schema}</span> : null}
+            {schema ? <span className="av-node__schema" data-tip={node.qualified}>{middleEllipsis(schema, 18)}</span> : null}
           </span>
-          <span className="av-node__name">{parts[parts.length - 1]}</span>
+          <span className="av-node__name" title={node.qualified}>{middleEllipsis(tableName, 24)}</span>
         </span>
-        <span className="av-tag">{KIND_LABEL[node.kind] ?? node.kind}</span>
+        <span className="flex items-center gap-1 shrink-0">
+          {affectedCount > 0 ? (
+            <Badge tone="danger" variant="soft">{affectedCount} {t("拦截")}</Badge>
+          ) : metricCount > 0 ? (
+            <Badge tone="accent" variant="soft">{metricCount} {t("口径")}</Badge>
+          ) : (
+            <span className="av-tag">{KIND_LABEL[node.kind] ?? node.kind}</span>
+          )}
+        </span>
       </div>
       {density === "columns" && columns.length ? (
         <div className="av-node__cols">
@@ -182,13 +202,17 @@ function Canvas() {
   const domains = useDomains();
   const domainIds = (params.get("domains") ?? "").split(",").filter(Boolean);
   const focusAsset = params.get("asset") ?? undefined;
-  const graph = useGraph(domainIds, focusAsset);
+  const focusMetric = params.get("metric") ?? undefined;
+  const graph = useEnhancedGraph(domainIds, focusAsset, focusMetric);
+  const metrics = useMetrics();
   const [selected, setSelected] = useState<string | null>(focusAsset ?? null);
   const [column, setColumn] = useState<ColKey | null>(null);
   const [density, setDensity] = useState<AssetData["density"]>("overview");
   const [showColumns, setShowColumns] = useState(false);
-  const [showJoins, setShowJoins] = useState(true);
-  const [view, setView] = useState<"graph" | "table">("graph");
+  const [showJoins, setShowJoins] = useState(false);
+  const [showMiniMap, setShowMiniMap] = useState(true);
+  const [orphanOpen, setOrphanOpen] = useState(false);
+  const [view, setView] = useState<"graph" | "table" | "health">("graph");
   const [direction, setDirection] = useState<Direction>("both");
   const [depth, setDepth] = useState<number | null>(2);
   const [ends, setEnds] = useState(false);
@@ -286,33 +310,26 @@ function Canvas() {
       linked.add(l.target.id);
       linked.add(src.id);
     }
-    // 没有任何连线的表不参与分层，排成网格放在血缘图下方，避免把第一列拉成一长条
+    // 没有任何连线的表从主画布分离，收进左下角可折叠孤立表托盘（对齐 Picus FlowOrphanTray）
     const lonely = g.nodes.filter((n) => !linked.has(n.id));
     lonely.forEach((n) => layout.removeNode(n.id));
     dagre.layout(layout);
     const positions = new Map<string, { x: number; y: number }>();
-    let bottom = 0;
     for (const n of g.nodes) {
       if (!linked.has(n.id)) continue;
       const p = layout.node(n.id);
       const h = heights.get(n.id) ?? 0;
-      const pos = { x: p.x - nodeWidth / 2, y: p.y - h / 2 };
-      positions.set(n.id, pos);
-      bottom = Math.max(bottom, pos.y + h);
+      positions.set(n.id, { x: p.x - nodeWidth / 2, y: p.y - h / 2 });
     }
-    const perRow = 6;
-    const rowHeight = Math.max(0, ...lonely.map((n) => heights.get(n.id) ?? 0)) + 16;
-    lonely.forEach((n, i) => {
-      positions.set(n.id, { x: 40 + (i % perRow) * (nodeWidth + 24), y: (linked.size ? bottom + 96 : 40) + Math.floor(i / perRow) * rowHeight });
-    });
-    return { columnsByNode, links, heights, positions, qualifiedNode, idNodes };
+    return { columnsByNode, links, heights, positions, qualifiedNode, idNodes, lonely };
   }, [shown, density, nodeWidth]);
 
   const { nodes, edges } = useMemo(() => {
     if (!shown || !layoutData) return { nodes: [] as Node<AssetData>[], edges: [] as Edge[] };
     const g = shown;
-    const { columnsByNode, links, heights, positions, qualifiedNode, idNodes } = layoutData;
-    const built: Node<AssetData>[] = g.nodes.map((n) => ({
+    const { columnsByNode, links, heights, positions, qualifiedNode, idNodes, lonely } = layoutData;
+    const lonelyIds = new Set(lonely.map((n) => n.id));
+    const built: Node<AssetData>[] = g.nodes.filter((n) => !lonelyIds.has(n.id)).map((n) => ({
       id: n.id, type: "asset", position: positions.get(n.id) ?? { x: 0, y: 0 }, width: nodeWidth, height: heights.get(n.id),
       data: {
         node: n, columns: columnsByNode.get(n.id) ?? [], link: links.get(n.id) ?? null, selected: n.id === selected, density,
@@ -444,7 +461,7 @@ function Canvas() {
     <div className="av-lineage" data-inspector-open={inspectorOpen} style={{ "--lineage-inspector-w": `${inspectorWidth}px` } as CSSProperties}>
       <div className="av-lineage__workspace">
         <div className="av-lineage__toolbar" aria-label={t("血缘工具栏")}>
-          <h1 className="av-lineage__title">{t("血缘图")}</h1>
+          <h1 className="av-lineage__title text-title-lg">{t("血缘图")}</h1>
           <div ref={domainFilterRef} className="av-lineage__domain-filter">
             <button ref={domainTriggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm" aria-expanded={domainOpen}
               onClick={() => setDomainOpen((open) => !open)}>{t("业务域")}{domainIds.length ? ` · ${domainIds.length}` : t(" · 全部")}<Icon name="chevron" small /></button>
@@ -458,30 +475,160 @@ function Canvas() {
               <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!domainIds.length && !focusAsset} onClick={clearFilters}>{t("清除筛选")}</button>
             </div> : null}
           </div>
-          {graph.isSuccess && graph.data.nodes.length ? <NodeSearch nodes={graph.data.nodes} onPick={pick} /> : null}
-          {/* 关联路径显隐改用 Switch 控件替代原生复选框 */}
-          <label className="av-lineage__toggle"><Switch checked={showJoins} onChange={setShowJoins} label={t("关联路径")} /><span>{t("关联路径")}</span></label>
-          <Seg value={density} label={t("节点显示")} options={[{ value: "overview", label: t("只看表") }, { value: "columns", label: t("显示字段") }]} onChange={setDensity} />
-          <Seg value={view} label={t("视图")} options={[{ value: "graph", label: t("图") }, { value: "table", label: t("表格") }]} onChange={setView} />
-          {focusAsset ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={clearFilters}>{t("查看全部血缘")}</button> : null}
+          {graph.isSuccess && graph.data.nodes.length ? (
+            <NodeSearch
+              nodes={graph.data.nodes}
+              metrics={(metrics.data ?? []).map((m) => ({ id: m.id, name: m.name, code: m.code }))}
+              onPick={pick}
+              onPickMetric={(metricId) => {
+                const next = new URLSearchParams();
+                next.set("metric", metricId);
+                setParams(next);
+                setSelected(null);
+                setColumn(null);
+              }}
+            />
+          ) : null}
+          <Popover
+            trigger={
+              <Button variant="secondary" size="sm">
+                <Icon name="filter" small />{t("显示选项")}
+              </Button>
+            }
+          >
+            <div className="flex flex-col gap-3 p-1 min-w-52">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-caption-strong text-fg-secondary">{t("节点显示")}</span>
+                <Seg value={density} label={t("节点显示")} options={[{ value: "overview", label: t("只看表") }, { value: "columns", label: t("显示字段") }]} onChange={setDensity} />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-caption text-fg">{t("关联路径")}</span>
+                <Switch checked={showJoins} onChange={setShowJoins} label={t("关联路径")} />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-caption text-fg">{t("小地图")}</span>
+                <Switch checked={showMiniMap} onChange={setShowMiniMap} label={t("小地图")} />
+              </div>
+            </div>
+          </Popover>
+          <Seg
+            value={view}
+            label={t("视图")}
+            options={[
+              { value: "graph", label: t("图") },
+              { value: "table", label: t("表格") },
+              { value: "health", label: t("全局体检") },
+            ]}
+            onChange={setView}
+          />
+          {focusAsset || focusMetric ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={clearFilters}>{t("查看全部血缘")}</button> : null}
           <Link className="av-btn av-btn--sm av-btn--primary av-lineage__import" to="/lineage/import"><Icon name="upload" small />{t("导入")}</Link>
         </div>
         <div className="av-canvas av-lineage__canvas">
-          <QueryState query={graph} isEmpty={(data) => !data.nodes.length}
-            emptyText={domainIds.length || focusAsset ? t("没有匹配的血缘") : t("暂无血缘")}
-            emptyAction={domainIds.length || focusAsset ? <button type="button" className="av-btn av-btn--secondary" onClick={clearFilters}>{t("清除筛选")}</button> : <Link className="av-btn av-btn--primary" to="/lineage/import">{t("导入血缘")}</Link>}>
-            {(data) => view === "table" ? (
-              <EdgeTable graph={data} pathEdges={traced ? traced.edgeKeys : null} pathColSteps={traced ? traced.colSteps : null} originLabel={(origin) => ORIGIN[origin] ?? origin}
-                onLocate={(id, col) => { setView("graph"); setSelected(id); setColumn(col ? `${id}::${col}` : null); setShowColumns(false); }} />
-            ) : (
-              <ErrorBoundary compact label={t("血缘画布渲染异常")}>
-                <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} minZoom={0.1} maxZoom={1.6}
-                  proOptions={{ hideAttribution: true }} nodesDraggable={false} nodesConnectable={false}
-                  onNodeClick={(_, node) => pick(node.id)}
-                  onPaneClick={() => { setSelected(null); setColumn(null); setShowColumns(false); }} />
-              </ErrorBoundary>
-            )}
-          </QueryState>
+          {view === "health" ? (
+            <GlobalHealthView />
+          ) : (
+            <QueryState query={graph} isEmpty={(data) => !data.nodes.length}
+              emptyText={domainIds.length || focusAsset || focusMetric ? t("没有匹配的血缘") : t("暂无血缘")}
+              emptyAction={domainIds.length || focusAsset || focusMetric ? <button type="button" className="av-btn av-btn--secondary" onClick={clearFilters}>{t("清除筛选")}</button> : <Link className="av-btn av-btn--primary" to="/lineage/import">{t("导入血缘")}</Link>}>
+              {(data) => view === "table" ? (
+                <EdgeTable graph={data} pathEdges={traced ? traced.edgeKeys : null} pathColSteps={traced ? traced.colSteps : null} originLabel={(origin) => ORIGIN[origin] ?? origin}
+                  onLocate={(id, col) => { setView("graph"); setSelected(id); setColumn(col ? `${id}::${col}` : null); setShowColumns(false); }} />
+              ) : (
+                <ErrorBoundary compact label={t("血缘画布渲染异常")}>
+                  <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes} minZoom={0.1} maxZoom={1.6}
+                    proOptions={{ hideAttribution: true }} nodesDraggable={false} nodesConnectable={false}
+                    onNodeClick={(_, node) => pick(node.id)}
+                    onPaneClick={() => { setSelected(null); setColumn(null); setShowColumns(false); }}>
+                    {showMiniMap && nodes.length > 0 ? (
+                      <MiniMap
+                        className="av-lineage-minimap"
+                        bgColor="var(--bg-surface)"
+                        maskColor="var(--bg-scrim)"
+                        style={{ right: 16, bottom: 58, margin: 0, width: 168, height: 108 }}
+                        pannable
+                        zoomable
+                        nodeColor={(n) => {
+                          const data = n.data as AssetData | undefined;
+                          if ((data?.node.affected_metric_count ?? 0) > 0) return "var(--danger)";
+                          if (data?.node.kind === "design_time") return "var(--warn)";
+                          if (data?.selected) return "var(--accent)";
+                          return "var(--text-tertiary)";
+                        }}
+                      />
+                    ) : null}
+                  </ReactFlow>
+                </ErrorBoundary>
+              )}
+            </QueryState>
+          )}
+          {view === "graph" && nodes.length === 0 && (layoutData?.lonely.length ?? 0) > 0 ? (
+            <div className="av-lineage-empty-card">
+              <div className="av-lineage-empty-card__inner">
+                <div className="flex flex-col gap-1.5">
+                  <h2 className="text-title text-fg">
+                    {t("已采集 {{count}} 张表，尚未解析出表间血缘连线", { count: layoutData!.lonely.length })}
+                  </h2>
+                  <p className="text-caption text-fg-tertiary">
+                    {t("导入视图 SQL、ETL 脚本或 dbt 清单后，可自动解析表级与字段级上下游关系。")}
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                  {layoutData!.lonely.slice(0, 24).map((n) => (
+                    <Link
+                      key={n.id}
+                      to={`/catalog/assets/${n.id}`}
+                      className="inline-flex items-center gap-1 rounded-sm border border-line-subtle bg-raised px-2 py-1 font-code text-mono text-fg-secondary hover:border-line-strong hover:text-fg"
+                      title={n.qualified}
+                    >
+                      <Icon name="table" small />
+                      <span>{shortName(n.qualified)}</span>
+                    </Link>
+                  ))}
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Link className="av-btn av-btn--primary" to="/lineage/import">
+                    <Icon name="upload" small />{t("导入 SQL / 脚本解析血缘")}
+                  </Link>
+                  <Link className="av-btn av-btn--secondary" to="/catalog/assets">
+                    {t("查看资产")}
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ) : null}
+          {view === "graph" && nodes.length > 0 && (layoutData?.lonely.length ?? 0) > 0 ? (
+            <div className="av-lineage-orphan-tray">
+              {!orphanOpen ? (
+                <Button variant="secondary" size="sm" onClick={() => setOrphanOpen(true)}>
+                  <Icon name="table" small />
+                  {t("未连线表")} <Badge tone="neutral">{layoutData!.lonely.length}</Badge>
+                </Button>
+              ) : (
+                <div className="rounded-xl border border-line-strong bg-overlay shadow-modal overflow-hidden">
+                  <div className="flex items-center justify-between gap-2 border-b border-line-subtle px-3 py-2">
+                    <span className="text-caption-strong text-fg">
+                      {t("未连线表")} ({layoutData!.lonely.length})
+                    </span>
+                    <Button variant="ghost" size="xs" onClick={() => setOrphanOpen(false)}>{t("收起")}</Button>
+                  </div>
+                  <div className="av-lineage-orphan-tray__list">
+                    {layoutData!.lonely.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        className="flex items-center justify-between gap-2 rounded-sm px-2 py-1.5 text-left text-caption hover:bg-raised"
+                        onClick={() => { pick(n.id); setOrphanOpen(false); }}
+                      >
+                        <span className="font-code text-mono truncate text-fg" title={n.qualified}>{shortName(n.qualified)}</span>
+                        <span className="text-fg-tertiary shrink-0">{KIND_LABEL[n.kind] ?? n.kind}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : null}
           {view === "graph" && traced && selectedNode ? <PathBar level={column ? "column" : "table"} direction={direction} onDirection={setDirection}
             depth={depth} onDepth={setDepth} ends={ends} onEnds={setEnds} result={traced} /> : null}
           {view === "graph" && graph.isSuccess && graph.data.nodes.length ? <>
@@ -565,29 +712,51 @@ function readInspectorWidth(): number {
   }
 }
 
-/** 按表名找表：输入时列出匹配项，回车或点选后选中并定位到画布上。 */
-function NodeSearch({ nodes, onPick }: { nodes: GNode[]; onPick: (id: string) => void }) {
+/** 统一搜索：支持按表名定位节点，或按指标名/编码反查指标血缘子图。 */
+function NodeSearch({ nodes, metrics, onPick, onPickMetric }: {
+  nodes: GNode[];
+  metrics: { id: string; name: string; code: string }[];
+  onPick: (id: string) => void;
+  onPickMetric: (id: string) => void;
+}) {
   const [text, setText] = useState("");
   const [open, setOpen] = useState(false);
   const q = text.trim().toLocaleLowerCase();
-  const hits = (q ? nodes.filter((n) => n.qualified.toLocaleLowerCase().includes(q)) : nodes).slice(0, 8);
+  const hits = (q ? nodes.filter((n) => n.qualified.toLocaleLowerCase().includes(q)) : nodes).slice(0, 6);
+  const metricHits = q ? metrics.filter((m) => m.name.toLocaleLowerCase().includes(q) || m.code.toLocaleLowerCase().includes(q)).slice(0, 4) : [];
   const choose = (n: GNode) => { onPick(n.id); setText(""); setOpen(false); };
+  const chooseMetric = (m: { id: string }) => { onPickMetric(m.id); setText(""); setOpen(false); };
   return (
     <div className="av-lineage__search" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false); }}>
       <Icon name="search" small />
-      <input type="search" value={text} placeholder={t("搜索表（共 {{count}} 张）", { count: nodes.length })} aria-label={t("搜索表")}
+      <input type="search" value={text} placeholder={t("搜索表或指标（共 {{count}} 张）", { count: nodes.length })} aria-label={t("搜索表或指标")}
         onChange={(e) => { setText(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && hits[0]) choose(hits[0]);
+          if (e.key === "Enter") {
+            if (hits[0]) choose(hits[0]);
+            else if (metricHits[0]) chooseMetric(metricHits[0]);
+          }
           if (e.key === "Escape") { setText(""); setOpen(false); }
         }} />
       {open ? <div className="av-menu av-lineage__search-menu" role="listbox">
-        {hits.length ? hits.map((n) => (
+        {hits.map((n) => (
           <button key={n.id} type="button" role="option" aria-selected={false} className="av-menu__item" onClick={() => choose(n)}>
             <span className="av-mono">{shortName(n.qualified)}</span>
             <span className="av-caption">{KIND_LABEL[n.kind] ?? n.kind}</span>
           </button>
-        )) : <span className="av-caption av-lineage__search-empty">{t("没有匹配的表")}</span>}
+        ))}
+        {metricHits.length ? (
+          <>
+            <div className="border-t border-line-subtle px-2.5 py-1 text-caption text-fg-tertiary">{t("按指标反查血缘")}</div>
+            {metricHits.map((m) => (
+              <button key={m.id} type="button" role="option" aria-selected={false} className="av-menu__item" onClick={() => chooseMetric(m)}>
+                <span>{m.name}</span>
+                <span className="av-caption av-mono">{m.code}</span>
+              </button>
+            ))}
+          </>
+        ) : null}
+        {!hits.length && !metricHits.length ? <span className="av-caption av-lineage__search-empty">{t("没有匹配的表或指标")}</span> : null}
       </div> : null}
     </div>
   );
@@ -619,15 +788,15 @@ function PathBar({ level, direction, onDirection, depth, onDepth, ends, onEnds, 
       />
       <Select
         className="av-lineage__depth"
-        value={depth === null ? "" : String(depth)}
-        label={t("追溯深度")}
-        onChange={(v) => onDepth(v === "" ? null : Number(v))}
-      >
-        <option value="">{t("全部层级")}</option>
-        {[1, 2, 3, 5].map((n) => (
-          <option key={n} value={String(n)}>{t("{{count}} 层", { count: n })}</option>
-        ))}
-      </Select>
+        size="sm"
+        value={depth === null ? "__all__" : String(depth)}
+        aria-label={t("追溯深度")}
+        onValueChange={(v) => onDepth(v === "__all__" ? null : Number(v))}
+        options={[
+          { value: "__all__", label: t("全部层级") },
+          ...[1, 2, 3, 5].map((n) => ({ value: String(n), label: t("{{count}} 层", { count: n }) })),
+        ]}
+      />
       <label className="av-lineage__toggle" data-tip={t("只保留起点与最上游来源、最终去向，中间流经的表折叠")}>
         <Switch checked={ends} onChange={onEnds} label={t("只看两端")} />
         <span>{t("只看两端")}</span>

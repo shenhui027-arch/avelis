@@ -1,47 +1,67 @@
-// ECharts 画布（按需引入、单独分块懒加载）：主题从设计令牌读，深浅切换时重画；导出 PNG 用同一实例。
+// ECharts 画布（按需引入、单独分块懒加载）：主题从设计令牌读，注册为 avelis-light / avelis-dark，深浅切换时重新 init；导出 PNG 用同一实例。
+// 可选：横轴类目 / 时间的区间框选（onBrush）与事件标注（events）。
 import {
   BarChart, CustomChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart,
   SankeyChart, ScatterChart, SunburstChart, TreemapChart,
 } from "echarts/charts";
 import {
-  AriaComponent, CalendarComponent, DataZoomComponent, GridComponent, LegendComponent,
+  AriaComponent, BrushComponent, CalendarComponent, DataZoomComponent, GridComponent, LegendComponent,
   MarkLineComponent, MarkPointComponent, RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent,
 } from "echarts/components";
 import * as echarts from "echarts/core";
 import { LabelLayout, UniversalTransition } from "echarts/features";
 import { CanvasRenderer } from "echarts/renderers";
-import { forwardRef, useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState } from "react";
 
-import { chartHeight, chartOption, type ChartSpec, type ChartTheme } from "./chartOption";
+import {
+  brushRange, chartHeight, chartOption, echartsTheme,
+  type BrushRange, type ChartEvent, type ChartSpec, type ChartTheme,
+} from "./chartOption";
 import { echartsLocale } from "./echartsLocale";
 import { currentLanguage } from "../../i18n";
 import type { NumberStyle } from "../../numbers";
 
 echarts.use([
   BarChart, CustomChart, FunnelChart, GaugeChart, HeatmapChart, LineChart, PieChart, RadarChart,
-  SankeyChart, ScatterChart, SunburstChart, TreemapChart, AriaComponent, CalendarComponent, DataZoomComponent,
+  SankeyChart, ScatterChart, SunburstChart, TreemapChart, AriaComponent, BrushComponent, CalendarComponent, DataZoomComponent,
   GridComponent, LegendComponent, MarkLineComponent, MarkPointComponent,
   RadarComponent, TitleComponent, TooltipComponent, VisualMapComponent, LabelLayout, UniversalTransition, CanvasRenderer,
 ]);
 
 function readTheme(): ChartTheme {
-  const css = getComputedStyle(document.documentElement);
+  const root = document.documentElement;
+  const css = getComputedStyle(root);
   const v = (name: string) => css.getPropertyValue(name).trim();
-  // 不透明色阶能让父、子矩形的底色保持一致，标签对比度不随嵌套层数变化。
-  const treeRamp = [v("--bg-overlay"), v("--viz-1")];
   return {
-    treeColors: [echarts.color.lerp(0.12, treeRamp), echarts.color.lerp(0.52, treeRamp)], treeText: v("--text-primary"),
-    series: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v(`--viz-${i}`)), neutral: v("--viz-neutral"), good: v("--ok"), bad: v("--danger"),
+    mode: root.dataset.theme === "light" ? "light" : "dark",
+    series: [1, 2, 3, 4, 5, 6, 7, 8].map((i) => v(`--viz-${i}`)),
+    seq: [1, 2, 3, 4, 5, 6].map((i) => v(`--viz-seq-${i}`)),
+    div: { neg: v("--viz-div-neg"), negSoft: v("--viz-div-neg-soft"), mid: v("--viz-div-mid"),
+      posSoft: v("--viz-div-pos-soft"), pos: v("--viz-div-pos") },
+    treeText: v("--text-primary"), neutral: v("--viz-neutral"), good: v("--ok"), bad: v("--danger"),
+    warn: v("--warn"), accent: v("--accent"),
     grid: v("--viz-grid"), axis: v("--viz-axis"), text: v("--text-secondary"), muted: v("--text-tertiary"),
-    surface: v("--bg-overlay"), raised: v("--bg-raised"), font: v("--font-sans"), mono: v("--font-mono"),
+    surface: v("--bg-overlay"), raised: v("--bg-raised"), shadow: v("--shadow-overlay"),
+    font: v("--font-sans"), mono: v("--font-mono"),
   };
+}
+
+/** 读令牌并把当前深浅模式注册成 ECharts 主题（每次重新注册，保证取到的是最新的令牌值）。 */
+function loadTheme(): ChartTheme {
+  const theme = readTheme();
+  echarts.registerTheme(themeName(theme), echartsTheme(theme));
+  return theme;
+}
+
+function themeName(theme: ChartTheme): "avelis-light" | "avelis-dark" {
+  return theme.mode === "light" ? "avelis-light" : "avelis-dark";
 }
 
 /** 主题跟随 <html data-theme> 变化。 */
 function useTheme(): ChartTheme {
-  const [theme, setTheme] = useState(readTheme);
+  const [theme, setTheme] = useState(loadTheme);
   useEffect(() => {
-    const observer = new MutationObserver(() => setTheme(readTheme()));
+    const observer = new MutationObserver(() => setTheme(loadTheme()));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "class"] });
     return () => observer.disconnect();
   }, []);
@@ -100,54 +120,139 @@ async function withNote(url: string, note: string, background: string, theme: Ch
 }
 
 // fill：高度由容器决定（看板卡片、放大查看），否则按规格的推荐高度
+// onBrush：传入后开启 x 轴区间框选（也可用 brush={false} 暂时关闭）；只对横轴为类目 / 时间的图生效，清除框选不回调。
+// events：时间序列上的上游变更（warn 色）/ 口径发布（accent 色）标注，虚线 + 顶部小标记。
 const EChart = forwardRef<EChartHandle, {
   spec: ChartSpec;
   style: NumberStyle;
   label: string;
   fill?: boolean;
   onSelectIndex?: (index: number) => void;
-}>(function EChart({ spec, style, label, fill = false, onSelectIndex }, ref) {
+  brush?: boolean;
+  onBrush?: (range: BrushRange) => void;
+  events?: ChartEvent[];
+}>(function EChart({ spec, style, label, fill = false, onSelectIndex, brush, onBrush, events }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const chart = useRef<echarts.ECharts | null>(null);
   const [size, setSize] = useState<{ width: number; height: number }>();
   const theme = useTheme();
+  const name = themeName(theme);
   const reducedMotion = useReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
+  const brushing = brush !== false && !!onBrush;
+  // 调用方常内联传入数组：按内容而不是引用判断是否重画。
+  const eventKey = JSON.stringify(events ?? []);
+  const marks = useMemo(() => JSON.parse(eventKey) as ChartEvent[], [eventKey]);
+  const cursor = useRef(false);
   const selectIndex = useEffectEvent(({ componentType, dataIndex }: echarts.ECElementEvent) => {
     if (componentType === "series" && Number.isInteger(dataIndex) && dataIndex >= 0) {
       onSelectIndex?.(dataIndex);
     }
   });
+  const brushEnd = useEffectEvent((event: unknown) => {
+    const areas = (event as { areas?: { coordRange?: unknown }[] }).areas;
+    const raw = areas?.[0]?.coordRange;
+    if (!onBrush || !Array.isArray(raw)) return;
+    const pair = (Array.isArray(raw[0]) ? raw[0] : raw) as unknown[];
+    const range = brushRange(spec, Number(pair[0]), Number(pair[1]));
+    if (range) onBrush(range);
+  });
 
   useEffect(() => {
     if (!host.current) return;
-    const instance = echarts.init(host.current, undefined, { renderer: "canvas", locale: echartsLocale(currentLanguage()) });
+    // 主题名变化（深 ↔ 浅）时重新 init，让未在配置里写明的组件也用上新主题。
+    const instance = echarts.init(host.current, name, { renderer: "canvas", locale: echartsLocale(currentLanguage()) });
     chart.current = instance;
+    cursor.current = false;
     instance.on("click", selectIndex);
+    instance.on("brushEnd", brushEnd);
     setSize({ width: instance.getWidth(), height: instance.getHeight() });
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let rafId = 0;
+    let pendingSize: { width: number; height: number } | null = null;
+    const isSameSize = (width: number, height: number) =>
+      Math.abs(width - instance.getWidth()) < 0.5 && Math.abs(height - instance.getHeight()) < 0.5;
+    const clearPending = () => {
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+    };
+    const applyResize = (target: { width: number; height: number }, animate: boolean) => {
+      if (instance.isDisposed() || target.width <= 0 || target.height <= 0) return;
+      if (isSameSize(target.width, target.height)) return;
+      instance.resize({
+        width: target.width,
+        height: target.height,
+        ...(animate && !reducedMotionRef.current ? { animation: { duration: 150 } } : {}),
+      });
+      setSize({ width: target.width, height: target.height });
+    };
+    const onLayoutSettled = () => {
+      clearPending();
+      const rect = host.current?.getBoundingClientRect();
+      const target = rect && rect.width > 0 && rect.height > 0
+        ? { width: rect.width, height: rect.height }
+        : pendingSize;
+      pendingSize = null;
+      if (target) applyResize(target, true);
+    };
+    window.addEventListener("avelis:layout-settled", onLayoutSettled);
     const resize = new ResizeObserver(([entry]) => {
-      clearTimeout(timer);
       const { width, height } = entry.contentRect;
-      if (width === instance.getWidth() && height === instance.getHeight()) return;
-      timer = setTimeout(() => {
-        instance.resize({ width, height });
-        setSize({ width, height });
-      }, 80);
+      if (isSameSize(width, height)) {
+        pendingSize = null;
+        return;
+      }
+      pendingSize = { width, height };
+      if (document.documentElement.dataset.dockTransitioning === "true") {
+        // 抽屉/侧栏过渡期间暂缓逐帧 resize，120ms 尾随防抖兜底，过渡结束由 avelis:layout-settled 立即触发一次重绘。
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (timer !== undefined) clearTimeout(timer);
+        timer = setTimeout(() => {
+          timer = undefined;
+          const next = pendingSize;
+          pendingSize = null;
+          if (next) applyResize(next, true);
+        }, 120);
+        return;
+      }
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        timer = undefined;
+      }
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        const next = pendingSize;
+        pendingSize = null;
+        if (next) applyResize(next, false);
+      });
     });
     resize.observe(host.current);
     return () => {
-      clearTimeout(timer);
+      clearPending();
+      window.removeEventListener("avelis:layout-settled", onLayoutSettled);
       resize.disconnect();
       instance.off("click", selectIndex);
+      instance.off("brushEnd", brushEnd);
       instance.dispose();
       chart.current = null;
     };
-  }, []);
+  }, [name]);
 
   useEffect(() => {
     const instance = chart.current;
     if (!instance || !size) return;
-    const opt = chartOption(spec, style, theme, size);
+    const opt = chartOption(spec, style, theme, size, { brush: brushing, events: marks });
     if (reducedMotion) {
       opt.animation = false;
       // 矩形树图等系列自带动画默认值，需同时覆盖系列。
@@ -156,9 +261,17 @@ const EChart = forwardRef<EChartHandle, {
     // 保留画布上的上一帧以便切图形变，同时移除新规格里用不到的轴、图例和坐标系。
     instance.setOption(opt, { replaceMerge: [
       "series", "grid", "xAxis", "yAxis", "legend", "tooltip", "title", "visualMap",
-      "calendar", "radar", "dataZoom", "axisPointer",
+      "calendar", "radar", "dataZoom", "axisPointer", "brush",
     ] });
-  }, [spec, style, theme, reducedMotion, size]);
+    // 没有工具栏时由代码取得全局框选光标；关闭时释放，拖动重新用于平移。
+    const take = !!opt.brush;
+    if (take !== cursor.current) {
+      instance.dispatchAction(take
+        ? { type: "takeGlobalCursor", key: "brush", brushOption: { brushType: "lineX", brushMode: "single" } }
+        : { type: "takeGlobalCursor" });
+      cursor.current = take;
+    }
+  }, [spec, style, theme, reducedMotion, size, brushing, marks]);
 
   useImperativeHandle(ref, () => ({
     png: async (note?: string) => {
@@ -168,8 +281,14 @@ const EChart = forwardRef<EChartHandle, {
     },
   }), [theme]);
 
+  const hostStyle = {
+    ...(fill ? {} : { height: chartHeight(spec) }),
+    ...(brushing ? { touchAction: "none" as const } : {}),
+  };
+
   return <div ref={host} className={`av-echart${fill ? " av-echart--fill" : ""}`} role="img" aria-label={label}
-    style={fill ? undefined : { height: chartHeight(spec) }} />;
+    data-brushing={brushing ? "true" : undefined}
+    style={Object.keys(hostStyle).length ? hostStyle : undefined} />;
 });
 
 export default EChart;

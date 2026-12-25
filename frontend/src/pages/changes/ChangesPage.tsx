@@ -4,14 +4,17 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { ApiError, api, unwrap } from "../../api/client";
 import {
-  errorText, useAction, useAssetNames, useChangeSet, useChangeSets, useDatasources, useMetrics, useTimeZone, useUsers, type ChangeSet, type Task,
+  errorText, useAction, useAssetNames, useChangeSet, useChangeSets, useDatasources, useMetrics, useTasks, useTimeZone, useUsers, type ChangeSet, type Task,
 } from "../../api/hooks";
 import { Banner, Count, Crumbs, DiffCode, Dot, Drawer, Empty, Hint, KIND_LABEL, PageHeader, Pill, QueryState, Seg, Select, shortName, Status, statusOf, Tabs, useMessage } from "../../components/ui";
 import { dayKey, formatClock, formatDate, formatTime } from "../../format";
-import { useMe } from "../../layout/Shell";
+import { useMe, useRoles } from "../../layout/Shell";
+import { Badge, Button, Checkbox } from "../../ui";
+import { acknowledgeChangeSetsBatch, type AffectedVqr } from "../catalog/governanceApi";
 import { Actor, ChangeRecords, EVENT_LABEL as EVENT } from "./ChangeRecords";
 import { ImpactCards } from "./ImpactCards";
 import { t } from "../../i18n";
+import "../catalog/governance.css";
 
 const OBJECT: Record<string, string> = { metric_version: t("指标版本"), asset: t("资产"), join_path: t("关联路径"), answer: t("历史回答") };
 
@@ -27,12 +30,23 @@ export function ChangesPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const view = params.get("view") === "records" ? "records" : "sets";
+  const viewParam = params.get("view");
+  const view: "sets" | "tasks" | "records" = viewParam === "records" ? "records" : viewParam === "tasks" ? "tasks" : "sets";
   const tz = useTimeZone();
+  const roles = useRoles();
   const sets = useChangeSets();
+  const tasks = useTasks(false);
+  const sources = useDatasources();
+  const canAck = roles.has("admin") || roles.has("steward") || roles.has("reviewer");
   const [filter, setFilter] = useState<"open" | "all" | "resolved">("all");
+  const [selectedSetIds, setSelectedSetIds] = useState<Set<string>>(() => new Set());
+  const [ackBusy, setAckBusy] = useState(false);
+  const [ackMsg, setAckMsg] = useMessage();
+  const [activeTaskId, setActiveTaskId] = useState<string | null>(null);
   const list = (sets.data ?? []).filter((c) => filter === "all" || c.status === filter);
   const current = id ?? list[0]?.id;
+  const openTasks = (tasks.data ?? []).filter((tk) => tk.status === "open");
+  const taskList = filter === "open" ? openTasks : filter === "resolved" ? (tasks.data ?? []).filter((tk) => tk.status === "resolved") : (tasks.data ?? []);
   const byDay = useMemo(() => {
     const groups = new Map<string, ChangeSet[]>();
     for (const c of list) {
@@ -43,45 +57,161 @@ export function ChangesPage() {
   }, [list, tz]);
   const openCount = (sets.data ?? []).filter((c) => c.status === "open").length;
 
+  const toggleSelectSet = (csId: string) => {
+    setSelectedSetIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(csId)) next.delete(csId);
+      else next.add(csId);
+      return next;
+    });
+  };
+
+  const runBatchAck = async () => {
+    if (!selectedSetIds.size) return;
+    setAckBusy(true);
+    setAckMsg(null);
+    try {
+      const res = await acknowledgeChangeSetsBatch({ change_set_ids: [...selectedSetIds], note: t("批量确认已知悉") });
+      setAckMsg({
+        ok: res.failed === 0,
+        text: t("批量知悉完成：成功 {{ok}}，跳过/失败 {{fail}}", { ok: res.succeeded, fail: res.failed }),
+      });
+      setSelectedSetIds(new Set());
+      void sets.refetch();
+    } catch (e) {
+      setAckMsg({ ok: false, text: errorText(e) });
+    } finally {
+      setAckBusy(false);
+    }
+  };
+
+  const selectedTask = (tasks.data ?? []).find((tk) => tk.id === activeTaskId);
+
   return (
     <div className="av-changes">
       <section className="av-pane av-panel av-changes__list" aria-label={t("变更列表")}>
-        {/* 去除写死内联样式，统一使用令牌类与一级标题字号 */}
         <div className="av-changes__hd">
-          <Crumbs back={{ label: t("工作台"), to: "/" }} items={[view === "records" ? t("变更记录") : t("变更集")]} />
+          <Crumbs back={{ label: t("工作台"), to: "/" }} items={[view === "records" ? t("变更记录") : view === "tasks" ? t("待复核任务") : t("变更集")]} />
           <div className="av-changes__title">
             <h1>{t("变更")} <Hint text={t("每次采集发现的变化归为一组；只有字段推导变化影响了口径或关联路径时才需要复核")} /></h1>
-            <Seg label={t("视图")} value={view} onChange={(v) => setParams(v === "records" ? { view: "records" } : {})}
-              options={[{ value: "sets", label: t("变更集") }, { value: "records", label: t("记录") }]} />
+            <Seg label={t("视图")} value={view} onChange={(v) => setParams(v === "sets" ? {} : { view: v })}
+              options={[{ value: "sets", label: t("变更集") }, { value: "tasks", label: t("任务") }, { value: "records", label: t("记录") }]} />
           </div>
           <Tabs value={filter} onChange={setFilter} options={[
-            { value: "open", label: <>{t("待处理")}{sets.isSuccess ? <> <Count n={openCount} /></> : null}</> },
-            { value: "all", label: <>{t("全部")}{sets.isSuccess ? <> <Count n={sets.data.length} /></> : null}</> },
+            { value: "open", label: <>{t("待处理")}{(view === "tasks" ? tasks.isSuccess : sets.isSuccess) ? <> <Count n={view === "tasks" ? openTasks.length : openCount} /></> : null}</> },
+            { value: "all", label: <>{t("全部")}{(view === "tasks" ? tasks.isSuccess : sets.isSuccess) ? <> <Count n={view === "tasks" ? (tasks.data?.length ?? 0) : (sets.data?.length ?? 0)} /></> : null}</> },
             { value: "resolved", label: t("已处理") },
           ]} />
         </div>
         <div className="av-pane__body">
-          {/* 变更集列表接入 QueryState，待处理为空时给出明确提示 */}
-          <QueryState query={sets} isEmpty={() => !list.length} emptyText={filter === "open" ? t("没有待处理的变更") : sets.data?.length ? t("没有符合条件的变更") : t("没有变更")} compact>
-            {() => byDay.map(([day, items]) => (
-              <div key={day}>
-                <div className="av-tree__label av-changes__day">{formatDate(items[0].created_at, tz)}</div>
-                <div className="av-list">
-                  {items.map((c) => <ChangeRow key={c.id} c={c} active={view === "sets" && c.id === current} onClick={() => navigate(`/changes/${c.id}`)} />)}
-                </div>
+          <Banner message={ackMsg} />
+          {view === "sets" && canAck && selectedSetIds.size > 0 ? (
+            <div className="av-gov-batch-bar mx-2 mt-2">
+              <span className="text-caption-strong text-fg">{t("已选 {{count}} 项", { count: selectedSetIds.size })}</span>
+              <div className="flex items-center gap-1.5">
+                <Button size="xs" variant="primary" disabled={ackBusy} onClick={() => void runBatchAck()}>
+                  {ackBusy ? t("处理中…") : t("批量知悉")}
+                </Button>
+                <Button size="xs" variant="ghost" onClick={() => setSelectedSetIds(new Set())}>{t("取消")}</Button>
               </div>
-            ))}
-          </QueryState>
+            </div>
+          ) : null}
+          {view === "tasks" ? (
+            tasks.isSuccess && !taskList.length ? (
+              <Empty icon="check" compact text={filter === "open" ? t("没有待处理的复核任务") : t("暂无复核任务")} />
+            ) : (
+            <QueryState query={tasks} isEmpty={() => !taskList.length} emptyText={filter === "open" ? t("没有待处理的复核任务") : t("暂无复核任务")} compact>
+              {() => (
+                <div className="av-list">
+                  {taskList.map((tk) => (
+                    <button
+                      key={tk.id}
+                      type="button"
+                      className={`av-row av-changes__row${activeTaskId === tk.id ? " is-active" : ""}`}
+                      onClick={() => { setActiveTaskId(tk.id); navigate(`/changes/${tk.change_set_id}?view=tasks`); }}
+                    >
+                      <Dot tone={tk.status === "open" ? "danger" : "ok"} label={statusOf(tk.status)[1]} />
+                      <span className="av-row__main">
+                        <span className="av-row__title">{String(tk.target.metric_name ?? tk.object_type)}</span>
+                        <span className="av-row__meta">{tk.status === "open" ? t("待复核") : t("已处理")} · {tk.note || tk.id.slice(0, 8)}</span>
+                      </span>
+                      <span className="av-row__meta av-mono">{formatClock(tk.created_at, tz)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </QueryState>
+            )
+          ) : sets.isSuccess && !list.length ? (
+            <Empty icon="check" compact text={filter === "open" ? t("没有待处理的变更") : sets.data?.length ? t("没有符合条件的变更") : t("没有变更")} />
+          ) : (
+            <QueryState query={sets} isEmpty={() => !list.length} emptyText={filter === "open" ? t("没有待处理的变更") : sets.data?.length ? t("没有符合条件的变更") : t("没有变更")} compact>
+              {() => byDay.map(([day, items]) => (
+                <div key={day}>
+                  <div className="av-tree__label av-changes__day">{formatDate(items[0].created_at, tz)}</div>
+                  <div className="av-list">
+                    {items.map((c) => {
+                      const canSelect = canAck && c.status === "open" && ((c.summary as Record<string, number>).impacts ?? 0) === 0;
+                      return (
+                        <div key={c.id} className="flex items-center gap-1 pr-1">
+                          {canSelect ? (
+                            <div className="pl-2">
+                              <Checkbox
+                                aria-label={c.id.slice(0, 8)}
+                                checked={selectedSetIds.has(c.id)}
+                                onCheckedChange={() => toggleSelectSet(c.id)}
+                              />
+                            </div>
+                          ) : null}
+                          <div className="min-w-0 flex-1">
+                            <ChangeRow c={c} active={view === "sets" && c.id === current} onClick={() => navigate(`/changes/${c.id}`)} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </QueryState>
+          )}
         </div>
       </section>
       {view === "records" ? <ChangeRecords /> : current ? <Detail key={current} id={current} /> : (
         <section className="av-pane av-changes__detail" aria-label={t("变更详情")}>
           <div className="av-pane__body">
-            {/* 左栏已展示空态时右栏不再重复渲染相同大号空态，仅保留加载骨架 */}
-            {sets.isPending ? <QueryState query={sets} rows={6}>{() => null}</QueryState> : null}
+            {sets.isPending ? <QueryState query={sets} rows={6}>{() => null}</QueryState> : (
+              <div className="av-page">
+                <section className="av-panel">
+                  <div className="av-panel__hd">
+                    <h2 className="av-panel__title">{t("治理静默状态")}</h2>
+                    <Pill tone="ok">{t("正常")}</Pill>
+                  </div>
+                  <div className="av-panel__bd flex flex-col gap-4">
+                    <p className="text-body-compact text-fg-secondary">
+                      {t("当前没有待处理的变更集。每次采集会自动比对表结构、列类型与视图定义，仅当影响已发布口径或关联路径时生成复核任务并拦截受影响指标。")}
+                    </p>
+                    <dl className="av-kv">
+                      <dt>{t("监控数据源")}</dt>
+                      <dd className="tabular-nums">{sources.data?.length ?? "—"}</dd>
+                      <dt>{t("待复核任务")}</dt>
+                      <dd className="tabular-nums">{openTasks.length}</dd>
+                    </dl>
+                    <div className="av-actions">
+                      <Link className="av-btn av-btn--secondary av-btn--sm" to="/settings/datasources">{t("查看数据源")}</Link>
+                      <Link className="av-btn av-btn--ghost av-btn--sm" to="/changes?view=records">{t("变更记录")}</Link>
+                    </div>
+                  </div>
+                </section>
+              </div>
+            )}
           </div>
         </section>
       )}
+      {selectedTask && view === "tasks" ? (
+        <Drawer title={t("复核")} width={520} onClose={() => setActiveTaskId(null)}>
+          <ReviewPanel key={selectedTask.id} task={selectedTask} />
+        </Drawer>
+      ) : null}
     </div>
   );
 }
@@ -230,9 +360,44 @@ function Detail({ id }: { id: string }) {
                     </table> : <Empty compact text={t("没有影响口径、关联路径或历史回答")} />}
                   </section>
                   {c.cards ? <ImpactCards cards={c.cards} onReview={setReviewing} /> : null}
+                  {(() => {
+                    const vqrs = ((c as unknown as { verified_queries?: AffectedVqr[] }).verified_queries ?? []);
+                    if (!vqrs.length) return null;
+                    return (
+                      <section className="av-panel">
+                        <div className="av-panel__hd">
+                          <h2 className="av-panel__title">{t("受影响的标准查询")} <Count n={vqrs.length} /></h2>
+                        </div>
+                        <table className="av-table av-changes__table">
+                          <thead><tr><th>{t("标题")}</th><th>{t("匹配依据")}</th><th>{t("状态")}</th><th className="end" /></tr></thead>
+                          <tbody>
+                            {vqrs.map((vq) => (
+                              <tr key={vq.id}>
+                                <td>
+                                  <div className="flex flex-col">
+                                    <span className="text-body-compact-strong text-fg">{vq.title}</span>
+                                    <span className="text-caption text-fg-tertiary">{vq.question}</span>
+                                  </div>
+                                </td>
+                                <td>
+                                  <Badge tone={vq.match_reason === "metric_code" ? "warn" : "neutral"} variant="soft">
+                                    {vq.match_reason === "metric_code" ? t("引用指标") : t("引用表")}：{vq.matched_values.join(", ")}
+                                  </Badge>
+                                </td>
+                                <td><Status value={vq.status} /></td>
+                                <td className="end">
+                                  <Link className="av-btn av-btn--secondary av-btn--sm" to={`/catalog/queries?id=${encodeURIComponent(vq.id)}`}>{t("查看")}</Link>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </section>
+                    );
+                  })()}
                 </div>
                 {selected ? (
-                  <Drawer title={t("复核")} width={400} onClose={() => setReviewing(null)}>
+                  <Drawer title={t("复核")} width={520} onClose={() => setReviewing(null)}>
                     <ReviewPanel key={selected.id} task={selected} />
                   </Drawer>
                 ) : null}
@@ -312,11 +477,21 @@ function ReviewPanel({ task }: { task: Task }) {
                 ))}
               </fieldset>
               {resolution === "new_version" ? (
-                <label className="av-field"><span className="av-label">{t("承接的口径")}</span>
-                  <Select label={t("承接的口径")} value={linked} onChange={setLinked}>
-                    <option value="">{t("选择已发布的指标版本")}</option>
-                    {published.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-                  </Select></label>
+                <div className="flex flex-col gap-2">
+                  <label className="av-field"><span className="av-label">{t("承接的口径")}</span>
+                    <Select label={t("承接的口径")} value={linked} onChange={setLinked}>
+                      <option value="">{t("选择已发布的指标版本")}</option>
+                      {published.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                    </Select></label>
+                  {task.object_type === "metric_version" ? (() => {
+                    const m = (metrics.data ?? []).find((x) => x.versions.some((v) => v.id === task.object_id));
+                    return m ? (
+                      <Link className="av-btn av-btn--secondary av-btn--sm self-start" to={`/catalog/metrics/${m.id}?version_id=${task.object_id}`}>
+                        {t("基于旧版创建修复草稿")}
+                      </Link>
+                    ) : null;
+                  })() : null}
+                </div>
               ) : null}
               <label className="av-field"><span className="av-label">{t("理由（必填）")}</span>
                 <textarea className="av-textarea" rows={3} value={note} disabled={!mine} onChange={(e) => setNote(e.target.value)} /></label>

@@ -4,7 +4,7 @@ import type { Answer } from "../../api/hooks";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { Insights } from "../../components/AnswerInsights";
 import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
-import { AnswerBasis, AnswerIntentMeta, AnswerValue, ResultTable } from "./AskPage";
+import { AnswerBasis, AnswerIntentMeta, AnswerValue, ResultTable } from "./AnswerPrimitives";
 import type { AnswerWidgets } from "./AskSurface";
 import { Ranking, RowComparison, RowFilter } from "./ResultExplorer";
 import { MemberDrill } from "./MemberDrill";
@@ -43,7 +43,13 @@ export default function AnswerResultSurface({ a, actions, narrative, fallback }:
   } satisfies AnswerWidgets;
   return <MemberDrill source={source} result={result}><ErrorBoundary resetKey={a.id} fallback={fallback}>
     <Suspense fallback={fallback}>
-      <AskSurface messages={messages} fallback={fallback} widgets={widgets} />
+      <AskSurface
+        messages={messages}
+        fallback={fallback}
+        widgets={widgets}
+        answerId={a.id}
+        datasets={{ [`answer:${a.id}`]: result }}
+      />
     </Suspense>
   </ErrorBoundary></MemberDrill>;
 }

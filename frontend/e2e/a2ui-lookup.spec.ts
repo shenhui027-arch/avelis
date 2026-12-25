@@ -215,8 +215,7 @@ test("A lookup with show_ui displays its chosen layout once and retains the answ
   await surface.locator('[data-a2ui-component="LookupNarrative"] summary').click();
   await expect(surface.getByText("销售额合计为 365 元，华南地区销售额最高。")).toBeVisible();
   const transcript = page.getByRole("region", { name: "思考与过程" });
-  await transcript.getByRole("button", { name: /已完成，用时/ }).click();
-  await transcript.getByRole("button", { name: /已完成计算/ }).click();
+  await transcript.getByRole("button", { name: /已处理/ }).click();
   await expect(transcript.getByText("展示交互卡片 · show_ui", { exact: true })).toBeVisible();
 
   await page.route("**/api/analysis/runs/e2e-a2ui-lookup-cards", async route => {

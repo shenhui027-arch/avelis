@@ -1,6 +1,8 @@
-import { Select } from "../../components/controls";
+import { Select } from "../../ui";
 import { t } from "../../i18n";
 import type { DashboardCard } from "./dashboardApi";
+
+const NO_LINK = "__none__";
 
 export function LinkTargets({ card, cards, onChange }: {
   card: DashboardCard;
@@ -31,11 +33,15 @@ export function LinkTargets({ card, cards, onChange }: {
     </div> : null}
     {dimensions.length > 0 ? <div className="av-field">
       <span className="av-label">{t("联动维度")}</span>
-      <Select label={t("联动维度")} value={dimension?.key ?? ""}
-        onChange={key => onChange({ link_dimension: key || null, link_targets: [] })}>
-        <option value="">{t("不联动")}</option>
-        {dimensions.map(({ key }) => <option key={key} value={key}>{key}</option>)}
-      </Select>
+      <Select
+        aria-label={t("联动维度")}
+        value={dimension?.key ?? NO_LINK}
+        onValueChange={(key) => onChange({ link_dimension: key === NO_LINK ? null : key, link_targets: [] })}
+        options={[
+          { value: NO_LINK, label: t("不联动") },
+          ...dimensions.map(({ key }) => ({ value: key, label: key })),
+        ]}
+      />
     </div> : null}
     {dimension ? <div className="av-field" role="group" aria-label={t("联动目标")}>
       <span className="av-label">{t("联动目标")}</span>

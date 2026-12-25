@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { api, logout, unwrap } from "../api/client";
@@ -14,6 +14,7 @@ import { RecentConversations } from "./Conversations";
 import { PageHeader, Plat, Skeleton } from "../components/ui";
 import { formatTime } from "../format";
 import { t } from "../i18n";
+import { askDock, useAskDock } from "./askDock";
 import { MEDIA } from "./breakpoints";
 import { LanguageMenuGroup } from "../i18n/LanguageMenu";
 import { setThemePref, useThemePref, type ThemePref } from "../theme";
@@ -21,19 +22,57 @@ import { setThemePref, useThemePref, type ThemePref } from "../theme";
 const CommandPalette = lazy(() =>
   import("../components/CommandPalette").then((m) => ({ default: m.CommandPalette })),
 );
+// 全局助手抽屉（Ctrl/⌘+I）：插槽组件在 layout/AskDrawer.tsx，由 askDock 控制常驻挂载与开合
+const AskDrawer = lazy(() =>
+  import("./AskDrawer").then((m) => ({ default: m.AskDrawer as ComponentType<{ open?: boolean; onClose: () => void }> })),
+);
 
-// 侧边栏：品牌、数据源、新问题、主导航、我的（经验与定时任务）、最近对话，底部是设置、通知与用户菜单。
-// 收起后只留图标（72px），偏好存在本机浏览器。
+// 侧边栏：品牌、数据源、新问题与快速跳转、工作区 / 治理 / 我的 三组导航、最近对话，底部是设置、通知与用户菜单。
+// 图标一律单色，当前项是钴蓝淡底 + 钴蓝文字（v6 起不再按模块上彩色）。收起后只留图标（72px），偏好存在本机浏览器。
 
-const NAV: { to: string; label: string; icon: string; mod: string; end?: boolean }[] = [
-  { to: "/", label: t("工作台"), icon: "home", mod: "collect", end: true },
-  { to: "/analysis", label: t("问数与分析"), icon: "ask", mod: "ask" },
-  { to: "/dashboards", label: t("看板"), icon: "chart", mod: "ask" },
-  { to: "/lineage", label: t("血缘图"), icon: "lineage", mod: "lineage" },
-  { to: "/catalog", label: t("目录"), icon: "catalog", mod: "catalog" },
-  { to: "/changes", label: t("变更集"), icon: "change", mod: "change" },
-  { to: "/skills", label: t("技能市场"), icon: "skill", mod: "ask" },
+type NavItem = { to: string; label: string; icon: string; end?: boolean };
+const NAV_WORK: NavItem[] = [
+  { to: "/", label: t("工作台"), icon: "home", end: true },
+  { to: "/analysis", label: t("问数与分析"), icon: "ask" },
+  { to: "/dashboards", label: t("看板"), icon: "chart" },
+  { to: "/skills", label: t("技能市场"), icon: "skill" },
 ];
+const NAV_GOVERN: NavItem[] = [
+  { to: "/lineage", label: t("血缘图"), icon: "lineage" },
+  { to: "/catalog", label: t("目录"), icon: "catalog" },
+  { to: "/changes", label: t("变更集"), icon: "change" },
+];
+
+// 界面密度：舒适（默认）/ 紧凑，写到 <html data-density>，tokens.css 按它缩小控件与行高。偏好只存在本机浏览器。
+type Density = "comfortable" | "compact";
+const DENSITY_KEY = "avelis.density";
+function readDensity(): Density {
+  try {
+    return localStorage.getItem(DENSITY_KEY) === "compact" ? "compact" : "comfortable";
+  } catch {
+    return "comfortable";
+  }
+}
+function applyDensity(d: Density) {
+  if (d === "compact") document.documentElement.dataset.density = "compact";
+  else delete document.documentElement.dataset.density;
+}
+applyDensity(readDensity());
+function useDensity() {
+  const [density, setDensity] = useState<Density>(readDensity);
+  const update = (d: Density) => {
+    setDensity(d);
+    applyDensity(d);
+    try {
+      localStorage.setItem(DENSITY_KEY, d);
+    } catch {
+      // 拿不到存储时只在本次生效
+    }
+  };
+  return [density, update] as const;
+}
+const DENSITIES: [Density, string][] = [["comfortable", t("舒适")], ["compact", t("紧凑")]];
+const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad|iPod/i.test(navigator.platform);
 
 export function useMe() {
   return useQuery({ queryKey: ["me"], queryFn: ({ signal }) => unwrap(api.GET("/api/me", { signal })), retry: false });
@@ -75,6 +114,7 @@ function UserMenu() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const theme = useThemePref();
+  const [density, setDensity] = useDensity();
   const { open, setOpen, ref, triggerRef, menuRef, onTriggerKeyDown, onMenuKeyDown } = usePopover();
   if (!me.data) return null;
   const u = me.data;
@@ -98,6 +138,14 @@ function UserMenu() {
               <button key={value} type="button" role="menuitemradio" aria-checked={theme === value}
                 className="av-menu__item" onClick={() => setThemePref(value)}>
                 <Icon name={theme === value ? "check" : "palette"} />{label}
+              </button>
+            ))}
+          </div>
+          <div className="av-menu__group" role="group" aria-label={t("界面密度")}>
+            {DENSITIES.map(([value, label]) => (
+              <button key={value} type="button" role="menuitemradio" aria-checked={density === value}
+                className="av-menu__item" onClick={() => setDensity(value)}>
+                <Icon name={density === value ? "check" : value === "compact" ? "menu" : "view"} />{label}
               </button>
             ))}
           </div>
@@ -172,9 +220,11 @@ function NotificationBell() {
 }
 
 
-// 手机宽度（<768）侧栏移出屏幕，由顶栏的菜单按钮拉出抽屉；平板宽度（<1024）在未保存偏好时自动收起为图标栏
+// 手机宽度（<768）侧栏移出屏幕，由顶栏的菜单按钮拉出抽屉；平板宽度（<1024）在未保存偏好时自动收起为图标栏；
+// 1440–1599px 且全局助手抽屉停靠打开时自动暂收为 72px，释放 168px 给主区。
 const COMPACT = MEDIA.mobile;
 const NARROW = MEDIA.tablet;
+const DOCK_AUTO_COLLAPSE = "(min-width: 1440px) and (max-width: 1599px)";
 
 function savedCollapsed(): boolean | null {
   try {
@@ -185,34 +235,58 @@ function savedCollapsed(): boolean | null {
   }
 }
 
-function useCollapsed() {
+function useCollapsed(dockOpen: boolean) {
   const [compact, setCompact] = useState(() => window.matchMedia(COMPACT).matches);
+  const [midWide, setMidWide] = useState(() => window.matchMedia(DOCK_AUTO_COLLAPSE).matches);
   const [collapsed, setCollapsed] = useState(() =>
     window.matchMedia(COMPACT).matches ? true : (savedCollapsed() ?? window.matchMedia(NARROW).matches));
   useEffect(() => {
     const compactMedia = window.matchMedia(COMPACT);
     const narrowMedia = window.matchMedia(NARROW);
+    const midMedia = window.matchMedia(DOCK_AUTO_COLLAPSE);
     const syncCompact = () => {
       setCompact(compactMedia.matches);
       setCollapsed(compactMedia.matches ? true : (savedCollapsed() ?? narrowMedia.matches));
     };
     const follow = () => { if (!compactMedia.matches && savedCollapsed() === null) setCollapsed(narrowMedia.matches); };
+    const syncMid = () => setMidWide(midMedia.matches);
     compactMedia.addEventListener("change", syncCompact);
     narrowMedia.addEventListener("change", follow);
+    midMedia.addEventListener("change", syncMid);
     return () => {
       compactMedia.removeEventListener("change", syncCompact);
       narrowMedia.removeEventListener("change", follow);
+      midMedia.removeEventListener("change", syncMid);
     };
   }, []);
-  return [compact || collapsed, setCollapsed, compact] as const;
+  const autoDocked = !compact && dockOpen && midWide;
+  return [compact || collapsed || autoDocked, setCollapsed, compact] as const;
 }
 
-function Sidebar({ onOpenCommand }: { onOpenCommand: () => void }) {
+function NavItems({ items }: { items: NavItem[] }) {
+  const location = useLocation();
+  // 问数下的经验与定时任务归“我的”，这里只在对话相关页面高亮
+  const onAnalysis = /^\/(analysis(\/runs(\/.*)?)?|chat(\/.*)?)\/?$/.test(location.pathname);
+  return <>{items.map((n) => n.to === "/analysis" ? (
+    <Link key={n.to} to={n.to} className="av-sb__nv" title={n.label} aria-current={onAnalysis ? "page" : undefined}>
+      <NavPill active={onAnalysis} />
+      <Icon name={n.icon} /><span className="av-sb__label">{n.label}</span>
+    </Link>
+  ) : (
+    <NavLink key={n.to} to={n.to} end={n.end} className="av-sb__nv" title={n.label}>
+      {({ isActive }) => <><NavPill active={isActive} /><Icon name={n.icon} /><span className="av-sb__label">{n.label}</span></>}
+    </NavLink>
+  ))}</>;
+}
+
+function Sidebar({ onOpenCommand, onOpenAsk, dockOpen }: { onOpenCommand: () => void; onOpenAsk: () => void; dockOpen: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const roles = useRoles();
+  const showGovernance = roles.size === 0 || roles.has("admin") || roles.has("steward") || roles.has("reviewer");
   const sources = useDatasources();
   const tasks = useAnalysisTasks();
-  const [wideCollapsed, setCollapsed, compact] = useCollapsed();
+  const [wideCollapsed, setCollapsed, compact] = useCollapsed(dockOpen);
   // 窄屏默认收起，可临时展开为浮层（保留最近对话入口）；切换页面、点外部或按 Esc 收回
   const [overlay, setOverlay] = useState(false);
   const collapsed = compact ? !overlay : wideCollapsed;
@@ -267,9 +341,16 @@ function Sidebar({ onOpenCommand }: { onOpenCommand: () => void }) {
           <Icon name="sidebar" />
         </button>
       </div>
-      {primary ? (
-        <Link className="av-sb__ws" to={`/settings/datasources/${primary.id}`} title={wsTitle}>
-          <Plat kind={primary.kind} />
+      {showGovernance && primary ? (
+        <Link className="av-sb__ws" to={`/settings/datasources/${primary.id}`} title={collapsed ? `${primary.name} · ${wsSummary}` : wsTitle}>
+          {collapsed ? (
+            <span className="av-sb__ws-icon" aria-hidden="true">
+              <Icon name="db" />
+              <span className={`av-dot av-sb__ws-dot${ok === null ? "" : ok ? " av-dot--ok" : " av-dot--danger"}`} />
+            </span>
+          ) : (
+            <Plat kind={primary.kind} />
+          )}
           <span className="av-sb__label">{primary.name}
             <small><span className={`av-dot${ok === null ? "" : ok ? " av-dot--ok" : " av-dot--danger"}`} />
               {wsSummary}</small></span>
@@ -278,29 +359,37 @@ function Sidebar({ onOpenCommand }: { onOpenCommand: () => void }) {
       <button type="button" className="av-sb__new" onClick={() => navigate("/analysis")} title={t("新建提问")}>
         <Icon name="plus" /><span className="av-sb__label">{t("新建提问")}</span>
       </button>
-      <button type="button" className="av-sb__cmd" onClick={onOpenCommand} title={t("命令面板")}>
-        <Icon name="search" small />
-        <span className="av-sb__label">{t("快速跳转")}</span>
-        <kbd className="av-kbd av-sb__label">{/Mac|iPhone|iPad|iPod/i.test(navigator.platform) ? "⌘K" : "Ctrl+K"}</kbd>
-      </button>
-      {NAV.map((n) => n.to === "/analysis" ? (
-        // 问数下的经验与定时任务归“我的”，这里只在对话相关页面高亮
-        <Link key={n.to} to={n.to} className={`av-sb__nv tone-${n.mod}`} data-mod={n.mod} title={n.label}
-          aria-current={/^\/analysis\/?(runs(\/.*)?)?$/.test(location.pathname) ? "page" : undefined}>
-          <NavPill active={/^\/analysis\/?(runs(\/.*)?)?$/.test(location.pathname)} />
-          <Icon name={n.icon} /><span className="av-sb__label">{n.label}</span>
-        </Link>
-      ) : (
-        <NavLink key={n.to} to={n.to} end={n.end} className={`av-sb__nv tone-${n.mod}`} data-mod={n.mod} title={n.label}>
-          {({ isActive }) => <><NavPill active={isActive} /><Icon name={n.icon} /><span className="av-sb__label">{n.label}</span></>}
-        </NavLink>
-      ))}
+      <div className="av-sb__tools">
+        <button type="button" className="av-sb__cmd" onClick={onOpenCommand} title={t("命令面板")}>
+          <Icon name="search" small />
+          <span className="av-sb__label">{t("快速跳转")}</span>
+          <kbd className="av-kbd av-sb__label">{IS_MAC ? "⌘K" : "Ctrl+K"}</kbd>
+        </button>
+        <button
+          type="button"
+          className="av-sb__icon av-sb__ask-btn"
+          onClick={onOpenAsk}
+          aria-label={t("问 Avelis")}
+          aria-pressed={dockOpen}
+          title={`${t("问 Avelis")} (${IS_MAC ? "⌘I" : "Ctrl+I"})`}
+        >
+          <Icon name="sparkle" small />
+        </button>
+      </div>
+      <div className="av-sb__sec av-sb__label">{t("工作区")}</div>
+      <NavItems items={NAV_WORK} />
+      {showGovernance ? (
+        <>
+          <div className="av-sb__sec av-sb__label">{t("治理")}</div>
+          <NavItems items={NAV_GOVERN} />
+        </>
+      ) : null}
       <div className="av-sb__sec av-sb__label">{t("我的")}</div>
-      <NavLink to="/analysis/experiences" className="av-sb__nv tone-ask" data-mod="ask" title={t("经验库")}>
-        {({ isActive }) => <><NavPill active={isActive} /><Icon name="chip" /><span className="av-sb__label">{t("经验库")}</span></>}
+      <NavLink to="/analysis/experiences" className="av-sb__nv" title={t("经验库")}>
+        {({ isActive }) => <><NavPill active={isActive} /><Icon name="experience" /><span className="av-sb__label">{t("经验库")}</span></>}
       </NavLink>
-      <NavLink to="/analysis/tasks" className="av-sb__nv tone-ask" data-mod="ask" title={t("定时任务")}>
-        {({ isActive }) => <><NavPill active={isActive} /><Icon name="refresh" /><span className="av-sb__label">{t("定时任务")}</span>{tasks.data?.length ? <i className="av-sb__label">{tasks.data.length}</i> : null}</>}
+      <NavLink to="/analysis/tasks" className="av-sb__nv" title={t("定时任务")}>
+        {({ isActive }) => <><NavPill active={isActive} /><Icon name="schedule" /><span className="av-sb__label">{t("定时任务")}</span>{tasks.data?.length ? <i className="av-sb__label">{tasks.data.length}</i> : null}</>}
       </NavLink>
       {collapsed ? null : <RecentConversations />}
       <span className="av-sb__spacer" />
@@ -336,7 +425,7 @@ function routeTitle(pathname: string, search: string): string {
   if (pathname.startsWith("/analysis/experiences")) return t("经验库");
   if (pathname.startsWith("/analysis/tasks")) return t("定时任务");
   if (pathname.startsWith("/analysis/archived")) return t("已归档对话");
-  if (pathname.startsWith("/analysis") || pathname.startsWith("/ask")) return t("问数与分析");
+  if (pathname.startsWith("/analysis") || pathname.startsWith("/ask") || pathname.startsWith("/chat")) return t("问数与分析");
   if (pathname.startsWith("/dashboards")) return t("看板");
   const [, root, section] = pathname.split("/");
   if (root === "settings") {
@@ -352,6 +441,7 @@ export function Shell() {
   const me = useMe();
   const roles = useRoles();
   const [cmdOpen, setCmdOpen] = useState(false);
+  const dock = useAskDock();
 
   useEffect(() => {
     const title = routeTitle(location.pathname, location.search);
@@ -361,9 +451,12 @@ export function Shell() {
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (isImeComposing(e)) return;
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setCmdOpen((v) => !v);
+      } else if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "i") {
+        e.preventDefault();
+        askDock.toggle();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -375,9 +468,9 @@ export function Shell() {
   // 首次登录或密码被重置：先设置新密码
   if (me.data.must_change_password) return <Navigate to="/account/password" replace state={{ from: location.pathname }} />;
   return (
-    <div className="av-root av-app">
+    <div className="av-root av-app" data-ask-open={dock.isOpen ? "true" : undefined}>
       <a href="#av-main" className="av-skip">{t("跳到主要内容")}</a>
-      <Sidebar onOpenCommand={() => setCmdOpen(true)} />
+      <Sidebar onOpenCommand={() => setCmdOpen(true)} onOpenAsk={() => askDock.toggle()} dockOpen={dock.isOpen} />
       <main id="av-main" tabIndex={-1} className="av-main">
         <div className="av-route">
           <ErrorBoundary resetKey={location.pathname + location.search} label={t("页面渲染异常")}>
@@ -389,6 +482,9 @@ export function Shell() {
       </main>
       <Suspense fallback={null}>
         {cmdOpen ? <CommandPalette open={cmdOpen} onClose={() => setCmdOpen(false)} roles={roles} /> : null}
+      </Suspense>
+      <Suspense fallback={null}>
+        {dock.mounted ? <AskDrawer open={dock.isOpen} onClose={askDock.close} /> : null}
       </Suspense>
     </div>
   );

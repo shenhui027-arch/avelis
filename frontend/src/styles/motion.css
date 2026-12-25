@@ -28,7 +28,7 @@
 /* 提示 */
 .av-tooltip { position: fixed; z-index: 120; max-width: 280px; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--text-primary);
   color: var(--bg-base); font: var(--type-caption); white-space: pre-line; overflow-wrap: anywhere; pointer-events: none;
-  box-shadow: 0 6px 18px -6px rgba(0, 0, 0, .45); }
+  box-shadow: var(--shadow-overlay); }
 
 /* 按压反馈：按钮与可点卡片按下时略微收紧 */
 .av-btn, .av-sb__new, .av-compose__send, .av-entry, .av-login__submit { transition-property: background-color, border-color, color, opacity, transform, filter; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-standard); }
@@ -41,10 +41,10 @@
 @media (prefers-reduced-motion: reduce) {
   :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; }
   .av-menu, .av-popover, .av-backdrop, .av-dialog__scrim, .av-drawer, .av-dialog, .av-tooltip { animation: none; }
-  .av-spinner { animation: none; }
+  .av-spinner { animation-duration: 1.6s; }
   .av-caret { animation: none; }
   .av-turn__hd, .av-turn__hd > .av-icon, .av-drow__row, .av-drow__idle, .av-drow__hover,
   .av-btn, .av-sb__new, .av-compose__send, .av-entry, .av-login__submit,
-  .av-sb__nv, .av-tree__item, .av-row, .av-table tbody tr, .av-menu__item, .av-tab, .av-seg button, .av-seg a, .av-provider, .av-hint { transition: none; }
+  .av-sb__nv, .av-sb__cmd, .av-sb__ask-btn, .av-settings-nav__groups a, .av-tree__item, .av-row, .av-table tbody tr, .av-menu__item, .av-tab, .av-seg button, .av-seg a, .av-provider, .av-hint { transition: none; }
   .av-btn:active:not([disabled]), .av-sb__new:active, .av-compose__send:active:not(:disabled), .av-login__submit:active:not(:disabled) { transform: none; }
 }
