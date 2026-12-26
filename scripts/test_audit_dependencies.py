@@ -14,15 +14,25 @@ from scripts import audit_dependencies as audit
 
 class AuditTests(unittest.TestCase):
     def test_unreviewed_fork_rejected(self):
-        path = audit.ROOT / "backend/uv.lock"
-        lock = path.read_text(encoding="utf-8")
-        self.assertIn(f"sqlglot=={audit.VERSION}", audit.pins(path))
-        for value in (audit.REV, audit.FORK, "30.35.1.dev9"):
-            with (
-                self.subTest(value=value),
-                patch.object(Path, "read_text", return_value=lock.replace(value, "unknown")),
+        for path in (audit.ROOT / "uv.lock", audit.BACKEND_LOCK):
+            lock = tomllib.loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(audit.pins(path).count(f"sqlglot=={audit.VERSION}"), 1)
+            fork = next(p for p in lock["package"] if p["name"] == "sqlglot")
+            rest = [p for p in lock["package"] if p is not fork]
+            for invalid in (
+                [],
+                [fork, fork],
+                [dict(fork, version="unknown")],
+                [dict(fork, source={"registry": "https://pypi.org/simple"})],
+                [dict(fork, source={"git": fork["source"]["git"].replace(audit.FORK, "https://example.org")})],
+                [dict(fork, source={"git": fork["source"]["git"].replace(audit.REV, "unknown", 1)})],
+                [dict(fork, source={"git": fork["source"]["git"].replace(f"#{audit.REV}", "#unknown")})],
             ):
-                with self.assertRaises(ValueError):
+                with (
+                    self.subTest(path=path, invalid=invalid),
+                    patch.object(audit.tomllib, "loads", return_value={"package": rest + invalid}),
+                    self.assertRaises(ValueError),
+                ):
                     audit.pins(path)
 
     def test_pillow_requires_one_reviewed_source_and_version(self):
@@ -59,7 +69,7 @@ class AuditTests(unittest.TestCase):
                     packages = manifest["packages"]
                     self.assertCountEqual([f"{p['name']}=={p['version']}" for p in packages], pins)
                     for p in packages:
-                        if path == audit.BACKEND_LOCK and p["name"] in {"pillow", "sqlglot"}:
+                        if p["name"] == "sqlglot" or (path == audit.BACKEND_LOCK and p["name"] == "pillow"):
                             commit = audit.PILLOW_REV if p["name"] == "pillow" else audit.BASE
                             self.assertEqual(p["vcs"]["commit-id"], commit)
                         else:
@@ -121,3 +131,50 @@ class AuditTests(unittest.TestCase):
         with patch.object(audit, "scan", side_effect=[Counter(issue=1), Counter(issue=2)]):
             with self.assertRaisesRegex(ValueError, "New SQLGlot"):
                 audit.audit_fork(Path("unused"))
+
+    @patch.object(audit.subprocess, "run")
+    @patch.object(audit.subprocess, "check_output", return_value=audit.BASE + "\trefs/tags/v" + audit.VERSION)
+    def test_inherited_finding_also_blocks_the_fork(self, _tag, _git):
+        with patch.object(audit, "scan", side_effect=[Counter(issue=1), Counter(issue=1)]):
+            with self.assertRaisesRegex(ValueError, "Unresolved SQLGlot"):
+                audit.audit_fork(Path("unused"))
+
+    @patch("builtins.print")
+    @patch.object(audit.subprocess, "run")
+    @patch.object(audit.subprocess, "check_output")
+    def test_clean_fork_requires_both_ancestry_checks_and_reviewed_release(self, tag, git, _print):
+        repo = Path("unused")
+        tag.return_value = audit.BASE + "\trefs/tags/v" + audit.VERSION
+        with patch.object(audit, "scan", side_effect=[Counter(issue=1), Counter()]) as scan:
+            audit.audit_fork(repo)
+            self.assertEqual([c.args for c in scan.call_args_list], [(repo, audit.BASE), (repo, audit.REV)])
+        for parent, head in ((audit.BASE, audit.UPSTREAM_REV), (audit.UPSTREAM_REV, audit.REV)):
+            git.assert_any_call(["git", "merge-base", "--is-ancestor", parent, head], cwd=repo, check=True)
+        tag.return_value = "changed\trefs/tags/v" + audit.VERSION
+        with self.assertRaisesRegex(ValueError, "upstream tag"):
+            audit.audit_fork(repo)
+
+    def test_bandit_requires_complete_scan_and_consistent_exit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / "sqlglot").mkdir()
+            module = "sqlglot/example.py"
+            (repo / module).write_text("value = 1\n", encoding="utf-8")
+            for metrics, errors, status in (
+                ({}, [], 0),
+                ({module: {}, "unknown.py": {}}, [], 0),
+                ({module: {}}, ["parse error"], 0),
+                ({module: {}}, [], 1),
+            ):
+                result = json.dumps({"metrics": metrics, "errors": errors, "results": []})
+                report = subprocess.CompletedProcess(["bandit"], status, result)
+                with (
+                    self.subTest(metrics=metrics, errors=errors, status=status),
+                    patch.object(audit.subprocess, "run", side_effect=[None, report]) as run,
+                ):
+                    with self.assertRaises(ValueError):
+                        audit.scan(repo, audit.REV)
+                    self.assertEqual(
+                        run.call_args.args[0],
+                        [*audit.UVX, "bandit@1.9.4", "-q", "-r", "sqlglot", "-f", "json", "--ignore-nosec"],
+                    )

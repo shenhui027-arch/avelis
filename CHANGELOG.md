@@ -4,6 +4,9 @@
 
 ## [未发布]
 
+- 开发工具与后端统一使用 [SQLGlot 定制版 d2e2000c9](https://github.com/shenhui027-arch/sqlglot/commit/d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c)，合入上游 v30.41.0 及其后 21 个提交，保留已有方言适配。SQL 执行器直接解释语法树，血缘图将节点说明作为文本渲染。
+- 依赖审计核验两份锁文件、上游发布标签及合并路径。SQLGlot 定制版的任何 Bandit 发现、扫描错误或漏扫文件都会阻止验收。
+
 ## [1.12.0] - 2026-12-25
 
 - **AG-UI 双向宿主上下文与 6 个白名单前端工具**：扩展 `PageContextIn.host_state`（覆盖看板、血缘、目录、变更四类宿主页面强类型快照，8KB 上限并递归拦截原始 SQL 与密钥字段）；推出 6 个白名单前端工具（只读：`navigate_to`、`set_dashboard_filter`、`focus_lineage_node`、`open_version_diff`；写操作强制人工确认：`draft_dashboard_card`、`stage_batch_review`），新增 `POST /api/analysis/runs/{run_id}/client-action-result` 回执与审计接口，支持 SSE v2 转发 `client_action`、全局抽屉上下文芯片、可选「自动协同定位」与一键撤销栈。

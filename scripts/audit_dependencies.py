@@ -10,10 +10,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FORK = "https://github.com/shenhui027-arch/sqlglot"
-REV = "fa80ef8621ec7f648e2481d4fb164edbbb360c00"
-BASE = "324cdefc4abf291f997c8b241f40c0f5444896a5"  # tobymao/sqlglot v30.35.0
+REV = "d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c"
+# The fork has no v30.41.0 release tag. Its build metadata counts from its own last tag.
+FORK_VERSION = "30.35.1.dev235"
+BASE = "b967a18dfc29786c331e213fef24ef124690e51a"
+UPSTREAM_REV = "d6aef3ee92b5dd4faf7e6f68ab02812c483a284b"
 UPSTREAM = "https://github.com/tobymao/sqlglot"
-VERSION = "30.35.0"
+VERSION = "30.41.0"
 # GHSA-rr9w-vmjp-9cg9: remove the temporary source pin when the fixed release is on PyPI.
 PILLOW = "https://github.com/python-pillow/Pillow"
 PILLOW_REV = "bdb90fd209a0e2cbbb82f55c7d2edcd22a68ccdc"
@@ -42,21 +45,18 @@ def pins(path: Path) -> list[str]:
                 raise ValueError(f"Unreviewed Pillow source in {path}")
             reviewed.add(name)
             result.append(PILLOW_PIN)
-        elif source == {"registry": "https://pypi.org/simple"}:
-            result.append(f"{name}=={package['version']}")
-        elif (
-            name == "sqlglot"
-            and package["version"] == "30.35.1.dev9"
-            and source == {"git": f"{FORK}?rev={REV}#{REV}"}
-            and path == BACKEND_LOCK
-            and name not in reviewed
-        ):
+        elif name == "sqlglot":
+            if package["version"] != FORK_VERSION or source != {"git": f"{FORK}?rev={REV}#{REV}"} or name in reviewed:
+                raise ValueError(f"Unreviewed SQLGlot source in {path}")
             # Only the upstream release is on PyPI. audit_fork separately checks the exact source.
             reviewed.add(name)
             result.append(f"sqlglot=={VERSION}")
+        elif source == {"registry": "https://pypi.org/simple"}:
+            result.append(f"{name}=={package['version']}")
         else:
             raise ValueError(f"Unreviewed dependency source for {name} in {path}")
-    if not result or (path == BACKEND_LOCK and reviewed != {"sqlglot", "pillow"}):
+    required = {"sqlglot", "pillow"} if path == BACKEND_LOCK else {"sqlglot"}
+    if reviewed != required:
         raise ValueError(f"Unexpected dependency inventory in {path}")
     return result
 
@@ -87,14 +87,12 @@ def audit_manifest(path: Path, service: str) -> str:
     if service != "pypi":
         raise ValueError(f"Unexpected advisory service for {path}: {service}")
     cmd = ["uv", "export", "--offline", "--frozen", "--format", "pylock.toml", "--no-emit-project"]
-    cmd.extend(["--all-groups", "--all-extras"])
+    cmd.extend(["--all-groups", "--all-extras", "--no-emit-package", "sqlglot"])
     if path == BACKEND_LOCK:
-        cmd.extend(["--no-emit-package", "pillow", "--no-emit-package", "sqlglot"])
+        cmd.extend(["--no-emit-package", "pillow"])
     manifest = subprocess.check_output(cmd, cwd=path.parent, encoding="utf-8")
-    if path == BACKEND_LOCK:
-        # The release checked for advisories is the upstream base verified by audit_fork.
-        manifest += _vcs_package(f"sqlglot=={VERSION}", UPSTREAM, BASE)
-    return manifest
+    # Both locks use the same fork. audit_fork verifies the release, merge and installed source.
+    return manifest + _vcs_package(f"sqlglot=={VERSION}", UPSTREAM, BASE)
 
 
 def audit_pins(path: Path, tmp: Path, expected: list[str], service: str) -> None:
@@ -135,10 +133,13 @@ def scan(repo: Path, rev: str) -> Counter:
     if run.returncode not in (0, 1):
         run.check_returncode()
     data = json.loads(run.stdout)
-    files = {str(p.relative_to(repo)) for p in (repo / "sqlglot").rglob("*.py")}
-    if not files or data["errors"] or set(data["metrics"]) - {"_totals"} != files:
+    files = {p.relative_to(repo) for p in (repo / "sqlglot").rglob("*.py")}
+    scanned = {Path(name) for name in data["metrics"] if name != "_totals"}
+    if not files or data["errors"] or scanned != files:
         raise ValueError(f"Incomplete Bandit scan of {rev}: {data['errors']}")
     issues = data["results"]
+    if run.returncode != int(bool(issues)):
+        raise ValueError(f"Inconsistent Bandit exit status for {rev}")
     print(f"{rev}: {len(files)} files, {Counter(i['issue_severity'] for i in issues)}", flush=True)
     # Compare finding content and multiplicity, allowing line numbers to move.
     return Counter(
@@ -148,8 +149,9 @@ def scan(repo: Path, rev: str) -> Counter:
 
 def audit_fork(repo: Path) -> None:
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
-    subprocess.run(["git", "fetch", "--no-tags", "--depth=10", FORK, REV], cwd=repo, check=True)
-    subprocess.run(["git", "merge-base", "--is-ancestor", BASE, REV], cwd=repo, check=True)
+    subprocess.run(["git", "fetch", "--no-tags", "--depth=64", FORK, REV], cwd=repo, check=True)
+    for ancestor, descendant in ((BASE, UPSTREAM_REV), (UPSTREAM_REV, REV)):
+        subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant], cwd=repo, check=True)
     tag = subprocess.check_output(
         ["git", "ls-remote", "--exit-code", UPSTREAM, f"refs/tags/v{VERSION}"],
         text=True,
@@ -157,10 +159,13 @@ def audit_fork(repo: Path) -> None:
     if tag.split()[0] != BASE:
         raise ValueError("SQLGlot upstream tag no longer matches the reviewed base")
     base = scan(repo, BASE)
-    extra = scan(repo, REV) - base
+    findings = scan(repo, REV)
+    extra = findings - base
     if extra:
         raise ValueError(f"New SQLGlot fork findings: {extra}")
-    print(f"SQLGlot {VERSION} -> {REV}: no additional findings")
+    if findings:
+        raise ValueError(f"Unresolved SQLGlot findings: {findings}")
+    print(f"SQLGlot {VERSION} -> {UPSTREAM_REV} -> {REV}: zero findings")
 
 
 if __name__ == "__main__":
