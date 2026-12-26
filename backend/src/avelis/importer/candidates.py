@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from bisect import bisect_left
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Literal
 
 from pydantic import BaseModel, Field, PrivateAttr, ValidationError
@@ -395,11 +396,9 @@ class _SecretValueReader:
 
     def sql_value_start(self, keyword: str, end: int, line_end: int) -> int | None:
         """PASSWORD 排除结构后默认遮蔽；IDENTIFIED 保留裸值及插件语法。"""
-        key_start = end - len(keyword)
-        if key_start >= 2 and self.text[key_start - 2 : key_start] == "--":
-            return None
-        cursor = self.skip_space(end)
-        if keyword.upper() == "PASSWORD":
+        keyword = keyword.upper()
+        if keyword == "PASSWORD":
+            # password_value_start 同时处理命令行前缀、空白和注释，只扫描一次。
             cursor = self.password_value_start(end)
             if cursor is None:
                 return None
@@ -407,9 +406,13 @@ class _SecretValueReader:
             if char in "\"'" and self.host_string_end(cursor):
                 return None
             return cursor
+        key_start = end - len(keyword)
+        if key_start >= 2 and self.text[key_start - 2 : key_start] == "--":
+            return None
+        cursor = self.skip_space(end)
         if cursor == end:
             return None
-        if keyword.upper() == "IDENTIFIED":
+        if keyword == "IDENTIFIED":
             word, cursor = self.word(cursor)
             if word == "WITH":
                 plugin = self.skip_space(cursor)
@@ -435,7 +438,7 @@ class _SecretValueReader:
                 cursor = self.skip_space(end)
         if cursor < line_end and self.text[cursor] not in "=:,;)]}":
             return cursor
-        return cursor if cursor == line_end and keyword.upper() == "IDENTIFIED" else None
+        return cursor if cursor == line_end and keyword == "IDENTIFIED" else None
 
     def block_comment_end(self, start: int) -> int:
         if start > self._last_block_comment_end:
@@ -509,9 +512,9 @@ class _SecretValueReader:
 
 def _url_password_ends(line: str) -> list[int]:
     """每个片段只扫描一次，不能为每个冒号重新搜索整段密码。"""
-    ends = [0] * len(line)
     if "@" not in line:
-        return ends
+        return []
+    ends = [0] * len(line)
     for part in _URL_PART.finditer(line):
         end = part.end()
         if end + 1 < len(line) and line[end] == "@":
@@ -521,8 +524,11 @@ def _url_password_ends(line: str) -> list[int]:
     return ends
 
 
-def _logical_text(text: str) -> tuple[str, list[int]]:
+def _logical_text(text: str) -> tuple[str, list[int] | range]:
     """只折叠显式续行；保留原文坐标，让未遮蔽的格式逐字不变。"""
+    if _CONTINUATION.search(text) is None:
+        # 无续行时逻辑坐标等于原文，避免为长脚本逐字符分配整数。
+        return text, range(len(text) + 1)
     parts: list[str] = []
     offsets: list[int] = []
     start = 0
@@ -540,6 +546,8 @@ def _redact_units(text: str) -> tuple[str, int]:
     logical, offsets = _logical_text(text)
     reader = _SecretValueReader(logical)
     edits: list[tuple[int, int, str]] = []
+    # 只在本次调用复用行内的词法匹配。跨行边界、上下文和实际遮蔽范围仍逐次求值。
+    search = lru_cache(maxsize=8)(SECRET_PATTERN.search)
 
     def cover(start: int, end: int, replacement: str = "<redacted>") -> None:
         original_start = offsets[start]
@@ -567,7 +575,7 @@ def _redact_units(text: str) -> tuple[str, int]:
                 position = len(line)
             url_ends = _url_password_ends(line) if position < len(line) else []
             while position < len(line):
-                match = SECRET_PATTERN.search(line, position)
+                match = search(line, position)
                 if match is None:
                     break
                 position = match.end()
@@ -578,7 +586,7 @@ def _redact_units(text: str) -> tuple[str, int]:
                         and line[position : position + 1] == ":"
                     ):
                         continue
-                    password_end = url_ends[match.start()]
+                    password_end = url_ends[match.start()] if url_ends else 0
                     if password_end > position and _URL_USER_PATTERN.fullmatch(line, match.start(), position):
                         # 用户名也可能叫 password；按完整 URL 处理才能保留主机且保持幂等。
                         cover(start + position, start + password_end)
@@ -621,7 +629,7 @@ def _redact_units(text: str) -> tuple[str, int]:
                             skip_until = closing
                             position = closing - start
                 elif match.group("user") is not None:
-                    password_end = url_ends[match.start()]
+                    password_end = url_ends[match.start()] if url_ends else 0
                     if password_end > position:
                         cover(start + position, start + password_end)
                         position = password_end
@@ -682,41 +690,55 @@ class _FallbackLexer:
         return max(self.quote_start, self.closing[-1][1] if self.closing else -1, continued)
 
 
-def _fallback_line_contexts(text: str) -> tuple[list[int], list[tuple[str, int]], list[bool]]:
+def _fallback_line_contexts(text: str) -> tuple[list[int], list[tuple[str, int]], list[bool], list[bool]]:
     """只为跨行三引号保留行首上下文，普通行不继承别行残留的宿主语法。"""
     ends: list[int] = []
     contexts: list[tuple[str, int]] = []
     literal_tails: list[bool] = []
+    closed: list[bool] = []
     lexer = _FallbackLexer()
+    previous = None
     start = 0
     while start <= len(text):
         newline = text.find("\n", start)
         stop = newline if newline >= 0 else len(text)
         end = stop - 1 if stop > start and text[stop - 1] == "\r" else stop
         ends.append(end)
-        contexts.append((lexer.quote, lexer.quote_start))
-        lexer.scan(text, start, end)
-        content = text[start : lexer.content_end].rstrip(_INLINE_SPACE)
-        literal_tails.append(content.endswith(("'", '"', "<redacted>", "+", "\\")))
-        if len(lexer.quote) != 3:
-            lexer.quote = ""
-            lexer.quote_start = -1
-        lexer.closing.clear()
+        context = (lexer.quote, lexer.quote_start)
+        line = text[start:end]
+        # 只有行首词法状态也完全相同，上一行才没有改变下一行的状态。
+        if previous == line and contexts[-1] == context:
+            closed.append(closed[-1])
+            literal_tails.append(literal_tails[-1])
+        else:
+            closed.append(lexer.scan(text, start, end) < 0)
+            content = text[start : lexer.content_end].rstrip(_INLINE_SPACE)
+            literal_tails.append(content.endswith(("'", '"', "<redacted>", "+", "\\")))
+            if len(lexer.quote) != 3:
+                lexer.quote = ""
+                lexer.quote_start = -1
+            lexer.closing.clear()
+        contexts.append(context)
+        previous = line
         if newline < 0:
             break
         start = stop + 1
-    return ends, contexts, literal_tails
+    return ends, contexts, literal_tails, closed
 
 
 def _redact_lines(text: str) -> tuple[str, int]:
     """对第一层的剩余文本兜底；遇到歧义遮整行，不再猜测宿主语法。"""
     logical, offsets = _logical_text(text)
     reader = _SecretValueReader(logical)
-    line_ends, contexts, literal_tails = _fallback_line_contexts(text)
+    line_ends, contexts, literal_tails, closed = _fallback_line_contexts(text)
+    direct = isinstance(offsets, range)
+    search = lru_cache(maxsize=8)(_LINE_SECRET_PATTERN.search)
+    line_no = -1
     spans: list[tuple[int, int]] = []
     safe_masked_line = None
     start = 0
     while start < len(logical):
+        line_no += 1
         end = reader.line_end(start)
         if spans and end <= spans[-1][1]:
             # 已覆盖的行不另起一次延伸，避免重叠范围把 20 行上限串成全文。
@@ -728,11 +750,11 @@ def _redact_lines(text: str) -> tuple[str, int]:
             continue
         position = 0
         url_ends = _url_password_ends(line)
-        while match := _LINE_SECRET_PATTERN.search(line, position):
+        while match := search(line, position):
             position = match.end()
             value_start = start + position
             if match["user"] is not None:
-                if url_ends[match.start()] <= position:
+                if not url_ends or url_ends[match.start()] <= position:
                     continue
             elif match["sql"] is not None:
                 keyword = match["sql"]
@@ -763,7 +785,7 @@ def _redact_lines(text: str) -> tuple[str, int]:
                     and match["assignment_separator"] == ":"
                     and line[position : position + 1] == ":"
                     and match.end() == match.start("assignment_separator") + 1
-                    and url_ends[match.start()] <= position
+                    and (not url_ends or url_ends[match.start()] <= position)
                 ):
                     continue
             elif (
@@ -775,10 +797,15 @@ def _redact_lines(text: str) -> tuple[str, int]:
                 # 引号内只有键名而没有值，不把闭合引号变成一个新值。
                 continue
             remaining = logical[value_start:end]
-            unmasked = _MASKED_VALUE_PATTERN.sub("<redacted>", remaining)
-            masked = _MASKED_VALUE_PATTERN.match(remaining.lstrip(_INLINE_SPACE)) is not None
-            suspicious = _LINE_SUSPICIOUS_PATTERN.search(unmasked) is not None
-            safe_value = masked and not suspicious and not any(char in unmasked for char in _BRACKETS)
+            masked = (
+                "<redacted>" in remaining and _MASKED_VALUE_PATTERN.match(remaining.lstrip(_INLINE_SPACE)) is not None
+            )
+            safe_value = False
+            if masked:
+                unmasked = _MASKED_VALUE_PATTERN.sub("<redacted>", remaining)
+                safe_value = not _LINE_SUSPICIOUS_PATTERN.search(unmasked) and not any(
+                    char in unmasked for char in _BRACKETS
+                )
             if safe_value:
                 # 同一条已验证的脱敏行无需重读；SQL 注释可能依赖后文，不缓存。
                 if "/*" not in line and "--" not in line:
@@ -787,7 +814,7 @@ def _redact_lines(text: str) -> tuple[str, int]:
                     # 本行已安全且后面没有相邻字面量，无需为后续键重扫同一后缀。
                     break
             # 词法扫描从行首开始，不能把关键字后的闭合引号当成值的起点。
-            physical_line = bisect_left(line_ends, offsets[value_start])
+            physical_line = line_no if direct and value_start <= end else bisect_left(line_ends, offsets[value_start])
             limit = min(physical_line + _FALLBACK_MAX_LINES - 1, len(line_ends) - 1)
             # 按原文物理行判断，不能让显式续行折叠后的值掩盖本行的空尾部。
             # 已有遮蔽标记也算本行有值；后续相邻字面量独立判断。
@@ -834,30 +861,33 @@ def _redact_lines(text: str) -> tuple[str, int]:
             if masked_next or (safe_value and following == physical_line):
                 # 下一行已安全且无相邻字面量，或字面量超出预算时，保留换行与计数。
                 break
-            last_line = bisect_left(line_ends, offsets[start])
-            lexer = _FallbackLexer(*contexts[last_line])
-            scan_start = offsets[start]
-            while True:
-                pending = lexer.scan(text, scan_start, line_ends[last_line])
-                # 已处理的值，不能被起点之前的宿主引号/括号重新触发跨行读取。
-                threshold = offsets[value_start] if masked or empty_value else 0
-                if (
-                    masked
-                    and lexer.quote_start >= threshold
-                    and not text[lexer.quote_start + len(lexer.quote) : line_ends[last_line]].strip(
-                        _INLINE_SPACE + ")]},;"
-                    )
-                ):
-                    # 已遮蔽值后的空引号及闭合标点可能是第一层留下的宿主结尾。
-                    pending = lexer.closing[-1][1] if lexer.closing else -1
-                if last_line >= physical_line and (pending < threshold or last_line >= limit):
-                    break
-                scan_start = line_ends[last_line] + (2 if text.startswith("\r\n", line_ends[last_line]) else 1)
-                last_line += 1
+            last_line = line_no if direct else bisect_left(line_ends, offsets[start])
+            # 首次扫描已确认闭合、且值在同一原文行时，二次扫描的 pending 必然小于阈值。
+            # 续行、多行值及开放引号/括号仍逐行解析，沿用相同的行数上限。
+            if not direct or last_line != physical_line or not closed[last_line]:
+                lexer = _FallbackLexer(*contexts[last_line])
+                scan_start = offsets[start]
+                while True:
+                    pending = lexer.scan(text, scan_start, line_ends[last_line])
+                    # 已处理的值，不能被起点之前的宿主引号/括号重新触发跨行读取。
+                    threshold = offsets[value_start] if masked or empty_value else 0
+                    if (
+                        masked
+                        and lexer.quote_start >= threshold
+                        and not text[lexer.quote_start + len(lexer.quote) : line_ends[last_line]].strip(
+                            _INLINE_SPACE + ")]},;"
+                        )
+                    ):
+                        # 已遮蔽值后的空引号及闭合标点可能是第一层留下的宿主结尾。
+                        pending = lexer.closing[-1][1] if lexer.closing else -1
+                    if last_line >= physical_line and (pending < threshold or last_line >= limit):
+                        break
+                    scan_start = line_ends[last_line] + (2 if text.startswith("\r\n", line_ends[last_line]) else 1)
+                    last_line += 1
             if found_value:
                 last_line = max(last_line, following)
             original_end = line_ends[last_line]
-            mask_end = bisect_left(offsets, original_end)
+            mask_end = original_end if direct else bisect_left(offsets, original_end)
             if mask_end <= value_start:
                 break
             if spans and value_start <= spans[-1][1]:

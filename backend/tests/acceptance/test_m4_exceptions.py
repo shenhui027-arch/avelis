@@ -123,15 +123,17 @@ def forged(username: str, intent) -> dict:
         }
 
 
-def import_edges(job_id: str) -> list[tuple]:
+def import_edges(batch_id: str) -> list[tuple]:
     from avelis.db import session_scope
-    from avelis.models import LineageEdge
+    from avelis.models import ImportJob, LineageEdge
 
     with session_scope() as s:
         return [
             (e.source_ref, e.source_column, e.target_ref, e.target_column, e.relation)
             for e in s.scalars(
-                select(LineageEdge).where(LineageEdge.import_job_id == job_id, LineageEdge.status == "active")
+                select(LineageEdge)
+                .join(ImportJob, LineageEdge.import_job_id == ImportJob.id)
+                .where(ImportJob.batch_id == batch_id, LineageEdge.status == "active")
             )
         ]
 
@@ -149,11 +151,7 @@ def test_00_setup(stack, admin: Api):
     client, env, _ = stack
     demo_setup.setup(reset=False)
     pw = env["AVELIS_DEMO_USER_PASSWORD"]
-    admin.post(
-        "/api/users",
-        {"username": "qian", "display_name": "钱程（无业务域）", "password": pw, "roles": ["analyst"]},
-        expect=201,
-    )
+    demo_setup.create_demo_user(client, admin.headers, "qian", "钱程（无业务域）", ["analyst"], pw)
     apis = {u: Api(client, u, pw) for u in ("zhang", "zhao", "li", "wang", "sun", "qian")}
     sources = {d["name"]: d["id"] for d in admin.get("/api/datasources")}
     ctx.update(
@@ -456,17 +454,18 @@ def test_06_same_name_objects(stack, admin: Api):
     current = assets(admin)
     assert current["default_catalog.ads.orders"] != current["default_catalog.shop.orders"]
     nodb = zhang.post(
-        "/api/imports",
+        "/api/imports?wait=true",
         {
             "datasource_id": ctx["sr"],
             "filename": "m4_nodb.sql",
             "content": "INSERT INTO order_copy SELECT order_id FROM orders;\n",
         },
     )
-    assert [s["status"] for s in nodb["statements"]] == ["failed"]
-    assert "缺少库名" in nodb["statements"][0]["reason"] and import_edges(nodb["id"]) == []
+    statements = zhang.get(f"/api/imports/{nodb['id']}/statements")["items"]
+    assert [s["status"] for s in statements] == ["unsupported"]
+    assert "缺少库名" in statements[0]["reason"] and import_edges(nodb["id"]) == []
     used = zhang.post(
-        "/api/imports",
+        "/api/imports?wait=true",
         {
             "datasource_id": ctx["sr"],
             "filename": "m4_use_ads.sql",

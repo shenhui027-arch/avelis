@@ -24,11 +24,24 @@ class SkillStorageError(Invalid):
     """技能文件操作失败，服务端路径仅写入日志。"""
 
 
+class SkillArchiveMissing(SkillStorageError):
+    status_code = 404
+
+
+class SkillStorageUnavailable(SkillStorageError):
+    status_code = 503
+
+
 def _storage_errors(fn):
     @wraps(fn)
     def wrapped(name: str, *args, **kwargs):
         try:
             return fn(name, *args, **kwargs)
+        except object_store.ArchiveNotFound as exc:
+            raise SkillArchiveMissing(Msg("技能文件不可用：{name}", name=name)) from exc
+        except object_store.ObjectStoreUnavailable as exc:
+            log.warning("技能对象存储请求失败：%s", name)
+            raise SkillStorageUnavailable(Msg("技能文件不可用：{name}", name=name)) from exc
         except (OSError, RuntimeError) as exc:
             log.exception("技能文件操作失败：%s，存储目录：%s", name, get_settings().skills_dir)
             raise SkillStorageError(Msg("技能文件不可用：{name}", name=name)) from exc

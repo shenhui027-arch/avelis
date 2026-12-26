@@ -314,22 +314,12 @@ class SkillLoader:
         section_clean = section.strip() if isinstance(section, str) and section.strip() else None
         cache = self._loaded_skills.get(meta.name)
 
-        # 同会话去重缓存命中：避免重复加载浪费上下文预算
+        # A clipped body is not evidence that a later section reached the model.
+        if cache and (cache.get("version"), cache.get("version_id")) != (meta.version, meta.version_id):
+            cache = None
         if cache is not None:
-            loaded_sections = set(cache.get("sections") or [])
-            if cache.get("full_loaded") and (section_clean is None or True):
-                cache["hits"] = int(cache.get("hits", 1)) + 1
-                return {
-                    "name": meta.name,
-                    "version": meta.version,
-                    "section": section_clean,
-                    "cached": True,
-                    "already_loaded": True,
-                    "message": translate(Msg("技能已加载")),
-                    "available_sections": list(cache.get("available_sections") or []),
-                    "files": list(cache.get("files") or []),
-                }
-            if section_clean is not None and section_clean.lower() in {s.lower() for s in loaded_sections}:
+            sections = {title.casefold() for title in cache.get("sections") or []}
+            if cache.get("full_loaded") or (section_clean and section_clean.casefold() in sections):
                 cache["hits"] = int(cache.get("hits", 1)) + 1
                 return {
                     "name": meta.name,
@@ -369,7 +359,12 @@ class SkillLoader:
 
         entry = dict(cache or {})
         sections_set = list(
-            dict.fromkeys([*(entry.get("sections") or []), *([matched_section_title] if matched_section_title else [])])
+            dict.fromkeys(
+                [
+                    *(entry.get("sections") or []),
+                    *([matched_section_title] if matched_section_title and not truncated else []),
+                ]
+            )
         )
         entry.update(
             {
@@ -378,7 +373,7 @@ class SkillLoader:
                 "version": meta.version,
                 "version_id": meta.version_id,
                 "source": entry.get("source") or raw_entry.get("source") or "tool",
-                "full_loaded": bool(entry.get("full_loaded") or (section_clean is None and not budget_exhausted)),
+                "full_loaded": bool(entry.get("full_loaded") or (section_clean is None and not truncated)),
                 "sections": sections_set,
                 "available_sections": all_sections,
                 "files": manifest,
@@ -423,8 +418,13 @@ class SkillLoader:
             raise
 
         cache_key = f"{meta.name}:{canonical_path}"
-        if cache_key in self._loaded_references:
-            prev = self._loaded_references[cache_key]
+        prev = self._loaded_references.get(cache_key)
+        if (
+            prev
+            and prev.get("complete")
+            and prev.get("version_id") == meta.version_id
+            and prev.get("version") == meta.version
+        ):
             prev["hits"] = int(prev.get("hits", 1)) + 1
             return {
                 "name": meta.name,
@@ -446,6 +446,8 @@ class SkillLoader:
         truncated = bool(file_truncated or budget_truncated)
 
         self._loaded_references[cache_key] = {
+            "complete": not truncated,
+            "version_id": meta.version_id,
             "name": meta.name,
             "version": meta.version,
             "path": canonical_path,
@@ -454,7 +456,8 @@ class SkillLoader:
             "hits": 1,
         }
         # 读取附带参考文件同样计入该技能的已加载遥测
-        if meta.name not in self._loaded_skills:
+        loaded = self._loaded_skills.get(meta.name)
+        if not loaded or (loaded.get("version"), loaded.get("version_id")) != (meta.version, meta.version_id):
             self._loaded_skills[meta.name] = {
                 "id": meta.skill_id,
                 "name": meta.name,

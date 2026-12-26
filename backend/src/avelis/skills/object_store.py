@@ -14,6 +14,14 @@ _s3 = None
 _lock = Lock()
 
 
+class ObjectStoreUnavailable(OSError):
+    """请求存储服务失败，不能归因于用户提交的包或路径。"""
+
+
+class ArchiveNotFound(FileNotFoundError):
+    """服务可达且明确回复所请求的版本对象不存在。"""
+
+
 def _close() -> None:
     global _s3
     with _lock:
@@ -50,9 +58,11 @@ def _request(*, conditional: bool = False):
         code = exc.response.get("Error", {}).get("Code")
         if conditional and code in {"PreconditionFailed", "ConditionalRequestConflict", "412", "409"}:
             raise Conflict(Msg("技能版本文件已存在")) from exc
-        raise OSError("S3 request failed") from exc
+        if exc.operation_name == "GetObject" and code == "NoSuchKey":
+            raise ArchiveNotFound("Skill archive missing") from exc
+        raise ObjectStoreUnavailable("S3 request failed") from exc
     except BotoCoreError as exc:
-        raise OSError("S3 request failed") from exc
+        raise ObjectStoreUnavailable("S3 request failed") from exc
 
 
 def _key(name: str, version: int | None = None) -> str:

@@ -707,3 +707,25 @@ def test_agent_reason_integrates_l1_skills_client_tools_presentation_router_and_
     assert box.report["skill_telemetry"]["skills_indexed"] == ["root-cause-guide"]
     assert box.report["skill_telemetry"]["skills_routed"] == ["root-cause-guide"]
     assert box.report["skill_telemetry"]["skills_loaded"] == ["root-cause-guide"]
+
+
+def test_clipped_skill_can_fetch_tail_section_and_caches_only_complete_versions():
+    entry = _skill_entry("partial")
+    loader = SkillLoader(
+        [entry],
+        allowed_domains=set(),
+        max_body_chars=256,
+        max_section_chars=256,
+        body_reader=lambda name, version: "## Start\n" + "x" * 300 + f"\n## Last\ntail v{version}",
+        file_reader=lambda *args: ("partial", 2000, True, False),
+    )
+    assert loader.load_skill("partial")["truncated"]
+    assert not loader.load_skill("partial", section="Start")["cached"]
+    assert not loader.load_skill("partial", section="Start")["cached"]
+    assert "tail v1" in loader.load_skill("partial", section="Last")["body"]
+    assert loader.load_skill("partial", section="Last")["already_loaded"]
+    for _ in range(2):
+        result = loader.read_skill_reference("partial", "references/guide.md")
+        assert result["truncated"] and not result["cached"]
+    loader.refresh_catalog([_skill_entry("partial", version=2)])
+    assert "tail v2" in loader.load_skill("partial", section="Last")["body"]

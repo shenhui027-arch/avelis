@@ -1,5 +1,6 @@
 """Credentials are redacted as syntax units, including malformed imported snippets."""
 
+from statistics import median
 from time import perf_counter
 
 import pytest
@@ -17,6 +18,22 @@ def _timed_redact(source: str):
         elapsed = perf_counter() - started
         best = elapsed if best is None else min(best, elapsed)
     return result, best
+
+
+def _paired_growth(samples: list[tuple[str, tuple[str, int]]], *, floor: float) -> float:
+    """交替测量大小样本，取相邻耗时比的中位数，避免把不同时段的最快值相除。"""
+    assert len(samples) == 2
+    ratios = []
+    for i in range(9):
+        durations = [0.0, 0.0]
+        for index in (0, 1) if i % 2 == 0 else (1, 0):
+            source, expected = samples[index]
+            started = perf_counter()
+            result = redact(source)
+            durations[index] = perf_counter() - started
+            assert result == expected
+        ratios.append(durations[1] / max(durations[0], floor))
+    return median(ratios)
 
 
 def assert_redacted(source: str, expected: str, count: int = 1) -> None:
@@ -472,7 +489,7 @@ def test_shell_plain_single_quote_does_not_escape_closing_quote(newline, prefix)
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
 @pytest.mark.parametrize("closed", [False, True])
 def test_repeated_password_block_comments_finish_quickly(newline, closed):
-    timings = []
+    samples = []
     for size in (4000, 8000, 20000):
         source = (
             "sql = '''"
@@ -499,8 +516,9 @@ def test_repeated_password_block_comments_finish_quickly(newline, closed):
             count = size
         assert actual == (expected, count)
         assert elapsed < 0.5, f"{size=}: {elapsed:.6f}s"
-        timings.append(elapsed)
-    assert timings[1] / max(timings[0], 1e-6) <= 2.3, timings
+        if size in (4000, 8000):
+            samples.append((source, (expected, count)))
+    assert _paired_growth(samples, floor=1e-6) <= 2.3
 
 
 @pytest.mark.parametrize("prefix", ["", "/* closed earlier */ "])
@@ -614,7 +632,7 @@ def test_unclosed_shell_units_cover_the_remaining_text(newline, key, separator, 
 @pytest.mark.parametrize("kind", ["nested", "lines"])
 @pytest.mark.parametrize("closed", [True, False])
 def test_large_shell_substitutions_finish_quickly(newline, kind, closed):
-    timings = []
+    samples = []
     for size in (10000, 20000):
         value = "(" * size + "'synthetic-tail'" if kind == "nested" else f"# filler{newline}" * size
         suffix = ")" * size if kind == "nested" else ""
@@ -626,9 +644,9 @@ def test_large_shell_substitutions_finish_quickly(newline, kind, closed):
         actual, elapsed = _timed_redact(source)
         assert actual == (expected, 1)
         assert elapsed < 0.5, f"{kind}, {closed=}, {size=}: {elapsed:.6f}s"
-        timings.append(elapsed)
+        samples.append((source, (expected, 1)))
     # 小样本只有几毫秒，比值会被机器负载放大；分母设 10ms 下限，真正的二次方回溯在 20000 时是秒级，照样能抓住
-    assert timings[1] / max(timings[0], 0.01) < 2.6, timings
+    assert _paired_growth(samples, floor=0.01) < 2.6
 
 
 @pytest.mark.parametrize("newline", ["\n", "\r\n"])
