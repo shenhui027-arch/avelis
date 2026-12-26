@@ -621,7 +621,21 @@ def validate_directives(
         m = directives["$math"]
         if not isinstance(m, dict) or not isinstance(m.get("expr"), str):
             raise ValueError("$math 指令必须提供 expr 表达式")
-        vars_declared = set(m.get("vars") or [])
+        variables = m.get("vars", {})
+        if (
+            not isinstance(variables, dict)
+            or len(variables) > 32
+            or any(
+                not isinstance(v, int | float) and not (isinstance(v, str) and _is_safe_pointer(v))
+                for v in variables.values()
+            )
+        ):
+            raise ValueError("$math 变量必须绑定数值或安全的状态路径")
+        vars_declared = set(variables)
+        if "$aggregate" in directives:
+            if "aggregate" in variables:
+                raise ValueError("$math 不能覆盖数据集聚合结果")
+            vars_declared.add("aggregate")
         if not validate_safe_expr(m["expr"], vars_declared):
             raise ValueError(f"$math 表达式不合法或包含未声明变量：{m['expr']}")
 

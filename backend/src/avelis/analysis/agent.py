@@ -30,7 +30,6 @@ import operator
 import ssl
 import time
 from concurrent.futures import ThreadPoolExecutor
-from html import escape
 from types import SimpleNamespace
 from typing import Annotated, Any, Literal, TypedDict
 
@@ -49,6 +48,7 @@ from avelis import charts, modelcfg, usage
 from avelis.analysis import conversation_context, evidence, investigation, live, retrieval
 from avelis.analysis.genui_catalog_generated import render_catalog_prompt
 from avelis.analysis.router import render_routing_prompt, route_presentation
+from avelis.analysis.stream_preview import SurfacePreview
 from avelis.analysis.tools import CONCURRENT_READ_ONLY_TOOLS, AnalysisToolbox, ChartArgs, Scope, SkillScope
 from avelis.analysis.verify import ground_report, language_problem
 from avelis.ask import service
@@ -661,6 +661,7 @@ def _invoke(
                     bound,
                     prepared_messages,
                     sink.model_delta,
+                    on_tool_chunk=SurfacePreview(toolbox, sink),
                     deadline=started + max(1.0, min(_model_timeout_seconds(), budget.remaining())),
                 )
             else:
@@ -969,14 +970,6 @@ def _conversation_text(inherited: dict) -> str:
         + "\n历史 datasets.ref 仅属于对应 run_id；只有 copied_ref / new_ref 是本轮可用编号，"
         "可用 view_dataset 查看并引用。没有本轮编号的历史结论只能作为线索，不能当成本轮数据引用。"
     )
-
-
-def _skill_catalog_text(catalog: list[dict]) -> str:
-    entries = "\n".join(
-        f"<skill><name>{escape(skill['name'])}</name><description>{escape(skill['description'])}</description></skill>"
-        for skill in catalog
-    )
-    return f"<available_skills>\n{entries}\n</available_skills>"
 
 
 def _reply_locale(context: dict) -> str:

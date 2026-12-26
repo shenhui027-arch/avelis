@@ -328,7 +328,12 @@ class UiNodeSpec(BaseModel):
         for alias in ("fields", "metrics"):
             if alias in node:
                 val = node.pop(alias)
-                if isinstance(val, list) and val and all(isinstance(x, str) for x in val) and "columns_filter" not in node:
+                if (
+                    isinstance(val, list)
+                    and val
+                    and all(isinstance(x, str) for x in val)
+                    and "columns_filter" not in node
+                ):
                     node["columns_filter"] = val[:16]
         # 排序提示别名（模型常在 DataTable / BarList / OperationView 上写 sort / sort_by / sort_order）
         if "sort" in node:

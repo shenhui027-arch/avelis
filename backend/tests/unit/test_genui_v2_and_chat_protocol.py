@@ -537,6 +537,53 @@ def test_selections_reject_client_numbers_and_enforce_budget_and_permissions():
         engine.dispose()
 
 
+def test_failed_retry_keeps_original_conversation_and_revalidates_configuration(monkeypatch):
+    choice = {"provider_id": "provider", "model_id": "model", "reasoning_effort": "high"}
+    context = {"kind": "dashboard_card", "id": "c1", "name": "Selected card"}
+    enabled = [{"name": "review-skill"}]
+    monkeypatch.setattr(analysis_service.skill_service, "enabled_catalog", lambda *a, **k: enabled)
+    monkeypatch.setattr(analysis_service.modelcfg, "analysis_model_choice", lambda _s, model: dict(model))
+    monkeypatch.setattr(analysis_service, "_resolve_analysis_model", lambda *a, **k: SimpleNamespace())
+    monkeypatch.setattr(analysis_service, "warm_up", lambda: None)
+    monkeypatch.setattr(usage, "enforce_llm_preflight", lambda *a, **k: None)
+    wakes = []
+    monkeypatch.setattr(jobs, "_wake", wakes.append)
+    engine, app = _setup_sqlite_app()
+    try:
+        with Session(engine) as s:
+            s.add(
+                AnalysisRun(
+                    id="original-failed",
+                    user_id="u1",
+                    question="Compare changes",
+                    trigger="manual",
+                    status="failed",
+                    window={"start": "2026-01-01", "end": "2026-01-31"},
+                    confirmation_mode="always",
+                    model_choice=choice,
+                    checkpoint={"explicit_skills": ["review-skill"], "page_context": context},
+                )
+            )
+            s.commit()
+        with TestClient(app) as client:
+            path = "/api/analysis/runs/original-failed/retry"
+            response = client.post(path)
+            assert response.status_code == 201, response.text
+            with Session(engine) as s:
+                retry = s.get(AnalysisRun, response.json()["id"])
+                assert retry.conversation_id == retry.checkpoint["retry_of"] == "original-failed"
+                assert retry.question == "Compare changes" and retry.confirmation_mode == "always"
+                assert retry.model_choice == choice
+                assert retry.window["start"] == "2026-01-01" and retry.window["end"] == "2026-01-31"
+                assert retry.checkpoint["explicit_skills"] == ["review-skill"]
+                assert retry.checkpoint["page_context"] == context
+            enabled.clear()
+            assert client.post(path).status_code == 422
+            assert len(wakes) == 1
+    finally:
+        engine.dispose()
+
+
 def test_chat_v2_stream_and_new_endpoints(monkeypatch):
     monkeypatch.setattr(live, "_subscriber", threading.current_thread())
     monkeypatch.setattr(live, "_client", lambda: Mock(get=lambda _: None))

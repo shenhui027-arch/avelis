@@ -444,8 +444,20 @@ def test_current_policy_cannot_be_bypassed_with_a_historical_visible_value(drill
         assert session.scalar(generated) is None
 
 
-@pytest.mark.parametrize("overrides", [{"time_grain": "week"}, {"limit": 100}])
-def test_request_cannot_choose_another_grain_or_override_query(drill, overrides):
+@pytest.mark.parametrize(("grain", "period"), [("week", "2026-03-30"), ("month", "2026-04")])
+def test_selection_groups_at_supported_grains_without_widening_filters(drill, grain, period):
+    response = drill.client.post(DRILL, json=selection(drill.ids.answer, time_grain=grain))
+    assert response.status_code == 200, response.text
+    answer = response.json()
+    intent = answer["intent"]
+    assert (intent["start_date"], intent["end_date"], intent["time_grain"]) == (START, END, grain)
+    assert {f["dimension"]: f["values"] for f in intent["filters"]} == {"channel": ["online"], "region": ["north"]}
+    assert [(key, Decimal(str(amount))) for key, amount in answer["result"]["rows"]] == [(period, Decimal("61.17"))]
+    assert answer["sql"] in drill.statements
+
+
+@pytest.mark.parametrize("overrides", [{"time_grain": "hour"}, {"time_grain": "quarter"}, {"limit": 100}])
+def test_request_cannot_choose_unsupported_grain_or_override_query(drill, overrides):
     response = drill.client.post(DRILL, json=selection(drill.ids.answer, **overrides))
     assert response.status_code == 422, response.text
     assert drill.statements == []

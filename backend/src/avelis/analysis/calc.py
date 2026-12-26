@@ -102,10 +102,13 @@ def contribution(rows: list[Row], keys: list[str], current: str, previous: str) 
 # --- 乘法关系的因子拆解（LMDI）------------------------------------------------------------
 
 
-def factor_decompose(total: tuple[Any, Any], factors: dict[str, tuple[Any, Any]]) -> dict[str, Any]:
+def factor_decompose(
+    total: tuple[Any, Any], factors: dict[str, tuple[Any, Any]], *, derived_ratio: str | None = None
+) -> dict[str, Any]:
     """总量 = 各因子之积（如 总量 = 数量 × 单价）。用对数平均分解（LMDI-I），各因子贡献相加等于总差额。
     total、factors 的值均为（上期, 本期）。要求全部为正数，且各因子之积与总量一致（误差 0.5% 以内）。
-    各因子贡献相加等于因子之积的变化；总量与因子之积的差（输入不一致）单列为“未解释差额”，不归给任何因子。"""
+    各因子贡献相加等于因子之积的变化；总量与因子之积的差（输入不一致）单列为“未解释差额”，不归给任何因子。
+    derived_ratio 仅用于从同一总量与分母自动计算比率的恒等式，独立输入的因子仍逐项对账。"""
     t0, t1 = (number(v) for v in total)
     if t0 is None or t1 is None or t0 <= 0 or t1 <= 0:
         raise CalcError("总量必须为正数")
@@ -115,6 +118,13 @@ def factor_decompose(total: tuple[Any, Any], factors: dict[str, tuple[Any, Any]]
         if a is None or b is None or a <= 0 or b <= 0:
             raise CalcError(f"因子 {name} 必须为正数")
         vals[name] = (a, b)
+    if derived_ratio is not None:
+        if len(vals) != 1 or derived_ratio in vals:
+            raise CalcError("自动拆解需要一个分母和不同名的比率")
+        b0, b1 = next(iter(vals.values()))
+        with localcontext() as ctx:
+            ctx.prec = 50
+            vals[derived_ratio] = (t0 / b0, t1 / b1)
     for i, label in ((0, "上期"), (1, "本期")):
         product = math.prod(float(v[i]) for v in vals.values())
         target = float((t0, t1)[i])
@@ -125,8 +135,12 @@ def factor_decompose(total: tuple[Any, Any], factors: dict[str, tuple[Any, Any]]
     # 各因子贡献之和在 Decimal 精度内等于因子之积的变化，浮点转换与对数的误差（随总量量级放大）不会进入残差
     with localcontext() as context:
         context.prec = 50
-        p0 = math.prod((v[0] for v in vals.values()), start=Decimal(1))
-        p1 = math.prod((v[1] for v in vals.values()), start=Decimal(1))
+        if derived_ratio is not None:
+            # 比率来自本次总量，直接使用精确乘积，避免除法产生的循环小数被记为“未解释差额”。
+            p0, p1 = t0, t1
+        else:
+            p0 = math.prod((v[0] for v in vals.values()), start=Decimal(1))
+            p1 = math.prod((v[1] for v in vals.values()), start=Decimal(1))
         weight = p1 if p1 == p0 else (p1 - p0) / (p1.ln() - p0.ln())
         exact = {name: weight * (b / a).ln() for name, (a, b) in vals.items()}
         unexplained = (change - (p1 - p0)) or Decimal(0)  # 零写成 0，不写 0E-10

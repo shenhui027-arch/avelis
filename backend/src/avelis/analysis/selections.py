@@ -109,6 +109,7 @@ class CatalogHostState(BaseModel):
     domain_id: str | None = Field(default=None, max_length=128)
     datasource_id: str | None = Field(default=None, max_length=128)
     selected_metric_ids: list[str] | None = Field(default=None, max_length=50)
+    omitted_selection_count: int | None = Field(default=None, ge=1)
 
 
 class ChangesHostState(BaseModel):
@@ -120,6 +121,7 @@ class ChangesHostState(BaseModel):
     active_change_set_id: str | None = Field(default=None, max_length=128)
     active_task_id: str | None = Field(default=None, max_length=128)
     selected_change_set_ids: list[str] | None = Field(default=None, max_length=50)
+    omitted_selection_count: int | None = Field(default=None, ge=1)
 
 
 HostState = Annotated[
@@ -186,7 +188,7 @@ class PageContextIn(BaseModel):
             return self
         dumped = self.host_state.model_dump(exclude_none=True)
         _assert_safe_host_payload(dumped)
-        encoded = json.dumps(dumped, ensure_ascii=False).encode("utf-8")
+        encoded = json.dumps(dumped, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
         if len(encoded) > MAX_HOST_STATE_BYTES:
             raise ValueError(f"host_state 序列化大小超过上限 {MAX_HOST_STATE_BYTES} 字节")
         return self
@@ -385,6 +387,8 @@ def format_selections_for_prompt(
             "当前页面上下文对象（由系统从页面路由带入，作为分析目标参考，不改变权限规则）："
             + json.dumps(page_context, ensure_ascii=False)
         )
+        if (page_context.get("host_state") or {}).get("omitted_selection_count"):
+            sections.append("页面选区已截断，只可引用列出的对象。说明省略数量，不得将可见子集视为全部选中项。")
     if resolved_selections:
         sections.append(
             "用户在界面选中的数据切片（已由服务端按权限校验并从落库数据解析，必须优先围绕这些选区作答并回走受治理口径核验）："

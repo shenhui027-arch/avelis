@@ -244,6 +244,7 @@ def stream_reply(
     *,
     deadline: float | None = None,
     interval: float = 0.25,
+    on_tool_chunk: Callable[[dict], None] | None = None,
 ) -> AIMessage:
     """流式请求一次模型并合并为完整回复；收到增量时把累计的推理文字与正文交给 on_delta（至多每 interval 秒一次）。"""
     chunks: list[AIMessageChunk] = []
@@ -276,6 +277,9 @@ def stream_reply(
             if not isinstance(value, AIMessageChunk):
                 continue
             chunks.append(value)
+            if on_tool_chunk:
+                for fragment in value.tool_call_chunks:
+                    on_tool_chunk(fragment)
             piece = extract_thinking(value)
             if piece:
                 thinking.append(piece)

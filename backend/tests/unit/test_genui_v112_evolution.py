@@ -276,7 +276,10 @@ def test_show_ui_llm_tolerance_and_chart_kind_fallback():
     from avelis.analysis.ui import ShowUiArgs, validate_show_ui_v2
 
     # 1. SpecStream: fenced JSONL plain node objects + JSON array of op tuples
-    fenced = '```jsonl\n{"id":"root","component":"Section","children":["t1"]}\n{"id":"t1","component":"DataTable","dataset":"D1"}\n```'
+    fenced = (
+        '```jsonl\n{"id":"root","component":"Section","children":["t1"]}\n'
+        '{"id":"t1","component":"DataTable","dataset":"D1"}\n```'
+    )
     dec_plain = decode_spec_stream(fenced)
     assert [n["id"] for n in dec_plain.nodes] == ["root", "t1"]
 
@@ -326,3 +329,64 @@ def test_show_ui_llm_tolerance_and_chart_kind_fallback():
     assert "c1" in prov
     assert args.nodes[1].kind != "combo"
     assert args.nodes[1].kind in {"bar", "pie", "radar", "multiples", "scatter"}
+
+
+@pytest.mark.parametrize("compact", [False, True])
+@pytest.mark.parametrize("allowed", [False, True])
+def test_show_ui_model_fragments_reach_live_view_before_final_step(monkeypatch, compact, allowed):
+    import json
+
+    from langchain_core.messages import AIMessageChunk
+
+    from avelis.analysis import live, stream_preview
+    from avelis.llm_protocol import stream_reply
+
+    ds = _ds(1, ["grp", "val"], [["G1", 100.0]])
+    toolbox = SimpleNamespace(_seq=7, session=None, user=None, datasets=lambda: {"D1": ds})
+    monkeypatch.setattr(stream_preview, "can_read_dataset", lambda *args: allowed)
+    monkeypatch.setattr(stream_preview, "dataset_meta", lambda *_: {"metric_version_ids": ["v1"]})
+    sink = live.LiveSink("stream-test")
+    frames = []
+    monkeypatch.setattr(sink, "_write", lambda state: frames.append(dict(state)))
+    sink.model_started(7)
+    nodes = [
+        {"id": "root", "component": "Grid", "children": ["k", "t"]},
+        {"id": "k", "component": "KpiStrip", "dataset": "D1"},
+        {"id": "t", "component": "DataTable", "dataset": "D1"},
+    ]
+    spec = {"spec_stream": encode_spec_stream(nodes)} if compact else {"nodes": nodes}
+    raw = json.dumps(spec, separators=(",", ":"))
+    cut = raw.rfind('["+node"'.replace('"', '\\"') if compact else '{"id":"t"')
+    assert cut > 0
+
+    class Model:
+        def stream(self, *args, **kwargs):
+            yield AIMessageChunk(
+                content="", tool_call_chunks=[{"name": "show_ui", "id": "call", "index": 0, "args": raw[:10]}]
+            )
+            yield AIMessageChunk(content="", tool_call_chunks=[{"index": 0, "args": raw[10:cut]}])
+            yield AIMessageChunk(
+                content="",
+                tool_call_chunks=[{"index": 0, "args": raw[cut:]}],
+                response_metadata={"finish_reason": "tool_calls"},
+            )
+
+    result = stream_reply(Model(), [], sink.model_delta, on_tool_chunk=stream_preview.SurfacePreview(toolbox, sink))
+    assert result.tool_calls[0]["args"] == spec
+    previews = [state for state in frames if state.get("ui_preview")]
+    if not allowed:
+        assert previews == []
+        return
+    assert previews and previews[0]["after_seq"] == 7
+    assert [n["id"] for n in previews[0]["ui_preview"]["components"]] == ["root", "k"]
+    assert live.view(previews[0], restricted=True, project_args=lambda _: {})["ui_preview"] is None
+    sink.tool_started(7, "show_ui", spec)
+    assert "ui_preview" not in frames[-1]
+
+
+def test_math_uses_derived_aggregate_without_allowing_an_override():
+    directives = {"$aggregate": {"column": "val", "op": "sum"}, "$math": {"expr": "aggregate / 2"}}
+    assert validate_directives(directives)["valid"]
+    directives["$math"]["vars"] = {"aggregate": 999}
+    with pytest.raises(ValueError, match="不能覆盖"):
+        validate_directives(directives)

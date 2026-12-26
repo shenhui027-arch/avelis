@@ -43,6 +43,18 @@ def test_factor_decompose_lmdi_contributions_add_up_exactly():
         calc.factor_decompose(("5000", "0"), {"订单数": (100, 0)})
 
 
+@pytest.mark.parametrize("current", ["101.19", "100.17", "85.03"])
+def test_auto_factor_decomposition_reconciles_repeating_ratios(current):
+    total = (Decimal("100.17"), Decimal(current))
+    out = calc.factor_decompose(total, {"数量": (7, 3)}, derived_ratio="单价")
+    assert [r["factor"] for r in out["factors"]] == ["数量", "单价"]
+    assert out["unexplained"] == 0
+    assert sum(r["contribution"] for r in out["factors"]) == total[1] - total[0]
+    # 独立输入的单价确有尾差，仍应列明。
+    explicit = calc.factor_decompose(total, {"数量": (7, 3), "单价": ("14.31", Decimal(current) / 3 + Decimal("0.01"))})
+    assert explicit["unexplained"].quantize(Decimal("0.01")) == Decimal("-0.03")
+
+
 def test_calendar_adjust_separates_day_count_effect():
     out = calc.calendar_adjust(
         "3000",
