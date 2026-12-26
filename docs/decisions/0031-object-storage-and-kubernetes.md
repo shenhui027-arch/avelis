@@ -51,7 +51,7 @@
   - 选 local：必须提供 ReadWriteMany 的持久卷；
   - 两者都不满足时，模板直接报错。
 
-Chart 不内置 PostgreSQL 与 Redis，使用外部服务。首次启动仍会创建 admin/123456。部署步骤见 `docs/deploy-kubernetes.md`。
+Chart 不内置 PostgreSQL 与 Redis，使用外部服务。首次启动仍会创建 admin/123456。首次改密策略更新后，所有新建本地账号（包括使用默认口令的管理员）必须先修改密码才能进入业务页面。部署步骤见 `docs/deploy-kubernetes.md`。
 
 ## 后果
 

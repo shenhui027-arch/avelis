@@ -138,7 +138,7 @@ The pilot uses the TPC-DS multi-channel retail model: sales and returns fact tab
 
 - **Evidence path**: when confirming assumptions, users can see the source and match reason of each candidate asset, join and reference query; conclusions, causes and charts in a report link straight to their dataset, SQL and metric version; analysis step summaries show returned rows and truncation. Run records distinguish "not found", "found but not put into context" and "shown".
 - **Bulk import of historical SQL**: the verified query library imports a CSV as drafts with per-row preview and feedback (valid, duplicate, invalid, unclear source); re-importing does not create duplicate drafts. Entries are used by Ask and analysis only after review, and actual queries still go through the governed query pipeline.
-- **One E2 evaluation**: freeze the question set, ground truth, model and grader on the pilot warehouse and run once, within 20 RMB in total. Record evidence hits, first answers, follow-up questions, refusals, time and cost; unmet targets go into known limitations. Run on 2026-12-03: 10 questions, 2 runs each; 13 correct answers, 19 evidence hits, 4 runs without a report, about 2.9 RMB in total. See [`pilot_e2.md`](../backend/tests/eval/pilot_e2.md) (Simplified Chinese only); unmet targets are listed under known limitations in the v1.3.0 changelog.
+- **One E2 evaluation**: freeze the question set, ground truth, model and grader on the pilot warehouse and run once, within 20 RMB in total. Record evidence hits, first answers, follow-up questions, refusals, time and cost; unmet targets go into known limitations. Run on 2026-12-03: 10 questions, 2 runs each; 13 correct answers, 19 evidence hits, 4 runs without a report, about 2.9 RMB in total. See [`pilot_e2.md` (Simplified Chinese only)](../backend/tests/eval/pilot_e2.md); unmet targets are listed under known limitations in the v1.3.0 changelog.
 
 ### v1.4: MCP dual mode (Completed, v1.4.0)
 
@@ -193,7 +193,7 @@ The `v1.0.11` baseline used a single global `history_chain_head` row lock, `LOCK
 Alongside the five sequential phases above, the following published directions remain active without target dates:
 
 - **External catalogs and materialized views for more engines**: Continue expanding metadata collection and lineage parsing across engines.
-- **Richer Ask expressions (shipped in v1.9.0)**: Day, week, month, quarter and year grouping can be combined with period-over-period and year-over-year comparison, period by period. Shares show a member's share of the whole or of its parent group; the denominator is a separate governed query, and shares work together with comparisons. Derived metrics can be nested (up to 3 levels and 8 base metrics). Encoded date keys can be grouped by week, quarter and year. See [ADR 0032](decisions/0032-ask-period-share-nested-derived.md) (Simplified Chinese).
+- **Richer Ask expressions (shipped in v1.9.0)**: Day, week, month, quarter and year grouping can be combined with period-over-period and year-over-year comparison, period by period. Shares show a member's share of the whole or of its parent group; the denominator is a separate governed query, and shares work together with comparisons. Derived metrics can be nested (up to 3 levels and 8 base metrics). Encoded date keys can be grouped by week, quarter and year. See [ADR 0032 (Simplified Chinese)](decisions/0032-ask-period-share-nested-derived.md).
 
 ## Verification and references
 

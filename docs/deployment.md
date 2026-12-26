@@ -71,7 +71,7 @@ cp avelis.example.toml avelis.toml
 | `[database] password` | 元数据库口令。使用内置 postgres 时，它首次启动就用这个口令初始化 |
 | `[redis] password` | Redis 口令。使用内置 redis 时，它用这个口令启动 |
 
-`[bootstrap] initial_admin_password` 可选：未配置或留空时，首个管理员默认使用 `admin` / `123456`，不校验口令强度、不强制改密，请登录后在界面修改口令。显式填写时须为 12–128 个字符、不包含用户名、至少 4 种不同字符，首次登录强制改密。用户名可通过 `initial_admin_username` 修改。
+`[bootstrap] initial_admin_password` 可选：未配置或留空时，首个管理员默认使用 `admin` / `123456`。新建的本地账号首次登录必须修改密码。显式填写时须为 12–128 个字符、不包含用户名、至少 4 种不同字符。用户名可通过 `initial_admin_username` 修改。
 
 `bootstrap.auto_migrate` 与 `bootstrap.auto_init_admin` 默认均为 `true`，不写 `[bootstrap]` 段也会自动迁移并初始化管理员。MCP 默认开启，部署后可直接使用“设置 → MCP 接入”及 `/mcp`、`/oauth/*`、`/.well-known/*`，无需设置 `AVELIS_MCP_ENABLED=true` 或先填写对外地址。未配置 `AVELIS_PUBLIC_URL` 时，后端用请求经 uvicorn 处理后的 scheme、Host 与 ASGI `root_path` 推导 issuer 和资源地址；在完整授权与访问流程中保持同一主机名。若不需要 MCP，可显式设置 `AVELIS_MCP_ENABLED=false`。
 
@@ -272,6 +272,10 @@ docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker
 | v1.10.0 | `0042_dashboard_presentation` | 补齐历史卡片坐标，转换分析检查点 |
 
 从 0039 可直接迁移到目标 head，无需中途启动 v1.9.1。从 0041 到上表的 0042 只执行 0042，仍按以下步骤停写。先在隔离环境分别从两种起点演练升级和恢复。实际目标以所选镜像内的迁移文件为准，Compose 默认标签 `avelis:1.12.0` 不能证明镜像来自哪次构建。
+
+**升级至 `0044_session_revocations`。** 0043 新增客户端操作回执。0044 在元数据库新增 `session_revocation`，仅保存退出或续期时吊销的凭证编号和 UTC 过期时间，worker 分批清理过期记录。按下文停写、备份并迁移后，再启动新版 app 和 worker。升级前仅在 Redis 中的吊销记录不会回填，保留旧缓存直至相应凭证全部过期。验收时用测试账号续期一次，确认旧凭证返回 401，新凭证仍可访问。
+
+回退会丢失吊销记录。只要仍有未过期的记录，0044 就会拒绝降级。请保持停写，待记录过期后再回退，避免已退出的会话恢复访问。
 
 ### 8.1 停写和排空
 

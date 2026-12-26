@@ -70,7 +70,7 @@ Open `avelis.toml` in a text editor and fill in the three values marked 【必�
 | `[database] password` | Metadata database password. The built-in postgres initializes itself with it on first start |
 | `[redis] password` | Redis password. The built-in redis starts with it |
 
-`[bootstrap] initial_admin_password` is optional. When unset or empty, the first administrator defaults to `admin` / `123456`, without a strength check or forced password change. Change the password in the UI after signing in. An explicitly supplied password must be 12–128 characters, must not contain the username, and must have at least 4 distinct characters; it must be changed on first sign-in. Use `initial_admin_username` to change the username.
+`[bootstrap] initial_admin_password` is optional. When unset or empty, the first administrator defaults to `admin` / `123456`. All new local accounts require a password change at first sign-in. An explicitly supplied password must be 12–128 characters, must not contain the username, and must have at least 4 distinct characters. Use `initial_admin_username` to change the username.
 
 `bootstrap.auto_migrate` and `bootstrap.auto_init_admin` both default to `true`; migration and administrator initialization run even with no `[bootstrap]` section. MCP is enabled by default, so **Settings → MCP access**, `/mcp`, `/oauth/*`, and `/.well-known/*` are ready after deployment without setting `AVELIS_MCP_ENABLED=true` or supplying a public address first. Without `AVELIS_PUBLIC_URL`, the backend derives issuer and resource addresses from the request's scheme after uvicorn processing, Host, and ASGI `root_path`. Keep the same hostname throughout authorization and resource access. Set `AVELIS_MCP_ENABLED=false` explicitly if MCP is not needed.
 
@@ -272,6 +272,10 @@ Finally, collect a data source manually in the UI to confirm that the worker pic
 | v1.10.0 | `0042_dashboard_presentation` | Fills in missing coordinates on historical cards and converts analysis checkpoints |
 
 You can migrate directly from 0039 to the target head without starting v1.9.1 along the way. Upgrading from 0041 to the 0042 shown above applies only 0042 and requires the same steps to stop writes. Rehearse the upgrade and restore in an isolated environment from both starting revisions. Verify the actual target in the selected image's migration files. The default Compose tag `avelis:1.12.0` alone does not identify the build.
+
+**Upgrading to `0044_session_revocations`.** Revision 0043 adds client action receipts. Revision 0044 adds `session_revocation` to the metadata database. It stores only the ID and UTC expiry of credentials retired at logout or refresh. Workers remove expired records in batches. Stop writes, back up and migrate as described below before starting the new app and workers. Keep existing Redis entries until the associated credentials expire. The migration does not backfill older revocations from Redis. Refresh a test session and verify that the old credential returns 401 and the new one still works.
+
+A downgrade would discard revocations. Revision 0044 blocks downgrades while any record remains unexpired. Keep writes paused and wait until those records expire before rolling back to prevent signed-out sessions from regaining access.
 
 ### 8.1 Stop writes and drain jobs
 
