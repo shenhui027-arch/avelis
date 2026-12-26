@@ -519,23 +519,41 @@ def test_concurrency_limit_and_subscription_order(delivery_database, monkeypatch
     monkeypatch.setattr(delivery, "get_settings", lambda: settings)
     queue_subscription_backlogs(delivery_database, outbox, [(f"sub-{index}", 3) for index in range(6)])
     lock = threading.Lock()
+    # 让第一批请求同时在途。认领需要多次独立事务，固定延时会把主机调度当成并发上限。
+    first_wave = threading.Barrier(concurrency, timeout=3)
     in_flight, maximum, order = set(), [0], {}
+    started = 0
 
     def send(subscription, item, **kwargs):
+        nonlocal started
         with lock:
+            started += 1
+            join_wave = started <= concurrency
             assert subscription.id not in in_flight
             in_flight.add(subscription.id)
             maximum[0] = max(maximum[0], len(in_flight))
             order.setdefault(subscription.id, []).append(item.id)
-        time.sleep(0.03)
-        with lock:
-            in_flight.remove(subscription.id)
+        try:
+            if join_wave:
+                first_wave.wait()
+            # 保留慢接收方，给越过上限的请求留下重叠窗口。是否能达到目标并发度由屏障验证。
+            time.sleep(0.2 if join_wave else 0.03)
+        finally:
+            with lock:
+                in_flight.remove(subscription.id)
 
     monkeypatch.setattr(delivery, "send_webhook", send)
     assert delivery.deliver_due() == 18
+    assert not first_wave.broken
     assert maximum[0] == concurrency and not in_flight
+    assert set(order) == {f"sub-{index}" for index in range(6)}
     for identifier, sent in order.items():
         assert sent == [f"{identifier}-{index}" for index in range(3)]
+    with delivery_database() as session:
+        for sent in order.values():
+            for item_id in sent:
+                item = session.get(EventOutbox, item_id)
+                assert item.status == "delivered" and item.attempts == 1
 
 
 @pytest.mark.parametrize("batch_size", [2, 3, 50])

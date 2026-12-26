@@ -26,7 +26,7 @@ from avelis.api import ask as ask_api
 from avelis.api import model_settings as model_settings_api
 from avelis.api.deps import current_user, get_session
 from avelis.ask import agent as ask_agent
-from avelis.db import Base, utcnow
+from avelis.db import Base, new_id, utcnow
 from avelis.governance.errors import GovernanceError
 from avelis.models import (
     AnalysisRun,
@@ -195,13 +195,15 @@ def test_pricing_computation_and_delete_conversation_with_ledger(monkeypatch):
 
 
 def test_quotas_rate_limits_and_usage_api(monkeypatch):
+    # Keep all three attempts in one fixed window, regardless of the wall clock or rate-limit backend.
+    now = 60_000
+    monkeypatch.setattr(cache, "time", SimpleNamespace(time=lambda: now, monotonic=lambda: now))
+    analyst_id = new_id()
     engine = _sqlite_session()
     try:
         with Session(engine) as s:
             admin = User(id="u-admin", username="admin", display_name="Admin", password_hash="x", is_active=True)
-            analyst = User(
-                id="u-analyst", username="analyst", display_name="Analyst", password_hash="x", is_active=True
-            )
+            analyst = User(id=analyst_id, username="analyst", display_name="Analyst", password_hash="x", is_active=True)
             dom = Domain(id="d1", code="fin", name="财务", owner_id=admin.id)
             s.add_all(
                 [
@@ -286,7 +288,7 @@ def test_quotas_rate_limits_and_usage_api(monkeypatch):
             "/api/llm-quotas",
             json={
                 "scope_type": "user",
-                "scope_id": "u-analyst",
+                "scope_id": analyst_id,
                 "daily_token_limit": 1000,
                 "rpm_limit": 2,
                 "enabled": True,
@@ -309,7 +311,7 @@ def test_quotas_rate_limits_and_usage_api(monkeypatch):
             )
             usage.record_usage(
                 s,
-                user_id="u-analyst",
+                user_id=analyst_id,
                 domain_id="d1",
                 purpose="ask",
                 provider_code="ds",
@@ -319,7 +321,7 @@ def test_quotas_rate_limits_and_usage_api(monkeypatch):
             s.commit()
 
         # Analyst can only see own usage in summary & ledger
-        active_user["id"] = "u-analyst"
+        active_user["id"] = analyst_id
         assert client.put("/api/llm-quotas", json={"scope_type": "global", "rpm_limit": 5}).status_code == 403
         me_summary = client.get("/api/llm-usage/summary").json()
         assert me_summary["total_tokens"] == 600 and me_summary["total_calls"] == 1
@@ -331,15 +333,15 @@ def test_quotas_rate_limits_and_usage_api(monkeypatch):
         assert client.post("/api/ask", json={"question": "q2"}).status_code == 200
         r_429 = client.post("/api/ask/stream", json={"question": "q3"})
         assert r_429.status_code == 429
-        assert r_429.headers.get("retry-after")
+        assert r_429.headers["retry-after"] == "60"
         assert r_429.json()["detail"]["code"] == "rate_limited"
 
         # Exceed daily token quota -> 429 quota_exceeded on Ask & Analysis
-        cache.clear_local_rate_limits()
+        now += 60  # Let the RPM window expire before checking the independent daily quota.
         with Session(engine) as s:
             usage.record_usage(
                 s,
-                user_id="u-analyst",
+                user_id=analyst_id,
                 purpose="ask",
                 provider_code="ds",
                 model_id="deepseek-chat",

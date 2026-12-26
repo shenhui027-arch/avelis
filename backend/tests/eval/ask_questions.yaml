@@ -163,13 +163,13 @@ questions:
       compare: previous_period
   - id: ask_multi_05
     category: multi_order
-    question: 非法组合拒绝：无 group_by 时传 order、time_grain 与 compare 并用、跨指标非共有维度
+    question: 非法组合拒绝：无 group_by 时传 order、自定义对比缺少对比窗口、跨指标非共有维度
     invalid_combos:
       - metric_codes: [ec_orders]
         order: desc
       - metric_codes: [ec_orders]
         time_grain: day
-        compare: previous_period
+        compare: custom
       - metric_codes: [ec_gmv, ec_units]
         group_by: [category]
     expect:

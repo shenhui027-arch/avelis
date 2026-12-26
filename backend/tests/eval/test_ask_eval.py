@@ -478,7 +478,7 @@ class _AskFakeConnector:
         return QueryResult(columns=["value"], rows=[[100]], truncated=False)
 
 
-def test_ask_eval_suite(monkeypatch):
+def run_ask_replay(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     spec = load_ask_questions()
@@ -654,6 +654,20 @@ def test_ask_eval_suite(monkeypatch):
                 catalog = ask_service.visible_catalog(session, user, with_values=False)
                 box = ask_agent.Toolbox(session, user, catalog)
                 if q.get("invalid_combos"):
+                    # ADR 0032 permits aligned comparisons. Exercise the positive case separately
+                    # so rejecting every combination cannot satisfy the negative examples.
+                    aligned = ask_agent.Toolbox(session, user, catalog)
+                    accepted = json.loads(
+                        aligned.submit_intent(
+                            metric_codes=q["invalid_combos"][0]["metric_codes"],
+                            start_date=date.fromisoformat(q["window"]["start"]),
+                            end_date=date.fromisoformat(q["window"]["end"]),
+                            time_grain="day",
+                            compare="previous_period",
+                        )
+                    )
+                    assert accepted.get("accepted") is True
+                    assert aligned.intent.time_grain == "day" and aligned.intent.compare == "previous_period"
                     rejected_all = True
                     for combo in q["invalid_combos"]:
                         try:
@@ -817,6 +831,11 @@ def test_ask_eval_suite(monkeypatch):
 
             results.append(score_ask_case(q, outcome))
 
+    return results
+
+
+def test_ask_eval_suite(monkeypatch):
+    results = run_ask_replay(monkeypatch)
     summary = summarize_ask(results)
     assert summary["overall"]["hits"] == summary["overall"]["runs"], [r for r in results if not r["passed"]]
     assert summary["overall"]["rate"] == 1.0

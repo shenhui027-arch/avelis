@@ -66,13 +66,16 @@ def _parallel_box(monkeypatch, budget: Budget | None = None):
     return box
 
 
-def _fake_fulfil(monkeypatch, delays: dict[tuple[str, ...], float]):
+def _fake_fulfil(monkeypatch, delays: dict[tuple[str, ...], float], *, overlap=None):
     observed_locales: list[str] = []
     locale_lock = threading.Lock()
 
     def fake_fulfil(session, user, intent, answer, scoped):
         key = tuple(intent.group_by or ())
-        time.sleep(delays.get(key, 0.05))
+        if overlap is None:
+            time.sleep(delays.get(key, 0.05))
+        else:
+            overlap(key, delays[key])
         with locale_lock:
             observed_locales.append(current_locale())
         answer.status = "answered"
@@ -95,6 +98,16 @@ def _fake_fulfil(monkeypatch, delays: dict[tuple[str, ...], float]):
 
 def test_parallel_read_only_tools_run_concurrently_and_preserve_order(monkeypatch):
     box = _parallel_box(monkeypatch)
+    ready = threading.Barrier(3, timeout=5)
+    spans = {}
+
+    def observe_overlap(key, seconds):
+        # 直接验证三个查询同时在途，耗时不计入首次模型工具描述装载与编码。
+        start = time.monotonic()
+        ready.wait()
+        time.sleep(seconds)
+        spans[key] = (start, time.monotonic())
+
     _fake_fulfil(
         monkeypatch,
         {
@@ -102,6 +115,7 @@ def test_parallel_read_only_tools_run_concurrently_and_preserve_order(monkeypatc
             ("channel",): 0.05,
             ("category",): 0.12,
         },
+        overlap=observe_overlap,
     )
     reply = AIMessage(
         content="",
@@ -111,9 +125,11 @@ def test_parallel_read_only_tools_run_concurrently_and_preserve_order(monkeypatc
             _qm_call("c3", ["category"]),
         ],
     )
-    t0 = time.monotonic()
     out = agent._round({"messages": []}, box, Replies(reply))
-    elapsed = time.monotonic() - t0
+    assert set(spans) == {("region",), ("channel",), ("category",)}
+    starts, ends = zip(*spans.values())
+    assert max(starts) < min(ends)
+    elapsed = max(ends) - min(starts)
 
     assert elapsed < 0.35, f"expected parallel execution < 0.35s, got {elapsed:.3f}s"
     tool_msgs = [m for m in out if isinstance(m, ToolMessage)]

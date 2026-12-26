@@ -1,7 +1,7 @@
 """变更留底验收（ADR 0008，真实演示库）：
 
 01–04 归因：不同数据库账号改表结构 → 采集 → 变更事件记录正确的数据库用户（PostgreSQL 事件触发器、ClickHouse
-      query_log、Doris audit_log）；审计记录缺失时为 unmatched；未接入审计的 StarRocks 为 unsupported。
+      query_log、Doris audit_log）；审计记录缺失时为 unmatched；未绑定审计表的 StarRocks 为 unsupported。
       列注释变化生成 column_comment_changed。
 05    检索与导出：按数据源、用户、类型筛选；CSV / JSON 导出与筛选一致，内容哈希与行哈希可核对。
 06    只追加：应用账号直接 UPDATE / DELETE / TRUNCATE 历史表被拒绝；状态列只能改一次。
@@ -343,7 +343,7 @@ def test_03_doris_attribution(ctx, admin: Api):
     assert (comment["attribution_status"], comment["actor_db_user"]) == ("matched", "root"), comment["attribution"]
 
 
-def test_04_engine_without_audit_is_unknown(ctx, stack, admin: Api):
+def test_04_starrocks_unbound_audit_does_not_guess_actor(ctx, stack, admin: Api):
     _, env, sr = stack
     ds = ctx["ds"]["starrocks"]
     conn = sr()
@@ -356,9 +356,10 @@ def test_04_engine_without_audit_is_unknown(ctx, stack, admin: Api):
     _collect(admin, ds)
     e = _by(_events(admin, ds, kind="column_comment_changed"), "column_comment_changed", "shop.orders", "customer_id")
     assert e["attribution_status"] == "unsupported" and e["actor_db_user"] is None
-    assert "未接入" in e["attribution"]["reason"]
+    # StarRocks 已支持接入审计。未配置时不能推测操作者，应指出具体配置项。
+    assert "ddl_audit_table" in e["attribution"]["reason"] and "AuditLoader" in e["attribution"]["reason"]
     engine = {x["kind"]: x for x in admin.get("/api/engines")}
-    assert "ddl_audit" in engine["postgres"]["capabilities"] and "ddl_audit" not in engine["starrocks"]["capabilities"]
+    assert all("ddl_audit" in engine[kind]["capabilities"] for kind in ("postgres", "starrocks"))
 
 
 def test_05_search_and_export(ctx, admin: Api, stack):

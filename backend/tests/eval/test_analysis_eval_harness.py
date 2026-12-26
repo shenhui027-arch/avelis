@@ -13,6 +13,7 @@ import sqlite3
 import time
 import uuid
 from datetime import date
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -752,6 +753,27 @@ def _pick_top_row(
     return best_idx, best_r
 
 
+def _satisfaction_region(datasets):
+    """从受治理的两期均值中选取降幅最大的区域，不用题库给定的地区或行号。"""
+    for ref, data in datasets.items():
+        required = {"region", "平均满意度", "平均满意度·对比期"}
+        if data.kind != "governed" or not required.issubset(data.columns):
+            continue
+        assert "ec_satisfaction" in data.meta["metric_codes"]
+        changes = []
+        for index, values in enumerate(data.rows, 1):
+            row = dict(zip(data.columns, values))
+            if row["平均满意度"] is None or row["平均满意度·对比期"] is None:
+                continue
+            delta = Decimal(str(row["平均满意度"])) - Decimal(str(row["平均满意度·对比期"]))
+            if delta < 0:
+                changes.append((delta, row["region"], index))
+        if changes:
+            _, region, index = min(changes)
+            return ref, region, index
+    raise AssertionError("缺少支持区域满意度下降的两期口径证据")
+
+
 class _EvalReplayModel:
     """确定性工具调用重放模型：仅基于提问文本与 AnalysisToolbox 返回的真实数据构建报告，不读取 expect/真值。"""
 
@@ -937,34 +959,20 @@ class _EvalReplayModel:
                     }
                 )
 
-            # For ec_satisfaction (derived ratio), drill into weakest region 西南
             if codes == ["ec_satisfaction"]:
                 calls.append(
                     {
-                        "id": "qm_sw_sat",
+                        "id": "qm_region_sat",
                         "name": "query_metric",
                         "args": {
-                            "metric_codes": ["ec_satisfaction"],
+                            "metric_codes": codes,
+                            "group_by": ["region"],
                             "start_date": window["start"],
                             "end_date": window["end"],
-                            "filters": [{"dimension": "region", "values": ["西南"]}],
-                            "purpose": "核查西南区域平均满意度",
-                        },
-                    }
-                )
-                calls.append(
-                    {
-                        "id": "ec_sw_sat",
-                        "name": "explain_change",
-                        "args": {
-                            "metric_code": "ec_satisfaction",
-                            "dimensions": ["ticket_category"],
-                            "filters": [{"dimension": "region", "values": ["西南"]}],
-                            "start_date": window["start"],
-                            "end_date": window["end"],
+                            "compare": "custom",
                             "compare_start": window["compare_start"],
                             "compare_end": window["compare_end"],
-                            "purpose": "排查西南区域各工单类型对满意度的影响",
+                            "purpose": "对比各区域的两期平均满意度",
                         },
                     }
                 )
@@ -973,49 +981,38 @@ class _EvalReplayModel:
                 return AIMessage(content="", tool_calls=calls)
 
         if self.act_step == 2 and codes == ["ec_satisfaction"]:
-            # Compute exact derived rate change for region=西南 using derive tool
-            ds_map = self.box.readable_datasets()
-            sw_comp = next(
-                (
-                    (ref, d)
-                    for ref, d in ds_map.items()
-                    if d.kind == "governed"
-                    and "满意度评分合计·对比期" in d.columns
-                    and "region" not in d.columns
-                    and "period" not in d.columns
-                ),
-                None,
+            ref, region, _ = _satisfaction_region(self.box.readable_datasets())
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "id": "ec_region_sat",
+                        "name": "explain_change",
+                        "args": {
+                            "metric_code": codes[0],
+                            "dimensions": ["ticket_category"],
+                            "filters": [{"dimension": "region", "values": [region]}],
+                            "start_date": window["start"],
+                            "end_date": window["end"],
+                            "compare_start": window["compare_start"],
+                            "compare_end": window["compare_end"],
+                            "purpose": "排查降幅最大区域的工单类型",
+                        },
+                    },
+                    {
+                        "id": "derive_region_sat",
+                        "name": "derive",
+                        "args": {
+                            "label": "区域满意度变化",
+                            "formula": "current - previous",
+                            "values": [
+                                {"name": name, "dataset": ref, "column": column, "match": {"region": region}}
+                                for name, column in (("current", "平均满意度"), ("previous", "平均满意度·对比期"))
+                            ],
+                        },
+                    },
+                ],
             )
-            if sw_comp and len(ds_map) > 3:
-                # Specifically the region=西南 query created in step 1 (last one)
-                sw_comp = [
-                    (ref, d)
-                    for ref, d in ds_map.items()
-                    if d.kind == "governed"
-                    and "满意度评分合计·对比期" in d.columns
-                    and "region" not in d.columns
-                    and "period" not in d.columns
-                ][-1]
-                sref, _ = sw_comp
-                return AIMessage(
-                    content="",
-                    tool_calls=[
-                        {
-                            "id": "drv_sw",
-                            "name": "derive",
-                            "args": {
-                                "label": "西南满意度变化",
-                                "formula": "s1 / r1 - s0 / r0",
-                                "values": [
-                                    {"name": "s1", "dataset": sref, "column": "满意度评分合计", "row": 1},
-                                    {"name": "r1", "dataset": sref, "column": "已评价工单数", "row": 1},
-                                    {"name": "s0", "dataset": sref, "column": "满意度评分合计·对比期", "row": 1},
-                                    {"name": "r0", "dataset": sref, "column": "已评价工单数·对比期", "row": 1},
-                                ],
-                            },
-                        }
-                    ],
-                )
 
         return AIMessage(
             content="",
@@ -1194,9 +1191,9 @@ class _EvalReplayModel:
                 }
             )
             if primary_ref and primary_d and primary_d.rows:
-                metric_name = self.box.catalog.versions[codes[0]][0].name
-                col = metric_name if metric_name in primary_d.columns else primary_d.columns[-1]
-                chg_col = f"{col}·变化" if f"{col}·变化" in primary_d.columns else col
+                col = self.box.catalog.versions[codes[0]][0].name
+                chg_col = f"{col}·变化"
+                assert col in primary_d.columns and chg_col in primary_d.columns
                 claims.append(
                     {
                         "type": "fact",
@@ -1280,8 +1277,7 @@ class _EvalReplayModel:
                 }
             )
             if primary_ref and primary_d and primary_d.rows and codes:
-                metric_name = self.box.catalog.versions[codes[0]][0].name
-                col = metric_name if metric_name in primary_d.columns else primary_d.columns[-1]
+                col = self.box.catalog.versions[codes[0]][0].name
                 if col in primary_d.columns:
                     claims.append(
                         {
@@ -1413,34 +1409,28 @@ class _EvalReplayModel:
                     )
                 e_idx = first_pair[0]
             elif codes == ["ec_satisfaction"]:
-                # Cite derived region=西南 change (primary_hit + required_in_causes) + 西南 平均满意度 claim
-                drv_ds = next(
-                    ((r, d) for r, d in ds_map.items() if d.kind == "calc" and d.title.startswith("派生：")),
-                    None,
+                region_ref, region, index = _satisfaction_region(ds_map)
+                derived = next(r for r, d in ds_map.items() if d.kind == "calc" and d.title == "派生：区域满意度变化")
+                causes.append(
+                    {
+                        "type": "member",
+                        "entity": {"metric_code": codes[0], "dimension": "region", "member": region},
+                        "direction": "down",
+                        "contribution": {"dataset": derived, "summary": "value"},
+                        "evidence": [region_ref, derived],
+                    }
                 )
-                reg_ds = next(((r, d) for r, d in governed_ds if "region" in d.columns), None)
-                sw_ds = next(
-                    ((r, d) for r, d in governed_ds if "平均满意度" in d.columns and "period" not in d.columns),
-                    None,
+                claims.append(
+                    {
+                        "type": "fact",
+                        "parts": [
+                            {"dataset": region_ref, "label": "region", "row": index},
+                            "区域平均满意度为 ",
+                            {"dataset": region_ref, "column": "平均满意度", "row": index},
+                        ],
+                        "refs": [region_ref],
+                    }
                 )
-                if drv_ds and reg_ds:
-                    causes.append(
-                        {
-                            "type": "member",
-                            "entity": {"metric_code": "ec_satisfaction", "dimension": "region", "member": "西南"},
-                            "direction": "down",
-                            "contribution": {"dataset": drv_ds[0], "summary": "value"},
-                            "evidence": [reg_ds[0], drv_ds[0]],
-                        }
-                    )
-                if sw_ds:
-                    claims.append(
-                        {
-                            "type": "fact",
-                            "parts": ["西南区域平均满意度为 ", {"dataset": sw_ds[0], "column": "平均满意度", "row": 1}],
-                            "refs": [sw_ds[0]],
-                        }
-                    )
                 e_idx, e_row = _pick_top_row(erows, want_dir=net_dir)
                 causes.append(
                     {
@@ -1493,8 +1483,7 @@ class _EvalReplayModel:
                 }
             )
             if primary_ref and primary_d and primary_d.rows:
-                metric_name = self.box.catalog.versions[codes[0]][0].name
-                col = metric_name if metric_name in primary_d.columns else primary_d.columns[-1]
+                col = self.box.catalog.versions[codes[0]][0].name
                 if col in primary_d.columns:
                     claims.append(
                         {
@@ -1517,7 +1506,7 @@ class _EvalReplayModel:
         }
 
 
-def test_analysis_eval_replay_all_categories(monkeypatch):
+def run_analysis_replay(monkeypatch):
     """M3D 离线端到端重放评测：全 7 类（含 holdout）在 scoring v1 与 v2 下通过率均 >= 70%。"""
     monkeypatch.setenv("AVELIS_EVAL_OFFLINE", "1")
     truth = scoring._offline_truth()
@@ -1579,6 +1568,7 @@ def test_analysis_eval_replay_all_categories(monkeypatch):
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
 
+    runs = []
     results = []
     results_v2 = []
     with Session(engine) as session:
@@ -1663,9 +1653,26 @@ def test_analysis_eval_replay_all_categories(monkeypatch):
                 "model": "eval_replay",
                 "effort": "off",
             }
+            runs.append({"id": q["id"], "repeat": 1, "run": run_dict})
             results.append(scoring.score(q, run_dict))
             results_v2.append(scoring_v2.score(v2_by_id[q["id"]], run_dict))
 
+    return runs, results, results_v2
+
+
+def test_analysis_eval_replay_all_categories(monkeypatch):
+    runs, results, results_v2 = run_analysis_replay(monkeypatch)
+    satisfaction = next(row["run"] for row in runs if row["id"] == "h01")
+    assert satisfaction["verification"]["unverified_causes"] == 0
+    cause = satisfaction["report"]["causes"][0]
+    assert cause["status"] == "verified" and cause["entity"]["metric_code"] == "ec_satisfaction"
+    assert any(
+        ds["ref"] in cause["evidence"]
+        and ds["kind"] == "governed"
+        and "ec_satisfaction" in ds["meta"]["metric_codes"]
+        and {"region", "平均满意度", "平均满意度·对比期"}.issubset(ds["columns"])
+        for ds in satisfaction["datasets"]
+    )
     summary = scoring.summarize(results)
     assert summary["overall"]["rate"] >= 0.70, [
         {
