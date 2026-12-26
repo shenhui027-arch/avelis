@@ -82,8 +82,8 @@ markers = [
     "llm: 调用真实模型（需要 .env 中的 AVELIS_MODEL_API_KEY；会产生费用与数据外发）",
 ]
 addopts = "-m 'not acceptance'"
-# M4 复核（2026-11）：langchain-core / langgraph-sdk / mcp / openai 仍显式依赖 httpx，暂保留 httpx==0.28.1 与 httpcore2==2.16.0 并存
-filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
+# SDK 弃用提示、数据库反射失败等警告应在对应测试中直接暴露。
+filterwarnings = ["error"]
 
 [tool.ruff]
 required-version = ">=0.17"
