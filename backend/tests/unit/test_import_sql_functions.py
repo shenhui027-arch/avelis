@@ -1,13 +1,13 @@
 """SQL 函数规则的原子追加与全量替换回归。"""
 
-from concurrent.futures import ThreadPoolExecutor
+import asyncio
 from copy import deepcopy
 from threading import Barrier, Lock
 from unittest.mock import Mock
 
+import httpx
 import pytest
 from fastapi import FastAPI, HTTPException
-from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
 from avelis.api import imports
@@ -113,7 +113,7 @@ def test_single_function_validation_is_localized(locale, expected):
 
 
 @pytest.mark.parametrize("initial", [None, {"sql_functions": ["legacy.execute"]}])
-def test_concurrent_appends_reload_rules_under_shared_datasource_lock(allowed, monkeypatch, initial):
+async def test_concurrent_appends_reload_rules_under_shared_datasource_lock(allowed, monkeypatch, initial):
     monkeypatch.setattr(imports.audit, "record", Mock())
     state = {"value": deepcopy(initial)}
     datasource_lock = Lock()
@@ -149,24 +149,24 @@ def test_concurrent_appends_reload_rules_under_shared_datasource_lock(allowed, m
                 datasource_lock.release()
                 self.locked = False
 
-    def append(name):
+    # 两个请求共享同一个应用和事件循环，避免跨线程并行初始化路由。每个请求独立持有事务。
+    app = FastAPI()
+    app.include_router(imports.router)
+    app.dependency_overrides[current_user] = lambda: User(id="actor-1")
+
+    def transaction():
         session = ConcurrentSession()
-        app = FastAPI()
-        app.include_router(imports.router)
-        app.dependency_overrides[current_user] = lambda: User(id="actor-1")
+        try:
+            yield session
+        finally:
+            session.close()
 
-        def transaction():
-            try:
-                yield session
-            finally:
-                session.close()
-
-        app.dependency_overrides[get_session] = transaction
-        with TestClient(app) as client:
-            return client.post("/api/imports/sql-functions/ds-1", json={"sql_function": name})
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        responses = list(pool.map(append, ["first.execute", "second.execute"]))
+    app.dependency_overrides[get_session] = transaction
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        responses = await asyncio.gather(
+            client.post("/api/imports/sql-functions/ds-1", json={"sql_function": "first.execute"}),
+            client.post("/api/imports/sql-functions/ds-1", json={"sql_function": "second.execute"}),
+        )
     assert all(response.status_code == 200 for response in responses)
     expected = {"first.execute", "second.execute"}
     if initial is not None:

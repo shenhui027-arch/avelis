@@ -123,7 +123,7 @@ wheels = [
 
 [[package]]
 name = "avelis"
-version = "1.12.0"
+version = "1.13.0"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -205,7 +205,7 @@ requires-dist = [
     { name = "redis", specifier = "==8.1.0" },
     { name = "reportlab", specifier = ">=4.2" },
     { name = "sqlalchemy", specifier = "==2.1.6" },
-    { name = "sqlglot", git = "https://github.com/shenhui027-arch/sqlglot?rev=d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c" },
+    { name = "sqlglot", git = "https://github.com/shenhui027-arch/sqlglot?rev=1354500b720e7fde725ee8ab48c095530765daf4" },
     { name = "trino", specifier = ">=0.341" },
     { name = "uvicorn", specifier = "==0.54.0" },
 ]
@@ -1513,8 +1513,8 @@ wheels = [
 
 [[package]]
 name = "sqlglot"
-version = "30.35.1.dev235"
-source = { git = "https://github.com/shenhui027-arch/sqlglot?rev=d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c#d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c" }
+version = "30.41.1.dev41"
+source = { git = "https://github.com/shenhui027-arch/sqlglot?rev=1354500b720e7fde725ee8ab48c095530765daf4#1354500b720e7fde725ee8ab48c095530765daf4" }
 
 [[package]]
 name = "sse-starlette"

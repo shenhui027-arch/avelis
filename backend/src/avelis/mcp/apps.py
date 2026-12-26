@@ -33,7 +33,7 @@ from avelis.governance.errors import GovernanceError
 from avelis.models import User
 
 MCP_APP_MIME_TYPE = "text/html;profile=mcp-app"
-MCP_APPS_VERSION = "1.12.0"
+MCP_APPS_VERSION = "1.13.0"
 
 URI_METRIC_ANSWER = "ui://avelis/metric-answer"
 URI_ANALYSIS_SURFACE = "ui://avelis/analysis-surface"
@@ -685,7 +685,7 @@ def _fallback_shell_html(spec: McpAppResourceSpec) -> str:
         "});"
         "window.parent.postMessage({jsonrpc:'2.0',id:1,method:'ui/initialize',params:{"
         "protocolVersion:'2026-01-26',appCapabilities:{},"
-        "appInfo:{name:'avelis-mcp-app',version:'1.12.0'}"
+        f"appInfo:{{name:'avelis-mcp-app',version:'{MCP_APPS_VERSION}'}}"
         "}},'*');"
         "})();"
         "</script>"

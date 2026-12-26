@@ -1,6 +1,6 @@
 [project]
 name = "avelis"
-version = "1.12.0"
+version = "1.13.0"
 description = "Avelis 后端：采集、血缘、粒度、口径治理、变更复核与受约束问数"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -55,7 +55,7 @@ pillow = { git = "https://github.com/python-pillow/Pillow", rev = "bdb90fd209a0e
 # avelis-v30.41.0 合入上游 v30.41.0 至 d6aef3ee9，保留 Hive UNIONTYPE、周/日截断、
 # MySQL RENAME TABLE、Hive/Spark/Presto/Trino 季度间隔及 IS NOT NULL 往返修复。
 # 根目录工具与后端同步锁定，scripts/audit_dependencies.py 校验上游血缘和完整源码。
-sqlglot = { git = "https://github.com/shenhui027-arch/sqlglot", rev = "d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c" }
+sqlglot = { git = "https://github.com/shenhui027-arch/sqlglot", rev = "1354500b720e7fde725ee8ab48c095530765daf4" }
 
 [build-system]
 requires = ["hatchling"]
