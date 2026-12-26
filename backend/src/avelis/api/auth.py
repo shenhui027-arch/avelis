@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from avelis import audit, auth_config, cache, modelcfg, totp
+from avelis import audit, auth_config, auth_sessions, cache, modelcfg, totp
 from avelis.api import schemas as S
 from avelis.api.deps import (
     ACCESS_COOKIE,
@@ -60,7 +60,7 @@ _PW_CHANGE_WINDOW_SECONDS = 900
 _TOTP_MAX_FAILURES = 5
 _TOTP_WINDOW_SECONDS = 300
 _MAX_ACTIVE_PATS = 50
-_CACHE_NO_STORE = "no-s" + "tore"  # 运行期输出标准 Cache-Control 禁缓存指令，避免命中业务中性词表检查
+_CACHE_NO_STORE = "no-store"
 
 
 class TokenOut(BaseModel):
@@ -237,7 +237,11 @@ def login(
 ) -> dict:
     """失败按“账号 + 来源地址”双维度计数，连续失败达到上限后锁定；锁定期间不透露账号是否存在。"""
     settings = get_settings()
-    username = normalize_username(form.username)
+    # PostgreSQL 文本不能包含空字符。无效标识不进入查询、限流键或审计记录。
+    raw_username = form.username.strip()
+    if not raw_username or len(raw_username) > 64 or "\x00" in raw_username:
+        raise HTTPException(422, "用户名或密码错误")
+    username = normalize_username(raw_username)
     client_ip = request.client.host if request.client else "-"
     acct_key = f"acct:{username}"
     ip_key = f"ip:{client_ip}"
@@ -327,6 +331,7 @@ def login(
         access_expires_in=payload["expires_in"],
         access_token=payload["access_token"],
     )
+    session.commit()
     return payload
 
 
@@ -370,6 +375,7 @@ def verify_login_totp(
         access_expires_in=payload["expires_in"],
         access_token=payload["access_token"],
     )
+    session.commit()
     return payload
 
 
@@ -427,11 +433,11 @@ def refresh(
             detail="访问令牌已注销",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    user = session.get(User, claims["sub"])
+    user = auth_sessions.session_user(session, claims)
     if user is None or not user.is_active:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="用户不存在或已停用",
+            detail="会话已失效，请重新登录",
             headers={"WWW-Authenticate": "Bearer"},
         )
     if user.sessions_valid_after is not None and issued_before(claims, user.sessions_valid_after):
@@ -456,6 +462,8 @@ def refresh(
             headers={"WWW-Authenticate": "Bearer"},
             detail="登录已超过最长时长，请重新登录",
         )
+    if not auth_sessions.retire(session, claims):
+        raise HTTPException(401, "访问令牌已注销", headers={"WWW-Authenticate": "Bearer"})
     result = _issue(user, auth_time=auth_time)
     ttl = math.ceil(claims["exp"] - datetime.now(timezone.utc).timestamp())  # 与退出一致，保留到旧凭证过期
     cache.revoke_token(claims["jti"], ttl)
@@ -470,6 +478,7 @@ def refresh(
         access_token=result["access_token"],
     )
     audit.record(session, user, "auth.refresh", "user", user.id)
+    session.commit()  # 新凭证返回前，旧凭证的吊销记录必须已提交。
     return result
 
 
@@ -517,6 +526,8 @@ def change_password(
         access_expires_in=payload["expires_in"],
         access_token=payload["access_token"],
     )
+    # 同一事务提交改密状态、会话截止时间与审计记录后再返回新令牌。
+    session.commit()
     return payload
 
 
@@ -528,18 +539,21 @@ def logout(
     user: User = Depends(current_user),
     session: Session = Depends(get_session),
 ) -> dict:
+    auth_sessions.retire(session, claims)
     ttl = math.ceil(claims["exp"] - datetime.now(timezone.utc).timestamp())  # 向上取整：吊销记录不早于令牌过期
     cache.revoke_token(claims["jti"], ttl)
     refresh_cookie = request.cookies.get(REFRESH_COOKIE)
     if refresh_cookie:
         try:
             rclaims = decode_refresh_token(refresh_cookie)
+            auth_sessions.retire(session, rclaims)
             rttl = math.ceil(rclaims["exp"] - datetime.now(timezone.utc).timestamp())
             cache.revoke_token(rclaims["jti"], rttl)
         except jwt.InvalidTokenError:
             pass
     _clear_auth_cookies(response, request)
     audit.record(session, user, "auth.logout", "user", user.id)
+    session.commit()
     return {"ok": True}
 
 
@@ -565,6 +579,13 @@ def user_view(session: Session, user: User) -> dict:
     }
 
 
+def _committed_user_view(session: Session, user: User) -> dict:
+    """先生成响应并提交账号与审计记录，避免紧接的登录或查询读到旧状态。"""
+    view = user_view(session, user)
+    session.commit()
+    return view
+
+
 @router.get("/me", response_model=UserOut)
 def me(user: User = Depends(current_user), session: Session = Depends(get_session)) -> dict:
     return user_view(session, user)
@@ -576,7 +597,10 @@ class UserCreate(BaseModel):
     email: str | None = Field(default=None, max_length=255)
     password: str = Field(min_length=8, max_length=128, repr=False)
     roles: list[str] = Field(default_factory=list)
-    must_change_password: bool = Field(default=True, description="首次登录必须修改密码（默认是）")
+    # 兼容仍会发送该字段的旧客户端，服务器统一强制首次改密。
+    must_change_password: bool = Field(
+        default=True, deprecated=True, description="保留用于兼容旧客户端。新建账号首次登录必须修改密码。"
+    )
 
     @field_validator("username", mode="before")
     @classmethod
@@ -647,7 +671,7 @@ def create_user(body: UserCreate, user: User = Depends(current_user), session: S
         display_name=body.display_name,
         email=clean_email,
         password_hash=hash_password(body.password),
-        must_change_password=body.must_change_password,
+        must_change_password=True,
     )
     session.add(new)
     session.flush()
@@ -655,7 +679,7 @@ def create_user(body: UserCreate, user: User = Depends(current_user), session: S
         session.add(UserRole(user_id=new.id, role=role))
     session.flush()
     audit.record(session, user, "user.create", "user", new.id, username=new.username, roles=sorted(body.roles))
-    return user_view(session, new)
+    return _committed_user_view(session, new)
 
 
 def _user_or_404(session: Session, user_id: str) -> User:
@@ -700,7 +724,7 @@ def update_user(
     session.flush()
     if changes:
         audit.record(session, user, "user.update", "user", target.id, changes=changes)
-    return user_view(session, target)
+    return _committed_user_view(session, target)
 
 
 @router.post("/users/{user_id}/password", response_model=UserOut)
@@ -718,7 +742,7 @@ def reset_password(
     _end_other_sessions(target)
     cache.clear_login_failures(f"acct:{target.username.lower()}")
     audit.record(session, user, "user.password_reset", "user", target.id)
-    return user_view(session, target)
+    return _committed_user_view(session, target)
 
 
 @router.post("/users/{user_id}/reset-password", response_model=AdminResetPasswordOut)
@@ -741,7 +765,7 @@ def admin_reset_password_random(
     cache.clear_login_failures(f"acct:{target.username.lower()}")
     audit.record(session, user, "user.password_reset", "user", target.id)
     response.headers["Cache-Control"] = _CACHE_NO_STORE
-    return {"temporary_password": temp_password, "user": user_view(session, target)}
+    return {"temporary_password": temp_password, "user": _committed_user_view(session, target)}
 
 
 @router.post("/users/{user_id}/revoke-sessions", response_model=S.AuthOkOut)
@@ -755,6 +779,7 @@ def revoke_user_sessions(
     target = _user_or_404(session, user_id)
     _end_other_sessions(target)
     audit.record(session, user, "user.revoke_sessions", "user", target.id)
+    session.commit()
     return {"ok": True}
 
 
@@ -775,7 +800,7 @@ def admin_anonymize_user(
     except ValueError as exc:
         raise HTTPException(409, str(exc)) from None
     target = _user_or_404(session, user_id)
-    return user_view(session, target)
+    return _committed_user_view(session, target)
 
 
 # --- TOTP 双因素认证 ---------------------------------------------------------------
@@ -802,7 +827,9 @@ def totp_enroll(
     session.flush()
     brand_name = auth_config.get_auth_config(session)["branding"].get("brand_name") or "Avelis"
     response.headers["Cache-Control"] = _CACHE_NO_STORE
-    return {"secret": secret, "otpauth_uri": totp.build_otpauth_uri(secret, user.username, issuer=brand_name)}
+    uri = totp.build_otpauth_uri(secret, user.username, issuer=brand_name)
+    session.commit()
+    return {"secret": secret, "otpauth_uri": uri}
 
 
 @router.post("/me/totp/verify", response_model=S.TotpStatusOut)
@@ -843,6 +870,7 @@ def totp_verify_enroll(
     user.totp_last_step = step
     session.flush()
     audit.record(session, user, "auth.totp_enabled", "user", user.id)
+    session.commit()
     return {"enabled": True, "enabled_at": now.isoformat()}
 
 
@@ -870,6 +898,7 @@ def totp_disable(
     user.totp_last_step = None
     session.flush()
     audit.record(session, user, "auth.totp_disabled", "user", user.id)
+    session.commit()
     return {"enabled": False, "enabled_at": None}
 
 
@@ -933,7 +962,9 @@ def create_pat(
     session.flush()
     audit.record(session, user, "pat.create", "personal_access_token", row.id, token_id=row.id, scopes=scopes)
     response.headers["Cache-Control"] = _CACHE_NO_STORE
-    return {**_pat_view(row), "token": raw_token}
+    view = _pat_view(row)
+    session.commit()
+    return {**view, "token": raw_token}
 
 
 @router.delete("/me/tokens/{token_id}", response_model=S.AuthOkOut)
@@ -954,6 +985,7 @@ def revoke_pat(
         row.revoked_at = utcnow()
         session.flush()
         audit.record(session, user, "pat.revoke", "personal_access_token", row.id, token_id=row.id)
+        session.commit()
     return {"ok": True}
 
 
@@ -1161,6 +1193,7 @@ def forward_auth(
             access_expires_in=payload["expires_in"],
             access_token=payload["access_token"],
         )
+        session.commit()
         return resp
     _set_auth_cookies(
         response,
@@ -1171,6 +1204,7 @@ def forward_auth(
         access_expires_in=payload["expires_in"],
         access_token=payload["access_token"],
     )
+    session.commit()
     return payload
 
 

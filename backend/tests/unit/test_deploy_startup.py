@@ -105,6 +105,27 @@ def admin_session(monkeypatch, settings):
     return session, writes
 
 
+def test_local_admin_first_login_and_explicit_same_password_reset(monkeypatch, settings, admin_session):
+    session, writes = admin_session
+    configured = dataclasses.replace(settings, env={"AVELIS_ADMIN_PASSWORD": "Local-test-2026!"})
+    monkeypatch.setattr(bootstrap, "get_settings", lambda: configured)
+    monkeypatch.setattr(bootstrap, "_connection_is_local", lambda session: True)
+    assert bootstrap.ensure_superadmin() == "initial-admin-id"
+    user = next(row for row in writes if isinstance(row, User))
+    assert user.must_change_password is True
+
+    # 模拟已改密的存量账号。例行补齐角色保留会话，显式重设才要求重新认证和改密。
+    session.scalar.side_effect = [user, user]
+    session.scalars.return_value = list(bootstrap.ROLES)
+    user.must_change_password = False
+    original_hash = user.password_hash
+    assert bootstrap.ensure_superadmin() == user.id
+    assert not user.must_change_password and user.sessions_valid_after is None
+    assert bootstrap.ensure_superadmin(reset_password=True) == user.id
+    assert user.password_hash == original_hash
+    assert user.must_change_password and user.sessions_valid_after is not None
+
+
 def test_init_admin_creates_only_admin_role_with_forced_password_change_and_audit(admin_session, capsys, caplog):
     session, writes = admin_session
     assert bootstrap.init_admin() == "initial-admin-id"
@@ -164,11 +185,10 @@ def test_init_admin_rejects_explicit_invalid_password_without_writing(monkeypatc
 
 @pytest.mark.parametrize("password", [None, ""])
 @pytest.mark.parametrize("username", [None, "deploy-admin"])
-def test_init_admin_default_password_is_verifiable_without_forced_change(
+def test_init_admin_default_password_is_verifiable_and_requires_change(
     monkeypatch, settings, admin_session, caplog, capsys, password, username
 ):
-    """未配置初始口令时：所有部署都建 admin / 123456，可直接登录，不强制改密
-    （用户 2026-11-18 重申、2026-11-27 发 v1.1.0 前再次确认）。"""
+    """未配置或显式留空时仍能启动，新建账号统一要求首次改密。"""
     env = {} if password is None else {"AVELIS_INITIAL_ADMIN_PASSWORD": password}
     if username is not None:
         env["AVELIS_INITIAL_ADMIN_USERNAME"] = username
@@ -180,14 +200,14 @@ def test_init_admin_default_password_is_verifiable_without_forced_change(
         assert bootstrap.init_admin() == "initial-admin-id"
     user, role, event = admin_session[1]
     assert user.username == (username or "admin") and user.is_active is True
-    assert user.must_change_password is False
+    assert user.must_change_password is True
     assert verify_password("123456", user.password_hash)
     assert isinstance(role, UserRole) and role.user_id == user.id and role.role == "admin"
     assert isinstance(event, AuditEvent) and event.action == "user.create"
     assert len(caplog.records) == 1 and caplog.records[0].levelno == logging.WARNING
-    assert f"使用默认初始管理员 {user.username}，默认口令请登录后在界面修改" in caplog.text
+    assert f"使用默认初始管理员 {user.username}，首次登录必须修改密码" in caplog.text
     assert "123456" not in caplog.text  # 日志不写口令本身
-    assert "必须修改密码" not in capsys.readouterr().out
+    assert "必须修改密码" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("username", ["", "   "])
@@ -461,9 +481,9 @@ def test_server_missing_admin_password_creates_default_admin_and_serves(
         server.main()
     init_admin.assert_called_once_with()
     user = admin_session[1][0]
-    assert user.username == "admin" and user.must_change_password is False
+    assert user.username == "admin" and user.must_change_password is True
     assert verify_password("123456", user.password_hash)
-    assert "使用默认初始管理员 admin，默认口令请登录后在界面修改" in caplog.text
+    assert "使用默认初始管理员 admin，首次登录必须修改密码" in caplog.text
     assert "123456" not in caplog.text
     assert caplog.records[-1].levelno == logging.WARNING
     run.assert_called_once()

@@ -1,7 +1,8 @@
 """认证与机密：全部使用成熟开源实现，不自写密码学。
 
 - 口令哈希：pwdlib（Argon2），与 FastAPI 官方安全教程一致；
-- 访问令牌：PyJWT（HS256），FastAPI 官方 OAuth2 密码模式 + Bearer 令牌；带 jti，可在 Redis 吊销；
+- 访问令牌：PyJWT（HS256），FastAPI OAuth2 密码模式 + Bearer 令牌；
+  退出与续期时在元数据库记录被吊销的 jti，Redis 缓存到过期；
 - 数据源口令：cryptography Fernet（MultiFernet 支持密钥轮换），密钥由 AVELIS_SECRET 经 HKDF 派生。
 """
 

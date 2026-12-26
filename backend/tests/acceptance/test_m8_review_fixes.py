@@ -66,17 +66,7 @@ def test_00_setup(stack, admin: Api):
     client, env, _ = stack
     demo_setup.setup(reset=False, metrics=True)
     pw = env["AVELIS_DEMO_USER_PASSWORD"]
-    admin.post(
-        "/api/users",
-        {
-            "username": "wu",
-            "display_name": "吴（只属交易域的维护者）",
-            "password": pw,
-            "roles": ["steward"],
-            "must_change_password": False,
-        },
-        expect=201,
-    )
+    demo_setup.create_demo_user(client, admin.headers, "wu", "吴（只属交易域的维护者）", ["steward"], pw)
     apis = {u: Api(client, u, pw) for u in ("zhang", "zhao", "li", "wang", "sun", "wu")}
     domains = {d["code"]: d["id"] for d in admin.get("/api/domains")}
     users = {u["username"]: u["id"] for u in admin.get("/api/users")}

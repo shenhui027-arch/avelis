@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from avelis import cache
+from avelis.auth_sessions import session_user
 from avelis.db import session_factory, utcnow
 from avelis.i18n import gettext
 from avelis.models import PersonalAccessToken, User
@@ -34,16 +35,24 @@ def normalized_path(request: Request) -> str:
     return path
 
 
-def get_session() -> Iterator[Session]:
+def session_transaction() -> Iterator[Session]:
     session = session_factory()()
     try:
         yield session
-        session.commit()
+        if session.in_transaction():
+            session.commit()
     except Exception:
         session.rollback()
         raise
     finally:
         session.close()
+
+
+async def get_session(session: Session = Depends(session_transaction, scope="function")) -> Session:
+    """在响应校验后、发送前提交，保证后续请求能读到结果，提交失败也能返回错误。
+    所有路由和认证依赖共享此入口，流式响应在迭代时使用独立会话。
+    """
+    return session
 
 
 def _unauthorized(detail: str) -> HTTPException:
@@ -120,7 +129,7 @@ def current_user(
     claims: dict = Depends(current_claims),
     session: Session = Depends(get_session),
 ) -> User:
-    user = session.get(User, claims["sub"])
+    user = session.get(User, claims["sub"]) if claims.get("token_type") == "pat" else session_user(session, claims)
     if user is None or not user.is_active:
         raise _unauthorized("用户不存在或已停用")
     # 改密码、重置密码后，之前签发的令牌失效
@@ -158,7 +167,7 @@ def try_authenticated_user(request: Request, session: Session) -> User | None:
         return None
     if cache.is_revoked(claims["jti"]):
         return None
-    user = session.get(User, claims["sub"])
+    user = session_user(session, claims)
     if user is None or not user.is_active:
         return None
     if user.sessions_valid_after is not None and issued_before(claims, user.sessions_valid_after):

@@ -18,7 +18,7 @@ from sqlalchemy.pool import StaticPool
 
 from avelis import modelcfg
 from avelis.analysis import service
-from avelis.api import analysis, model_settings
+from avelis.api import analysis, deps, model_settings
 from avelis.api.deps import current_user, get_session
 from avelis.db import Base
 from avelis.governance.errors import GovernanceError
@@ -31,6 +31,8 @@ from avelis.models import (
     AppSetting,
     Dashboard,
     Job,
+    LlmPricing,
+    LlmQuota,
     ModelAssignment,
     ModelProvider,
     User,
@@ -55,6 +57,8 @@ def api(monkeypatch):
         AnalysisDataset,
         AnalysisMessage,
         Job,
+        LlmPricing,
+        LlmQuota,
     ):
         table = model.__table__.to_metadata(metadata)
         for column in table.columns:
@@ -231,6 +235,99 @@ def test_provider_http_rejects_invalid_context_window(api, context_window):
     assert response.status_code == 422, response.text
     session.expire_all()
     assert session.get(ModelProvider, "ds").models[0]["context_window"] == 131072
+
+
+@pytest.fixture
+def model_admin(api, monkeypatch):
+    """使用真实的请求会话依赖，记录响应头送出时事务是否仍未提交。"""
+    client, session, _, provider, _ = api
+    session.scalar(select(UserRole)).role = "admin"
+    provider.last_check = {}
+    session.commit()
+    app = client.app
+    app.dependency_overrides.pop(get_session)
+    state = SimpleNamespace(sent=[])
+    engine = session.get_bind()
+
+    def new_session():
+        state.active = Session(engine, expire_on_commit=False)
+        return state.active
+
+    monkeypatch.setattr(deps, "session_factory", lambda: new_session)
+
+    async def observe(scope, receive, send):
+        async def capture(message):
+            if message["type"] == "http.response.start":
+                state.sent.append((message["status"], state.active.in_transaction()))
+            await send(message)
+
+        await app(scope, receive, capture)
+
+    with TestClient(observe, raise_server_exceptions=False) as observer:
+        yield observer, session, state
+
+
+def test_model_check_and_assignment_are_committed_before_success(model_admin, monkeypatch):
+    client, session, state = model_admin
+    selected = {"provider_id": "ds", "model_id": "chosen"}
+    body = {"assignments": {"analysis": selected}}
+    assert client.put("/api/model-settings", json=body).status_code == 409
+    tools = []
+    model = SimpleNamespace(bind_tools=lambda _: SimpleNamespace(invoke=lambda _: SimpleNamespace(tool_calls=tools)))
+    monkeypatch.setattr(modelcfg, "build_chat_model", lambda *_: model)
+    check_url = "/api/model-providers/ds/check"
+    response = client.post(check_url, json={"model_id": "chosen"})
+    assert response.status_code == 200 and response.json()["tool_calling"] is False
+    assert client.put("/api/model-settings", json=body).status_code == 409
+    tools.append({"name": "echo"})
+    response = client.post(check_url, json={"model_id": "chosen"})
+    assert response.status_code == 200 and response.json()["tool_calling"] is True
+    assert client.put("/api/model-settings", json=body).status_code == 200
+    assert [open_tx for code, open_tx in state.sent if code == 200] == [False, False, False]
+    session.expire_all()
+    assert session.get(ModelAssignment, "analysis").model_id == "chosen"
+
+
+@pytest.mark.parametrize("failure", ["commit", "response_validation"])
+def test_model_settings_roll_back_before_errors_are_sent(model_admin, monkeypatch, failure):
+    client, session, state = model_admin
+
+    def fail_commit(_session):
+        raise RuntimeError("simulated commit failure")
+
+    original_save = modelcfg.save_settings
+
+    def invalid_result(*args, **kwargs):
+        original_save(*args, **kwargs)
+        return {}  # 数据已 flush，但响应还没有通过校验。
+
+    with monkeypatch.context() as patch:
+        if failure == "commit":
+            patch.setattr(Session, "commit", fail_commit)
+        else:
+            patch.setattr(modelcfg, "save_settings", invalid_result)
+        response = client.put("/api/model-settings", json={"policy": {"send_results": False}})
+    assert response.status_code == 500
+    assert all(code >= 400 for code, _ in state.sent)
+    session.expire_all()
+    assert modelcfg.policy(session)["send_results"] is True
+
+
+def test_model_admin_mutations_commit_before_response(model_admin, monkeypatch):
+    client, _, state = model_admin
+    created = client.post("/api/model-providers", json={"code": "extra", "preset": "deepseek"})
+    assert created.status_code == 201
+    url = "/api/model-providers/" + created.json()["id"]
+    assert client.patch(url, json={"name": "修改名称"}).status_code == 200
+    monkeypatch.setattr(modelcfg, "fetch_models", lambda *_: ["checked"])
+    assert client.post(url + "/fetch-models").status_code == 200
+    assert client.delete(url).status_code == 204
+    pricing = {"items": [{"model_id": "chosen", "input_per_1m": 3}]}
+    assert client.put("/api/model-pricing", json=pricing).status_code == 200
+    quota = client.put("/api/llm-quotas", json={"scope_type": "global", "rpm_limit": 4})
+    assert quota.status_code == 200
+    assert client.delete("/api/llm-quotas/" + quota.json()["id"]).status_code == 204
+    assert len(state.sent) == 7 and all(not open_tx for _, open_tx in state.sent)
 
 
 def test_model_choice_migration_compiles_postgresql_upgrade_and_downgrade():

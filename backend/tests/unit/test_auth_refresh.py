@@ -38,6 +38,7 @@ def api(monkeypatch):
         DomainMember,
         EventOutbox,
         PersonalAccessToken,
+        SessionRevocation,
         User,
         UserRole,
         WebhookSubscription,
@@ -156,6 +157,7 @@ def api(monkeypatch):
         User,
         UserRole,
         PersonalAccessToken,
+        SessionRevocation,
         Domain,
         DomainMember,
         AuditEvent,
@@ -192,11 +194,33 @@ def api(monkeypatch):
                     raise
 
             app.dependency_overrides[get_session] = session_override
-            with TestClient(app) as client:
+
+            async def observe_response(scope, receive, send):
+                async def capture(message):
+                    if message["type"] == "http.response.start":
+                        state.transaction_open_at_response = session.in_transaction()
+                    await send(message)
+
+                await app(scope, receive, capture)
+
+            with TestClient(observe_response) as client:
                 state.client = client
                 yield state
     finally:
         engine.dispose()
+
+
+@pytest.mark.parametrize("username", ["   ", "x" * 65, "user\x00name"])
+def test_invalid_username_never_reaches_database_or_login_cache(api, monkeypatch, username):
+    from avelis.api import auth
+
+    def unexpected(*args, **kwargs):
+        pytest.fail("invalid username reached account lookup or rate limiting")
+
+    monkeypatch.setattr(auth, "_lookup_login_user", unexpected)
+    monkeypatch.setattr(auth.cache, "login_locked_seconds", unexpected)
+    response = api.client.post("/api/auth/token", data={"username": username, "password": "unused"})
+    assert response.status_code == 422
 
 
 def test_login_and_chained_refresh_rotate_tokens_and_preserve_session(api):
@@ -317,6 +341,8 @@ def test_password_change_or_admin_reset_prevents_old_token_refresh(api, action):
             json={"current_password": "Initial-pass-2026", "new_password": "Brand-new-2026"},
         )
         assert response.status_code == 200, response.text
+        transaction_open = api.transaction_open_at_response
+        assert not transaction_open
         fresh = response.json()["access_token"]
         assert api.security.decode_access_token(fresh)["auth_time"] == old_claims["auth_time"]
     else:
@@ -325,6 +351,8 @@ def test_password_change_or_admin_reset_prevents_old_token_refresh(api, action):
             f"/api/users/{api.user.id}/password", headers=bearer(admin_token), json={"new_password": "Brand-new-2026"}
         )
         assert response.status_code == 200, response.text
+        transaction_open = api.transaction_open_at_response
+        assert not transaction_open
         fresh = login(api, password="Brand-new-2026").json()["access_token"]
     rejected = api.client.post("/api/auth/refresh", headers=bearer(old))
     assert rejected.status_code == 401 and "会话已失效" in rejected.json()["detail"]
@@ -408,3 +436,61 @@ def test_cookie_refresh_preserves_remember_me_and_explicit_bearer_still_fails(ap
     assert api.client.post("/api/auth/refresh", headers=bearer(expired_or_valid_tok)).status_code == 401
     still_valid = api.client.post("/api/auth/refresh")
     assert still_valid.status_code == 200, still_valid.text
+
+
+def test_revocations_survive_cache_outage_and_recovery_without_affecting_other_sessions(api, monkeypatch):
+    from redis.exceptions import RedisError
+
+    from avelis import cache
+    from avelis.models import SessionRevocation
+
+    other = login(api).json()["access_token"]
+    first = login(api).json()["access_token"]
+
+    def unavailable():
+        raise RedisError("cache unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(cache, "client", unavailable)
+        renewed = api.client.post("/api/auth/refresh", headers=bearer(first))
+        assert renewed.status_code == 200
+        second = renewed.json()["access_token"]
+        assert api.client.get("/api/me", headers=bearer(first)).status_code == 401
+        assert api.client.post("/api/auth/refresh", headers=bearer(first)).status_code == 401
+        assert api.client.get("/api/me", headers=bearer(second)).status_code == 200
+        assert api.client.post("/api/auth/logout", headers=bearer(second)).status_code == 200
+        assert api.client.get("/api/me", headers=bearer(second)).status_code == 401
+        assert api.client.get("/api/me", headers=bearer(other)).status_code == 200
+    for old in (first, second):
+        assert api.client.get("/api/me", headers=bearer(old)).status_code == 401
+        assert api.client.post("/api/auth/refresh", headers=bearer(old)).status_code == 401
+        assert api.session.get(SessionRevocation, api.security.decode_access_token(old)["jti"]) is not None
+    assert api.client.get("/api/me", headers=bearer(other)).status_code == 200
+
+
+def test_cookie_refresh_and_logout_are_durable_during_cache_outage(api, monkeypatch):
+    from redis.exceptions import RedisError
+
+    from avelis import cache
+    from avelis.api.auth import ACCESS_COOKIE, REFRESH_COOKIE
+
+    def unavailable():
+        raise RedisError("cache unavailable")
+
+    assert login(api).status_code == 200
+    first = api.client.cookies[REFRESH_COOKIE]
+    with monkeypatch.context() as patch:
+        patch.setattr(cache, "client", unavailable)
+        assert api.client.post("/api/auth/refresh").status_code == 200
+        second = api.client.cookies[REFRESH_COOKIE]
+        access = api.client.cookies[ACCESS_COOKIE]
+        assert first != second
+        assert api.client.post("/api/auth/logout").status_code == 200
+        assert REFRESH_COOKIE not in api.client.cookies and ACCESS_COOKIE not in api.client.cookies
+        assert api.client.get("/api/me", headers={"cookie": f"{ACCESS_COOKIE}={access}"}).status_code == 401
+        for old in (first, second):
+            headers = {"cookie": f"{REFRESH_COOKIE}={old}"}
+            assert api.client.post("/api/auth/refresh", headers=headers).status_code == 401
+    for old in (first, second):
+        headers = {"cookie": f"{REFRESH_COOKIE}={old}"}
+        assert api.client.post("/api/auth/refresh", headers=headers).status_code == 401

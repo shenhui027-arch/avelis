@@ -175,7 +175,7 @@ def is_revoked(jti: str) -> bool:
     try:
         return client().exists(f"avelis:revoked:{jti}") == 1
     except RedisError:
-        logger.warning("Redis 不可用，降级跳过吊销缓存校验")
+        logger.warning("Redis 不可用，由元数据库核验会话吊销记录")
         return False
 
 

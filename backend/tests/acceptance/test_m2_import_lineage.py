@@ -50,13 +50,11 @@ def confirmed_edges(job_id: str, status: str = "active"):
 
 def test_00_setup(stack, admin: Api):
     client, env, _ = stack
+    from avelis.demo_setup import create_demo_user
+
     pw = env["AVELIS_DEMO_USER_PASSWORD"]
-    admin.post(
-        "/api/users", {"username": "zhang", "display_name": "张敏", "password": pw, "roles": ["steward"]}, expect=201
-    )
-    admin.post(
-        "/api/users", {"username": "wang", "display_name": "王强", "password": pw, "roles": ["analyst"]}, expect=201
-    )
+    create_demo_user(client, admin.headers, "zhang", "张敏", ["steward"], pw)
+    create_demo_user(client, admin.headers, "wang", "王强", ["analyst"], pw)
     mysql = admin.post(
         "/api/datasources",
         {
@@ -187,15 +185,16 @@ def test_02_python_code_with_dataframe_and_dynamic_sql():
     for s in job["statements"]:
         by_method.setdefault(s["method"], []).append(s)
     refund = next(s for s in by_method["python_ast"] if s["target"] == "default_catalog.ads.refund_daily")
-    assert refund["status"] == "parsed" and refund["lines"][0] == 9  # spark.sql( 所在行
+    call_line = next(i for i, line in enumerate(content.splitlines(), 1) if "spark.sql(" in line)
+    assert refund["status"] == "parsed" and refund["lines"][0] == call_line
     dynamic = next(s for s in by_method["python_ast"] if s["status"] == "needs_params")
     assert dynamic["placeholders"] == ["dt"] and "dt" in dynamic["reason"]
     unrecognized = by_method["unrecognized"]
-    assert len(unrecognized) == 1 and unrecognized[0]["status"] == "model"
+    assert len(unrecognized) == 1 and unrecognized[0]["status"] == "unsupported"
 
     # 模型候选：未授权发送代码 → 演示规则，并标明；发出的片段已脱敏
     payload = job["model_payload"][0]
-    assert payload["sent_to"] == "未发送（演示规则）" and payload["redactions"] >= 1
+    assert payload["sent"] is False and payload["sent_to"] == "未发送（演示规则）" and payload["redactions"] >= 1
     assert "Pa55word" not in payload["text"] and "<redacted>" in payload["text"]
     model = [c for c in job["candidates"] if c["origin"] == "model"]
     assert len(model) >= 2 and all(c["status"] == "pending" for c in model)

@@ -114,12 +114,29 @@ def test_04_admin_self_protection_and_permissions(stack, admin: Api):
     me = admin.get("/api/me")
     admin.patch(f"/api/users/{me['id']}", {"is_active": False}, expect=409)
     admin.patch(f"/api/users/{me['id']}", {"roles": ["steward"]}, expect=409)
+    import secrets
+
+    from avelis.demo_setup import complete_demo_login
+
     pw = env["AVELIS_DEMO_USER_PASSWORD"]
-    admin.post(
+    temporary = secrets.token_hex(24)
+    created = admin.post(
         "/api/users",
-        {"username": "wu", "display_name": "吴", "password": pw, "roles": ["steward"], "must_change_password": False},
+        {
+            "username": "wu",
+            "display_name": "吴",
+            "password": temporary,
+            "roles": ["steward"],
+            "must_change_password": False,
+        },
         expect=201,
     )
+    assert created["must_change_password"] is True
+    pending = Api(client, "wu", temporary)
+    denied = pending.get("/api/assets", expect=403)
+    assert denied["detail"]["code"] == "must_change_password"
+    complete_demo_login(client, "wu", temporary, pw)
     wu = Api(client, "wu", pw)
+    assert wu.get("/api/me")["must_change_password"] is False
     wu.patch(f"/api/users/{ctx['zhou']}", {"is_active": True}, expect=403)
     wu.post(f"/api/users/{ctx['zhou']}/password", {"new_password": "Steward-try-1"}, expect=403)

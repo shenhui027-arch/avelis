@@ -61,6 +61,8 @@ def latest_change_set(api: Api) -> dict:
 
 def test_00_setup(stack, admin: Api):
     client, env, _ = stack
+    from avelis.demo_setup import create_demo_user
+
     pw = env["AVELIS_DEMO_USER_PASSWORD"]
     users = {
         "zhang": ("张敏（交易域负责人）", ["steward"]),
@@ -72,9 +74,7 @@ def test_00_setup(stack, admin: Api):
     }
     ids = {}
     for username, (name, roles) in users.items():
-        ids[username] = admin.post(
-            "/api/users", {"username": username, "display_name": name, "password": pw, "roles": roles}, expect=201
-        )["id"]
+        ids[username] = create_demo_user(client, admin.headers, username, name, roles, pw)
     trade = admin.post("/api/domains", {"code": "trade", "name": "交易域", "owner_id": ids["zhang"]}, expect=201)
     product = admin.post("/api/domains", {"code": "product", "name": "商品域", "owner_id": ids["zhao"]}, expect=201)
     apis = {u: Api(client, u, pw) for u in users}

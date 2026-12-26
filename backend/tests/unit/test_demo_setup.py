@@ -35,8 +35,10 @@ def test_demo_source_host_and_existing_sources_are_reused(monkeypatch, tmp_path,
     aliases = []
 
     class Api:
-        def __init__(self, *_):
-            pass
+        def __init__(self, _, username, password):
+            self.headers = {"actor": username}
+            if username in temporary:
+                assert password == temporary[username]
 
         def __call__(self, method, path, **kwargs):
             if method == "GET":
@@ -62,7 +64,29 @@ def test_demo_source_host_and_existing_sources_are_reused(monkeypatch, tmp_path,
                 return None
             raise AssertionError((method, path, kwargs))
 
+    temporary = {}
+    changed = []
+
+    def post(path, *, headers, json):
+        actor = headers["actor"]
+        if path == "/api/users":
+            assert actor == bootstrap.AUTOMATION_ADMIN
+            assert json["password"] != "demo-test"
+            temporary[json["username"]] = json["password"]
+            user = {"id": json["username"], "username": json["username"], "must_change_password": True}
+            records[path].append(user)
+            response = Mock(status_code=201)
+            response.json.return_value = user
+            return response
+        assert path == "/api/me/password"
+        assert json == {"current_password": temporary.pop(actor), "new_password": "demo-test"}
+        changed.append(actor)
+        response = Mock(status_code=200)
+        response.json.return_value = {"must_change_password": False}
+        return response
+
     client = Mock()
+    client.post.side_effect = post
     monkeypatch.setattr(bootstrap, "ensure_admin", lambda: None)
     monkeypatch.setattr(app, "create_app", lambda: object())
     monkeypatch.setattr(demo_setup, "TestClient", lambda _: client)
@@ -88,4 +112,6 @@ def test_demo_source_host_and_existing_sources_are_reused(monkeypatch, tmp_path,
 
     assert len(created_sources) == 5
     assert all(source["host"] == expected_host for source in records["/api/datasources"])
+    assert sorted(changed) == sorted(demo_setup.USERS)
+    assert not temporary
     client.close.assert_called()

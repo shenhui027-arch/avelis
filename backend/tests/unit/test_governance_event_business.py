@@ -611,7 +611,7 @@ def test_import_reads_commit_reconciled_failure_and_only_emit_once(state, monkey
             return next(item for item in imports.list_imports(user=actor, session=session) if item["id"] == imported.id)
         return batch.batch_view(session, session.get(ImportBatch, imported.id))
 
-    request = deps.get_session()
+    request = deps.session_transaction()
     session = next(request)
     with job_write_trace(state.engine) as trace:
         assert read_import(session)["status"] == "failed"
@@ -625,7 +625,7 @@ def test_import_reads_commit_reconciled_failure_and_only_emit_once(state, monkey
         assert_failure_delivery(session, "lineage_import.failed", imported.id)
         assert trace[0] == "job_lock" and "import_batch" in trace
         with pytest.raises(StopIteration):
-            next(request)  # 执行真实 get_session 的请求结束 commit。
+            next(request)  # 执行真实请求事务在发送响应前的 commit。
     state.session.expire_all()
     assert state.session.get(ImportBatch, imported.id).status == "failed"
     assert_failure_delivery(state.session, "lineage_import.failed", imported.id)

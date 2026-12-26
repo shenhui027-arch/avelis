@@ -2,7 +2,7 @@
 
   uv run python -m avelis.bootstrap migrate        迁移元数据库到最新版本
   uv run python -m avelis.bootstrap init-admin     创建首个启用的管理员（AVELIS_INITIAL_ADMIN_USERNAME 默认 admin，
-                                                   未配置口令时使用默认口令，显式配置口令时首次登录须修改）
+                                                   未配置时沿用初始口令，新建账号首次登录均须改密）
   uv run python -m avelis.bootstrap admin          创建自动化管理员 ops_admin（密码取自 AVELIS_DEMO_USER_PASSWORD），
                                                    并按 AVELIS_ADMIN_PASSWORD 初始化本地超级管理员 admin（重设其密码）
   uv run python -m avelis.bootstrap demo [--reset] [--metrics]  演示走查用：经 API 建好用户、业务域、数据源并采集
@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import logging
+import secrets
 import sys
 from functools import lru_cache
 
@@ -134,18 +135,16 @@ def init_admin() -> str | None:
             display_name="管理员",
             password_hash=hash_password(configured_password or "123456"),
             is_active=True,
-            must_change_password=bool(configured_password),
+            must_change_password=True,
         )
         session.add(user)
         session.flush()
         session.add(UserRole(user_id=user.id, role="admin"))
         audit.record(session, None, "user.create", "user", user.id, username=username, roles=["admin"], via="cli")
         user_id = user.id
-    if configured_password:
-        print("初始管理员已创建，首次登录必须修改密码")
-    else:
-        logger.warning("使用默认初始管理员 %s，默认口令请登录后在界面修改", username)
-        print("初始管理员已创建")
+    if not configured_password:
+        logger.warning("使用默认初始管理员 %s，首次登录必须修改密码", username)
+    print("初始管理员已创建，首次登录必须修改密码")
     return user_id
 
 
@@ -157,14 +156,32 @@ def ensure_admin(
     if len(password) < 8:
         raise SystemExit("AVELIS_DEMO_USER_PASSWORD 未设置或过短；运行 uv run scripts/demo.py init-env")
     username = normalize_username(username)
+    temporary = None
     with session_scope() as session:
         user = session.scalar(select(User).where(func.lower(User.username) == username))
         if user is None:
-            user = User(username=username, display_name=display_name, password_hash=hash_password(password))
+            temporary = secrets.token_hex(24)
+            user = User(
+                username=username,
+                display_name=display_name,
+                password_hash=hash_password(temporary),
+                must_change_password=True,
+            )
             session.add(user)
             session.flush()
             session.add(UserRole(user_id=user.id, role="admin"))
         user_id = user.id
+    if temporary is not None:
+        from fastapi.testclient import TestClient
+
+        from avelis.api.app import create_app
+        from avelis.demo_setup import complete_demo_login
+
+        client = TestClient(create_app())
+        try:
+            complete_demo_login(client, username, temporary, password)
+        finally:
+            client.close()
     if superadmin:
         ensure_superadmin()
     return user_id
@@ -209,7 +226,7 @@ def ensure_superadmin(reset_password: bool = False) -> str | None:
     非本机时，补齐调用直接跳过，显式重设（bootstrap admin）报错退出，都不写入。
 
     已存在时只补齐角色，不改启用状态、首次改密标记与密码；reset_password=True 时恢复为可用状态，
-    并把密码重设为配置值。"""
+    并把密码重设为配置值。新建或显式重设后，首次登录均须改密。"""
     password = get_settings().env.get("AVELIS_ADMIN_PASSWORD", "")
     if not password:
         return None
@@ -220,16 +237,22 @@ def ensure_superadmin(reset_password: bool = False) -> str | None:
             return None
         user = session.scalar(select(User).where(func.lower(User.username) == SUPERADMIN))
         if user is None:
-            user = User(username=SUPERADMIN, display_name="超级管理员", password_hash=hash_password(password))
+            user = User(
+                username=SUPERADMIN,
+                display_name="超级管理员",
+                password_hash=hash_password(password),
+                must_change_password=True,
+            )
             session.add(user)
             session.flush()
         elif reset_password:
             if not verify_password(password, user.password_hash):
                 user.password_hash = hash_password(password)
                 user.password_changed_at = utcnow()
-                user.sessions_valid_after = session_cutoff_now()  # 旧令牌失效，随后签发的新令牌有效
+            # 即使显式重设为相同口令，也要吊销重设前的会话。
+            user.sessions_valid_after = session_cutoff_now()
             user.is_active = True
-            user.must_change_password = False
+            user.must_change_password = True
         have = set(session.scalars(select(UserRole.role).where(UserRole.user_id == user.id)))
         for role in ROLES:
             if role not in have:
@@ -467,7 +490,19 @@ def main(argv: list[str]) -> None:
         elif cmd == "rotate-secret":
             import json
 
-            result = rotate_secrets(dry_run="--dry-run" in argv)
+            from avelis import audit
+
+            with session_scope() as session:
+                result = rotate_secrets(session, dry_run="--dry-run" in argv)
+                if not result["dry_run"] and result["total_rotated"]:
+                    audit.record(
+                        session,
+                        None,
+                        "security.rotate_secret",
+                        "security",
+                        via="cli",
+                        total_rotated=result["total_rotated"],
+                    )
             print(json.dumps(result, ensure_ascii=False, indent=1))
         elif cmd == "anonymize-user":
             import json

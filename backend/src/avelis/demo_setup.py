@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import secrets
 import sys
 
 from fastapi.testclient import TestClient
@@ -59,6 +60,33 @@ class _Api:
         if resp.status_code >= 400:
             raise RuntimeError(f"{method} {path} → {resp.status_code}: {resp.text[:300]}")
         return resp.json() if resp.content else None
+
+
+def complete_demo_login(client: TestClient, username: str, temporary: str, password: str) -> None:
+    """新建的合成账号经正式接口完成首次改密。已有账号的密码和改密状态不变。"""
+    actor = _Api(client, username, temporary)
+    response = client.post(
+        "/api/me/password",
+        headers=actor.headers,
+        json={"current_password": temporary, "new_password": password},
+    )
+    if response.status_code != 200 or response.json().get("must_change_password") is not False:
+        raise RuntimeError(f"演示账号 {username} 首次改密失败（HTTP {response.status_code}），请核对演示口令策略")
+
+
+def create_demo_user(
+    client: TestClient, admin_headers: dict[str, str], username: str, display_name: str, roles: list[str], password: str
+) -> str:
+    temporary = secrets.token_hex(24)
+    response = client.post(
+        "/api/users",
+        headers=admin_headers,
+        json={"username": username, "display_name": display_name, "password": temporary, "roles": roles},
+    )
+    if response.status_code != 201 or response.json().get("must_change_password") is not True:
+        raise RuntimeError(f"演示账号 {username} 创建失败（HTTP {response.status_code}）")
+    complete_demo_login(client, username, temporary, password)
+    return response.json()["id"]
 
 
 def reset_demo() -> None:
@@ -128,17 +156,7 @@ def setup(reset: bool, metrics: bool = False, ec: bool | None = False, mfg: bool
     existing = {u["username"]: u["id"] for u in admin("GET", "/api/users")}
     for username, (name, roles) in USERS.items():
         if username not in existing:
-            existing[username] = admin(
-                "POST",
-                "/api/users",
-                json={
-                    "username": username,
-                    "display_name": name,
-                    "password": password,
-                    "roles": roles,
-                    "must_change_password": False,
-                },
-            )["id"]  # 演示账号共用 .env 中的口令
+            existing[username] = create_demo_user(client, admin.headers, username, name, roles, password)
     domains = {d["code"]: d for d in admin("GET", "/api/domains")}
     if "trade" not in domains:
         domains["trade"] = admin(

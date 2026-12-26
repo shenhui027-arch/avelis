@@ -93,6 +93,14 @@ class User(Base):
     created_at: Mapped[datetime] = created()
 
 
+class SessionRevocation(Base):
+    """注销或已轮换的 JWT，只记录随机编号与绝对过期时间。"""
+
+    __tablename__ = "session_revocation"
+    jti: Mapped[str] = mapped_column(String(32), primary_key=True)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, index=True)
+
+
 class PersonalAccessToken(Base):
     """个人访问令牌（PAT）：只存 SHA-256 摘要与短前缀，支持细粒度 scope 与吊销。"""
 

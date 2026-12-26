@@ -641,6 +641,7 @@ def _guarded(name: str, fn, default=None):
 def scan_once() -> None:
     """回收过期作业、入队、补发唤醒和清理。每一项单独容错。"""
     from avelis.analysis import service as analysis_service
+    from avelis.auth_sessions import purge_expired
     from avelis.dashboards import refresh as dashboard_refresh
     from avelis.events.cleanup import purge as purge_events
     from avelis.oauth.cleanup import purge as purge_oauth
@@ -652,6 +653,7 @@ def scan_once() -> None:
     for job_id in _guarded("扫描排队任务", stale_jobs, []):
         _wake(job_id)
     _guarded("清理超期历史", purge_history_if_due)
+    _guarded("清理过期会话吊销记录", purge_expired)
     _guarded("清理 OAuth 过期记录", purge_oauth)
     _guarded("清理治理事件发件箱", purge_events)
 

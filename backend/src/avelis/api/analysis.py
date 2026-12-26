@@ -32,6 +32,7 @@ from avelis.analysis.selections import AvelisSelectionRef, PageContextIn
 from avelis.api import schemas as S
 from avelis.api.deps import ACCESS_COOKIE, current_user, get_session
 from avelis.api.sse import KEEPALIVE_FRAME, format_sse, sse_response
+from avelis.auth_sessions import session_user
 from avelis.config import get_settings
 from avelis.db import session_factory, utcnow
 from avelis.governance import access, experience_conflicts, experiences
@@ -296,7 +297,17 @@ def stream_run(
         session.close()
 
     def _check_stream_auth(tick_session: Session) -> User:
-        u = tick_session.get(User, user_id, populate_existing=True)
+        claims = None
+        if not auth_overridden and raw_token and not raw_token.startswith("pat_"):
+            try:
+                claims = decode_access_token(raw_token)
+            except Exception as exc:
+                raise HTTPException(status_code=401, detail="访问令牌无效或已过期") from exc
+            if claims["sub"] != user_id or cache.is_revoked(claims["jti"]):
+                raise HTTPException(status_code=401, detail="访问令牌已注销")
+            u = session_user(tick_session, claims)
+        else:
+            u = tick_session.get(User, user_id, populate_existing=True)
         if u is None or not u.is_active or u.must_change_password:
             raise HTTPException(status_code=401, detail="会话已失效")
         if auth_overridden or not raw_token:
@@ -313,12 +324,7 @@ def stream_run(
             ):
                 raise HTTPException(status_code=401, detail="个人访问令牌无效或已吊销")
             return u
-        try:
-            claims = decode_access_token(raw_token)
-        except Exception as exc:
-            raise HTTPException(status_code=401, detail="访问令牌无效或已过期") from exc
-        if cache.is_revoked(claims["jti"]):
-            raise HTTPException(status_code=401, detail="访问令牌已注销")
+        assert claims is not None
         if u.sessions_valid_after is not None and issued_before(claims, u.sessions_valid_after):
             raise HTTPException(status_code=401, detail="会话已失效，请重新登录")
         return u

@@ -407,9 +407,13 @@ def test_bruteforce_dual_lockout_constant_time_normalization_and_redis_resilienc
     assert resilient.status_code == 200
     tok = resilient.json()["access_token"]
     assert env.client.get("/api/me", headers=_bearer(tok)).status_code == 200
-    assert env.client.post("/api/auth/refresh", headers=_bearer(tok)).status_code == 200
-    assert env.client.post("/api/auth/logout", headers=_bearer(tok)).status_code == 200
+    renewed = env.client.post("/api/auth/refresh", headers=_bearer(tok))
+    assert renewed.status_code == 200
+    assert env.client.post("/api/auth/logout", headers=_bearer(tok)).status_code == 401
+    current = _bearer(renewed.json()["access_token"])
+    assert env.client.post("/api/auth/logout", headers=current).status_code == 200
     env.store.fail = False
+    assert env.client.get("/api/me", headers=current).status_code == 401
 
 
 def test_password_change_rate_limit_and_cookie_remember_me(env):
