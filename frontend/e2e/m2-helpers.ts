@@ -111,6 +111,7 @@ export async function stubShellDefaults(page: Page) {
   );
   await page.route((url) => url.pathname.startsWith("/api/analysis/conversations/"), (route) => {
     const id = route.request().url().split("/api/analysis/conversations/")[1]?.split("?")[0] ?? "conv";
+    if (id === "archived-count") return jsonOk(route, 0);
     return jsonOk(route, { id, title: "对话", latest_run_id: null, runs: [] });
   });
   await page.route("**/api/analysis/models", (route) =>

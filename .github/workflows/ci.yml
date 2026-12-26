@@ -95,7 +95,10 @@ jobs:
           AVELIS_SECRET: ci-integration-secret-0123456789abcdef
           AVELIS_DATABASE_URL: postgresql+psycopg://avelis:ci-test-password@127.0.0.1:5432/avelis_ci_test
           AVELIS_REDIS_URL: redis://127.0.0.1:6379/0
-        run: uv run --frozen python -m pytest -m db tests/db tests/metadb -q -p no:cacheprovider
+        # tests/db 的会话夹具临时切到随机库；tests/metadb 只允许在专用 *_test 库执行。
+        run: |
+          AVELIS_EVENTS_TEST_DATABASE_URL="$AVELIS_DATABASE_URL" uv run --frozen python -m pytest -m db tests/db -q -p no:cacheprovider
+          uv run --frozen python -m pytest -m db tests/metadb -q -p no:cacheprovider
 
   frontend:
     name: 前端类型检查与构建
@@ -116,6 +119,11 @@ jobs:
       - name: 构建
         working-directory: frontend
         run: pnpm build
+      - name: 检查 MCP 内嵌应用与源码同步
+        working-directory: frontend
+        run: |
+          pnpm build:mcp-app
+          git diff --exit-code -- ../backend/src/avelis/mcp/static/mcp-app.html
       - name: 界面语言检查（语言包完整性与三语渲染）
         working-directory: frontend
         run: pnpm check:i18n

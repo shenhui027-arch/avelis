@@ -433,6 +433,7 @@ def _seed_a2ui_report(session, user) -> None:
     for key, title, rows, components, kind in (
         ("report", "地区销售额构成", answer.result["rows"], ["chart", "ranking", "compare", "table"], "pie"),
         ("lookup-cards", answer.question, answer.result["rows"], ["chart", "ranking", "table"], "pie"),
+        ("surface", "地区销售额视图", answer.result["rows"], [], None),
         ("preview", "地区销售额预览", [list(row) for row in preview], ["ranking", "table"], None),
     ):
         run = AnalysisRun(
@@ -460,7 +461,12 @@ def _seed_a2ui_report(session, user) -> None:
             },
         )
         # 走正式模型工具分发和数据集授权，API 在读报告时生成 A2UI 消息。
-        shown = json.loads(toolbox.dispatch("show_ui", {"dataset": "D1", "components": components, "chart_kind": kind}))
+        args = (
+            {"datasets": ["D1"], "nodes": [{"id": "root", "component": "DataTable", "dataset": "D1"}]}
+            if key == "surface"
+            else {"dataset": "D1", "components": components, "chart_kind": kind}
+        )
+        shown = json.loads(toolbox.dispatch("show_ui", args))
         if not shown.get("ok"):
             raise RuntimeError(f"show_ui fixture failed: {shown}")
         if key == "lookup-cards":
@@ -490,6 +496,7 @@ def _create_sqlite_db(db_path: Path, *, oidc_issuer: str):
         cur.execute("PRAGMA journal_mode=WAL")
         cur.execute("PRAGMA busy_timeout=5000")
         cur.close()
+        conn.create_function("jsonb_array_length", 1, lambda value: len(json.loads(value)) if value else None)
         conn.create_function("hashtextextended", 2, lambda key, seed: zlib.crc32(str(key).encode()) ^ int(seed))
         for fn in ("pg_advisory_lock", "pg_try_advisory_lock", "pg_advisory_unlock", "pg_advisory_xact_lock"):
             conn.create_function(fn, 1, lambda _k: 1)

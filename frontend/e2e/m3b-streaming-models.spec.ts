@@ -573,13 +573,13 @@ test.describe("M3B SSE Streaming & Multi-Model Governance", () => {
 
     // Add backup model for ask
     await page.getByRole("combobox", { name: "为问数理解添加备选模型" }).click();
-    await page.getByRole("listbox", { name: "为问数理解添加备选模型" }).getByRole("option", { name: "Anthropic · claude-sonnet-4" }).click();
+    await page.getByRole("listbox", { name: "为问数理解添加备选模型" }).getByRole("option", { name: "claude-sonnet-4 (Anthropic)" }).click();
     await expect(page.getByText("#1")).toBeVisible();
 
     // Enable complexity routing & select simple_target
     await page.getByRole("switch", { name: "启用复杂度路由" }).click();
     await page.getByRole("combobox", { name: "简单查询路由目标" }).click();
-    await page.getByRole("listbox", { name: "简单查询路由目标" }).getByRole("option", { name: "OpenAI · gpt-4o-mini" }).click();
+    await page.getByRole("listbox", { name: "简单查询路由目标" }).getByRole("option", { name: "gpt-4o-mini (OpenAI)" }).click();
 
     await page.getByRole("button", { name: "保存配置" }).click();
     await expect(page.getByText("已保存")).toBeVisible();

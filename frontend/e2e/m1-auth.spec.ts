@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -277,6 +278,52 @@ test.describe("M1B Commercial Auth, User Ops & High-Res Visual Capture", () => {
 
     await assertCleanRuntime(page, errors);
     await ctx.close();
+  });
+
+  test("New local users must change their password before accessing the workspace", async ({ page, browser }) => {
+    const username = "new_user_" + randomUUID().slice(0, 8);
+    const initial = randomUUID() + "Aa!";
+    const replacement = randomUUID() + "Bb!";
+    await setTheme(page, "light");
+    await loginViaUi(page, "admin", "Admin-e2e-password-2026!");
+    await expect(page).toHaveURL("/");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings/users");
+    await page.getByRole("button", { name: "新建用户" }).click();
+    const form = page.getByRole("dialog", { name: "新建用户" });
+    await expect(form.getByText("首次登录须修改密码")).toBeVisible();
+    await expect(form.getByRole("switch")).toHaveCount(0);
+    await form.getByLabel("账号").fill(username);
+    await form.getByLabel("姓名").fill("新成员");
+    await form.getByLabel(/初始密码/).fill(initial);
+    const created = page.waitForResponse((r) => r.url().endsWith("/api/users") && r.request().method() === "POST");
+    await form.getByRole("button", { name: "创建", exact: true }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    expect((await response.json()).must_change_password).toBe(true);
+    await expect(form).toBeHidden();
+    const row = page.getByRole("row").filter({ hasText: username });
+    await expect(row).toContainText("待改密码");
+
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    try {
+      const member = await ctx.newPage();
+      await setTheme(member, "light");
+      await loginViaUi(member, username, initial);
+      await expect(member).toHaveURL(/\/account\/password/);
+      const fields = member.locator(".av-login__input input");
+      await fields.nth(0).fill(initial);
+      await fields.nth(1).fill(replacement);
+      await fields.nth(2).fill(replacement);
+      await member.locator("button.av-login__submit").click();
+      await expect(member).toHaveURL("/");
+      await expect(member.locator(".av-sb__me")).toContainText("新成员");
+      await page.reload();
+      await expect(row).toContainText("启用");
+      await expect(row).not.toContainText("待改密码");
+    } finally {
+      await ctx.close();
+    }
   });
 
   test("4. Admin User Ops (search, kick, reset-password modal), Domain member remove, Security TOTP+PAT, Role tabs", async ({ browser }) => {

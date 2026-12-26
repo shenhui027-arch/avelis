@@ -208,7 +208,7 @@ test.describe("Auth Issues #149 & #150 Browser Verification", () => {
       const ctxOidc = await newZhContext(browser);
       const oidcPage = await ctxOidc.newPage();
       await oidcPage.goto("/api/auth/oidc/login?next=/");
-      await expect(oidcPage).toHaveURL("http://127.0.0.1:18100/");
+      await expect(oidcPage).toHaveURL("/");
       await expect(oidcPage.locator(".av-sb__me")).toContainText("OIDC Steward");
       await verifyCsvDownloadAndLineageUpload(oidcPage, "e2e-run-oidc", "oidc_lineage.sql", false);
       await ctxOidc.close();
@@ -222,7 +222,7 @@ test.describe("Auth Issues #149 & #150 Browser Verification", () => {
       });
       const fwPage = await ctxFw.newPage();
       await fwPage.goto("/api/auth/forward?next=/");
-      await expect(fwPage).toHaveURL("http://127.0.0.1:18100/");
+      await expect(fwPage).toHaveURL("/");
       await expect(fwPage.locator(".av-sb__me")).toContainText("fw_steward");
       await verifyCsvDownloadAndLineageUpload(fwPage, "e2e-run-fw", "fw_lineage.sql", false);
       await ctxFw.close();

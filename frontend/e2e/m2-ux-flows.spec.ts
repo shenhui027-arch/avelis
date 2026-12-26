@@ -114,7 +114,7 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await expect(metricRow.getByRole("cell", { name: /Admin/ })).toBeInViewport({ ratio: 1 });
     await metricRow.getByRole("link", { name: "GMV", exact: true }).click();
     await page.setViewportSize({ width: 1280, height: 720 });
-    await page.locator(".av-metric-detail").getByRole("link", { name: "问数" }).click();
+    await page.locator(".av-metric-detail").getByRole("link", { name: "去分析" }).click();
     await expect(page).toHaveURL(/\/analysis\?metric_id=m-gmv&version_id=mv-2/);
 
     const pill = page.locator(".av-compose__metric");
@@ -188,7 +188,7 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
       if (route.request().method() === "POST") {
         const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, unknown>;
         postedBodies.push(body);
-        const nextId = postedBodies.length === 1 ? "run-retry-1" : "run-retry-2";
+        const nextId = "run-retry-2";
         return jsonOk(route, { id: nextId, status: "queued", question: body.question });
       }
       return jsonOk(route, []);
@@ -196,16 +196,20 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
 
     await fastLogin(page);
 
-    // 1. Failed run one-click Retry
+    let retries = 0;
+    await page.route("**/api/analysis/runs/run-fail/retry", route => {
+      expect(route.request().method()).toBe("POST");
+      retries++;
+      return jsonOk(route, { id: "run-retry-1", status: "queued", conversation_id: "run-fail" });
+    });
+
+    // 1. Same-question retry reuses the server checkpoint and conversation.
     await page.goto("/analysis/runs/run-fail");
     await expect(page.getByRole("button", { name: "重试" })).toBeVisible();
     await page.getByRole("button", { name: "重试" }).click();
     await expect(page).toHaveURL(/\/analysis\/runs\/run-retry-1/);
-    expect(postedBodies[0]).toMatchObject({
-      question: "为什么华东GMV下降？",
-      skills: ["rev-skill"],
-      reasoning_effort: "high",
-    });
+    expect(retries).toBe(1);
+    expect(postedBodies).toHaveLength(0);
 
     // 2. Stopped run inline Edit-and-Resend
     await page.goto("/analysis/runs/run-stop");
@@ -215,7 +219,8 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await editor.fill("渠道转化分析（按月）");
     await page.getByRole("button", { name: "重发", exact: true }).click();
     await expect(page).toHaveURL(/\/analysis\/runs\/run-retry-2/);
-    expect(postedBodies[1]).toMatchObject({
+    expect(postedBodies).toHaveLength(1);
+    expect(postedBodies[0]).toMatchObject({
       question: "渠道转化分析（按月）",
       confirmation_mode: "always",
     });
@@ -328,6 +333,19 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await expect(codeWrap.getByRole("button", { name: "已复制" })).toBeVisible();
     const clipCode = await page.evaluate(() => navigator.clipboard.readText());
     expect(clipCode).toContain("FROM dws_order");
+
+    // A browser may decline both clipboard APIs. The user can still select the SQL manually.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { configurable: true, value: {
+        writeText: async () => { throw new DOMException("Denied", "NotAllowedError"); },
+      } });
+      Object.defineProperty(document, "execCommand", { configurable: true, value: () => false });
+    });
+    const copy = lookupActions.getByRole("button", { name: /已复制|复制 SQL|复制失败/ });
+    await copy.click();
+    await expect(copy).toHaveText("复制失败，请手动选择");
+    await expect(copy).toBeFocused();
+    await expect(page.locator('body > textarea[readonly]')).toHaveCount(0);
 
     // B3: Deepen triggers POST /api/analysis/runs and navigates
     await lookupActions.getByRole("button", { name: "深入分析" }).click();
@@ -621,6 +639,7 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
       },
     ];
 
+    const testedPurposes: string[] = [];
     let testShouldSucceed = true;
     const driverError = "Connection refused\n" + "driver diagnostic ".repeat(12) + "end of log";
     const failedRun = { status: "failed", trigger: "manual", started_at: "2026-01-05T00:00:00Z", stats: {}, error: driverError };
@@ -630,6 +649,7 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
       { ...failedRun, id: "run-3", error: null },
     ]));
     await page.route("**/api/datasources/ds-1/test", (route) => {
+      testedPurposes.push(route.request().postDataJSON().purpose);
       if (testShouldSucceed) {
         return jsonOk(route, { ok: true, latency_ms: 12, server_identity: { version: "3.2" } });
       }
@@ -671,15 +691,18 @@ test.describe("M2B UX Closures, Client Resilience, CRUD & i18n", () => {
     await reason.click();
     await expect(notes.first().locator("pre")).toBeHidden();
 
-    // 1. Test connection success then failure
-    await page.getByRole("button", { name: "测试连接" }).click();
-    await expect(page.locator('.av-banner--ok[role="status"]')).toContainText("12 ms");
+    // 1. The two probes must use and identify the selected account.
+    await page.getByRole("button", { name: "测试采集连接" }).click();
+    const success = page.locator('.av-banner--ok[role="status"]');
+    await expect(success).toContainText("采集账号");
+    await expect(success).toContainText("12 ms");
 
     testShouldSucceed = false;
-    await page.getByRole("button", { name: "测试连接" }).click();
-    await expect(page.locator('.av-banner--danger[role="alert"]')).toContainText(
-      "Connection refused",
-    );
+    await page.getByRole("button", { name: "测试查询连接" }).click();
+    const failure = page.locator('.av-banner--danger[role="alert"]');
+    await expect(failure).toContainText("只读查询账号");
+    await expect(failure).toContainText("Connection refused");
+    expect(testedPurposes).toEqual(["collect", "query"]);
 
     // 2. Edit datasource
     await page.getByRole("button", { name: "编辑" }).click();

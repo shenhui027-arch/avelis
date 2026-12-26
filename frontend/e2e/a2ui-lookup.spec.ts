@@ -216,7 +216,7 @@ test("A lookup with show_ui displays its chosen layout once and retains the answ
   await expect(surface.getByText("销售额合计为 365 元，华南地区销售额最高。")).toBeVisible();
   const transcript = page.getByRole("region", { name: "思考与过程" });
   await transcript.getByRole("button", { name: /已处理/ }).click();
-  await expect(transcript.getByText("展示交互卡片 · show_ui", { exact: true })).toBeVisible();
+  await expect(transcript.getByRole("button", { name: /展示交互卡片.*D1.*3 行/ })).toBeVisible();
 
   await page.route("**/api/analysis/runs/e2e-a2ui-lookup-cards", async route => {
     const run = await (await route.fetch()).json();
@@ -324,3 +324,36 @@ for (const compatibility of ["legacy", "unsupported", "unknown-widget", "missing
     await assertCleanRuntime(page, errors);
   });
 }
+
+test("A delayed renderer never exposes a temporary chart that drops a table selection", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await setThemeAndLang(page);
+  await fastLogin(page);
+  await page.route(isRunApi, async (route) => {
+    const run = await (await route.fetch()).json();
+    run.answer.a2ui = [{ version: "9.9", createSurface: { surfaceId: "ask-result" } }];
+    await jsonOk(route, run);
+  });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const surfaceChunk = /\/assets\/AskSurface[^/]*\.js$/;
+  const requested = page.waitForRequest(surfaceChunk);
+  await page.route(surfaceChunk, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const result = page.getByRole("region", { name: "结果", exact: true });
+  const chart = result.getByRole("region", { name: "图表" });
+  try {
+    await page.goto(lookupPath, { waitUntil: "domcontentloaded" });
+    await requested;
+    await expect(result.locator('[aria-busy="true"]')).toBeVisible();
+    await expect(chart).toHaveCount(0);
+  } finally {
+    release();
+  }
+  await chart.getByRole("button", { name: "表格", exact: true }).click();
+  await expect(chart.getByRole("row", { name: /2026-12-02.*150/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "导出" })).toBeVisible();
+  await assertCleanRuntime(page, errors);
+});
