@@ -10,7 +10,6 @@ import io
 import json
 import os
 import re
-import socket
 import socketserver
 import struct
 import subprocess
@@ -37,6 +36,7 @@ from helpers.actors import create_user as _create_user
 from helpers.client import AvelisClient
 from helpers.frontend import DOCS_DIR, FRONTEND_DIR, REPO_ROOT
 from helpers.query_stub import PgQueryStub, create_queryable_metric
+from helpers.server import server_process
 
 
 def _totp_code(secret_b32: str, *, step: int = 30, digits: int = 6, for_time: float | None = None) -> str:
@@ -260,60 +260,6 @@ def _mock_llm_server(*, status_code: int = 200, text: str = "T3 Mock Answer"):
         srv.shutdown()
         srv.server_close()
         t.join(timeout=5)
-
-
-def _free_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
-
-
-@contextmanager
-def _spawn_server_subprocess(env: dict[str, str]):
-    port = _free_port()
-    run_env = env.copy()
-    run_env.update(
-        {
-            "AVELIS_HOST": "127.0.0.1",
-            "AVELIS_PORT": str(port),
-            "AVELIS_AUTO_MIGRATE": "false",
-            "AVELIS_AUTO_INIT_ADMIN": "false",
-        }
-    )
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "avelis.server"],
-        cwd=str(REPO_ROOT / "backend"),
-        env=run_env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    base_url = f"http://127.0.0.1:{port}"
-    try:
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                out, err = proc.communicate(timeout=5)
-                raise AssertionError(f"avelis.server exited early ({proc.returncode}):\n{out}\n{err}")
-            try:
-                r = httpx.get(f"{base_url}/api/health", trust_env=False, timeout=1.0)
-                if r.status_code == 200:
-                    break
-            except httpx.HTTPError:
-                time.sleep(0.1)
-        else:
-            raise AssertionError(f"Timed out waiting for avelis.server on {base_url}")
-        yield {"base_url": base_url, "proc": proc}
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                proc.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.communicate(timeout=5)
-        else:
-            proc.communicate(timeout=5)
 
 
 # ===========================================================================
@@ -1136,8 +1082,8 @@ def test_t3_24_multifernet_key_rotation_cli_vs_decryption_and_audit(tmp_path: Pa
                     "AVELIS_ENV_FILE": str(tmp_path / "m.env"),
                 }
             )
-            with _spawn_server_subprocess(srv_env) as new_srv:
-                with AvelisClient(new_srv["base_url"]) as new_adm:
+            with server_process(srv_env) as new_srv:
+                with AvelisClient(new_srv.base_url) as new_adm:
                     assert new_adm.login(*srv.admin_creds).status_code == 200
                     fetched = new_adm.post(f"/api/model-providers/{pid}/fetch-models")
                     assert fetched.status_code == 200, fetched.text

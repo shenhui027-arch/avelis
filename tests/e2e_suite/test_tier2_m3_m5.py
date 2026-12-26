@@ -36,6 +36,7 @@ from helpers.actors import create_user as _create_user
 from helpers.client import AvelisClient
 from helpers.frontend import REPO_ROOT
 from helpers.query_stub import PgQueryStub, create_queryable_metric
+from helpers.server import server_process
 from helpers.store import skill_store
 from impala._thrift_api import ImpalaHiveServer2Service
 from impala._thrift_gen.ImpalaService import ttypes as impala_ttypes
@@ -323,54 +324,24 @@ def _free_port() -> int:
 
 
 @contextmanager
-def _spawn_server_subprocess(env: dict[str, str]):
-    port = _free_port()
-    run_env = env.copy()
-    run_env.update(
-        {
-            "AVELIS_HOST": "127.0.0.1",
-            "AVELIS_PORT": str(port),
-            "AVELIS_AUTO_MIGRATE": "false",
-            "AVELIS_AUTO_INIT_ADMIN": "false",
-        }
-    )
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "avelis.server"],
-        cwd=str(REPO_ROOT / "backend"),
-        env=run_env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    base_url = f"http://127.0.0.1:{port}"
-    captured: dict[str, str] = {"stdout": "", "stderr": ""}
-    try:
-        deadline = time.monotonic() + 15.0
-        while time.monotonic() < deadline:
-            if proc.poll() is not None:
-                out, err = proc.communicate(timeout=5)
-                raise AssertionError(f"avelis.server exited early ({proc.returncode}):\n{out}\n{err}")
-            try:
-                r = httpx.get(f"{base_url}/api/health", trust_env=False, timeout=1.0)
-                if r.status_code == 200:
-                    break
-            except httpx.HTTPError:
-                time.sleep(0.1)
-        else:
-            raise AssertionError(f"Timed out waiting for avelis.server on {base_url}")
-        yield {"base_url": base_url, "proc": proc, "captured": captured}
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try:
-                out, err = proc.communicate(timeout=10)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                out, err = proc.communicate(timeout=5)
-        else:
-            out, err = proc.communicate(timeout=5)
-        captured["stdout"] = out
-        captured["stderr"] = err
+def _reject_dependency_requests():
+    """Reject both probes locally without relying on free ports or OS connection timeouts."""
+
+    class Reject(socketserver.BaseRequestHandler):
+        def handle(self) -> None:
+            self.request.settimeout(2)
+            if self.request.recv(4096):
+                # A Redis error reply also rejects the PostgreSQL protocol handshake.
+                self.request.sendall(b"-ERR service unavailable\r\n")
+
+    with socketserver.TCPServer(("127.0.0.1", 0), Reject) as srv:
+        thread = threading.Thread(target=srv.serve_forever, kwargs={"poll_interval": 0.1}, daemon=True)
+        thread.start()
+        try:
+            yield srv.server_address[1]
+        finally:
+            srv.shutdown()
+            thread.join(timeout=5)
 
 
 @contextmanager
@@ -1748,33 +1719,37 @@ def test_t2_f4_4_03_json_log_secret_redaction(tmp_path: Path) -> None:
     master_secret = "MyMasterSecret78901234567890"
     bearer_secret = "sk-secret-9999"
     env = os.environ.copy()
-    env.update(
-        {
-            "AVELIS_SECRET": master_secret,
-            "AVELIS_LOG_FORMAT": "json",
-            "AVELIS_ENV_FILE": str(tmp_path / "missing.env"),
-            "AVELIS_DATABASE_URL": f"postgresql+psycopg://avelis:{db_secret}@127.0.0.1:15999/avelis",
-            "AVELIS_REDIS_URL": f"redis://:{redis_secret}@127.0.0.1:16999/0",
-        }
-    )
-    with _spawn_server_subprocess(env) as srv:
-        assert httpx.get(f"{srv['base_url']}/api/health", trust_env=False, timeout=5.0).status_code == 200
-        try:
-            httpx.get(
-                f"{srv['base_url']}/api/health/ready",
+    with _reject_dependency_requests() as port:
+        env.update(
+            {
+                "AVELIS_SECRET": master_secret,
+                "AVELIS_LOG_FORMAT": "json",
+                "AVELIS_ENV_FILE": str(tmp_path / "missing.env"),
+                "AVELIS_DATABASE_URL": f"postgresql+psycopg://avelis:{db_secret}@127.0.0.1:{port}/avelis",
+                "AVELIS_REDIS_URL": f"redis://:{redis_secret}@127.0.0.1:{port}/0",
+            }
+        )
+        with server_process(env) as srv:
+            assert httpx.get(f"{srv.base_url}/api/health", trust_env=False, timeout=5.0).status_code == 200
+            response = httpx.get(
+                f"{srv.base_url}/api/health/ready",
                 headers={"Authorization": f"Bearer {bearer_secret}"},
                 trust_env=False,
                 timeout=15.0,
             )
-        except httpx.HTTPError:
-            pass
-        captured = srv["captured"]
+            assert response.status_code == 503
+            assert {"database", "redis"} <= set(response.json()["failed"])
 
-    combined = captured["stdout"] + "\n" + captured["stderr"]
-    lines = [line for line in combined.splitlines() if line.strip().startswith("{")]
-    assert lines, f"Expected JSON log lines from avelis.server, got: {combined}"
-    for secret in (db_secret, redis_secret, master_secret, bearer_secret):
-        assert secret not in combined, f"Secret {secret} leaked into JSON logs"
+    for kind, value in (
+        ("database", db_secret),
+        ("redis", redis_secret),
+        ("signing", master_secret),
+        ("bearer", bearer_secret),
+    ):
+        if value in srv.logs:
+            pytest.fail(f"Unredacted {kind} credential in server logs", pytrace=False)
+    lines = [json.loads(line) for line in srv.logs.splitlines() if line.strip().startswith("{")]
+    assert any(record.get("service") == "avelis-api" for record in lines), "Missing structured API logs"
 
 
 @pytest.mark.tier2

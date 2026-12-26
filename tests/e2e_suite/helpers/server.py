@@ -8,16 +8,19 @@ import logging
 import os
 import secrets
 import socket
+import subprocess
 import sys
 import threading
 import time
 from collections.abc import Callable, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import httpx
 import redis
 import uvicorn
 
@@ -27,6 +30,86 @@ from .sqlite_db import SqliteDatabase, create_sqlite_database
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+
+
+@dataclass
+class ServerProcess:
+    base_url: str
+    logs: str = field(default="", repr=False)
+
+
+def _wait_for_live_server(proc: subprocess.Popen, port: int, base_url: str) -> None:
+    # Match the image startup period for cold Python imports. Once the port
+    # opens, the health endpoint still has its own 15-second deadline.
+    def check_child() -> None:
+        if proc.poll() is not None:
+            raise AssertionError(f"avelis.server exited before becoming healthy (exit {proc.returncode})")
+
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        check_child()
+        try:
+            with socket.create_connection(("127.0.0.1", port), timeout=0.5):
+                break
+        except OSError:
+            time.sleep(0.1)
+    else:
+        raise AssertionError("avelis.server did not start listening within 60 seconds")
+
+    deadline = time.monotonic() + 15
+    with httpx.Client(base_url=base_url, trust_env=False, timeout=1.0) as client:
+        while time.monotonic() < deadline:
+            check_child()
+            try:
+                response = client.get("/api/health")
+                if response.status_code == 200 and response.json().get("status") == "ok":
+                    return
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.1)
+    raise AssertionError("avelis.server was listening but failed its health check within 15 seconds")
+
+
+@contextmanager
+def server_process(env: dict[str, str]) -> Iterator[ServerProcess]:
+    """Launch the real server and drain both streams without echoing credentials on failure."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    server = ServerProcess(f"http://127.0.0.1:{port}")
+    run_env = {
+        **env,
+        "AVELIS_HOST": "127.0.0.1",
+        "AVELIS_PORT": str(port),
+        "AVELIS_AUTO_MIGRATE": "false",
+        "AVELIS_AUTO_INIT_ADMIN": "false",
+        "PYTHONIOENCODING": "utf-8",
+    }
+    with (
+        subprocess.Popen(
+            [sys.executable, "-m", "avelis.server"],
+            cwd=REPO_ROOT / "backend",
+            env=run_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            encoding="utf-8",
+        ) as proc,
+        ThreadPoolExecutor(max_workers=1) as reader,
+    ):
+        assert proc.stdout is not None
+        output = reader.submit(proc.stdout.read)
+        try:
+            _wait_for_live_server(proc, port, server.base_url)
+            yield server
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            server.logs = output.result(timeout=5)
 
 
 @contextmanager
