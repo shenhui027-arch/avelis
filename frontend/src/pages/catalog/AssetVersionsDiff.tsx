@@ -13,10 +13,10 @@ const FIELD_LABEL: Record<string, string> = {
   comment: t("注释"),
 };
 
-export function AssetVersionsDiff({ asset }: { asset: AssetDetail }) {
+export function AssetVersionsDiff({ asset, initial }: { asset: AssetDetail; initial?: { from: string; to: string } }) {
   const sorted = [...asset.versions].sort((a, b) => b.version_no - a.version_no);
-  const [toId, setToId] = useState(sorted[0]?.id ?? "");
-  const [fromId, setFromId] = useState(sorted[1]?.id ?? "");
+  const [toId, setToId] = useState(initial?.to ?? sorted[0]?.id ?? "");
+  const [fromId, setFromId] = useState(initial?.from ?? sorted[1]?.id ?? "");
 
   const diff = useAssetVersionDiff(asset.id, fromId || undefined, toId || undefined, sorted.length > 0);
 

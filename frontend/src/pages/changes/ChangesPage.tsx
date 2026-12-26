@@ -109,14 +109,16 @@ export function ChangesPage() {
       ...(activeTaskId ? { active_task_id: activeTaskId } : {}),
       ...(selectedSetIds.size ? { selected_change_set_ids: [...selectedSetIds] } : {}),
     },
-    handlers: {
+    handlers: sets.data ? {
       stageBatchReview: (args) => {
-        if (args.target_type !== "change_set") return;
+        if (!canAck || view !== "sets" || args.target_type !== "change_set" ||
+          !args.target_ids.every(target => list.some(c => c.id === target && c.status === "open"
+            && ((c.summary as Record<string, number>).impacts ?? 0) === 0))) return;
         const prevSelected = new Set(selectedSetIds);
         setSelectedSetIds(new Set(args.target_ids));
         return () => setSelectedSetIds(prevSelected);
       },
-    },
+    } : undefined,
   });
 
   const viewSeg = (

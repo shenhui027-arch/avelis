@@ -7,14 +7,16 @@ import { api, unwrap } from "../api/client";
 import {
   useAnalysisRuns, useExampleQuestions, useMetrics, useTasks, useTimeZone, useWorkbench,
 } from "../api/hooks";
+import { ExamplePrompts } from "../components/ExamplePrompts";
 import { RunStrip } from "../components/RunStrip";
 import { Icon, Plat, QueryState, Status, statusOf } from "../components/ui";
 import { formatClock, formatRelative } from "../format";
 import { t } from "../i18n";
 import { useRoles, useMe } from "../layout/Shell";
+import { availableRoleViews, projectWorkbench, type RoleView } from "./workbenchData";
 import { useDashboards } from "./dashboards/dashboardApi";
 import {
-  Badge, Button, buttonClass, EmptyState, KpiCard, PageHeader, Panel, PanelBody, PanelFooter, PanelHeader,
+  Badge, Button, buttonClass, DropdownMenu, EmptyState, IconButton, KpiCard, PageHeader, Panel, PanelBody, PanelFooter, PanelHeader,
   Segmented, StatusDot, Table, TBody, Td, Th, THead, Tooltip, Tr,
 } from "../ui";
 
@@ -22,7 +24,6 @@ function cleanBlockedQuestion(q: string): string {
   return q.replace(/^\[(?:分析|Analysis)\s+[0-9a-f]{32}\]\s*/i, "");
 }
 
-type RoleView = "governance" | "reviewer" | "analyst";
 
 const STAGE_LINK: Record<string, string> = {
   collect: "/settings/datasources",
@@ -48,21 +49,9 @@ const STATUS_TONE: Record<string, "ok" | "warn" | "danger" | "neutral" | "accent
   info: "accent",
 };
 
-function defaultRoleView(roles: Set<string>): RoleView {
-  if (roles.has("admin") || roles.has("steward")) return "governance";
-  if (roles.has("reviewer")) return "reviewer";
-  return "analyst";
-}
-
 function statusTone(status: string): "ok" | "warn" | "danger" | "neutral" | "accent" {
   const [tone] = statusOf(status);
   return STATUS_TONE[tone] ?? "neutral";
-}
-
-function availableRoleViews(roles: Set<string>): RoleView[] {
-  if (roles.has("admin") || roles.has("steward")) return ["governance", "reviewer", "analyst"];
-  if (roles.has("reviewer")) return ["reviewer", "analyst"];
-  return ["analyst"];
 }
 
 function viewStorageKey(userId?: string): string {
@@ -78,15 +67,53 @@ function readStoredView(userId?: string): RoleView | null {
   }
 }
 
+function WorkbenchActions({ view, canCreate }: { view: RoleView; canCreate: boolean }) {
+  const navigate = useNavigate();
+  const primary = view === "reviewer"
+    ? { to: "/analysis/experiences", label: t("经验库"), icon: "experience" }
+    : view === "governance" && canCreate
+      ? { to: "/catalog/metrics?create=1", label: t("新建指标"), icon: "plus" }
+      : { to: "/analysis", label: view === "analyst" ? t("开始问数") : t("问数"), icon: "ask" };
+  const secondary = view === "governance"
+    ? [
+        { to: "/catalog/overview", label: t("治理总览"), icon: "gauge" },
+        { to: "/lineage/import", label: t("导入血缘"), icon: "upload" },
+      ]
+    : view === "reviewer"
+      ? [{ to: "/changes", label: t("查看变更"), icon: "change" }]
+      : [{ to: "/dashboards", label: t("看板"), icon: "dashboard" }];
+  return (
+    <div className="flex items-center gap-2">
+      <div className="hidden gap-2 tablet:flex">
+        {secondary.map(({ to, label, icon }) => (
+          <Link key={to} to={to} className={buttonClass({ variant: "secondary", size: "sm" })}>
+            <Icon name={icon} small />{label}
+          </Link>
+        ))}
+      </div>
+      <Link to={primary.to} className={buttonClass({ variant: "primary", size: "sm" }) + " av-btn--primary motion-reduce:transition-none motion-reduce:duration-0"}>
+        <Icon name={primary.icon} small />{primary.label}
+      </Link>
+      <div className="tablet:hidden">
+        <DropdownMenu
+          trigger={<IconButton label={t("更多操作")} variant="secondary" size="sm" icon={<Icon name="more" />} />}
+          items={secondary.map(({ to, label, icon }) => ({
+            key: to, label, icon: <Icon name={icon} small />, onSelect: () => navigate(to),
+          }))}
+        />
+      </div>
+    </div>
+  );
+}
+
 export function Workbench() {
   const me = useMe();
   const roles = useRoles();
-  const autoView = defaultRoleView(roles);
   const allowed = availableRoleViews(roles);
   const [chosenView, setChosenView] = useState<RoleView | null>(() => readStoredView(me.data?.id));
   const userId = me.data?.id;
   const effectiveStored = chosenView ?? readStoredView(userId);
-  const view: RoleView = effectiveStored && allowed.includes(effectiveStored) ? effectiveStored : autoView;
+  const view: RoleView = effectiveStored && allowed.includes(effectiveStored) ? effectiveStored : allowed[0];
   const canCreate = roles.has("steward") || roles.has("admin");
 
   const handleViewChange = (next: RoleView) => {
@@ -104,64 +131,24 @@ export function Workbench() {
   const viewOptions = allowed.map((value) => ({ value, label: viewLabels[value] }));
 
   return (
-    <div className="av-fill flex h-full min-h-0 flex-col overflow-y-auto px-6 py-4">
+    <div className="av-fill flex h-full min-h-0 flex-col gap-3 overflow-y-auto px-3 py-3 tablet:px-6 tablet:py-4">
       <PageHeader
+        className="gap-2 [&>div]:gap-x-2"
         title={t("工作台")}
-        meta={
-          allowed.length > 1 ? (
-            <Segmented<RoleView>
-              value={view}
-              onValueChange={handleViewChange}
-              options={viewOptions}
-              size="sm"
-              aria-label={t("工作台视图")}
-            />
-          ) : undefined
-        }
-        actions={
-          <div className="flex items-center gap-2">
-            {view === "governance" ? (
-              <>
-                <Link to="/catalog/overview" className={buttonClass({ variant: "secondary", size: "sm" })}>
-                  <Icon name="gauge" small />{t("治理总览")}
-                </Link>
-                <Link to="/lineage/import" className={buttonClass({ variant: "secondary", size: "sm" })}>
-                  {t("导入血缘")}
-                </Link>
-                {canCreate ? (
-                  <Link to="/catalog/metrics?create=1" className={`${buttonClass({ variant: "primary", size: "sm" })} av-btn--primary motion-reduce:transition-none motion-reduce:duration-0`}>
-                    <Icon name="plus" small />{t("新建指标")}
-                  </Link>
-                ) : (
-                  <Link to="/analysis" className={`${buttonClass({ variant: "primary", size: "sm" })} av-btn--primary motion-reduce:transition-none motion-reduce:duration-0`}>
-                    <Icon name="ask" small />{t("问数")}
-                  </Link>
-                )}
-              </>
-            ) : view === "reviewer" ? (
-              <>
-                <Link to="/changes" className={buttonClass({ variant: "secondary", size: "sm" })}>
-                  {t("查看变更")}
-                </Link>
-                <Link to="/analysis/experiences" className={buttonClass({ variant: "primary", size: "sm" })}>
-                  {t("经验库")}
-                </Link>
-              </>
-            ) : (
-              <>
-                <Link to="/dashboards" className={buttonClass({ variant: "secondary", size: "sm" })}>
-                  <Icon name="dashboard" small />{t("看板")}
-                </Link>
-                <Link to="/analysis" className={`${buttonClass({ variant: "secondary", size: "sm" })} hidden min-[640px]:inline-flex`}>
-                  <Icon name="sparkle" small />{t("开始问数")}
-                </Link>
-              </>
-            )}
-          </div>
-        }
-      />
+        actions={<WorkbenchActions view={view} canCreate={canCreate} />}
+      >
+        {allowed.length > 1 && (
+          <Segmented<RoleView>
+            value={view}
+            onValueChange={handleViewChange}
+            options={viewOptions}
+            size="sm"
+            aria-label={t("工作台视图")}
+          />
+        )}
+      </PageHeader>
 
-      <div key={view} className="avu-view-enter mt-3 flex flex-1 flex-col gap-3">
+      <div key={view} className="avu-view-enter flex flex-col gap-3">
         {view === "governance" ? <GovernanceWorkbench canCreate={canCreate} />
           : view === "reviewer" ? <ReviewerWorkbench />
           : <AnalystWorkbench />}
@@ -234,15 +221,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
   return (
     <QueryState query={wb}>
       {(d) => {
-        const maxRuns = Math.max(1, ...d.cadence.map((c) => Number(c.runs) || 0));
-        const todayRuns = d.cadence.reduce((sum, c) => sum + (Number(c.runs) || 0), 0);
-        const changedHours = d.cadence.filter((c) => c.changed).length;
-
-        const hasDatasources = d.datasources.length > 0;
-        const hasLineage = d.datasources.some((s) => !!s.last_run_at) || Number(d.stages.find((s) => s.key === "lineage")?.value ?? 0) > 0;
-        const hasMetrics = Number(d.stages.find((s) => s.key === "metric")?.value ?? 0) > 0 || d.my_metrics.length > 0;
-        const hasAsk = Number(d.stages.find((s) => s.key === "ask")?.value ?? 0) > 0;
-        const isColdStart = !hasDatasources || (!hasLineage && !hasMetrics);
+        const { maxRuns, todayRuns, changedHours, hasDatasources, hasLineage, hasMetrics, hasAsk, isColdStart, visibleMetrics, metricNameCounts, metricCount } = projectWorkbench(d, metricRows);
         const guideSteps = [
           { key: "ds", done: hasDatasources, title: t("1. 接入数据源"), desc: t("登记仓库连接并配置只读采集账号"), to: "/settings/datasources", cta: t("前往接入") },
           { key: "lineage", done: hasLineage, title: t("2. 采集元数据或导入血缘"), desc: t("采集库表结构或上传 SQL / 脚本解析血缘"), to: "/lineage/import", cta: t("导入血缘") },
@@ -250,13 +229,6 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
           { key: "ask", done: hasAsk, title: t("4. 开始问数与分析"), desc: t("围绕已发布口径发起提问或归因分析"), to: "/analysis", cta: t("开始问数") },
         ];
         const doneCount = guideSteps.filter((s) => s.done).length;
-        const visibleMetrics = d.my_metrics.slice(0, metricRows);
-        const metricNameCounts = new Map<string, number>();
-        for (const m of visibleMetrics) {
-          const name = String(m.name);
-          metricNameCounts.set(name, (metricNameCounts.get(name) ?? 0) + 1);
-        }
-
         return (
           <>
             {isColdStart && !dismissedGuide ? (
@@ -298,17 +270,17 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
             ) : null}
 
             {/* 顶部 5 阶段商业 KPI 卡：去彩虹底边，统一 Graphite·Cobalt 层次 */}
-            <nav className="grid grid-cols-2 gap-3 tablet:grid-cols-3 wide:grid-cols-5" aria-label={t("治理闭环")}>
+            <nav className="grid grid-cols-2 gap-2 tablet:grid-cols-6 tablet:gap-3 wide:grid-cols-5" aria-label={t("治理闭环")}>
               {d.stages.map((s) => {
                 const tone = statusTone(s.status);
                 return (
                   <Link
                     key={s.key}
                     to={STAGE_LINK[s.key] ?? "/"}
-                    className="block rounded-lg no-underline transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                    className="block min-w-0 rounded-lg no-underline transition-colors hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus max-tablet:last:odd:col-span-2 tablet:max-wide:col-span-2 tablet:max-wide:[&:nth-child(n+4)]:col-span-3"
                   >
                     <KpiCard
-                      className="h-full !p-3.5 hover:border-line-strong"
+                      className="h-full !p-3 tablet:!p-3.5 hover:border-line-strong"
                       title={s.label}
                       value={String(s.value)}
                       unit={s.unit}
@@ -330,6 +302,7 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                 <div ref={topRowRef} className="grid grid-cols-1 gap-3 wide:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
                   <Panel padding="none" className="flex flex-col">
                     <PanelHeader
+                      className="flex-wrap [&>div:first-child]:flex-auto"
                       title={
                         <span className="inline-flex items-center gap-2">
                           {scope === "todo" ? t("待办") : t("被拦截的提问")}
@@ -470,21 +443,21 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                     title={
                       <span className="inline-flex flex-wrap items-center gap-2">
                         {t("我负责的指标")}
-                        <Badge tone="neutral" variant="soft" size="sm" numeric>{d.my_metrics.length}</Badge>
+                        <Badge tone="neutral" variant="soft" size="sm" numeric>{metricCount}</Badge>
                       </span>
                     }
                     actions={<Link to="/catalog/metrics" className={buttonClass({ variant: "ghost", size: "xs" })}>{t("全部")}</Link>}
                   />
-                  {d.my_metrics.length ? (
+                  {metricCount ? (
                     <>
                       <PanelBody padding="none">
                         <Table variant="plain" density="compact">
                         <THead>
                           <Tr>
                             <Th>{t("指标")}</Th>
-                            <Th width={64}>{t("版本")}</Th>
+                            <Th className="hidden tablet:table-cell" width={64}>{t("版本")}</Th>
                             <Th width={96}>{t("状态")}</Th>
-                            <Th>{t("粒度")}</Th>
+                            <Th className="hidden tablet:table-cell">{t("粒度")}</Th>
                             <Th numeric width={88}>{t("本周问数")}</Th>
                           </Tr>
                         </THead>
@@ -514,17 +487,20 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                                 <Td>
                                   <Link
                                     to={`/catalog/metrics/${String(m.id)}`}
-                                    className="inline-flex max-w-[260px] items-baseline gap-1.5 text-body-compact-strong text-fg no-underline hover:text-accent-text"
+                                    className="inline-flex max-w-[260px] items-baseline gap-1.5 text-body-compact-strong text-fg no-underline hover:text-accent-text max-tablet:max-w-28 max-tablet:flex-col max-tablet:whitespace-normal max-tablet:[overflow-wrap:anywhere]"
                                   >
-                                    <span className="truncate">{nameStr}</span>
+                                    <span className="tablet:truncate">{nameStr}</span>
                                     {showCode ? (
                                       <span className="shrink-0 font-code text-caption text-fg-tertiary">{codeStr}</span>
                                     ) : null}
                                   </Link>
+                                  <div className="max-w-28 whitespace-normal text-caption text-fg-secondary [overflow-wrap:anywhere] tablet:hidden">
+                                    {[m.version_no && "V" + m.version_no, grainText].filter(Boolean).join(" · ")}
+                                  </div>
                                 </Td>
-                                <Td>{m.version_no ? <Badge tone="neutral" variant="outline" size="sm" className="font-code">V{String(m.version_no)}</Badge> : "—"}</Td>
+                                <Td className="hidden tablet:table-cell">{m.version_no ? <Badge tone="neutral" variant="outline" size="sm" className="font-code">V{String(m.version_no)}</Badge> : "—"}</Td>
                                 <Td><Status value={String(m.status)} /></Td>
-                                <Td>
+                                <Td className="hidden tablet:table-cell">
                                   {grainText ? (
                                     <Tooltip content={grainText}>
                                       <span className="block max-w-full truncate font-code text-caption text-fg-tertiary">{grainText}</span>
@@ -538,9 +514,9 @@ function GovernanceWorkbench({ canCreate }: { canCreate: boolean }) {
                         </TBody>
                       </Table>
                       </PanelBody>
-                      {d.my_metrics.length > visibleMetrics.length ? (
+                      {metricCount > visibleMetrics.length ? (
                         <PanelFooter>
-                          <span className="tabular-nums">{visibleMetrics.length} / {d.my_metrics.length}</span>
+                          <span className="tabular-nums">{visibleMetrics.length} / {metricCount}</span>
                           <Link to="/catalog/metrics" className="text-caption-strong text-accent-text no-underline hover:underline">
                             {t("查看全部")} →
                           </Link>
@@ -900,22 +876,11 @@ function AnalystWorkbench() {
           {promptItems.length ? (
             <div className="flex flex-col gap-2">
               <span className="text-caption text-fg-tertiary">{t("示例提问")}</span>
-              <div className="grid grid-cols-1 gap-2 tablet:grid-cols-2">
-                {promptItems.map((item, idx) => {
-                  const display = /[\u4e00-\u9fff]/.test(item.text) ? item.text.replace(/\?/g, "？") : item.text;
-                  return (
-                    <button
-                      key={idx}
-                      type="button"
-                      onClick={() => navigate(`/analysis?q=${encodeURIComponent(item.text)}`)}
-                      className="avu-reset flex min-w-0 cursor-pointer items-start gap-2 rounded-md border border-line-subtle bg-raised/60 px-3 py-2 text-left text-caption text-fg-secondary transition-colors hover:border-line-strong hover:bg-raised hover:text-fg"
-                    >
-                      <Icon name="sparkle" small className="mt-0.5 shrink-0 text-fg-tertiary" />
-                      <span className="line-clamp-2 min-w-0 flex-1">{display}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              <ExamplePrompts
+                examples={promptItems}
+                onPick={(prompt) => navigate("/analysis?q=" + encodeURIComponent(prompt))}
+                variant="inline"
+              />
             </div>
           ) : null}
         </div>

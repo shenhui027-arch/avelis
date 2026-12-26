@@ -137,14 +137,14 @@ export function GovernanceOverview() {
                     <KpiCard
                       title={t("已发布指标")}
                       value={`${d.semantic.published_metrics} / ${d.semantic.total_metrics}`}
-                      footer={`${d.semantic.affected_metrics} ${t("被拦截")} · ${d.semantic.unit_missing_metrics} ${t("单位待补")}`}
+                      footer={`${d.semantic.affected_metrics} ${t("个指标最新版本被拦截")} · ${d.semantic.unit_missing_metrics} ${t("单位待补")}`}
                     />
                   </Link>
                   <Link className="av-gov-kpi-link" to="/changes?view=tasks">
                     <KpiCard
                       title={t("待处理复核")}
                       value={String(d.changes.open_review_tasks)}
-                      footer={`${d.changes.open_change_sets} ${t("变更集")} · ${d.changes.affected_metric_versions} ${t("被拦截")}`}
+                      footer={`${d.changes.open_change_sets} ${t("变更集")} · ${d.changes.affected_metric_versions} ${t("个版本被拦截")}`}
                     />
                   </Link>
                   <Link className="av-gov-kpi-link" to="/catalog/assets">

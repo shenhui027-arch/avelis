@@ -233,12 +233,8 @@
     gap: var(--space-3);
   }
 
-  /* 血缘工具栏：桌面端强制单行，即使右侧 360px 检查器展开也不折行（不设 overflow 以免裁切下拉菜单） */
+  /* 检查器展开或翻译文本较长时，允许工具栏按实际可用宽度换行。 */
   @media (min-width: 768px) {
-    .av-lineage__toolbar {
-      flex-wrap: nowrap;
-    }
-
     .av-lineage__title {
       white-space: nowrap;
       flex-shrink: 0;
@@ -318,6 +314,9 @@
   .av-lineage-empty-card__inner {
     pointer-events: auto;
     width: min(560px, 100%);
+    max-height: 100%;
+    min-width: 0;
+    overflow: auto;
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
@@ -325,6 +324,18 @@
     border: 1px solid var(--line-subtle);
     border-radius: var(--radius-lg);
     background: var(--bg-surface);
+  }
+
+  .av-lineage-empty-card__inner > * { flex: none; }
+  .av-lineage-empty-card__inner a {
+    max-width: 100%;
+    height: auto;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .av-lineage-empty-card__inner .av-btn {
+    min-height: var(--size-control-md);
+    padding-block: var(--space-2);
   }
 
   .av-lineage-bottom-left {
@@ -349,6 +360,16 @@
     left: auto;
     bottom: auto;
     max-width: 100%;
+  }
+
+  @container app-main (max-width: 600px) {
+    .av-lineage-bottom-left { bottom: calc(var(--size-control-lg) + var(--space-8)); }
+    .av-lineage-bottom-left .av-lineage__legend {
+      max-height: min(35dvh, 260px);
+      overflow-y: auto;
+    }
+    .av-lineage-empty-card { padding: var(--space-3); }
+    .av-lineage-empty-card__inner { padding: var(--space-4); }
   }
 
   .av-lineage-orphan-tray {

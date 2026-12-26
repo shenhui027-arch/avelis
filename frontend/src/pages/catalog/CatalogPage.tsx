@@ -1,16 +1,20 @@
 ﻿// 治理中心（原目录）：按三层治理（总览 / 元数据层 / 语义层 / 业务层）组织导航，支持批量指标操作与高密度资产筛选。
 import { useEffect, useRef, useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
-import { useQueryClient } from "@tanstack/react-query";
+import { filterMetrics } from "./metricSelection";
+import { MetricBatchBar } from "./MetricBatchBar";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { useAssetSearch, useCatalogCounts, useDatasources, useDomains, useMetrics, useUsers, type Asset, type Domain, type Metric } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Banner, Count, DomainDot, Empty, Icon, KIND_LABEL, Pager, Pill, QueryState, SWATCHES, Status, Tile, useMessage } from "../../components/ui";
+import { Count, DomainDot, Empty, Icon, KIND_LABEL, Pager, Pill, QueryState, SWATCHES, Status, Tile } from "../../components/ui";
 import { useRoles } from "../../layout/Shell";
+import { useVersionComparison } from "./VersionComparison";
 import { useRegisterHostContext } from "../../layout/hostContext";
 import { t } from "../../i18n";
-import { Badge, Button, Checkbox, FilterBar, Select } from "../../ui";
+import {
+  Badge, Button, Checkbox, DropdownMenu, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel, FilterBar, Select,
+} from "../../ui";
 import { AssetDetail } from "./AssetDetail";
 import { DomainDetail, NewDomain } from "./DomainDetail";
 import { GlobalHealthView } from "./GlobalHealthView";
@@ -20,7 +24,7 @@ import { MetricDetail, NewMetric } from "./MetricDetail";
 import { OssieCenter } from "./OssieCenter";
 import { OssieImportDrawer } from "./OssieInterchange";
 import { VerifiedQueries } from "./VerifiedQueries";
-import { batchMetricsAction, useGovernanceOverview } from "./governanceApi";
+import { useGovernanceOverview } from "./governanceApi";
 import "./governance.css";
 
 const ASSET_PAGE = 100;
@@ -65,10 +69,63 @@ const SECTION_GROUPS: { key: string; label: string; items: SectionItem[] }[] = [
 
 const ALL_SECTIONS: SectionItem[] = SECTION_GROUPS.flatMap((g) => g.items);
 
+function CatalogNavigation({ current, counts }: {
+  current: SectionItem | undefined;
+  counts: Partial<Record<Section, number | undefined>>;
+}) {
+  const navigate = useNavigate();
+  return (
+    <>
+      <nav className="av-catalog-nav" aria-label={t("目录分类")}>
+        {SECTION_GROUPS.map((group) => (
+          <div key={group.key} className="av-gov-rail-group">
+            <div className="av-gov-rail-label">{group.label}</div>
+            {group.items.map((item) => (
+              <Link key={item.key} to={`/catalog/${item.key}`} aria-current={current?.key === item.key ? "page" : undefined}>
+                <Icon name={item.icon} />
+                <span>{item.label}</span>
+                {counts[item.key] !== undefined ? <Count n={counts[item.key]!} /> : null}
+              </Link>
+            ))}
+          </div>
+        ))}
+      </nav>
+      <nav className="av-catalog-nav-compact" aria-label={t("目录分类")}>
+        <DropdownMenu
+          align="start"
+          trigger={
+            <Button variant="ghost" className="w-full min-w-0" iconEnd={<Icon name="chevron" small />}>
+              {current && <Icon name={current.icon} small />}
+              <span className="min-w-0 flex-1 truncate text-left">{current?.label ?? t("目录分类")}</span>
+              {current && counts[current.key] !== undefined && <Count n={counts[current.key]!} />}
+            </Button>
+          }
+        >
+          {SECTION_GROUPS.map((group) => (
+            <DropdownMenuGroup key={group.key} aria-label={group.label}>
+              <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
+              {group.items.map((item) => (
+                <DropdownMenuItem key={item.key} icon={<Icon name={item.icon} small />}
+                  aria-current={current?.key === item.key ? "page" : undefined}
+                  onSelect={() => navigate("/catalog/" + item.key)}>
+                  <span className="flex items-center justify-between gap-4">
+                    <span>{item.label}</span>
+                    {counts[item.key] !== undefined && <Count n={counts[item.key]!} />}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          ))}
+        </DropdownMenu>
+      </nav>
+    </>
+  );
+}
+
+
 export function CatalogPage() {
   const { section = "metrics", id } = useParams();
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const rowLink = (to: string) => (e: { target: EventTarget }) => {
     if ((e.target as Element).closest("a, button, input, label, [role='checkbox']") || window.getSelection()?.toString()) return;
     navigate(to);
@@ -79,21 +136,10 @@ export function CatalogPage() {
   const domains = useDomains();
   const datasources = useDatasources();
   const catalogCounts = useCatalogCounts();
-  const sectionNav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const nav = sectionNav.current;
-    if (nav && nav.scrollWidth > nav.clientWidth) {
-      nav.querySelector('[aria-current="page"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
-    }
-  }, [section, catalogCounts.data]);
-
   const [queries, setQueries] = useState<Record<string, string>>({});
   const [metricStatusFilter, setMetricStatusFilter] = useState("");
   const [metricDomainFilter, setMetricDomainFilter] = useState("");
   const [selectedMetricIds, setSelectedMetricIds] = useState<Set<string>>(() => new Set());
-  const [batchDomainId, setBatchDomainId] = useState("");
-  const [batchBusy, setBatchBusy] = useState(false);
-  const [batchMsg, setBatchMsg] = useMessage();
 
   const [assetOffset, setAssetOffset] = useState(0);
   const [assetSourceFilter, setAssetSourceFilter] = useState("");
@@ -115,6 +161,7 @@ export function CatalogPage() {
   const [creating, setCreating] = useState(false);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const catalogSection = (ALL_SECTIONS.some((s) => s.key === section) ? section : "metrics") as Section;
+  const comparison = useVersionComparison(section, id, metrics.data);
   useRegisterHostContext({
     id: `catalog:${catalogSection}:${id ?? "list"}`,
     label: id ? `${catalogSection} · ${id}` : (ALL_SECTIONS.find((s) => s.key === catalogSection)?.label ?? catalogSection),
@@ -135,15 +182,17 @@ export function CatalogPage() {
           ? { domain_id: assetDomainFilter }
           : {}),
       ...(catalogSection === "assets" && assetSourceFilter ? { datasource_id: assetSourceFilter } : {}),
-      ...(selectedMetricIds.size ? { selected_metric_ids: [...selectedMetricIds] } : {}),
+      ...(catalogSection === "metrics" && !id && selectedMetricIds.size ? { selected_metric_ids: [...selectedMetricIds] } : {}),
     },
     handlers: {
-      stageBatchReview: (args) => {
-        if (args.target_type !== "metric") return;
+      ...(comparison.open ? { openVersionDiff: comparison.open } : {}),
+      ...(metrics.data && !id && section === "metrics" ? { stageBatchReview: (args) => {
+        if (!canCreateMetric || section !== "metrics" || id || args.target_type !== "metric" ||
+          !args.target_ids.every(target => metricList.some(metric => metric.id === target))) return;
         const prevSelected = new Set(selectedMetricIds);
         setSelectedMetricIds(new Set(args.target_ids));
         return () => setSelectedMetricIds(prevSelected);
-      },
+      } } : {}),
     },
   });
   const toggleGroup = (key: string) => setCollapsed((prev) => {
@@ -159,15 +208,7 @@ export function CatalogPage() {
   const term = query.trim().toLocaleLowerCase();
   const matches = (...values: (string | null | undefined)[]) => !term || values.some((value) => value?.toLocaleLowerCase().includes(term));
 
-  const metricList = (metrics.data ?? []).filter((m) => {
-    if (!matches(m.name, m.code, ...m.aliases)) return false;
-    if (metricDomainFilter && m.domain_id !== metricDomainFilter) return false;
-    if (metricStatusFilter === "unit_missing") {
-      return Boolean(m.versions[0] && !m.versions[0].unit);
-    }
-    if (metricStatusFilter && m.versions[0]?.status !== metricStatusFilter) return false;
-    return true;
-  });
+  const metricList = filterMetrics(metrics.data ?? [], term, metricDomainFilter, metricStatusFilter);
 
   const domainNames = new Map((domains.data ?? []).map((d) => [d.id, d.name]));
 
@@ -240,40 +281,14 @@ export function CatalogPage() {
 
   const allMetricsSelected = metricList.length > 0 && metricList.every((m) => selectedMetricIds.has(m.id));
   const toggleAllMetrics = () => {
-    if (allMetricsSelected) setSelectedMetricIds(new Set());
-    else setSelectedMetricIds(new Set(metricList.map((m) => m.id)));
-  };
-
-  const runBatchMetrics = async (action: "submit" | "archive" | "assign_domain") => {
-    const selected = (metrics.data ?? []).filter((m) => selectedMetricIds.has(m.id));
-    if (!selected.length) return;
-    if (action === "assign_domain" && !batchDomainId) {
-      setBatchMsg({ ok: false, text: t("请先选择目标业务域") });
-      return;
-    }
-    setBatchBusy(true);
-    setBatchMsg(null);
-    try {
-      const body = action === "assign_domain"
-        ? { action, metric_ids: selected.map((m) => m.id), domain_id: batchDomainId }
-        : {
-            action,
-            version_ids: selected.map((m) => m.versions[0]?.id).filter((v): v is string => Boolean(v)),
-            reason: action === "archive" ? t("批量归档") : undefined,
-          };
-      const res = await batchMetricsAction(body);
-      setBatchMsg({
-        ok: res.failed === 0,
-        text: t("批量操作完成：成功 {{ok}}，失败 {{fail}}", { ok: res.succeeded, fail: res.failed }),
-      });
-      setSelectedMetricIds(new Set());
-      void qc.invalidateQueries({ queryKey: ["metrics"] });
-      void qc.invalidateQueries({ queryKey: ["governance-overview"] });
-    } catch (e) {
-      setBatchMsg({ ok: false, text: e instanceof Error ? e.message : t("操作失败") });
-    } finally {
-      setBatchBusy(false);
-    }
+    setSelectedMetricIds(previous => {
+      const next = new Set(previous);
+      for (const metric of metricList) {
+        if (allMetricsSelected) next.delete(metric.id);
+        else next.add(metric.id);
+      }
+      return next;
+    });
   };
 
   const c = catalogCounts.data;
@@ -301,22 +316,10 @@ export function CatalogPage() {
 
   return (
     <div className="av-catalog av-catalog-page" data-section={section}>
+      {comparison.drawer}
       <section className="av-pane av-pane--rail av-catalog-page__rail" aria-label={t("目录导航")}>
         <header className="av-catalog-page__rail-header"><div className="av-catalog-page__rail-title">{t("目录")}</div></header>
-        <nav ref={sectionNav} className="av-catalog-nav" aria-label={t("目录分类")}>
-          {SECTION_GROUPS.map((group) => (
-            <div key={group.key} className="av-gov-rail-group">
-              <div className="av-gov-rail-label">{group.label}</div>
-              {group.items.map((item) => (
-                <Link key={item.key} to={`/catalog/${item.key}`} aria-current={section === item.key ? "page" : undefined}>
-                  <Icon name={item.icon} />
-                  <span>{item.label}</span>
-                  {counts[item.key] !== undefined ? <Count n={counts[item.key]!} /> : null}
-                </Link>
-              ))}
-            </div>
-          ))}
-        </nav>
+        <CatalogNavigation current={current} counts={counts} />
 
         {current && hasRailList && id ? (
           <>
@@ -460,35 +463,13 @@ export function CatalogPage() {
                       ]}
                     />
                   </FilterBar>
-                  <Banner message={batchMsg} />
-                  {canCreateMetric && selectedMetricIds.size > 0 ? (
-                    <div className="av-gov-batch-bar mx-6 my-3">
-                      <span className="text-caption-strong text-fg">
-                        {t("已选 {{count}} 项", { count: selectedMetricIds.size })}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Button size="sm" variant="secondary" disabled={batchBusy} onClick={() => void runBatchMetrics("submit")}>
-                          {t("批量提交复核")}
-                        </Button>
-                        <Button size="sm" variant="secondary" disabled={batchBusy} onClick={() => void runBatchMetrics("archive")}>
-                          {t("批量归档")}
-                        </Button>
-                        <Select
-                          size="sm"
-                          aria-label={t("目标业务域")}
-                          value={batchDomainId}
-                          onValueChange={setBatchDomainId}
-                          placeholder={t("移至业务域")}
-                          options={(domains.data ?? []).map((d) => ({ value: d.id, label: d.name }))}
-                        />
-                        <Button size="sm" variant="primary" disabled={batchBusy || !batchDomainId} onClick={() => void runBatchMetrics("assign_domain")}>
-                          {t("调整业务域")}
-                        </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setSelectedMetricIds(new Set())}>
-                          {t("取消")}
-                        </Button>
-                      </div>
-                    </div>
+                  {canCreateMetric ? (
+                    <MetricBatchBar
+                      visible={metricList}
+                      selected={selectedMetricIds}
+                      setSelected={setSelectedMetricIds}
+                      domains={domains.data ?? []}
+                    />
                   ) : null}
                   <QueryState
                     query={metrics}

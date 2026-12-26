@@ -13,10 +13,10 @@ function fmtVal(v: unknown): string {
   return String(v);
 }
 
-export function MetricVersionsDiff({ metric }: { metric: Metric }) {
+export function MetricVersionsDiff({ metric, initial }: { metric: Metric; initial?: { from: string; to: string } }) {
   const sorted = [...metric.versions].sort((a, b) => b.version_no - a.version_no);
-  const [toId, setToId] = useState(sorted[0]?.id ?? "");
-  const [fromId, setFromId] = useState(sorted[1]?.id ?? "");
+  const [toId, setToId] = useState(initial?.to ?? sorted[0]?.id ?? "");
+  const [fromId, setFromId] = useState(initial?.from ?? sorted[1]?.id ?? "");
 
   const diff = useMetricVersionDiff(metric.id, fromId || undefined, toId || undefined, sorted.length >= 2);
 

@@ -2,7 +2,7 @@
 // 选中表或字段后按方向 / 深度沿数据流追溯（trace.ts），可只看两端；另有表格视图（EdgeTable.tsx）。
 // 节点按 Avelis UI 的 av-node 渲染；取值边为实线，过滤 / 关联键 / 分组这类影响关系为警告色虚线，
 // 外部表与真实表是“同一张表”（点线 + 链条标记），导入的设计时表为虚线占位节点。点击列高亮列级路径。
-import dagre from "@dagrejs/dagre";
+import { graphColumns, graphLayout, MAX_COLS, VALUE, type NodeDensity, type NodeColumns } from "./graphLayout";
 import {
   BaseEdge, EdgeLabelRenderer, getBezierPath, Handle, MiniMap, Position, ReactFlow, ReactFlowProvider, useReactFlow, useStore,
   type Edge, type EdgeProps, type Node, type NodeProps,
@@ -16,7 +16,6 @@ import { ErrorBoundary } from "../../components/ErrorBoundary";
 import {
   Dot, Empty, Hint, Icon, KIND_LABEL, Plat, QueryState, RELATION_LABEL, Seg, Status, domainSwatch, Switch, statusOf, shortName,
 } from "../../components/ui";
-import { useOverlay } from "../../components/overlay";
 import { t } from "../../i18n";
 import { useRegisterHostContext } from "../../layout/hostContext";
 import { Badge, Button, Popover, Segmented, Select } from "../../ui";
@@ -31,42 +30,16 @@ import { buildFlowIndex, endsGraph, trace, TRACE_RELATION, type Direction, type 
 type GNode = EnhancedGraphNode;
 type ColKey = string; // `${nodeId}::${column}`
 
-const MAX_COLS = 6;
-const VALUE = new Set(["value_direct", "value_computed", "value_aggregated", "table", TRACE_RELATION]);
-
 interface AssetData extends Record<string, unknown> {
   node: GNode;
-  columns: { name: string; relation: string | null; influence: boolean }[];
+  columns: NodeColumns;
   domainSwatch: string | null;
   selected: boolean;
   pathCols: Set<string>;
   link: { status: string; target: string } | null;
-  density: "overview" | "columns";
+  density: NodeDensity;
   onColumn: (col: string) => void;
   onAllColumns: () => void;
-}
-
-function nodeHeight(cols: number, hasLink: boolean, hasGrain: boolean, density: AssetData["density"]): number {
-  if (density === "overview") return 54;
-  return 54 + (cols ? Math.min(cols, MAX_COLS) * 27 + 9 : 0) + (cols > MAX_COLS ? 36 : 0) + (hasGrain ? 27 : 0) + (hasLink ? 31 : 0);
-}
-
-function graphColumns(graph: Graph): Map<string, AssetData["columns"]> {
-  const columns = new Map<string, Map<string, { relation: string | null; influence: boolean }>>();
-  const touch = (nodeId: string, name: string | null | undefined, relation: string | null, influence: boolean) => {
-    if (!name) return;
-    const cols = columns.get(nodeId) ?? new Map();
-    const prev = cols.get(name);
-    cols.set(name, { relation: prev?.relation ?? relation, influence: (prev?.influence ?? false) || influence });
-    columns.set(nodeId, cols);
-  };
-  for (const edge of graph.edges) {
-    for (const col of edge.columns) {
-      touch(edge.target, col.target_column, VALUE.has(col.relation) ? col.relation : null, false);
-      touch(edge.source, col.source_column, null, !VALUE.has(col.relation));
-    }
-  }
-  return new Map([...columns].map(([id, cols]) => [id, [...cols].map(([name, detail]) => ({ name, ...detail })).sort((a, b) => Number(!!b.relation) - Number(!!a.relation))]));
 }
 
 function AssetNode({ data }: NodeProps<Node<AssetData>>) {
@@ -211,27 +184,6 @@ function Canvas() {
   const [direction, setDirection] = useState<Direction>("both");
   const [depth, setDepth] = useState<number | null>(2);
   const [ends, setEnds] = useState(false);
-  const [domainOpen, setDomainOpen] = useState(false);
-  const domainFilterRef = useRef<HTMLDivElement>(null);
-  const domainTriggerRef = useRef<HTMLButtonElement>(null);
-  // 业务域筛选弹层：点击外部（含画布捕获阶段）或按 Esc（走统一浮层栈）自动收起
-  useOverlay(domainOpen, () => {
-    const hadFocus = domainFilterRef.current?.contains(document.activeElement);
-    setDomainOpen(false);
-    if (hadFocus) domainTriggerRef.current?.focus();
-  });
-  useEffect(() => {
-    if (!domainOpen) return;
-    const onOutside = (e: Event) => {
-      if (!domainFilterRef.current?.contains(e.target as globalThis.Node)) setDomainOpen(false);
-    };
-    window.addEventListener("pointerdown", onOutside, true);
-    window.addEventListener("mousedown", onOutside, true);
-    return () => {
-      window.removeEventListener("pointerdown", onOutside, true);
-      window.removeEventListener("mousedown", onOutside, true);
-    };
-  }, [domainOpen]);
   const [inspectorWidth, setInspectorWidth] = useState(readInspectorWidth);
   const resizing = useRef<number | null>(null);
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -268,8 +220,10 @@ function Canvas() {
       ...(focusMetric ? { focus_metric_id: focusMetric } : {}),
       ends_only: ends,
     },
-    handlers: {
+    handlers: graph.data ? {
       focusLineageNode: (args) => {
+        if (!graph.data?.nodes.some(node => node.id === args.asset_id)) return;
+        if (args.column && !fullColumns.get(args.asset_id)?.some(item => item.name === args.column)) return;
         const prevSelected = selected;
         const prevColumn = column;
         const prevDirection = direction;
@@ -282,13 +236,14 @@ function Canvas() {
         }
         if (args.depth != null) setDepth(args.depth);
         return () => {
+          setView(view);
           setSelected(prevSelected);
           setColumn(prevColumn);
           setDirection(prevDirection);
           setDepth(prevDepth);
         };
       },
-    },
+    } : undefined,
   });
 
   const swatchOf = useMemo(() => {
@@ -316,53 +271,7 @@ function Canvas() {
   }, [graph.data, ends, traced, selected, column]);
 
   // dagre.layout 几何位置只依赖图结构、节点密度与宽度，不随选中列、悬停路径或关联路径显隐重算
-  const layoutData = useMemo(() => {
-    if (!shown) return null;
-    const g = shown;
-    const columnsByNode = graphColumns(g);
-    const linkOf = new Map(g.identity_links.filter((l) => l.target).map((l) => [l.source, l]));
-    const layout = new dagre.graphlib.Graph();
-    layout.setGraph({ rankdir: "LR", nodesep: density === "overview" ? 16 : 28, ranksep: 96, marginx: 40, marginy: 40 });
-    layout.setDefaultEdgeLabel(() => ({}));
-    const heights = new Map<string, number>();
-    const links = new Map<string, { status: string; target: string } | null>();
-    for (const n of g.nodes) {
-      const cols = columnsByNode.get(n.id) ?? [];
-      const l = linkOf.get(n.qualified);
-      const link = l ? { status: l.status, target: shortName(l.target?.qualified) } : null;
-      links.set(n.id, link);
-      const height = nodeHeight(cols.length, !!link, n.grains.length > 0, density);
-      heights.set(n.id, height);
-      layout.setNode(n.id, { width: nodeWidth, height });
-    }
-    const linked = new Set<string>();
-    for (const e of g.edges) {
-      layout.setEdge(e.source, e.target);
-      linked.add(e.source);
-      linked.add(e.target);
-    }
-    const idNodes = new Set(g.nodes.map((n) => n.id));
-    const qualifiedNode = new Map(g.nodes.map((n) => [n.qualified, n]));
-    for (const l of g.identity_links) {
-      const src = qualifiedNode.get(l.source);
-      if (!src || !l.target || !idNodes.has(l.target.id)) continue;
-      layout.setEdge(l.target.id, src.id);
-      linked.add(l.target.id);
-      linked.add(src.id);
-    }
-    // 没有任何连线的表从主画布分离，收进左下角可折叠孤立表托盘（对齐 Picus FlowOrphanTray）
-    const lonely = g.nodes.filter((n) => !linked.has(n.id));
-    lonely.forEach((n) => layout.removeNode(n.id));
-    dagre.layout(layout);
-    const positions = new Map<string, { x: number; y: number }>();
-    for (const n of g.nodes) {
-      if (!linked.has(n.id)) continue;
-      const p = layout.node(n.id);
-      const h = heights.get(n.id) ?? 0;
-      positions.set(n.id, { x: p.x - nodeWidth / 2, y: p.y - h / 2 });
-    }
-    return { columnsByNode, links, heights, positions, qualifiedNode, idNodes, lonely };
-  }, [shown, density, nodeWidth]);
+  const layoutData = useMemo(() => graphLayout(shown, density, nodeWidth), [shown, density, nodeWidth]);
 
   const { nodes, edges } = useMemo(() => {
     if (!shown || !layoutData) return { nodes: [] as Node<AssetData>[], edges: [] as Edge[] };
@@ -502,19 +411,24 @@ function Canvas() {
       <div className="av-lineage__workspace">
         <div className="av-lineage__toolbar" aria-label={t("血缘工具栏")}>
           <h1 className="av-lineage__title text-title-lg">{t("血缘图")}</h1>
-          <div ref={domainFilterRef} className="av-lineage__domain-filter">
-            <button ref={domainTriggerRef} type="button" className="av-btn av-btn--secondary av-btn--sm" aria-expanded={domainOpen}
-              onClick={() => setDomainOpen((open) => !open)}>{t("业务域")}{domainIds.length ? ` · ${domainIds.length}` : t(" · 全部")}<Icon name="chevron" small /></button>
-            {domainOpen ? <div className="av-lineage__domain-menu">
+          <Popover
+            aria-label={t("筛选业务域")}
+            trigger={
+              <Button variant="secondary" size="sm" className="shrink-0 whitespace-nowrap" iconEnd={<Icon name="chevron" small />}>
+                {t("业务域")}{domainIds.length ? ` · ${domainIds.length}` : t(" · 全部")}
+              </Button>
+            }
+          >
+            <div className="av-lineage__domain-menu">
               <QueryState query={domains} isEmpty={(items) => !items.length} emptyText={t("暂无业务域")} compact rows={3}>
                 {(items) => <fieldset><legend className="av-section-label">{t("筛选业务域")}</legend>{items.map((domain) => <label key={domain.id}>
                   <input type="checkbox" checked={domainIds.includes(domain.id)} onChange={() => toggleDomain(domain.id)} />
                   <span className={"av-swatch av-swatch--" + swatchOf.get(domain.id)} />{domain.name}
                 </label>)}</fieldset>}
               </QueryState>
-              <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!domainIds.length && !focusAsset} onClick={clearFilters}>{t("清除筛选")}</button>
-            </div> : null}
-          </div>
+              <button type="button" className="av-btn av-btn--ghost av-btn--sm" disabled={!domainIds.length && !focusAsset && !focusMetric} onClick={clearFilters}>{t("清除筛选")}</button>
+            </div>
+          </Popover>
           {view === "graph" && graph.isSuccess && graph.data.nodes.length ? (
             <NodeSearch
               nodes={graph.data.nodes}
@@ -531,6 +445,7 @@ function Canvas() {
           ) : null}
           {view === "graph" ? (
             <Popover
+              aria-label={t("显示选项")}
               trigger={
                 <Button variant="secondary" size="sm" className="shrink-0 whitespace-nowrap">
                   <Icon name="filter" small />{t("显示选项")}
@@ -571,7 +486,9 @@ function Canvas() {
             onChange={setView}
           />
           {focusAsset || focusMetric ? <button type="button" className="av-btn av-btn--ghost av-btn--sm" onClick={clearFilters}>{t("查看全部血缘")}</button> : null}
-          <Link className="av-btn av-btn--sm av-btn--primary av-lineage__import" to="/lineage/import"><Icon name="upload" small />{t("导入")}</Link>
+          <Link className="av-btn av-btn--sm av-btn--primary av-lineage__import" to="/lineage/import" aria-label={t("导入")}>
+            <Icon name="upload" small /><span>{t("导入")}</span>
+          </Link>
         </div>
         <div className="av-canvas av-lineage__canvas">
           {view === "health" ? (
@@ -648,7 +565,7 @@ function Canvas() {
           ) : null}
           {view === "graph" && traced && selectedNode ? <PathBar level={column ? "column" : "table"} direction={direction} onDirection={setDirection}
             depth={depth} onDepth={setDepth} ends={ends} onEnds={setEnds} result={traced} /> : null}
-          {view === "graph" && graph.isSuccess && graph.data.nodes.length ? (
+          {view === "graph" && graph.isSuccess && nodes.length > 0 ? (
             <>
               <div className="av-lineage-bottom-left">
                 <details className="av-float av-disclosure av-lineage__legend">
@@ -670,7 +587,7 @@ function Canvas() {
                     <Legend tone="path" label={t("选中路径")} />
                   </div>
                 </details>
-                {nodes.length > 0 && (layoutData?.lonely.length ?? 0) > 0 ? (
+                {(layoutData?.lonely.length ?? 0) > 0 ? (
                   <div className="av-lineage-orphan-tray">
                     {!orphanOpen ? (
                       <Button variant="secondary" size="sm" onClick={() => setOrphanOpen(true)}>
