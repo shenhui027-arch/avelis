@@ -10,6 +10,8 @@ This guide is for developers who build, debug and run acceptance tests for Aveli
 - Node.js 24 and pnpm 11.
 - Docker Desktop / Docker Engine (Compose v2; reserve about 7 GB of memory for the demo containers).
 
+The backend temporarily pins the official Pillow source with the [ImageMath fix](https://github.com/python-pillow/Pillow/pull/10641). Before running `uv sync` directly, install Git, a C compiler, and JPEG and zlib development libraries. On Debian or Ubuntu install `git gcc libc6-dev libjpeg-dev zlib1g-dev`. On Windows install the MSVC C++ Build Tools and Windows SDK, then follow the [Pillow Windows build instructions](https://github.com/python-pillow/Pillow/blob/bdb90fd209a0e2cbbb82f55c7d2edcd22a68ccdc/winbuild/build.rst). If you already have static libraries, set `JPEG_ROOT` and `ZLIB_ROOT` to their respective directories containing `include` and `lib`. The application image includes the necessary runtime libraries.
+
 The development environment needs internet access to install dependencies (`uv sync`, `pnpm install`). The deployment Docker image, by contrast, installs everything at build time and downloads nothing at run time; see the [deployment guide](deployment.en.md).
 
 During development the backend and frontend run separately: the backend on `127.0.0.1:8000`, and the Vite dev server on `127.0.0.1:5173`, which proxies `/api` to the backend. In production the backend serves both the API and the frontend on one port; see the [deployment guide](deployment.en.md).

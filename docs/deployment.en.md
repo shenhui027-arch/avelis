@@ -176,7 +176,7 @@ location / {
 
 ## 6. Deploy without Docker
 
-For servers that already have Python 3.12, Node.js 24 and pnpm.
+For servers that already have Python 3.12, Node.js 24 and pnpm. For a native installation, also install the [Pillow build prerequisites](development.en.md#prerequisites).
 
 ```bash
 # 1. Build the frontend

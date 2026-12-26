@@ -10,6 +10,8 @@
 - Node.js 24 與 pnpm 11。
 - Docker Desktop / Docker Engine（Compose v2，為示範容器預留約 7 GB 記憶體）。
 
+後端暫時鎖定包含 [ImageMath 修正](https://github.com/python-pillow/Pillow/pull/10641) 的 Pillow 官方原始碼。直接執行 `uv sync` 前請準備 Git、C 編譯器、JPEG 和 zlib 開發函式庫。Debian / Ubuntu 可安裝 `git gcc libc6-dev libjpeg-dev zlib1g-dev`。Windows 需安裝 MSVC C++ 建置工具及 Windows SDK，依照 [Pillow 的 Windows 建置說明](https://github.com/python-pillow/Pillow/blob/bdb90fd209a0e2cbbb82f55c7d2edcd22a68ccdc/winbuild/build.rst) 準備相依套件。如已有靜態函式庫，可分別將 `JPEG_ROOT` 和 `ZLIB_ROOT` 指向含 `include` 與 `lib` 的安裝目錄。使用應用程式映像時無需在主機安裝這些工具。
+
 開發環境需要聯網安裝依賴（`uv sync`、`pnpm install`）；部署用的 Docker 映像則在建置時裝好全部依賴，執行時不聯網下載，見 [deployment.md](deployment.zh-TW.md)。
 
 開發時後端與前端分開執行：後端 `127.0.0.1:8000`，前端 Vite 開發伺服器 `127.0.0.1:5173` 把 `/api` 代理到後端。生產環境由後端單埠同時提供介面與前端，見 [deployment.md](deployment.zh-TW.md)。

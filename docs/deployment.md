@@ -177,7 +177,7 @@ location / {
 
 ## 6. 不用 Docker 部署
 
-适用于已有 Python 3.12、Node.js 24 与 pnpm 的服务器。
+适用于已有 Python 3.12、Node.js 24 与 pnpm 的服务器。裸机安装还需准备 [Pillow 构建依赖](development.md#前置条件)。
 
 ```bash
 # 1. 构建前端
