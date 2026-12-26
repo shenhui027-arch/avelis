@@ -6,7 +6,7 @@
 .av-dash > *, .av-dash-list > * { flex-shrink: 0; }
 
 /* --- 列表 --------------------------------------------------------------------------------------- */
-.av-dash-list__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--space-3); align-items: stretch; }
+.av-dash-list__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: var(--space-3); align-items: stretch; }
 
 /* --- 看板页头 ------------------------------------------------------------------------------------- */
 .av-dash__hd { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }

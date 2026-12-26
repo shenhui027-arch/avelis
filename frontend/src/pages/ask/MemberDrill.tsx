@@ -77,7 +77,7 @@ function DrillSurface({ source, children }: { source: Source; children: ReactNod
     setEvidence(false);
     setQuoted(false);
     try {
-      const response = await unwrap(api.POST("/api/ask/selection", { body: body as never, signal: controller.signal }));
+      const response = await unwrap(api.POST("/api/ask/selection", { body, signal: controller.signal }));
       if (!controller.signal.aborted) setState({ member, extraMembers, basis: response });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -102,7 +102,7 @@ function DrillSurface({ source, children }: { source: Source; children: ReactNod
     const baseSource = { answer_id: source.answer_id, ...(source.run_id ? { run_id: source.run_id, step_seq: source.step_seq } : {}) };
     const allMembers = [state.member.value, ...state.extraMembers.filter((m) => m !== state.member.value)];
     const endpoint = mode === "compare" ? "/api/ask/compare" : "/api/ask/drill";
-    const body: Record<string, unknown> = {
+    const body: Schemas["SelectionIn"] = {
       ...baseSource,
       dimension: state.member.dimension,
       time_grain: nextGrain,
@@ -119,7 +119,7 @@ function DrillSurface({ source, children }: { source: Source; children: ReactNod
     setState({ ...state, pending: true });
     setEvidence(false);
     try {
-      const response = await unwrap(api.POST(endpoint as "/api/ask/drill", { body: body as never, signal: controller.signal }));
+      const response = await unwrap(api.POST(endpoint, { body, signal: controller.signal }));
       if (!controller.signal.aborted) {
         setState({ ...state, drill: response as Answer, drillMode: mode, drillLabel: label, pending: false });
       }

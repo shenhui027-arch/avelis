@@ -8,7 +8,7 @@ import { errorText, useTimeZone } from "../../api/hooks";
 import { Icon } from "../../components/Icon";
 import { isImeComposing } from "../../components/shortcuts";
 import { t } from "../../i18n";
-import { useConversations } from "../../layout/Conversations";
+import { useArchivedCount, useConversations } from "../../layout/Conversations";
 import {
   Button,
   ConfirmDialog,
@@ -117,7 +117,7 @@ export function ConversationPane({
   const qc = useQueryClient();
   const toast = useToast();
   const list = useConversations(false);
-  const archived = useConversations(true);
+  const { data: archivedCount = 0 } = useArchivedCount();
   const pinned = usePinnedConversations();
 
   const [query, setQuery] = useState("");
@@ -354,18 +354,18 @@ export function ConversationPane({
       </div>
 
       {/* 底部快捷入口 */}
-      <div className="flex shrink-0 items-center justify-between gap-1 border-t border-line-subtle px-2.5 py-2 text-caption text-fg-tertiary">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t border-line-subtle px-2.5 py-2 text-caption text-fg-tertiary">
         <Link
           to="/analysis/archived"
           className="inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-fg-secondary transition-colors hover:bg-raised hover:text-fg"
         >
           <Icon name="archive" small />
           <span>{t("已归档")}</span>
-          {archived.data?.length ? (
-            <span className="tabular-nums text-fg-tertiary">({archived.data.length})</span>
+          {archivedCount ? (
+            <span className="tabular-nums text-fg-tertiary">({archivedCount})</span>
           ) : null}
         </Link>
-        <div className="flex items-center gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <Link
             to="/analysis/tasks"
             className="inline-flex items-center gap-1 rounded-sm px-1.5 py-1 text-fg-secondary transition-colors hover:bg-raised hover:text-fg"

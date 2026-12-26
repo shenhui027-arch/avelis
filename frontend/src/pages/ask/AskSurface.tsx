@@ -1,13 +1,11 @@
 import { A2uiSurface, createComponentImplementation, type ReactCatalogComponent } from "@a2ui/react";
 import { Catalog, ChildListSchema, MessageProcessor, STRICT_VALIDATION, type AgentToRendererMessage, type SurfaceModel } from "@a2ui/web_core/v1_0";
-import { createContext, lazy, Suspense, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { z } from "zod/v3";
 
-import { isV2Messages } from "../../genui/SurfaceV2";
+import { isV2Messages, SurfaceV2 } from "../../genui/SurfaceV2";
 import type { AskResult } from "./presentation";
 import { withinSurfaceBudget } from "./surfaceBudget";
-
-const SurfaceV2 = lazy(() => import("../../genui/SurfaceV2"));
 
 const componentNames = [
   "AnswerSummary", "MetricCards", "ResultChart", "ResultTable", "AnswerEvidence", "AnswerActions", "AnswerNarrative",
@@ -107,19 +105,17 @@ export default function AskSurface({
 
   if (v2 && datasets) {
     return (
-      <Suspense fallback={fallback}>
-        <SurfaceV2
-          messages={messages}
-          datasets={datasets}
-          surfaceId={surfaceId}
-          runId={runId}
-          answerId={answerId}
-          lookupWidgets={widgets}
-          onOpenDataset={onOpenDataset}
-          onActionResult={onActionResult}
-          fallback={fallback}
-        />
-      </Suspense>
+      <SurfaceV2
+        messages={messages}
+        datasets={datasets}
+        surfaceId={surfaceId}
+        runId={runId}
+        answerId={answerId}
+        lookupWidgets={widgets}
+        onOpenDataset={onOpenDataset}
+        onActionResult={onActionResult}
+        fallback={fallback}
+      />
     );
   }
 

@@ -12,7 +12,7 @@ import { Badge, Checkbox, DropdownMenu, IconButton, StatusDot, Tooltip, cn } fro
 import { ChatView, type ChatHeaderInfo } from "../pages/chat/ChatView";
 import { askDock, useAskDock } from "./askDock";
 import { useConversations } from "./Conversations";
-import { summarizeHostState, useHostContext } from "./hostContext";
+import { resolveChatContext, summarizeHostState, useHostContext, type HostState } from "./hostContext";
 
 function onChatRoute(pathname: string): boolean {
   return (
@@ -139,16 +139,18 @@ function DockHeader({
   );
 }
 
-function HostContextBar() {
+function HostContextBar({ cardName, resolved }: { cardName?: string; resolved: HostState | null }) {
   const host = useHostContext();
   if (!host.active) return null;
-  const summary = summarizeHostState(host.active.hostState);
-  const label = host.active.label || summary.detail;
+  const state = resolved ?? host.active.hostState;
+  const summary = summarizeHostState(state);
+  const omitted = "omitted_selection_count" in state ? state.omitted_selection_count : 0;
+  const label = cardName || host.active.label || summary.detail;
 
   return (
     <div
       data-testid="host-context-bar"
-      className="flex shrink-0 items-center gap-2 border-b border-line-subtle bg-raised/60 px-3 py-1.5 text-caption"
+      className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-line-subtle bg-raised/60 px-3 py-1.5 text-caption"
     >
       <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2">
         <Checkbox
@@ -169,19 +171,29 @@ function HostContextBar() {
           <Tooltip content={label}>
             <span className="min-w-0 truncate font-medium text-fg">{label}</span>
           </Tooltip>
-          {summary.chips.slice(0, 2).map((chip) => (
-            <span
-              key={chip}
-              className="hidden shrink-0 rounded-xs bg-surface px-1.5 py-0.5 font-code text-mono-micro text-fg-secondary desktop:inline-block"
-            >
-              {chip}
-            </span>
-          ))}
         </span>
       </label>
       <span className="shrink-0 text-micro text-fg-tertiary">
         {host.includeInChat ? t("已附带") : t("未附带")}
       </span>
+      {host.includeInChat && summary.chips.length > 0 && (
+        <div className="flex w-full min-w-0 flex-wrap gap-1">
+          {summary.chips.slice(0, 2).map((chip, index) => (
+            <span
+              key={index}
+              title={chip}
+              className="max-w-full truncate rounded-xs bg-surface px-1.5 py-0.5 text-caption tabular-nums text-fg-secondary"
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      )}
+      {host.includeInChat && !!omitted && (
+        <span role="status" className="w-full text-caption text-fg-secondary">
+          {t("本次提问省略了 {{count}} 个选中项，页面选择保持不变", { count: omitted })}
+        </span>
+      )}
     </div>
   );
 }
@@ -195,6 +207,7 @@ export function AskDrawer({ open = true, onClose }: AskDrawerProps) {
   const { pathname } = useLocation();
   const dock = useAskDock();
   const host = useHostContext();
+  const context = resolveChatContext(host, dock.subject);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const asideRef = useRef<HTMLElement>(null);
   const onChat = onChatRoute(pathname);
@@ -267,8 +280,8 @@ export function AskDrawer({ open = true, onClose }: AskDrawerProps) {
           runId={dock.runId}
           variant="panel"
           onOpenRun={(id) => dock.setRunId(id)}
-          subject={host.active ? host.effectiveSubject : dock.subject}
-          hostState={host.effectiveHostState}
+          subject={context.subject}
+          hostState={context.hostState}
           onDismissSubject={host.active ? () => host.setIncludeInChat(false) : dock.dismissSubject}
           initialPrompt={dock.prompt}
           inputRef={inputRef}
@@ -280,7 +293,7 @@ export function AskDrawer({ open = true, onClose }: AskDrawerProps) {
                 onSelectRun={(id) => dock.setRunId(id)}
                 onClose={onClose}
               />
-              <HostContextBar />
+              <HostContextBar resolved={context.hostState} cardName={context.subject?.kind === "dashboard_card" ? context.subject.name : undefined} />
             </>
           )}
         />

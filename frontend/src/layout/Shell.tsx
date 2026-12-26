@@ -1,3 +1,4 @@
+import { actionStore } from "../pages/chat/clientActionState";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useState, type ComponentType, type ReactNode } from "react";
@@ -10,9 +11,13 @@ import { Icon } from "../components/Icon";
 import { Logo, LogoMark } from "../components/Logo";
 import { useOverlay, usePopover } from "../components/overlay";
 import { isImeComposing } from "../components/shortcuts";
+import { ClientActionUndoBar } from "./ClientActionUndoBar";
+import { hostContextRegistry } from "./hostContext";
 import { RecentConversations } from "./Conversations";
+import { SETTINGS_GROUPS, settingsLabel, visibleSettingsGroups, type SettingsTabKey } from "./settingsNavigation";
 import { PageHeader, Plat, Skeleton } from "../components/ui";
 import { formatTime } from "../format";
+import { Button, DropdownMenu, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from "../ui";
 import { t } from "../i18n";
 import { askDock, useAskDock } from "./askDock";
 import { MEDIA } from "./breakpoints";
@@ -456,6 +461,13 @@ function routeTitle(pathname: string, search: string): string {
 }
 
 export function Shell() {
+  useEffect(() => {
+    const unsubscribe = hostContextRegistry.subscribe(actionStore.pruneUndos);
+    return () => {
+      unsubscribe();
+      actionStore.clear();
+    };
+  }, []);
   const location = useLocation();
   const me = useMe();
   const roles = useRoles();
@@ -491,6 +503,9 @@ export function Shell() {
       <a href="#av-main" className="av-skip">{t("跳到主要内容")}</a>
       <Sidebar onOpenCommand={() => setCmdOpen(true)} onOpenAsk={() => askDock.toggle()} dockOpen={dock.isOpen} />
       <main id="av-main" tabIndex={-1} className="av-main">
+        {!dock.isOpen && !/^\/(?:chat(?:\/|$)|analysis(?:$|\/runs\/))/.test(location.pathname) && (
+          <ClientActionUndoBar outsideChat />
+        )}
         <div className="av-route">
           <ErrorBoundary resetKey={location.pathname + location.search} label={t("页面渲染异常")}>
             <Suspense fallback={<div className="av-page"><Skeleton rows={4} /></div>}>
@@ -509,20 +524,7 @@ export function Shell() {
   );
 }
 
-export type SettingsTabKey = "datasources" | "models" | "users" | "calendar" | "webhooks" | "mcp" | "auth" | "audit" | "system";
-
-function settingsLabel(key: SettingsTabKey): string {
-  return {
-    datasources: t("数据源"), models: t("模型配置"), users: t("用户"), calendar: t("业务日历"), webhooks: t("通知订阅"),
-    mcp: t("MCP 接入"), auth: t("认证与品牌"), audit: t("审计与验真"), system: t("系统状态"),
-  }[key];
-}
-
-const SETTINGS_GROUPS: { label: string; keys: SettingsTabKey[] }[] = [
-  { label: t("数据与模型"), keys: ["datasources", "models", "calendar"] },
-  { label: t("账号与安全"), keys: ["users", "auth", "audit"] },
-  { label: t("集成与运维"), keys: ["webhooks", "mcp", "system"] },
-];
+export type { SettingsTabKey } from "./settingsNavigation";
 
 export function SettingsHeader({ current, meta, children }: { current: SettingsTabKey; meta?: ReactNode; children?: ReactNode }) {
   const title = settingsLabel(current);
@@ -537,18 +539,36 @@ export function SettingsHeader({ current, meta, children }: { current: SettingsT
 
 function SettingsTabs({ current }: { current: SettingsTabKey }) {
   const roles = useRoles();
-  const isAdmin = roles.has("admin");
-  const canManage = isAdmin || roles.has("steward");
-  const allowed: Record<SettingsTabKey, boolean> = {
-    datasources: true, models: canManage, calendar: true, users: canManage || roles.has("reviewer"),
-    auth: isAdmin, audit: isAdmin, webhooks: isAdmin, mcp: true, system: isAdmin,
-  };
-  const groups = SETTINGS_GROUPS.map((group) => ({
-    label: group.label, keys: group.keys.filter((key) => allowed[key]),
-  })).filter((group) => group.keys.length);
+  const navigate = useNavigate();
+  const groups = visibleSettingsGroups(roles);
   const active = groups.find((group) => group.keys.includes(current));
   return (
     <nav className="av-settings-nav" aria-label={t("设置分区")}>
+      <div className="av-settings-nav__compact">
+        <Link to="/" className="av-crumbs__back"><Icon name="back" small />{t("工作台")}</Link>
+        <DropdownMenu
+          trigger={
+            <Button size="sm" variant="ghost" iconEnd={<Icon name="chevron" small />}
+              aria-label={[t("设置分区"), active?.label, settingsLabel(current)].filter(Boolean).join(" · ")}>
+              {active?.label ?? t("设置")}
+            </Button>
+          }
+        >
+          {groups.map((group) => (
+            <DropdownMenuGroup key={group.label} aria-label={group.label}>
+              <DropdownMenuLabel>{group.label}</DropdownMenuLabel>
+              {group.keys.map((key) => (
+                <DropdownMenuItem key={key}
+                  aria-current={key === current ? "page" : undefined}
+                  icon={key === current ? <Icon name="check" small /> : undefined}
+                  onSelect={() => { if (key !== current) navigate("/settings/" + key); }}>
+                  {settingsLabel(key)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          ))}
+        </DropdownMenu>
+      </div>
       <div className="av-settings-nav__groups">
         {groups.map((group) => (
           <Link key={group.label} to={`/settings/${group === active ? current : group.keys[0]}`}

@@ -38,9 +38,12 @@ export function TemplateDashboardDrawer({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const templates = useQuery({
     queryKey: ["dashboard-templates", currentLanguage()],
-    queryFn: async () => {
-      try { return await loadDashboardTemplates(); }
-      catch { throw new Error(t("看板模板加载失败")); }
+    queryFn: async ({ signal }) => {
+      try { return await loadDashboardTemplates(signal); }
+      catch (error) {
+        if (signal.aborted) throw error;
+        throw new Error(t("看板模板加载失败"));
+      }
     },
   });
   const metrics = useQuery({

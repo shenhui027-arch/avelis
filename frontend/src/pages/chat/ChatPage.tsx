@@ -1,6 +1,6 @@
 // 统一 AI 对话页（三段式布局，复刻 Picus AssistantPage）：
 // 左：可折叠 ConversationPane（宽屏平滑折叠，窄屏抽屉）｜中：ChatView（TitleBar + 对话区 + ChatComposer）｜右：ContextPanel
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router";
 
 import { t } from "../../i18n";
@@ -65,6 +65,18 @@ export function ChatPage({ basePath }: ChatPageProps = {}) {
   }, [location.state, location.pathname, location.search, runId, navigate]);
 
   const paneShown = !narrow && !folded;
+  const desktopPane = useRef<HTMLElement>(null);
+  const paneButton = useRef<HTMLButtonElement>(null);
+  const moveFocus = useRef(false);
+  const togglePane = () => {
+    moveFocus.current = true;
+    toggleFold();
+  };
+  useLayoutEffect(() => {
+    if (!moveFocus.current) return;
+    moveFocus.current = false;
+    if (!narrow) (folded ? paneButton.current : desktopPane.current?.querySelector("input"))?.focus();
+  }, [folded, narrow]);
 
   const paneContent = (onClose: () => void, closeLabel: string) => (
     <ConversationPane
@@ -89,6 +101,9 @@ export function ChatPage({ basePath }: ChatPageProps = {}) {
       {!narrow ? (
         <aside
           aria-label={t("会话列表")}
+          ref={desktopPane}
+          aria-hidden={folded}
+          inert={folded || undefined}
           data-folded={folded || undefined}
           className={cn(
             "shrink-0 overflow-hidden border-r transition-[width,border-color]",
@@ -101,7 +116,7 @@ export function ChatPage({ basePath }: ChatPageProps = {}) {
               folded ? "pointer-events-none -translate-x-2 opacity-0" : "translate-x-0 opacity-100",
             )}
           >
-            {paneContent(toggleFold, t("收起会话栏"))}
+            {paneContent(togglePane, t("收起会话栏"))}
           </div>
         </aside>
       ) : null}
@@ -134,7 +149,8 @@ export function ChatPage({ basePath }: ChatPageProps = {}) {
               busy={info.busy}
               isWelcome={info.isWelcome}
               paneShown={paneShown}
-              onOpenPane={narrow ? () => setDrawerOpen(true) : toggleFold}
+              paneButtonRef={paneButton}
+              onOpenPane={narrow ? () => setDrawerOpen(true) : togglePane}
               onNew={info.onNew}
               onDeleted={() => navigate(buildRunPath(undefined))}
               onOpenConvert={info.onOpenConvert}

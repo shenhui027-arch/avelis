@@ -50,7 +50,19 @@ assert.equal(hostContextRegistry.getState().includeInChat, false);
 hostContextRegistry.unregister("dashboard:other");
 assert.equal(hostContextRegistry.getState().active?.id, "dashboard:d-1");
 
-hostContextRegistry.unregister("dashboard:d-1");
+const originalMount = hostContextRegistry.captureOwner();
+const dashboard = hostContextRegistry.getState().active;
+const mounted = {};
+assert.equal(originalMount(), true);
+hostContextRegistry.register(dashboard, () => ({}), mounted);
+assert.equal(originalMount(), false);
+const sameMount = hostContextRegistry.captureOwner();
+hostContextRegistry.register({ ...dashboard, label: "Changed" }, () => ({}), mounted);
+assert.equal(sameMount(), true);
+hostContextRegistry.unregister("dashboard:d-1", {});
+assert.equal(sameMount(), true);
+hostContextRegistry.unregister("dashboard:d-1", mounted);
+assert.equal(sameMount(), false);
 assert.equal(hostContextRegistry.getState().active, null);
 
 // 2. Sanitization removes raw SQL and secret values/keys and enforces 8KB budget
@@ -105,3 +117,43 @@ assert.equal(chgSum.pageLabel, "变更");
 assert.equal(chgSum.detail, "cs-7");
 
 console.log("hostContext: ok");
+
+const board = {
+  active: { id: "dashboard:d1", subject: {kind:"dashboard", id:"d1", name:"Board"},
+    hostState: {page:"dashboard",dashboard_id:"d1",card_ids:["c1","c2"],date_from:"2026-01-01",date_to:"2026-01-31"} },
+  includeInChat: true,
+};
+const card = { kind: "dashboard_card", id: "c2", name: "Card" };
+const scoped = mod.resolveChatContext(board, card);
+assert.equal(scoped.subject.id, "c2");
+assert.equal(scoped.subject.from_date, board.active.hostState.date_from);
+assert.equal(scoped.hostState.selected_card_id, "c2");
+assert.equal(mod.resolveChatContext(board, {...card,id:"other"}).subject.id, "d1");
+assert.deepEqual(mod.resolveChatContext({...board,includeInChat:false}, card), {subject:null, hostState:null});
+assert.equal(mod.resolveChatContext({...board,active:null}, card).subject, null);
+
+for (const [page, field] of [["catalog", "selected_metric_ids"], ["changes", "selected_change_set_ids"]]) {
+  for (const n of [50, 51, 100]) {
+    const ids = Array.from({ length: n }, (_, index) => String(index));
+    const snap = sanitizeHostState({page, [field]: ids});
+    assert.equal(ids.length, n);
+    assert.deepEqual(snap[field],ids.slice(0,50));
+    assert.equal(snap.omitted_selection_count, n > 50 ? n - 50 : undefined);
+    assert.deepEqual(sanitizeHostState(snap), snap);
+  }
+  const ids = Array.from({ length: 100 }, (_, i) => String(i) + "文".repeat(126));
+  const snap = sanitizeHostState({page, [field]: ids});
+  assert.ok(snap[field].length < 50);
+  assert.equal(snap[field].length + snap.omitted_selection_count, 100);
+  assert.deepEqual(snap[field],ids.slice(0,snap[field].length));
+  assert.ok(Buffer.byteLength(JSON.stringify(snap)) <= MAX_HOST_STATE_BYTES);
+}
+
+const fixed = { ...card, from_date: "2026-02-01", to_date: "2026-02-07", dateLinked: false };
+assert.equal(mod.resolveChatContext(board, fixed).hostState.date_from, fixed.from_date);
+assert.equal(mod.resolveChatContext(board, fixed).subject.to_date, fixed.to_date);
+const linked = {...fixed, dateLinked:true};
+assert.equal(mod.resolveChatContext(board, linked).hostState.date_from, board.active.hostState.date_from);
+const defaults = {...board, active:{...board.active, hostState:{...board.active.hostState, date_from:undefined, date_to:undefined}}};
+assert.equal(mod.resolveChatContext(defaults, linked).subject.from_date, fixed.from_date);
+assert.equal(mod.resolveChatContext(defaults, linked).hostState.date_to, fixed.to_date);

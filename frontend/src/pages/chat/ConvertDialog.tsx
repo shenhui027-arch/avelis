@@ -5,8 +5,9 @@ import { useNavigate } from "react-router";
 
 import { errorText } from "../../api/hooks";
 import { Icon } from "../../components/Icon";
+import { CATALOG_V2_ID } from "../../genui/catalog.generated";
 import { t } from "../../i18n";
-import { Button, Checkbox, Dialog, Field, Input, Notice, Segmented, useToast } from "../../ui";
+import { Button, Checkbox, Dialog, Field, Input, Notice, Segmented, Select, useToast } from "../../ui";
 import { CronPicker } from "../analysis/CronPicker";
 import { convertChatRun, downloadApiFile, type ChatRun } from "./chatApi";
 
@@ -35,6 +36,12 @@ export function ConvertDialog({
   const [target, setTarget] = useState<ConvertTarget>(defaultTarget);
   const [title, setTitle] = useState(reportTitle);
   const [format, setFormat] = useState<ExportFormat>("pdf");
+  const surfaces = (run.steps ?? []).filter(step => step.tool === "show_ui" && step.status === "ok" &&
+    step.output?.catalog === CATALOG_V2_ID && !step.output.preview && !step.output.restricted &&
+    Array.isArray(step.output.ui) && step.output.ui.length);
+  const [selection, setSelection] = useState("report");
+  const [surfaceFormat, setSurfaceFormat] = useState("html");
+  const surface = surfaces.find(step => String(step.seq) === selection);
   const [fullAudience, setFullAudience] = useState(false);
   const [cron, setCron] = useState("");
   const [busy, setBusy] = useState(false);
@@ -44,6 +51,16 @@ export function ConvertDialog({
     setBusy(true);
     setError(null);
     try {
+      if (target === "report" && surface) {
+        const extension = surfaceFormat === "html" ? "html" : surfaceFormat + ".json";
+        await downloadApiFile(
+          "/api/analysis/runs/" + encodeURIComponent(run.id) + "/surfaces/" + surface.seq + "/export?format=" + surfaceFormat,
+          "analysis-" + run.id + "-step-" + surface.seq + "." + extension,
+        );
+        toast.success(t("文件已开始下载"));
+        onOpenChange(false);
+        return;
+      }
       if (target === "report") {
         const audience = fullAudience ? "full" : "brief";
         await downloadApiFile(
@@ -96,7 +113,7 @@ export function ConvertDialog({
           <Button variant="primary" loading={busy} onClick={() => void handleSubmit()}>
             <Icon name={target === "report" ? "download" : target === "dashboard" ? "chart" : "schedule"} small />
             {target === "report"
-              ? t("导出报告")
+              ? surface ? t("下载视图") : t("导出报告")
               : target === "dashboard"
                 ? t("固定到看板")
                 : t("保存为定时任务")}
@@ -123,6 +140,28 @@ export function ConvertDialog({
 
         {target === "report" ? (
           <div className="flex flex-col gap-3">
+            {surfaces.length > 0 && (
+              <Field label={t("导出内容")}>
+                <Select aria-label={t("导出内容")} value={surface ? selection : "report"} onValueChange={setSelection}
+                  options={[{value:"report",label:t("完整报告")}, ...surfaces.map(step => ({
+                    value:String(step.seq),label:t("交互视图 · 步骤 {{step}}", {step:step.seq}) + " · " + String(step.output?.dataset ?? "")
+                  }))]} />
+              </Field>
+            )}
+            {surface ? <>
+              <Field label={t("导出格式")}>
+                <Select aria-label={t("导出格式")} value={surfaceFormat} onValueChange={setSurfaceFormat}
+                  options={[
+                    {value:"html",label:"HTML"},
+                    {value:"feishu",label:t("飞书卡片") + " · JSON"},
+                    {value:"dingtalk",label:t("钉钉卡片") + " · JSON"},
+                    {value:"wecom",label:t("企业微信卡片") + " · JSON"},
+                    {value:"slack",label:"Slack · JSON"},
+                    {value:"teams",label:"Teams · JSON"},
+                  ]} />
+              </Field>
+              <p className="m-0 text-caption text-fg-secondary">{t("下载内容包含你可查看的数据。文件仅保存到本机，不会发送到外部平台。")}</p>
+            </> : <>
             <Field label={t("导出格式")}>
               <Segmented<ExportFormat>
                 value={format}
@@ -140,6 +179,7 @@ export function ConvertDialog({
               label={t("附带依据（数据来源与查询明细）")}
               description={t("不勾选时导出面向决策者的简报版")}
             />
+            </>}
           </div>
         ) : null}
 

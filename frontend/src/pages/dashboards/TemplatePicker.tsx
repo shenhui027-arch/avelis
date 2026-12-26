@@ -27,8 +27,8 @@ const templateCopy = z.object({
 const localizedTemplates = z.object({ ranking: templateCopy, trend: templateCopy });
 const templateFile = z.object({ "zh-CN": localizedTemplates, "zh-TW": localizedTemplates, en: localizedTemplates });
 
-export async function loadDashboardTemplates(): Promise<DashboardTemplate[]> {
-  const response = await fetch(`${import.meta.env.BASE_URL}dashboard-templates.json`);
+export async function loadDashboardTemplates(signal?: AbortSignal): Promise<DashboardTemplate[]> {
+  const response = await fetch(`${import.meta.env.BASE_URL}dashboard-templates.json`, { signal });
   if (!response.ok) throw new Error(`Dashboard templates HTTP ${response.status}`);
   const { ranking, trend } = templateFile.parse(await response.json())[currentLanguage()];
   return [{ layout: "ranking", ...ranking }, { layout: "trend", ...trend }];

@@ -4,38 +4,34 @@
 // - 欢迎态→对话态 FLIP 平滑过渡（配 prefers-reduced-motion 守卫）
 // - 智能吸底跟随（useFollow）+ 悬浮“回到底部”按钮（带未读钴蓝点）
 // - 右侧可开关 ContextPanel（默认收起，宽屏有数据集时自动展开，点击 D# 角标自动打开定位）
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { Link, useSearchParams } from "react-router";
 
 import { isMissingResource } from "../../api/client";
 import { errorText, useChangeSets, useDatasources, useExampleQuestions, useMetrics, useMetricVersion } from "../../api/hooks";
+import { ExamplePrompts, type ExamplePrompt } from "../../components/ExamplePrompts";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { Icon } from "../../components/Icon";
 import { LogoMark } from "../../components/Logo";
 import { CrossHighlightProvider, SelectionProvider, useGenUiSelection } from "../../genui";
 import { t } from "../../i18n";
 import { askDock, useAskDock, type PageSubject } from "../../layout/askDock";
-import { clientActionUndoStore, useClientActionUndo } from "../../layout/clientTools";
+import { ClientActionUndoBar } from "../../layout/ClientActionUndoBar";
 import type { HostState } from "../../layout/hostContext";
 import { UnavailableConversation } from "../../layout/Conversations";
 import { useRoles } from "../../layout/Shell";
-import { Button, DataState, Notice, Skeleton, StatusDot, Tooltip, cn } from "../../ui";
+import { DataState, Notice, Skeleton, StatusDot, Tooltip, cn } from "../../ui";
 import { DatasetView, useOpenDataset } from "../analysis/DatasetView";
 import { PinToDashboardScope } from "../dashboards/PinToDashboard";
-import { downloadApiFile, submitClientActionResult, type ChatRun } from "./chatApi";
+import { downloadApiFile, type ChatRun } from "./chatApi";
 import { ChatComposer, type ChatComposerSubmit } from "./ChatComposer";
 import { ContextPanel } from "./ContextPanel";
 import { ConvertDialog } from "./ConvertDialog";
 import { updateDraft } from "./draftStore";
-import { useEvidenceHighlight } from "./evidenceHighlight";
+import { useChatWorkspace } from "./useChatWorkspace";
 import { RunTurnView } from "./RunTurnView";
-import { useFollow } from "./stream/follow";
 import { useChatRun, useChatSession } from "./useChatSession";
 import "./chat.css";
-
-const EASE_SMOOTH = "cubic-bezier(0.2, 0.8, 0.2, 1)";
-const reducedMotion = () =>
-  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
 export interface ChatHeaderInfo {
   conversationId?: string;
@@ -158,11 +154,6 @@ function GovernedBoundaryBar({ stats, variant }: { stats: BoundaryStats; variant
   );
 }
 
-interface ExamplePrompt {
-  display: string;
-  prompt: string;
-}
-
 function WelcomeHeader({
   variant,
   boundary,
@@ -185,51 +176,6 @@ function WelcomeHeader({
   );
 }
 
-function WelcomeExamples({
-  variant,
-  examples,
-  onPick,
-}: {
-  variant: "page" | "panel";
-  examples: ExamplePrompt[];
-  onPick: (q: string) => void;
-}) {
-  if (!examples.length) return null;
-  const gridCols =
-    variant === "panel" || examples.length <= 1
-      ? "grid-cols-1"
-      : examples.length === 3
-        ? "grid-cols-1 tablet:grid-cols-3"
-        : "grid-cols-1 tablet:grid-cols-2";
-
-  return (
-    <div
-      className={cn("grid w-full gap-2", gridCols)}
-      role="group"
-      aria-label={t("问题示例")}
-    >
-      {examples.map(({ display, prompt }) => (
-        <Tooltip key={prompt} content={display}>
-          <button
-            type="button"
-            title={display}
-            onClick={() => onPick(prompt)}
-            className="avu-reset group flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border border-line-subtle bg-raised/45 px-3.5 py-2.5 text-left text-body-compact text-fg-secondary transition-colors hover:border-line hover:bg-raised hover:text-fg"
-          >
-            <Icon name="sparkle" small className="mt-0.5 shrink-0 text-fg-tertiary group-hover:text-accent-text" />
-            <span className="line-clamp-2 min-w-0 flex-1">{display}</span>
-            <Icon
-              name="arrow"
-              small
-              className="mt-0.5 shrink-0 text-accent-text opacity-0 transition-opacity group-hover:opacity-100"
-            />
-          </button>
-        </Tooltip>
-      ))}
-    </div>
-  );
-}
-
 function WelcomeHero({
   variant,
   examples,
@@ -244,47 +190,7 @@ function WelcomeHero({
   return (
     <div className="flex flex-col items-start gap-4">
       <WelcomeHeader variant={variant} boundary={boundary} />
-      <WelcomeExamples variant={variant} examples={examples} onPick={onPick} />
-    </div>
-  );
-}
-
-function ClientActionUndoBar() {
-  const entry = useClientActionUndo();
-  if (!entry) return null;
-
-  const handleUndo = () => {
-    entry.undo();
-    clientActionUndoStore.dismiss(entry.actionId);
-    void submitClientActionResult(entry.runId, {
-      action_id: entry.actionId,
-      tool: entry.tool,
-      status: "undone",
-      message: entry.label,
-    }).catch(() => undefined);
-  };
-
-  return (
-    <div
-      data-testid="client-action-undo-bar"
-      role="status"
-      className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-accent/40 bg-accent-subtle/50 px-3 py-1.5 text-caption"
-    >
-      <span className="min-w-0 truncate text-fg">{entry.message}</span>
-      <div className="flex shrink-0 items-center gap-1">
-        <Button size="xs" variant="secondary" onClick={handleUndo}>
-          <Icon name="refresh" small />
-          {entry.label}
-        </Button>
-        <button
-          type="button"
-          aria-label={t("关闭")}
-          onClick={() => clientActionUndoStore.dismiss(entry.actionId)}
-          className="avu-reset inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-sm text-fg-tertiary hover:bg-raised hover:text-fg"
-        >
-          <Icon name="close" small />
-        </button>
-      </div>
+      <ExamplePrompts variant={variant} examples={examples} onPick={onPick} />
     </div>
   );
 }
@@ -306,8 +212,6 @@ function ChatViewInner({
   const dock = useAskDock();
   const roles = useRoles();
   const datasetRoute = useOpenDataset();
-  const { flash } = useEvidenceHighlight();
-  const { hash } = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
 
   // 支持从目录页带 ?metric_id=&version_id= 跳入，转为 SubjectChip；欢迎态加载受治理边界指标
@@ -367,67 +271,12 @@ function ChatViewInner({
 
   const ownInputRef = useRef<HTMLTextAreaElement>(null);
   const inputRef = givenInputRef ?? ownInputRef;
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const composerBoxRef = useRef<HTMLDivElement>(null);
-  const workspaceRef = useRef<HTMLDivElement>(null);
-
-  const [compactWidth, setCompactWidth] = useState(false);
-  const [contextOpen, setContextOpen] = useState(false);
-  const [userToggledContext, setUserToggledContext] = useState(false);
+  const {
+    scrollRef, contentRef, composerBoxRef, workspaceRef, compactWidth, contextOpen, closeContext,
+    handleToggleContext, handleFocusDataset, panelDatasetRef, setPanelDatasetRef,
+    isWelcome, centered, datasetCount, follow,
+  } = useChatWorkspace(session, variant, runId, narrow);
   const [convertOpen, setConvertOpen] = useState(false);
-  const [panelDatasetRef, setPanelDatasetRef] = useState<string | null>(null);
-
-  const isWelcome = !runId && !session.submitting;
-  const centered = variant === "page" && isWelcome;
-  const datasetCount = session.latestRun?.datasets?.length ?? 0;
-
-  // 监测主区宽度，决定右侧 ContextPanel 嵌入还是抽屉弹出；切入窄屏时自动收起，防止模态抽屉遮住正文
-  useLayoutEffect(() => {
-    const el = workspaceRef.current;
-    if (!el || variant === "panel" || narrow || typeof ResizeObserver === "undefined") return;
-    const measure = () => setCompactWidth(el.clientWidth < 900);
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [variant, narrow]);
-
-  // 视口变窄（例如桌面 1440px 缩至 390px）时关闭右侧面板，避免 Radix modal Drawer 自动弹起遮住正文
-  useEffect(() => {
-    if (narrow || compactWidth) {
-      setContextOpen(false);
-    }
-  }, [narrow, compactWidth]);
-
-  // 切换对话时重置用户显式折叠标记；有数据集且宽屏时默认自动展开
-  useEffect(() => {
-    setUserToggledContext(false);
-    setPanelDatasetRef(null);
-  }, [session.conversationId]);
-
-  useEffect(() => {
-    if (userToggledContext) return;
-    if (variant === "page" && !narrow && !compactWidth && datasetCount > 0) {
-      setContextOpen(true);
-    } else if (datasetCount === 0) {
-      setContextOpen(false);
-    }
-  }, [variant, narrow, compactWidth, datasetCount, userToggledContext]);
-
-  // 点击任意 D# 角标或 #dataset- hash 链接自动打开右侧证据栏
-  useEffect(() => {
-    if (flash && session.runIds.includes(flash.runId)) {
-      setContextOpen(true);
-    }
-  }, [flash, session.runIds]);
-
-  useEffect(() => {
-    if (hash.startsWith("#dataset-")) {
-      setContextOpen(true);
-    }
-  }, [hash]);
-
   // 消费来自 askDock 的待附带选区（例如从看板卡片/目录页附带过来）
   useEffect(() => {
     if (variant !== "panel" || dock.pendingSelections.length === 0) return;
@@ -452,43 +301,6 @@ function ChatViewInner({
     });
   }, [initialPrompt, session.draftScopeId, inputRef]);
 
-  // 欢迎态 ↔ 对话态 FLIP 滑移动画（严格遵循 prefers-reduced-motion）
-  const prevPlaceRef = useRef<{ centered: boolean; top: number } | null>(null);
-  useLayoutEffect(() => {
-    const el = composerBoxRef.current;
-    const prev = prevPlaceRef.current;
-    if (!el || (!centered && !prev?.centered)) {
-      prevPlaceRef.current = null;
-      return;
-    }
-    const top = el.getBoundingClientRect().top;
-    prevPlaceRef.current = { centered, top };
-    if (prev && prev.centered !== centered && Math.abs(prev.top - top) > 4 && !reducedMotion()) {
-      el.animate([{ transform: `translateY(${prev.top - top}px)` }, { transform: "none" }], {
-        duration: 300,
-        easing: EASE_SMOOTH,
-      });
-    }
-  }, [centered]);
-
-  // 切换对话时正文柔和入场
-  const revealedRunRef = useRef<string | undefined>(undefined);
-  useLayoutEffect(() => {
-    if (!runId || revealedRunRef.current === runId) return;
-    const first = revealedRunRef.current === undefined;
-    revealedRunRef.current = runId;
-    if (first || reducedMotion()) return;
-    contentRef.current?.animate(
-      [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }],
-      { duration: 200, easing: EASE_SMOOTH },
-    );
-  }, [runId]);
-
-  const follow = useFollow(scrollRef, contentRef, session.isRunning, session.runIds.length > 0);
-  useEffect(() => {
-    if (session.latestRun) follow.settle();
-  }, [session.latestRun?.id, session.latestRun?.status, follow.settle]);
-
   // 受治理边界条统计（已发布口径、数据源、受影响拦截变更集）
   const boundaryStats: BoundaryStats = {
     publishedMetrics: (metrics.data ?? []).filter((m) => m.versions.some((v) => v.status === "published")).length,
@@ -499,30 +311,16 @@ function ChatViewInner({
     ready: metrics.isSuccess || datasources.isSuccess,
   };
 
-  // 角色化建议问题，并将匹配到已发布口径编码的裸英文词友好显示为中文/可读口径名
+  // 优先展示当前口径的问题，其余按角色排序。摘要只用于显示，保留原文用于填入。
   const askExamples = useExampleQuestions("ask").data?.questions ?? [];
   const analysisExamples = useExampleQuestions("analysis").data?.questions ?? [];
   const metricExamples = presetMetric?.ai_context?.examples ?? [];
-  const roleHint = roles.has("steward") || roles.has("admin") ? analysisExamples : askExamples;
-  const rawExamples = metricExamples.length
-    ? metricExamples.slice(0, 4)
-    : [...new Set([...roleHint.slice(0, 2), ...analysisExamples.slice(0, 2), ...askExamples.slice(0, 2)].map((q) => q.text))].slice(0, 4);
-
-  const metricNameByCode = new Map(
-    (metrics.data ?? []).filter((m) => m.code && m.name && m.code !== m.name).map((m) => [m.code, m.name]),
-  );
-  const examples: ExamplePrompt[] = rawExamples.map((prompt) => {
-    let display = prompt;
-    for (const [code, name] of metricNameByCode) {
-      if (display.includes(code) && !display.includes(name)) {
-        display = display.replaceAll(code, name);
-      }
-    }
-    if (/[\u4e00-\u9fff]/.test(display)) {
-      display = display.replace(/\?/g, "？");
-    }
-    return { display, prompt };
-  });
+  const preferAnalysis = roles.has("steward") || roles.has("admin");
+  const suggestions = preferAnalysis
+    ? [...analysisExamples.slice(0, 2), ...askExamples.slice(0, 2)]
+    : [...askExamples.slice(0, 2), ...analysisExamples.slice(0, 2)];
+  const candidates: ExamplePrompt[] = metricExamples.length ? metricExamples.map((text) => ({ text })) : suggestions;
+  const examples = [...new Map(candidates.map((item) => [item.text, item])).values()].slice(0, 4);
 
   const prefillText = useCallback(
     (q: string) => {
@@ -535,15 +333,6 @@ function ChatViewInner({
   const focusComposer = useCallback(() => {
     requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
   }, [inputRef]);
-
-  const handleToggleContext = () => {
-    setUserToggledContext(true);
-    setContextOpen((v) => !v);
-  };
-
-  const handleFocusDataset = useCallback(() => {
-    setContextOpen(true);
-  }, []);
 
   const activeDatasetRef = variant === "page" ? datasetRoute.ref : panelDatasetRef;
   const openFullDataset = (refId: string) => {
@@ -611,8 +400,8 @@ function ChatViewInner({
             />
           </div>
         ) : centered ? (
-          <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto py-8">
-            <div className="chat-welcome-measure flex flex-col gap-5">
+          <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto py-4 tablet:py-8">
+            <div className="chat-welcome-measure my-auto flex shrink-0 flex-col gap-4 tablet:gap-5">
               <WelcomeHeader variant={variant} boundary={boundaryStats} />
               {session.sendError ? (
                 <Notice tone="danger" onDismiss={session.clearSendError}>{session.sendError}</Notice>
@@ -634,7 +423,7 @@ function ChatViewInner({
                   hideDisclaimer
                 />
               </div>
-              <WelcomeExamples variant={variant} examples={examples} onPick={prefillText} />
+              <ExamplePrompts variant={variant} examples={examples} onPick={prefillText} />
               <p className="m-0 text-center text-caption text-fg-tertiary">
                 {t("结论基于受治理口径与可追溯数据集生成，关键决策请核验引用来源。")}
               </p>
@@ -732,10 +521,7 @@ function ChatViewInner({
       <ErrorBoundary compact resetKey={session.latestRunId} label={t("证据面板渲染异常")}>
         <ContextPanel
           open={contextOpen && Boolean(session.latestRun)}
-          onClose={() => {
-            setUserToggledContext(true);
-            setContextOpen(false);
-          }}
+          onClose={closeContext}
           asDrawer={variant === "panel" || narrow || compactWidth}
           run={session.latestRun}
           live={session.isLive}

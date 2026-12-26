@@ -23,11 +23,12 @@ const {
   executeClientAction,
   getAutoSyncClientTools,
   setAutoSyncClientTools,
-  clientActionUndoStore,
 } = mod;
 
 // 1. Route whitelist enforcement
 assert.equal(isAllowedAppRoute("/dashboards/board-1"), true);
+assert.equal(isAllowedAppRoute("/settings/models"), true);
+assert.equal(isAllowedAppRoute("/settings/no-such-page"), false);
 assert.equal(isAllowedAppRoute("/lineage?asset=asset-9"), true);
 assert.equal(isAllowedAppRoute("/catalog/metrics/m-1?diff=1&from=1&to=2"), true);
 assert.equal(isAllowedAppRoute("https://evil.example"), false);
@@ -124,16 +125,16 @@ setAutoSyncClientTools(true);
 assert.equal(getAutoSyncClientTools(), true);
 setAutoSyncClientTools(false);
 
-clientActionUndoStore.set({
-  actionId: "act-1",
-  runId: "r-1",
-  tool: "navigate_to",
-  label: "Undo",
-  message: "Done",
-  undo: () => {},
-});
-assert.equal(clientActionUndoStore.get()?.actionId, "act-1");
-clientActionUndoStore.dismiss("act-1");
-assert.equal(clientActionUndoStore.get(), null);
-
 console.log("clientTools: ok");
+
+// Never issue an applied receipt for a missing/declining host or a prefix match.
+for (const hostHandlers of [{}, { draftDashboardCard: () => undefined }]) {
+  const draft = { tool: "draft_dashboard_card", args: { dashboard_id: "d-1", title: "Test", dataset_ref: "D1" } };
+  const result = executeClientAction(draft, { currentPath: "/dashboards/d-1", confirmed: true, hostHandlers, navigate: assert.fail });
+  assert.equal(result.ok, false);
+  assert.equal(executeClientAction(draft, { currentPath: "/dashboards/d-10", confirmed: true,
+    hostHandlers: { draftDashboardCard: assert.fail }, navigate: assert.fail }).ok, false);
+}
+assert.equal(executeClientAction({ tool: "stage_batch_review",
+  args: {target_type:"metric", target_ids:["m1"], action:"submit_review"}},
+  {currentPath:"/catalog/metrics", confirmed:true, hostHandlers:{stageBatchReview:()=>undefined}}).ok, false);

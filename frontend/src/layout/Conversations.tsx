@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { api, unwrap, type Schemas } from "../api/client";
 import { errorText, useTimeZone } from "../api/hooks";
 import { Icon } from "../components/Icon";
-import { getEnabledMenuItems, handleMenuKeyDown, useOverlay } from "../components/overlay";
+import { getEnabledMenuItems, handleMenuKeyDown, restoreOverlayFocus, useOverlay } from "../components/overlay";
 import { ConfirmDialog, Dot, Drawer, Empty, QueryState, statusOf, type Tone } from "../components/ui";
 import { formatTime } from "../format";
 import { t } from "../i18n";
@@ -36,6 +36,15 @@ export const useConversations = (archived = false) =>
     refetchInterval: archived ? false : 15_000,
     queryFn: ({ signal }) =>
       unwrap(api.GET("/api/analysis/conversations", { params: { query: { archived } }, signal })) as Promise<Conversation[]>,
+  });
+
+export const useArchivedCount = () =>
+  useQuery({
+    queryKey: ["analysis-conversations", "archived-count"],
+    staleTime: 30_000,
+    queryFn: ({ signal }) => unwrap(api.GET("/api/analysis/conversations/archived-count", { signal })),
+    // 旧服务可能把 archived-count 当作会话 ID。异常数据只隐藏计数，不阻断主页面。
+    select: count => Number.isSafeInteger(count) && count >= 0 ? count : 0,
   });
 
 const isPlaceholderTitle = (s?: string | null) => {
@@ -93,7 +102,7 @@ function ContextMenu({
   const [opener] = useState(() => document.activeElement as HTMLElement | null);
   const closeAndRestore = () => {
     onClose();
-    opener?.focus?.();
+    restoreOverlayFocus(opener);
   };
   useOverlay(true, closeAndRestore);
   useEffect(() => {
@@ -174,7 +183,7 @@ function Toast({ text, action, onDone }: { text: string; action?: { label: strin
 /** 左侧精简最近对话（展示最近 4 条 + “查看全部”入口，完整分组与置顶在对话页左栏 ConversationPane）。 */
 export function RecentConversations() {
   const list = useConversations(false);
-  const archived = useConversations(true);
+  const { data: archivedCount = 0 } = useArchivedCount();
   const location = useLocation();
   const navigate = useNavigate();
   const actions = useConversationActions();
@@ -198,7 +207,7 @@ export function RecentConversations() {
   const leaveIfCurrent = (c: Conversation) => {
     if (isCurrent(c)) navigate("/analysis");
   };
-  if (!items.length && !archived.data?.length) return null;
+  if (!items.length && !archivedCount) return null;
 
   const recentItems = items.slice(0, SIDEBAR_LIMIT);
   const qLower = allQuery.trim().toLowerCase();
@@ -252,14 +261,14 @@ export function RecentConversations() {
             </div>
           );
         })}
-        {archived.data?.length ? (
+        {archivedCount ? (
           <Link
             to="/analysis/archived"
             className="av-sb__rc av-sb__archived"
             aria-current={location.pathname === "/analysis/archived" ? "page" : undefined}
           >
             <Icon name="archive" small />
-            <span>{t("已归档 · {{count}}", { count: archived.data.length })}</span>
+            <span>{t("已归档 · {{count}}", { count: archivedCount })}</span>
           </Link>
         ) : null}
       </div>
@@ -326,10 +335,10 @@ export function RecentConversations() {
                   onChange={(e) => setAllQuery(e.target.value)}
                 />
               </span>
-              {archived.data?.length ? (
+              {archivedCount ? (
                 <Link to="/analysis/archived" className="av-btn av-btn--ghost av-btn--sm" onClick={() => setAllOpen(false)}>
                   <Icon name="archive" small />
-                  {t("已归档 · {{count}}", { count: archived.data.length })}
+                  {t("已归档 · {{count}}", { count: archivedCount })}
                 </Link>
               ) : null}
             </div>

@@ -48,6 +48,7 @@ export interface CatalogHostState {
   domain_id?: string;
   datasource_id?: string;
   selected_metric_ids?: string[];
+  omitted_selection_count?: number;
 }
 
 export interface ChangesHostState {
@@ -57,6 +58,7 @@ export interface ChangesHostState {
   active_change_set_id?: string;
   active_task_id?: string;
   selected_change_set_ids?: string[];
+  omitted_selection_count?: number;
 }
 
 export type HostState =
@@ -94,6 +96,7 @@ export interface HostActionHandlers {
     dataset_ref?: string;
     answer_id?: string;
     chart_kind?: string;
+    source?: { type: "answer"; answer_id: string } | { type: "dataset"; run_id: string; dataset_seq: number };
   }) => (() => void) | void;
   stageBatchReview?: (args: {
     target_type: "change_set" | "metric";
@@ -151,19 +154,36 @@ export function sanitizeHostState(state: HostState | null | undefined): HostStat
   if (!state) return null;
   const cleaned = cleanValue(state) as HostState | undefined;
   if (!cleaned || typeof cleaned !== "object" || !("page" in cleaned)) return null;
-  const encodedLen = new TextEncoder().encode(JSON.stringify(cleaned)).length;
-  if (encodedLen > MAX_HOST_STATE_BYTES) {
-    // 超出预算时优先保留页面标识与主对象，裁掉大数组
-    const minimal: Record<string, unknown> = { page: cleaned.page };
-    if ("dashboard_id" in cleaned) minimal.dashboard_id = cleaned.dashboard_id;
-    if ("selected_asset_id" in cleaned && cleaned.selected_asset_id) minimal.selected_asset_id = cleaned.selected_asset_id;
-    if ("section" in cleaned && cleaned.section) minimal.section = cleaned.section;
-    if ("entity_id" in cleaned && cleaned.entity_id) minimal.entity_id = cleaned.entity_id;
-    if ("active_change_set_id" in cleaned && cleaned.active_change_set_id) {
-      minimal.active_change_set_id = cleaned.active_change_set_id;
+  const bytes = new TextEncoder();
+  const fits = () => bytes.encode(JSON.stringify(cleaned)).length <= MAX_HOST_STATE_BYTES;
+  // Trim only this copy. An id must be sent intact or omitted, never shortened.
+  if (cleaned.page === "catalog" || cleaned.page === "changes") {
+    if (cleaned.page === "catalog" && cleaned.search) {
+      cleaned.search = [...cleaned.search].slice(0, 200).join("");
     }
-    return minimal as unknown as HostState;
+    const ids = cleaned.page === "catalog" ? cleaned.selected_metric_ids : cleaned.selected_change_set_ids;
+    const original = state.page === "catalog" ? state.selected_metric_ids :
+      state.page === "changes" ? state.selected_change_set_ids : undefined;
+    const total = (original?.length ?? 0) + (cleaned.omitted_selection_count ?? 0);
+    ids?.splice(50);
+    if (total > (ids?.length ?? 0)) cleaned.omitted_selection_count = total - (ids?.length ?? 0);
+    while (ids?.length && !fits()) {
+      ids.pop();
+      cleaned.omitted_selection_count = total - ids.length;
+    }
+  } else if (cleaned.page === "dashboard") {
+    if (!cleaned.dashboard_id) return null;
+    if (cleaned.title) cleaned.title = [...cleaned.title].slice(0, 200).join("");
+    const filter = cleaned.member_filter;
+    if (filter && (!filter.value || !filter.dimension || [...filter.value].length > 200 ||
+        [...filter.dimension].length > 128)) delete cleaned.member_filter;
+    cleaned.card_ids?.splice(40);
+    while (cleaned.card_ids?.length && !fits()) cleaned.card_ids.pop();
+  } else {
+    cleaned.domain_ids?.splice(32);
+    while (cleaned.domain_ids?.length && !fits()) cleaned.domain_ids.pop();
   }
+  if (!fits()) return null;
   return cleaned;
 }
 
@@ -239,7 +259,8 @@ let snapshot: HostContextSnapshot = {
   includeInChat: true,
 };
 
-let activeHandlers: HostActionHandlers | undefined;
+let activeHandlers: (() => HostActionHandlers | undefined) | undefined;
+let activeOwner: object | undefined;
 const listeners = new Set<() => void>();
 
 function emit(next: HostContextSnapshot) {
@@ -259,10 +280,11 @@ function getSnapshot(): HostContextSnapshot {
 }
 
 export const hostContextRegistry = {
-  register(entry: RegisteredHostContext) {
+  register(entry: RegisteredHostContext, readHandlers = () => entry.handlers, owner: object = entry) {
     const clean = sanitizeHostState(entry.hostState);
     if (!clean) return;
-    activeHandlers = entry.handlers;
+    activeOwner = owner;
+    activeHandlers = readHandlers;
     emit({
       ...snapshot,
       active: {
@@ -274,8 +296,9 @@ export const hostContextRegistry = {
     });
   },
 
-  unregister(id: string) {
-    if (snapshot.active?.id !== id) return;
+  unregister(id: string, owner?: object) {
+    if (snapshot.active?.id !== id || (owner && owner !== activeOwner)) return;
+    activeOwner = undefined;
     activeHandlers = undefined;
     emit({ ...snapshot, active: null });
   },
@@ -293,16 +316,46 @@ export const hostContextRegistry = {
     return snapshot;
   },
 
-  getHandlers(): HostActionHandlers | undefined {
-    return activeHandlers;
+  // A newly mounted page can have the same id. Its state is independent.
+  captureOwner() {
+    const owner = activeOwner;
+    const id = snapshot.active?.id;
+    return () => !!owner && activeOwner === owner && snapshot.active?.id === id;
   },
 
+  getHandlers(): HostActionHandlers | undefined {
+    return activeHandlers?.();
+  },
+
+  subscribe,
   /** 供单测重置状态。 */
   reset() {
+    activeOwner = undefined;
     activeHandlers = undefined;
     emit({ active: null, includeInChat: true });
   },
 };
+
+/** A concrete card stays attached only while it belongs to this dashboard. */
+export function resolveChatContext(
+  snapshot: HostContextSnapshot,
+  subject: PageSubject | null,
+): { subject: PageSubject | null; hostState: HostState | null } {
+  const active = snapshot.active;
+  if (!active) return { subject: subject?.kind === "dashboard_card" ? null : subject, hostState: null };
+  if (!snapshot.includeInChat) return { subject: null, hostState: null };
+  const state = active.hostState;
+  if (state.page === "dashboard" && subject?.kind === "dashboard_card" && state.card_ids?.includes(subject.id)) {
+    const linked = subject.dateLinked !== false;
+    const from = linked ? state.date_from ?? subject.from_date : subject.from_date;
+    const to = linked ? state.date_to ?? subject.to_date : subject.to_date;
+    return {
+      subject: { ...subject, from_date: from, to_date: to },
+      hostState: { ...state, selected_card_id: subject.id, date_from: from, date_to: to },
+    };
+  }
+  return { subject: active.subject, hostState: state };
+}
 
 export function useHostContext() {
   const snap = useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
@@ -323,30 +376,18 @@ export function useRegisterHostContext(registration: RegisteredHostContext | nul
 
   const id = registration?.id ?? "";
   const fingerprint = registration
-    ? JSON.stringify([registration.id, registration.label ?? "", registration.subject, registration.hostState])
+    ? JSON.stringify([registration.id, registration.label ?? "", registration.subject, registration.hostState, Object.keys(registration.handlers ?? {})])
     : "";
 
   useEffect(() => {
     if (!registration) return;
-    const proxyHandlers: HostActionHandlers = {
-      setDashboardFilter: (args) => handlersRef.current?.setDashboardFilter?.(args),
-      focusLineageNode: (args) => handlersRef.current?.focusLineageNode?.(args),
-      openVersionDiff: (args) => handlersRef.current?.openVersionDiff?.(args),
-      draftDashboardCard: (args) => handlersRef.current?.draftDashboardCard?.(args),
-      stageBatchReview: (args) => handlersRef.current?.stageBatchReview?.(args),
-    };
-    hostContextRegistry.register({
-      id: registration.id,
-      subject: registration.subject,
-      hostState: registration.hostState,
-      label: registration.label,
-      handlers: proxyHandlers,
-    });
+    // Read current callbacks without making missing capabilities look callable.
+    hostContextRegistry.register(registration, () => handlersRef.current, handlersRef);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fingerprint]);
 
   useEffect(() => {
     if (!id) return;
-    return () => hostContextRegistry.unregister(id);
+    return () => hostContextRegistry.unregister(id, handlersRef);
   }, [id]);
 }

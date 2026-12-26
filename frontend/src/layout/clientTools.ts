@@ -32,16 +32,20 @@ export interface ClientActionItem {
 
 export interface ClientActionExecutionOutcome {
   ok: boolean;
+  /** A missing host can be activated by navigation. Navigation alone is not application. */
+  targetPath?: string;
   message: string;
   undoLabel?: string;
-  undo?: () => void;
+  undo?: () => void | Promise<void>;
+  canUndo?: () => boolean;
   metadata?: Record<string, unknown>;
 }
 
 export interface ClientActionRuntime {
-  navigate: (to: string) => void;
+  navigate: (to: string) => void | Promise<void>;
   currentPath: string;
   hostHandlers?: HostActionHandlers;
+  draftSource?: Parameters<NonNullable<HostActionHandlers["draftDashboardCard"]>>[0]["source"];
   /** 写操作必须由用户点击确认按钮后显式传入 confirmed=true。 */
   confirmed?: boolean;
 }
@@ -69,7 +73,7 @@ const ALLOWED_ROUTE_PATTERNS: readonly RegExp[] = [
   /^\/lineage$/,
   /^\/changes(?:\/[A-Za-z0-9_-]+)?$/,
   /^\/skills(?:\/(?:market|mine|approvals))?$/,
-  /^\/settings(?:\/[A-Za-z0-9_-]+)?$/,
+  /^\/settings(?:\/(?:datasources|models|users|calendar|mcp|webhooks|auth|audit|system))?$/,
 ];
 
 const SAFE_QUERY_PART_RE = /^[A-Za-z0-9._~:@!$&'()*+,;=-]+$/;
@@ -183,6 +187,12 @@ export function executeClientAction(
 
   const args = action.args ?? {};
   const prevPath = runtime.currentPath;
+  const pathname = prevPath.split(/[?#]/, 1)[0];
+  const notApplied = (targetPath?: string): ClientActionExecutionOutcome => ({
+    ok: false,
+    message: t("目标页面未应用此操作，请检查目标和权限"),
+    targetPath,
+  });
 
   switch (action.tool) {
     case "navigate_to": {
@@ -202,11 +212,14 @@ export function executeClientAction(
 
     case "set_dashboard_filter": {
       const dashboardId = typeof args.dashboard_id === "string" ? args.dashboard_id.trim() : "";
-      if (!dashboardId) return { ok: false, message: t("缺少目标看板标识") };
+      if (!dashboardId || !/^[A-Za-z0-9_-]+$/.test(dashboardId)) return { ok: false, message: t("缺少目标看板标识") };
       const startDate = typeof args.start_date === "string" ? args.start_date : undefined;
       const endDate = typeof args.end_date === "string" ? args.end_date : undefined;
       if ((startDate && !ISO_DATE_RE.test(startDate)) || (endDate && !ISO_DATE_RE.test(endDate))) {
         return { ok: false, message: t("日期格式无效") };
+      }
+      if (!args.clear && (!!startDate !== !!endDate || !!args.dimension !== !!args.value || (!startDate && !args.dimension))) {
+        return notApplied();
       }
       if (startDate && endDate && startDate > endDate) {
         return { ok: false, message: t("开始日期不能晚于结束日期") };
@@ -220,31 +233,25 @@ export function executeClientAction(
         source_card_id: typeof args.source_card_id === "string" ? args.source_card_id : undefined,
         clear: Boolean(args.clear),
       };
-      if (runtime.hostHandlers?.setDashboardFilter && prevPath.startsWith(`/dashboards/${dashboardId}`)) {
+      if (runtime.hostHandlers?.setDashboardFilter && pathname === `/dashboards/${dashboardId}`) {
         const undoFn = runtime.hostHandlers.setDashboardFilter(payload);
+        if (typeof undoFn !== "function") return notApplied();
         return {
           ok: true,
           message: payload.clear ? t("已清除看板筛选") : t("已应用看板筛选"),
           undoLabel: t("恢复原筛选"),
-          undo: typeof undoFn === "function" ? undoFn : undefined,
+          undo: undoFn,
           metadata: { dashboard_id: dashboardId, in_place: true },
         };
       }
       const targetPath = `/dashboards/${encodeURIComponent(dashboardId)}`;
       if (!isAllowedAppRoute(targetPath)) return { ok: false, message: t("目标看板路径无效") };
-      runtime.navigate(targetPath);
-      return {
-        ok: true,
-        message: t("已定位至看板 {{id}}", { id: dashboardId }),
-        undoLabel: t("返回上一页"),
-        undo: () => runtime.navigate(prevPath),
-        metadata: { dashboard_id: dashboardId, in_place: false },
-      };
+      return notApplied(targetPath);
     }
 
     case "focus_lineage_node": {
       const assetId = typeof args.asset_id === "string" ? args.asset_id.trim() : "";
-      if (!assetId) return { ok: false, message: t("缺少血缘节点标识") };
+      if (!assetId || !/^[A-Za-z0-9_-]+$/.test(assetId)) return { ok: false, message: t("缺少血缘节点标识") };
       const column = typeof args.column === "string" ? args.column : undefined;
       const direction =
         args.direction === "upstream" || args.direction === "downstream" || args.direction === "both"
@@ -252,45 +259,40 @@ export function executeClientAction(
           : undefined;
       const depth = typeof args.depth === "number" && args.depth >= 1 && args.depth <= 10 ? args.depth : undefined;
 
-      if (runtime.hostHandlers?.focusLineageNode && prevPath.startsWith("/lineage")) {
+      if (runtime.hostHandlers?.focusLineageNode && pathname === "/lineage") {
         const undoFn = runtime.hostHandlers.focusLineageNode({ asset_id: assetId, column, direction, depth });
+        if (typeof undoFn !== "function") return notApplied();
         return {
           ok: true,
           message: t("已聚焦血缘节点 {{id}}", { id: assetId }),
           undoLabel: t("恢复原视图"),
-          undo: typeof undoFn === "function" ? undoFn : undefined,
+          undo: undoFn,
           metadata: { asset_id: assetId, in_place: true },
         };
       }
       const targetPath = `/lineage?asset=${encodeURIComponent(assetId)}`;
       if (!isAllowedAppRoute(targetPath)) return { ok: false, message: t("目标血缘路径无效") };
-      runtime.navigate(targetPath);
-      return {
-        ok: true,
-        message: t("已打开血缘节点 {{id}}", { id: assetId }),
-        undoLabel: t("返回上一页"),
-        undo: () => runtime.navigate(prevPath),
-        metadata: { asset_id: assetId, in_place: false },
-      };
+      return notApplied(targetPath);
     }
 
     case "open_version_diff": {
       const entityType = args.entity_type === "metric" || args.entity_type === "asset" ? args.entity_type : null;
       const entityId = typeof args.entity_id === "string" ? args.entity_id.trim() : "";
-      if (!entityType || !entityId) return { ok: false, message: t("缺少版本对比目标") };
+      if (!entityType || !entityId || !/^[A-Za-z0-9_-]+$/.test(entityId)) return { ok: false, message: t("缺少版本对比目标") };
 
-      if (runtime.hostHandlers?.openVersionDiff) {
+      if (runtime.hostHandlers?.openVersionDiff && pathname === "/catalog/" + (entityType === "metric" ? "metrics" : "assets") + "/" + entityId) {
         const undoFn = runtime.hostHandlers.openVersionDiff({
           entity_type: entityType,
           entity_id: entityId,
           from_version: args.from_version as number | string | undefined,
           to_version: args.to_version as number | string | undefined,
         });
+        if (typeof undoFn !== "function") return notApplied();
         return {
           ok: true,
           message: t("已打开版本对比"),
-          undoLabel: t("返回"),
-          undo: typeof undoFn === "function" ? undoFn : () => runtime.navigate(prevPath),
+          undoLabel: t("关闭版本对比"),
+          undo: undoFn,
           metadata: { entity_type: entityType, entity_id: entityId, in_place: true },
         };
       }
@@ -300,14 +302,7 @@ export function executeClientAction(
       if (args.to_version != null) qs.set("to", String(args.to_version));
       const targetPath = `/catalog/${section}/${encodeURIComponent(entityId)}?${qs.toString()}`;
       if (!isAllowedAppRoute(targetPath)) return { ok: false, message: t("版本对比路径无效") };
-      runtime.navigate(targetPath);
-      return {
-        ok: true,
-        message: t("已打开版本对比视图"),
-        undoLabel: t("返回上一页"),
-        undo: () => runtime.navigate(prevPath),
-        metadata: { entity_type: entityType, entity_id: entityId, to_path: targetPath },
-      };
+      return notApplied(targetPath);
     }
 
     case "draft_dashboard_card": {
@@ -315,39 +310,34 @@ export function executeClientAction(
       const title = typeof args.title === "string" ? args.title.trim() : "";
       const datasetRef = typeof args.dataset_ref === "string" ? args.dataset_ref.trim() : undefined;
       const answerId = typeof args.answer_id === "string" ? args.answer_id.trim() : undefined;
-      if (!dashboardId || !title || (!datasetRef && !answerId)) {
+      if (!/^[A-Za-z0-9_-]+$/.test(dashboardId) || !title || (!datasetRef && !answerId)) {
         return { ok: false, message: t("起草卡片参数不完整") };
       }
       if (datasetRef && !DATASET_REF_RE.test(datasetRef)) {
         return { ok: false, message: t("数据集引用编号无效") };
       }
-      if (runtime.hostHandlers?.draftDashboardCard && prevPath.startsWith(`/dashboards/${dashboardId}`)) {
+      if (runtime.hostHandlers?.draftDashboardCard && pathname === `/dashboards/${dashboardId}`) {
         const undoFn = runtime.hostHandlers.draftDashboardCard({
           dashboard_id: dashboardId,
           title,
+          source: runtime.draftSource,
           component: typeof args.component === "string" ? args.component : "chart",
           dataset_ref: datasetRef,
           answer_id: answerId,
           chart_kind: typeof args.chart_kind === "string" ? args.chart_kind : undefined,
         });
+        if (typeof undoFn !== "function") return notApplied();
         return {
           ok: true,
           message: t("已进入看板卡片草稿：{{title}}", { title }),
           undoLabel: t("撤销草稿"),
-          undo: typeof undoFn === "function" ? undoFn : undefined,
+          undo: undoFn,
           metadata: { dashboard_id: dashboardId, title, dataset_ref: datasetRef, answer_id: answerId },
         };
       }
       const targetPath = `/dashboards/${encodeURIComponent(dashboardId)}`;
       if (!isAllowedAppRoute(targetPath)) return { ok: false, message: t("目标看板路径无效") };
-      runtime.navigate(targetPath);
-      return {
-        ok: true,
-        message: t("已打开看板以起草卡片：{{title}}", { title }),
-        undoLabel: t("返回上一页"),
-        undo: () => runtime.navigate(prevPath),
-        metadata: { dashboard_id: dashboardId, title, dataset_ref: datasetRef, answer_id: answerId },
-      };
+      return notApplied(targetPath);
     }
 
     case "stage_batch_review": {
@@ -362,33 +352,27 @@ export function executeClientAction(
         args.action === "reject"
           ? args.action
           : null;
-      if (!targetType || !targetIds.length || !reviewAction) {
+      if (new Set(targetIds).size !== targetIds.length || !targetType || !targetIds.length || targetIds.length > 50 || targetIds.length !== (args.target_ids as unknown[]).length || !reviewAction) {
         return { ok: false, message: t("批量复核参数无效") };
       }
-      if (runtime.hostHandlers?.stageBatchReview) {
+      const targetPath = targetType === "change_set" ? "/changes" : "/catalog/metrics";
+      if (runtime.hostHandlers?.stageBatchReview && pathname === targetPath) {
         const undoFn = runtime.hostHandlers.stageBatchReview({
           target_type: targetType,
           target_ids: targetIds,
           action: reviewAction,
           note: typeof args.note === "string" ? args.note : undefined,
         });
+        if (typeof undoFn !== "function") return notApplied();
         return {
           ok: true,
           message: t("已预选 {{count}} 项待复核对象", { count: targetIds.length }),
           undoLabel: t("取消预选"),
-          undo: typeof undoFn === "function" ? undoFn : undefined,
+          undo: undoFn,
           metadata: { target_type: targetType, count: targetIds.length, action: reviewAction },
         };
       }
-      const targetPath = targetType === "change_set" ? "/changes" : "/catalog/metrics";
-      runtime.navigate(targetPath);
-      return {
-        ok: true,
-        message: t("已打开批量复核列表（{{count}} 项）", { count: targetIds.length }),
-        undoLabel: t("返回上一页"),
-        undo: () => runtime.navigate(prevPath),
-        metadata: { target_type: targetType, count: targetIds.length, action: reviewAction },
-      };
+      return notApplied(targetPath);
     }
   }
 }
@@ -434,52 +418,4 @@ export function useAutoSyncClientTools(): [boolean, (enabled: boolean) => void] 
     () => false,
   );
   return [value, setAutoSyncClientTools];
-}
-
-/* -------------------------------------------------------------------------- */
-/*  一键撤销条状态（记录最近一次已应用的前端协同动作）                            */
-/* -------------------------------------------------------------------------- */
-
-export interface ClientActionUndoEntry {
-  actionId: string;
-  runId: string;
-  tool: ClientToolName;
-  label: string;
-  message: string;
-  undo: () => void;
-}
-
-let currentUndo: ClientActionUndoEntry | null = null;
-const undoListeners = new Set<() => void>();
-
-function emitUndo(next: ClientActionUndoEntry | null) {
-  currentUndo = next;
-  for (const fn of undoListeners) fn();
-}
-
-export const clientActionUndoStore = {
-  set(entry: ClientActionUndoEntry | null) {
-    emitUndo(entry);
-  },
-  dismiss(actionId?: string) {
-    if (!currentUndo) return;
-    if (actionId && currentUndo.actionId !== actionId) return;
-    emitUndo(null);
-  },
-  get(): ClientActionUndoEntry | null {
-    return currentUndo;
-  },
-};
-
-export function useClientActionUndo(): ClientActionUndoEntry | null {
-  return useSyncExternalStore(
-    (cb) => {
-      undoListeners.add(cb);
-      return () => {
-        undoListeners.delete(cb);
-      };
-    },
-    () => currentUndo,
-    () => null,
-  );
 }

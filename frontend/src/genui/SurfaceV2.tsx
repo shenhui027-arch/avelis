@@ -18,7 +18,7 @@ import { CATALOG_V2_ID, CATALOG_V2_LIMITS } from "./catalog.generated";
 import { renderV2Node, type V2Node, type V2RenderContext } from "./components";
 import { SurfaceDevtools } from "./Devtools";
 import type { CausalFlowProjection, FormulaTreeProjection, GovernedDiagramSpec } from "./DiagramViews";
-import { applyDatasetDirectives } from "./directives";
+import { applyDatasetDirectives, evaluateFormat, type AggregateResult, type NodeDirectives } from "./directives";
 import "./genui.css";
 import { CrossHighlightProvider, LinkedProvider } from "./linked";
 import type { ProvenanceBinding } from "./ProvenanceNote";
@@ -336,6 +336,10 @@ export function SurfaceV2({
             </Badge>
           </div>
         ) : null}
+        {dsRef && !isPreview && node.directives && (applied.aggregate || node.directives.$math) ? (
+          <LocalCalculations source={dsRef} aggregate={applied.aggregate} mathValue={applied.mathValue}
+            directives={node.directives} />
+        ) : null}
         {renderV2Node(node, ctx)}
       </div>
     );
@@ -381,3 +385,27 @@ export function SurfaceV2({
 }
 
 export default SurfaceV2;
+
+function LocalCalculations({ source, aggregate, mathValue, directives }: {
+  source: string; aggregate?: AggregateResult; mathValue?: number | null; directives: NodeDirectives;
+}) {
+  const names = { sum: t("合计"), avg: t("平均值"), min: t("最小值"), max: t("最大值"), count: t("行数") };
+  const reason = aggregate?.reason === "non_additive_or_truncated"
+    ? t("数据不完整或指标不可加，无法计算合计")
+    : t("缺少可计算的字段");
+  return (
+    <div data-local-calculation={source} className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-fg-secondary">
+      <span>{t("当前行集计算")} · {source}</span>
+      {aggregate?.blocked ? <span role="status">{reason}</span> : (
+        <>
+          {aggregate && <span>{names[aggregate.op]} <strong className="tabular-nums text-fg">
+            {evaluateFormat(aggregate.value, aggregate.op === "count" ? undefined : directives.$format)}
+          </strong></span>}
+          {directives.$math && <span>{t("公式结果")} <strong className="tabular-nums text-fg">
+            {mathValue == null ? t("无法计算") : evaluateFormat(mathValue, directives.$format)}
+          </strong></span>}
+        </>
+      )}
+    </div>
+  );
+}

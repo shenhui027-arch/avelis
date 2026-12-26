@@ -47,7 +47,6 @@ const RAW_DIMENSION_LABELS: Record<string, () => string> = {
   category: () => t("类目"),
   channel: () => t("渠道"),
   city: () => t("城市"),
-  order_date: () => t("日期"),
   stat_date: () => t("日期"),
 };
 
@@ -60,9 +59,8 @@ export function formatDimensionName(col: string, label?: string | null): string 
   if (isTechnicalDimension(col) || (label && isTechnicalDimension(label))) return null;
   const trimmedLabel = label?.trim();
   if (trimmedLabel) {
-    const mappedLabel = RAW_DIMENSION_LABELS[trimmedLabel.toLowerCase()];
-    if (mappedLabel) return mappedLabel();
-    return trimmedLabel;
+    // A governed human label takes precedence over a generic column-name fallback.
+    if (trimmedLabel !== col.trim()) return trimmedLabel;
   }
   const trimmedCol = col.trim();
   if (!trimmedCol) return null;

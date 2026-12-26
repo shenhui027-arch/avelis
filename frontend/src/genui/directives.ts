@@ -126,6 +126,7 @@ export function evaluateFormat(value: number | null, fmt: FormatDirective | unde
   if (value === null || !Number.isFinite(value)) return "—";
   const decimals = typeof fmt?.decimals === "number" ? Math.max(0, Math.min(6, Math.trunc(fmt.decimals))) : 2;
   const kind = fmt?.kind ?? "number";
+  const short = decimals ? value.toFixed(decimals).replace(/\.?0+$/, "") : value.toFixed(0);
   let out: string;
   if (kind === "percent") {
     out = `${(value * 100).toFixed(decimals)}%`;
@@ -133,12 +134,12 @@ export function evaluateFormat(value: number | null, fmt: FormatDirective | unde
     const abs = Math.abs(value);
     if (abs >= 1e8) out = `${(value / 1e8).toFixed(decimals)}亿`;
     else if (abs >= 1e4) out = `${(value / 1e4).toFixed(decimals)}万`;
-    else out = value.toFixed(decimals).replace(/\.?0+$/, "");
+    else out = short;
   } else if (kind === "delta") {
     const sign = value > 0 ? "+" : "";
-    out = `${sign}${value.toFixed(decimals).replace(/\.?0+$/, "")}`;
+    out = `${sign}${short}`;
   } else {
-    out = value.toFixed(decimals).replace(/\.?0+$/, "");
+    out = short;
   }
   return fmt?.unit ? `${out} ${fmt.unit}` : out;
 }
@@ -152,6 +153,7 @@ export function evaluateMath(
   if (!math?.expr) return null;
   const resolved: Record<string, number> = { ...(extraVars ?? {}) };
   for (const [key, source] of Object.entries(math.vars ?? {})) {
+    if (key === "aggregate" && extraVars) continue;
     if (typeof source === "number" && Number.isFinite(source)) {
       resolved[key] = source;
     } else if (typeof source === "string" && source.startsWith("/")) {
@@ -346,9 +348,9 @@ export function applyDatasetDirectives<T extends DirectiveDatasetLike>(
 
   const aggregate = evaluateAggregate(directives.$aggregate, columns, rows, dataset.units, {
     ...provenance,
-    truncated: provenance?.truncated ?? dataset.truncated,
+    truncated: !!(provenance?.truncated || dataset.truncated || (dataset.row_count ?? 0) > originalRows.length),
   });
-  const mathValue = evaluateMath(
+  const mathValue = aggregate?.blocked ? null : evaluateMath(
     directives.$math,
     state,
     aggregate?.value != null ? { aggregate: aggregate.value } : undefined,

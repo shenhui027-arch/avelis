@@ -1,7 +1,7 @@
 // 对话顶栏（复刻 Picus TitleBar，彻底修复旧 ask-answer 白色吸顶条遮挡下方内容的缺陷）：
 // 固定 56px 高度 + 清晰下边框；左侧会话栏开关/新建/行内重命名/⋯菜单（行内删除二次确认），
 // 右侧核验徽章、三合一转化按钮与证据/上下文面板开关。
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { errorText } from "../../api/hooks";
@@ -25,6 +25,7 @@ export interface TitleBarProps {
   busy?: boolean;
   isWelcome?: boolean;
   paneShown: boolean;
+  paneButtonRef?: Ref<HTMLButtonElement>;
   onOpenPane: () => void;
   onNew: () => void;
   onDeleted: () => void;
@@ -41,6 +42,7 @@ export function TitleBar({
   busy = false,
   isWelcome = false,
   paneShown,
+  paneButtonRef,
   onOpenPane,
   onNew,
   onDeleted,
@@ -190,6 +192,7 @@ export function TitleBar({
           <Button
             size="sm"
             variant="secondary"
+            ref={paneButtonRef}
             aria-label={t("会话列表")}
             title={t("会话列表")}
             onClick={onOpenPane}

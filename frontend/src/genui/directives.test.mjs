@@ -123,3 +123,11 @@ assert.deepEqual(
 );
 
 console.log("directives: ok");
+
+assert.equal(evaluateFormat(1200, {decimals:0}), "1200");
+assert.equal(evaluateFormat(0, {decimals:0}), "0");
+const partial = applyDatasetDirectives({...dataset,row_count:120}, {
+  $aggregate:{op:"sum",column:"amount"},$math:{expr:"aggregate * 2"}
+}, {}, {truncated:false});
+assert.equal(partial.aggregate.blocked,true);
+assert.equal(partial.mathValue,null);

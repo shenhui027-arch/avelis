@@ -3,8 +3,8 @@
 // - 助手头部 + ActivityBlock（Picus 单行活动条/折叠过程）+ 实时 ui_preview
 // - 统一 EndNote（失败/停止/澄清，支持重试与编辑重发，消除重复代码块）
 // - QuestionCard（澄清/确认）、SurfaceV2 / v1 ToolSurface、LookupAnswer、分析报告（双向 D# SourceChip、可勾选归因原因、待查明、结论依据、ReplyActions）
-import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Link, useLocation, useNavigate } from "react-router";
+import { createContext, lazy, Suspense, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { errorText, useAction, useTimeZone, type Answer } from "../../api/hooks";
 import { AnswerEvidenceBadges, AnswerFeedback, GroundingWarning, parseAnswerEvidence, SaveAsVqrButton } from "../../components/AnswerActions";
@@ -15,8 +15,9 @@ import { FilterAlignmentNote } from "../../components/FilterAlignmentNote";
 import { Icon } from "../../components/Icon";
 import { LogoMark } from "../../components/Logo";
 import { usePopover } from "../../components/overlay";
-import { copyToClipboard, submitOnEnter } from "../../components/shortcuts";
-import { formatSql } from "../../components/ui";
+import { submitOnEnter } from "../../components/shortcuts";
+import { useCopyFeedback } from "../../components/useCopyFeedback";
+import { formatSql, Skeleton } from "../../components/ui";
 import { downloadText, toCsv } from "../../csv";
 import { formatTime } from "../../format";
 import {
@@ -30,20 +31,9 @@ import {
   type UiPreviewFrame,
 } from "../../genui";
 import { t, useLanguage } from "../../i18n";
-import {
-  clientActionUndoStore,
-  clientToolLabel,
-  describeClientAction,
-  executeClientAction,
-  isWhitelistedClientTool,
-  requiresConfirmation,
-  useAutoSyncClientTools,
-  type ClientActionItem,
-  type ClientActionStatus,
-} from "../../layout/clientTools";
-import { hostContextRegistry } from "../../layout/hostContext";
+import { ClientActionCard, collectClientActions } from "./ClientActions";
 import { localizeNumberText } from "../../numbers";
-import { Badge, Button, Checkbox, Disclosure, Notice, Switch, Textarea, Tooltip, cn } from "../../ui";
+import { Badge, Button, Checkbox, Disclosure, Notice, Textarea, Tooltip, cn } from "../../ui";
 import { CandidatesPanel, SourcesPanel, type ProposalItem } from "../analysis/AnalysisInteractions";
 import { ChartSpecSurface } from "../analysis/ChartSpecSurface";
 import { EvidenceLink } from "../analysis/DatasetView";
@@ -55,7 +45,7 @@ import { columnLabel, type AskIntent, type AskResult } from "../ask/presentation
 import { GeneratedDashboardResult, type GeneratedDashboard } from "../dashboards/GenerateDashboard";
 import { pinnableAnswer, PinToDashboardButton } from "../dashboards/PinToDashboard";
 import { ActivityBlock } from "./ActivityBlock";
-import { createChatRun, followupChatRun, formatModelName, submitClientActionResult, type ChatRun, type RunFigure, type WireSelection } from "./chatApi";
+import { createChatRun, followupChatRun, formatModelName, retryChatRun, type ChatRun, type RunFigure, type WireSelection } from "./chatApi";
 import { DatasetSourceChip } from "./DatasetSourceChip";
 import { evidenceHighlight } from "./evidenceHighlight";
 import { QuestionCard } from "./QuestionCard";
@@ -405,7 +395,7 @@ function ToolSurface({
           </header>
         )}
         <ErrorBoundary resetKey={step.seq} fallback={fallbackView}>
-          <Suspense fallback={lookupWidgets ? null : fallbackView}>
+          <Suspense fallback={<Skeleton rows={3} />}>
             <DatasetSurface
               result={result}
               title={d.title}
@@ -750,24 +740,33 @@ function EndNoteBlock({
     });
   };
 
-  const retrySame = useAction(() => resendWithQuestion(run.question), [
-    "analysis-runs",
-    "analysis-conversations",
-    "analysis-conversation",
-  ]);
+  const submitting = useRef(false);
+  const resend = useAction(
+    (edited?: string) => edited === undefined ? retryChatRun(run.id) : resendWithQuestion(edited),
+    ["analysis-runs", "analysis-conversations", "analysis-conversation"],
+  );
 
-  const resendEdited = useAction(resendWithQuestion, [
-    "analysis-runs",
-    "analysis-conversations",
-    "analysis-conversation",
-  ]);
+  function submit(edited?: string) {
+    // 同一帧连续点击或表单提交时，mutation 的 pending 状态可能尚未渲染。
+    if (submitting.current || resend.isPending) return;
+    submitting.current = true;
+    setErr(null);
+    resend.mutate(edited, {
+      onSuccess: (next) => {
+        setEditing(false);
+        onNavigateRun(next.id);
+      },
+      onError: (e) => setErr(errorText(e)),
+      onSettled: () => { submitting.current = false; },
+    });
+  }
 
   const report = (run.report ?? {}) as { summary?: string };
   if (run.status !== "failed" && run.status !== "stopped" && run.status !== "clarify") return null;
 
   const isFailed = run.status === "failed";
   const isClarify = run.status === "clarify";
-  const busy = retrySame.isPending || resendEdited.isPending;
+  const busy = resend.isPending;
 
   return (
     <div className="flex flex-col gap-2">
@@ -779,15 +778,9 @@ function EndNoteBlock({
               <Button
                 size="xs"
                 variant="primary"
-                loading={retrySame.isPending}
+                loading={busy && resend.variables === undefined}
                 disabled={busy}
-                onClick={() => {
-                  setErr(null);
-                  retrySame.mutate(undefined, {
-                    onSuccess: (next) => onNavigateRun(next.id),
-                    onError: (e) => setErr(errorText(e)),
-                  });
-                }}
+                onClick={() => submit()}
               >
                 <Icon name="refresh" small />
                 {t("重试")}
@@ -823,15 +816,7 @@ function EndNoteBlock({
           onSubmit={(e) => {
             e.preventDefault();
             const q = draft.trim();
-            if (!q || busy) return;
-            setErr(null);
-            resendEdited.mutate(q, {
-              onSuccess: (next) => {
-                setEditing(false);
-                onNavigateRun(next.id);
-              },
-              onError: (e) => setErr(errorText(e)),
-            });
+            if (q) submit(q);
           }}
         >
           <Textarea
@@ -853,7 +838,10 @@ function EndNoteBlock({
             <Button size="xs" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
               {t("取消")}
             </Button>
-            <Button size="xs" variant="primary" type="submit" loading={resendEdited.isPending} disabled={!draft.trim()}>
+            <Button
+              size="xs" variant="primary" type="submit"
+              loading={busy && resend.variables !== undefined} disabled={busy || !draft.trim()}
+            >
               <Icon name="send" small />
               {t("重发")}
             </Button>
@@ -892,10 +880,8 @@ function LookupAnswerSection({
   const result = (a.result ?? {}) as AskResult;
   const intent = (a.intent ?? {}) as AskIntent;
   const single = result.rows?.length === 1 && result.columns?.length === 1;
-  const [copiedSql, setCopiedSql] = useState(false);
+  const { copied: copiedSql, copy, feedback: copyFeedback } = useCopyFeedback();
   const [deepenError, setDeepenError] = useState<string | null>(null);
-  const copyTimer = useRef<number | null>(null);
-  useEffect(() => () => { if (copyTimer.current !== null) window.clearTimeout(copyTimer.current); }, []);
   const { open: exportOpen, setOpen: setExportOpen, ref: exportRef, triggerRef: exportTriggerRef, menuRef: exportMenuRef, onTriggerKeyDown: onExportTriggerKeyDown, onMenuKeyDown: onExportMenuKeyDown } = usePopover();
 
   const deepen = useAction(() => {
@@ -912,9 +898,11 @@ function LookupAnswerSection({
   }, ["analysis-runs"]);
 
   const exportCsv = () => {
-    const cols = result.columns?.length ? result.columns : ["question", "message"];
-    const rows = result.rows?.length ? result.rows : [[a.question, a.message]];
-    downloadText(toCsv([cols, ...rows]), "text/csv;charset=utf-8", `lookup-${a.id}.csv`);
+    // 有字段但零行的结果只导出表头。仅无表结构的历史回答使用问答文本。
+    const matrix = result.columns?.length
+      ? [result.columns, ...(result.rows ?? [])]
+      : [["question", "message"], [a.question, a.message]];
+    downloadText(toCsv(matrix), "text/csv;charset=utf-8", `lookup-${a.id}.csv`);
   };
 
   const exportMd = () => {
@@ -946,15 +934,6 @@ function LookupAnswerSection({
     );
   };
 
-  const copySql = async () => {
-    if (!a.sql) return;
-    if (await copyToClipboard(formatSql(a.sql))) {
-      setCopiedSql(true);
-      if (copyTimer.current !== null) window.clearTimeout(copyTimer.current);
-      copyTimer.current = window.setTimeout(() => setCopiedSql(false), 1800);
-    }
-  };
-
   const { vqrRefs, grounding } = parseAnswerEvidence(a);
   const showModelNarrative = Boolean(a.explanation && a.explanation_source === "model");
   const narrative = showModelNarrative ? (
@@ -974,9 +953,9 @@ function LookupAnswerSection({
   const actions = (
     <div className="av-actions av-lookup__actions flex flex-wrap items-center gap-2">
       {a.sql ? (
-        <Button size="xs" variant="secondary" onClick={() => void copySql()}>
+        <Button size="xs" variant="secondary" aria-live="polite" onClick={() => void copy(formatSql(a.sql))}>
           <Icon name={copiedSql ? "check" : "copy"} small />
-          {copiedSql ? t("已复制") : t("复制 SQL")}
+          {copyFeedback || t("复制 SQL")}
         </Button>
       ) : null}
       <span className="av-analysis__menu" ref={exportRef}>
@@ -1109,277 +1088,6 @@ function LookupAnswerSection({
   }
 
   return <section aria-label={t("结果")}>{original}</section>;
-}
-
-function collectClientActions(
-  run: ChatRun,
-  liveActions?: ReadonlyArray<{
-    action_id: string;
-    tool: string;
-    args: Record<string, unknown>;
-    read_only: boolean;
-    requires_confirmation: boolean;
-    title: string;
-    reason?: string;
-    step_seq?: number;
-    status?: ClientActionStatus;
-  }>,
-): ClientActionItem[] {
-  const byId = new Map<string, ClientActionItem>();
-  const terminalStatus = new Map<string, ClientActionStatus>();
-
-  for (const step of run.steps ?? []) {
-    if (step.tool === "client_action_result" && step.output && typeof step.output === "object") {
-      const aid = typeof step.output.action_id === "string" ? step.output.action_id : "";
-      const st = step.output.status;
-      if (aid && (st === "applied" || st === "rejected" || st === "undone" || st === "failed")) {
-        terminalStatus.set(aid, st);
-      }
-      continue;
-    }
-    if (step.tool === "propose_ui_action" && step.status === "ok" && step.output && typeof step.output === "object") {
-      const raw = step.output.client_action as Record<string, unknown> | undefined;
-      if (!raw || typeof raw !== "object") continue;
-      const aid = typeof raw.action_id === "string" ? raw.action_id : "";
-      const tool = typeof raw.tool === "string" ? raw.tool : "";
-      if (!aid || !isWhitelistedClientTool(tool)) continue;
-      byId.set(aid, {
-        action_id: aid,
-        tool,
-        args: raw.args && typeof raw.args === "object" ? (raw.args as Record<string, unknown>) : {},
-        read_only: !requiresConfirmation(tool),
-        requires_confirmation: requiresConfirmation(tool),
-        title: typeof raw.title === "string" ? raw.title : clientToolLabel(tool),
-        reason: typeof raw.reason === "string" ? raw.reason : undefined,
-        step_seq: step.seq,
-        status: "pending",
-      });
-    }
-  }
-
-  for (const item of liveActions ?? []) {
-    if (!item.action_id || !isWhitelistedClientTool(item.tool)) continue;
-    if (!byId.has(item.action_id)) {
-      byId.set(item.action_id, {
-        action_id: item.action_id,
-        tool: item.tool,
-        args: item.args,
-        read_only: !requiresConfirmation(item.tool),
-        requires_confirmation: requiresConfirmation(item.tool),
-        title: item.title || clientToolLabel(item.tool),
-        reason: item.reason,
-        step_seq: item.step_seq,
-        status: item.status ?? "pending",
-      });
-    }
-  }
-
-  return [...byId.values()].map((item) => ({
-    ...item,
-    status: terminalStatus.get(item.action_id) ?? item.status ?? "pending",
-  }));
-}
-
-function ClientActionCard({
-  runId,
-  action,
-  live,
-}: {
-  runId: string;
-  action: ClientActionItem;
-  live: boolean;
-}) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [autoSync, setAutoSync] = useAutoSyncClientTools();
-  const [localStatus, setLocalStatus] = useState<ClientActionStatus>(action.status ?? "pending");
-  const [feedback, setFeedback] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const undoFnRef = useRef<(() => void) | null>(null);
-  const autoAppliedRef = useRef(false);
-
-  const needsConfirm = requiresConfirmation(action.tool);
-  const effectiveStatus = action.status && action.status !== "pending" ? action.status : localStatus;
-  const detail = describeClientAction(action);
-
-  const runAction = useCallback(
-    async (confirmed: boolean) => {
-      if (busy) return;
-      setBusy(true);
-      setFeedback(null);
-      const outcome = executeClientAction(action, {
-        navigate: (to) => navigate(to),
-        currentPath: `${location.pathname}${location.search}`,
-        hostHandlers: hostContextRegistry.getHandlers(),
-        confirmed,
-      });
-      const nextStatus: Exclude<ClientActionStatus, "pending"> = outcome.ok ? "applied" : "failed";
-      setLocalStatus(nextStatus);
-      setFeedback(outcome.message);
-      if (outcome.ok && outcome.undo) {
-        undoFnRef.current = outcome.undo;
-        clientActionUndoStore.set({
-          actionId: action.action_id,
-          runId,
-          tool: action.tool,
-          label: outcome.undoLabel || t("撤销"),
-          message: outcome.message,
-          undo: outcome.undo,
-        });
-      }
-      try {
-        await submitClientActionResult(runId, {
-          action_id: action.action_id,
-          tool: action.tool,
-          status: nextStatus,
-          message: outcome.message,
-          metadata: outcome.metadata,
-        });
-      } catch {
-        // 界面动作已执行，回执异常不阻断交互
-      } finally {
-        setBusy(false);
-      }
-    },
-    [action, busy, location.pathname, location.search, navigate, runId],
-  );
-
-  const handleReject = async () => {
-    if (busy) return;
-    setBusy(true);
-    setLocalStatus("rejected");
-    setFeedback(t("已拒绝执行"));
-    try {
-      await submitClientActionResult(runId, {
-        action_id: action.action_id,
-        tool: action.tool,
-        status: "rejected",
-        message: t("用户拒绝执行界面动作"),
-      });
-    } catch {
-      // ignore receipt failure
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleUndo = async () => {
-    if (!undoFnRef.current || busy) return;
-    setBusy(true);
-    undoFnRef.current();
-    undoFnRef.current = null;
-    clientActionUndoStore.dismiss(action.action_id);
-    setLocalStatus("undone");
-    setFeedback(t("已撤销"));
-    try {
-      await submitClientActionResult(runId, {
-        action_id: action.action_id,
-        tool: action.tool,
-        status: "undone",
-        message: t("用户撤销界面动作"),
-      });
-    } catch {
-      // ignore receipt failure
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // 仅当用户主动打开“自动协同定位”且该动作属于只读白名单工具且处于实时流中时，自动应用一次；写操作永不自动执行
-  useEffect(() => {
-    if (needsConfirm || !autoSync || !live || effectiveStatus !== "pending" || autoAppliedRef.current) return;
-    autoAppliedRef.current = true;
-    void runAction(false);
-  }, [needsConfirm, autoSync, live, effectiveStatus, runAction]);
-
-  return (
-    <div
-      data-testid={`client-action-card-${action.action_id}`}
-      data-client-tool={action.tool}
-      data-action-status={effectiveStatus}
-      className={cn(
-        "flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 bg-surface",
-        needsConfirm ? "border-line" : "border-line-subtle",
-      )}
-      aria-label={action.title || clientToolLabel(action.tool)}
-    >
-      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-0.5">
-        {needsConfirm ? (
-          <Badge tone="warn" variant="soft" size="sm">
-            {t("需人工确认")}
-          </Badge>
-        ) : (
-          <Icon name="arrow" small className="shrink-0 text-accent-text" />
-        )}
-        <span className="truncate text-body-compact-strong text-fg">
-          {action.title || clientToolLabel(action.tool)}
-        </span>
-        {action.reason || detail ? (
-          <span className="truncate text-caption text-fg-tertiary">{action.reason || detail}</span>
-        ) : null}
-        {effectiveStatus !== "pending" ? (
-          <Badge
-            tone={
-              effectiveStatus === "applied"
-                ? "ok"
-                : effectiveStatus === "failed"
-                  ? "danger"
-                  : "neutral"
-            }
-            variant="soft"
-            size="sm"
-          >
-            {effectiveStatus === "applied"
-              ? t("已应用")
-              : effectiveStatus === "rejected"
-                ? t("已拒绝")
-                : effectiveStatus === "undone"
-                  ? t("已撤销")
-                  : t("执行失败")}
-          </Badge>
-        ) : null}
-        {feedback && effectiveStatus === "failed" ? (
-          <span className="text-caption text-danger">{feedback}</span>
-        ) : null}
-      </div>
-
-      <div className="flex shrink-0 items-center gap-2">
-        {!needsConfirm ? (
-          <label className="inline-flex cursor-pointer items-center gap-1.5 text-caption text-fg-tertiary">
-            <Switch
-              size="sm"
-              checked={autoSync}
-              aria-label={t("自动协同定位")}
-              onCheckedChange={setAutoSync}
-            />
-            <span>{t("自动协同定位")}</span>
-          </label>
-        ) : null}
-        {effectiveStatus === "pending" ? (
-          needsConfirm ? (
-            <>
-              <Button size="xs" variant="primary" loading={busy} onClick={() => void runAction(true)}>
-                <Icon name="check" small />
-                {t("确认执行")}
-              </Button>
-              <Button size="xs" variant="ghost" disabled={busy} onClick={() => void handleReject()}>
-                {t("拒绝")}
-              </Button>
-            </>
-          ) : (
-            <Button size="xs" variant="secondary" loading={busy} onClick={() => void runAction(false)}>
-              {t("一键应用")}
-            </Button>
-          )
-        ) : effectiveStatus === "applied" && undoFnRef.current ? (
-          <Button size="xs" variant="ghost" disabled={busy} onClick={() => void handleUndo()}>
-            <Icon name="refresh" small />
-            {t("撤销")}
-          </Button>
-        ) : null}
-      </div>
-    </div>
-  );
 }
 
 export interface RunTurnViewProps {
@@ -1885,7 +1593,7 @@ export function RunTurnView({
           {clientActions.length > 0 ? (
             <div className="flex flex-col gap-1.5" aria-label={t("界面协同动作")}>
               {clientActions.map((act) => (
-                <ClientActionCard key={act.action_id} runId={run.id} action={act} live={running} />
+                <ClientActionCard key={act.action_id} run={run} action={act} live={running} />
               ))}
             </div>
           ) : null}
@@ -1896,7 +1604,7 @@ export function RunTurnView({
               run={run}
               copyText={copyText}
               turnIndex={turnIndex}
-              canRetry={!dashboardRun}
+              canRetry={!dashboardRun && run.status !== "failed" && run.status !== "stopped"}
               onRetried={(next) => onNavigateRun(next.id)}
             />
           ) : null}

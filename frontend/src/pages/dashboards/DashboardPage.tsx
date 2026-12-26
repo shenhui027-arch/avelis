@@ -23,6 +23,7 @@ import { describeCron } from "../analysis/CronPicker";
 import { datasetMessages } from "../ask/datasetMessages";
 import { columnLabel, columnRole, type AskResult } from "../ask/presentation";
 import { CardChangeLinks, EvidenceDrawer, ExploreEvidenceDrawer, type ExploreEvidence, RefreshDrawer, ShareDrawer, VersionsDrawer } from "./DashboardDrawers";
+import { useDashboardCardDraft } from "./PinToDashboard";
 import { BoardFilters } from "./BoardFilters";
 import { LinkTargets } from "./LinkTargets";
 import {
@@ -98,8 +99,8 @@ export function DashboardPage() {
       {editing && canEdit(d.role) ? <EditBoard d={d} onDone={() => setEditing(false)} /> : <>
         <BoardHeader d={d} onEdit={() => setEditing(true)} onPanel={setPanel}
           onCopied={(next, skipped) => navigate(`/dashboards/${next}`, { state: { copiedSkipped: skipped } })} />
-        {cards.length ? <ReadingBoard key={JSON.stringify([d.id, d.current_version, cards.map(c => c.access)])} d={d} cards={cards} />
-          : <Empty icon="chart" text={canEdit(d.role) ? t("看板还没有卡片：在问数回答或分析数据集上点“固定到看板”，也可以先加一张文字卡片")
+        <ReadingBoard key={JSON.stringify([d.id, d.current_version, cards.map(c => c.access)])} d={d} cards={cards} />
+        {!cards.length && <Empty icon="chart" text={canEdit(d.role) ? t("看板还没有卡片：在问数回答或分析数据集上点“固定到看板”，也可以先加一张文字卡片")
             : t("看板还没有卡片")} action={canEdit(d.role) ? <button type="button" className="av-btn av-btn--secondary av-btn--sm"
               onClick={() => setEditing(true)}><Icon name="edit" small />{t("编辑看板")}</button> : undefined} />}
       </>}
@@ -138,6 +139,7 @@ function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
   // 只订阅来源卡当前日期的查询。来源卡负责请求，旧日期的回包不会解锁目标卡。
   const watched = source?.date_linked ? source : undefined;
   const current = useCardData(d.id, watched?.id ?? "", d.current_version, false, watched ? range ?? undefined : undefined);
+  const draft = useDashboardCardDraft(d);
   const block = watched && selection ? memberBlock(current, selection) : undefined;
   useRegisterHostContext({
     id: `dashboard:${d.id}`,
@@ -159,6 +161,7 @@ function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
       editing: false,
     },
     handlers: {
+      ...(canEdit(d.role) ? { draftDashboardCard: draft.open } : {}),
       setDashboardFilter: (args) => {
         if (args.dashboard_id !== d.id) return;
         const prevRange = range;
@@ -167,17 +170,15 @@ function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
           setRange(null);
           setSelection(null);
         } else {
-          if (args.start_date && args.end_date) {
-            setRange({ start_date: args.start_date, end_date: args.end_date });
-          }
+          // Validate all targets before applying any part of a combined filter.
+          if (args.start_date && !dateTargets.length) return;
           if (args.dimension && args.value) {
-            const matchSource =
-              cards.find((c) => c.id === args.source_card_id && c.link_dimension === args.dimension) ??
-              cards.find((c) => c.link_dimension === args.dimension);
-            if (matchSource) {
-              setSelection({ source_card_id: matchSource.id, dimension: args.dimension, value: args.value });
-            }
+            const matchSource = cards.find(c => (!args.source_card_id || c.id === args.source_card_id)
+              && c.link_dimension === args.dimension && c.link_targets?.some(id => cards.some(card => card.id === id)));
+            if (!matchSource) return;
+            setSelection({ source_card_id: matchSource.id, dimension: args.dimension, value: args.value });
           }
+          if (args.start_date && args.end_date) setRange({ start_date: args.start_date, end_date: args.end_date });
         }
         return () => {
           setRange(prevRange);
@@ -186,7 +187,9 @@ function ReadingBoard({ d, cards }: { d: Dashboard; cards: DashboardCard[] }) {
       },
     },
   });
+  if (!cards.length) return draft.drawer;
   return <>
+    {draft.drawer}
     <BoardFilters dateTargets={dateTargets.map(c => c.title)} range={range} onRange={setRange}
       member={source && selection && targets.length ? { ...selection, source: source.title, targets: targets.map(c => c.title) } : null}
       onClearMember={clearMember} onClear={() => { setRange(null); clearMember(); }} />
@@ -398,6 +401,14 @@ function CardView({ d, card, editing = false, selected = false, onSelect, filter
   const data = useCardData(d.id, card.id, d.current_version, !isText && !forbidden && !block, filters);
   const [evidence, setEvidence] = useState(false);
   const out = forbidden || block || data.isError || data.isFetching ? undefined : data.data;
+  const resolved = out?.status === "ok" ? out.window as { start?: string; end?: string } | undefined : undefined;
+  const linked = !!card.date_linked && !explore;
+  // 联动来源的筛选日期可能只用于校验成员，不能拿它覆盖非联动目标的窗口。
+  const from = resolved?.start ?? (linked ? filters?.start_date ?? undefined : undefined);
+  const to = resolved?.end ?? (linked ? filters?.end_date ?? undefined : undefined);
+  useEffect(() => {
+    if (!editing) askDock.refreshCardWindow(card.id, card.title, from, to, linked);
+  }, [card.id, card.title, editing, from, to, linked]);
   useEffect(() => {
     if (forbidden || out?.status === "forbidden" || (data.isError && [403, 404].includes((data.error as { status?: number }).status ?? 0))) {
       onUnavailable?.();
@@ -451,8 +462,9 @@ function CardView({ d, card, editing = false, selected = false, onSelect, filter
                   kind: "dashboard_card",
                   id: card.id,
                   name: card.title,
-                  from_date: filters?.start_date ?? undefined,
-                  to_date: filters?.end_date ?? undefined,
+                  from_date: from,
+                  to_date: to,
+                  dateLinked: linked,
                 },
               })}><Icon name="sparkle" small /></button> : null}
             {out?.status === "ok" && out.rows?.length ? <button type="button" className="av-btn av-btn--ghost av-btn--icon av-btn--sm"

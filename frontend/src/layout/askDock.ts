@@ -17,6 +17,8 @@ export interface PageSubject {
   name: string;
   from_date?: string;
   to_date?: string;
+  /** 本地联动标记，serializeContext 只发送解析后的实际时间窗。 */
+  dateLinked?: boolean;
 }
 
 /** 与 src/genui/selection.ts 的 AvelisSelectionRef 结构对齐的选区载荷。 */
@@ -129,6 +131,13 @@ export const askDock = {
     emit({ ...state, subject, subjectDismissed: false });
   },
 
+  refreshCardWindow(id: string, name: string, from: string | undefined, to: string | undefined, linked: boolean) {
+    const subject = state.subject;
+    if (subject?.kind !== "dashboard_card" || subject.id !== id || state.subjectDismissed) return;
+    if (subject.from_date === from && subject.to_date === to && subject.dateLinked === linked && subject.name === name) return;
+    emit({ ...state, subject: { ...subject, name, from_date: from, to_date: to, dateLinked: linked } });
+  },
+
   dismissSubject() {
     if (!state.subject) return;
     emit({ ...state, subjectDismissed: true });
@@ -223,7 +232,8 @@ export function usePageSubject(subject: PageSubject | null) {
     askDock.setSubject(subject);
     return () => {
       const cur = askDock.getState().subject;
-      if (cur && cur.kind === subject.kind && cur.id === subject.id) {
+      if (cur && ((cur.kind === subject.kind && cur.id === subject.id) ||
+          (subject.kind === "dashboard" && cur.kind === "dashboard_card"))) {
         askDock.setSubject(null);
       }
     };

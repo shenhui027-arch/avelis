@@ -90,9 +90,9 @@ export function KpiCard({
         <div className="min-w-0 truncate text-caption text-fg-tertiary">{title}</div>
         {source ? <div className="shrink-0 text-micro text-fg-tertiary">{source}</div> : null}
       </div>
-      <div className="flex min-w-0 items-baseline gap-1">
-        <span className="truncate text-figure tabular-nums text-fg">{empty ? "—" : value}</span>
-        {unit && !empty ? <span className="shrink-0 text-body-compact text-fg-tertiary">{unit}</span> : null}
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-1">
+        <span className="min-w-0 text-figure tabular-nums text-fg [overflow-wrap:anywhere]">{empty ? "—" : value}</span>
+        {unit && !empty ? <span className="min-w-0 text-body-compact text-fg-tertiary [overflow-wrap:anywhere]">{unit}</span> : null}
       </div>
       {deltas.length || target?.label ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">

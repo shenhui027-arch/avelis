@@ -2,6 +2,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 
 import type { Answer } from "../../api/hooks";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
+import { Skeleton } from "../../components/ui";
 import { Insights } from "../../components/AnswerInsights";
 import { ChartPanel, KpiCards } from "../../components/charts/ChartPanel";
 import { AnswerBasis, AnswerIntentMeta, AnswerValue, ResultTable } from "./AnswerPrimitives";
@@ -42,7 +43,8 @@ export default function AnswerResultSurface({ a, actions, narrative, fallback }:
     RowFilter: <RowFilter result={result} />,
   } satisfies AnswerWidgets;
   return <MemberDrill source={source} result={result}><ErrorBoundary resetKey={a.id} fallback={fallback}>
-    <Suspense fallback={fallback}>
+    {/* 加载期间不挂载可交互的临时结果，避免模块就绪后丢失用户的表格选择。 */}
+    <Suspense fallback={<Skeleton rows={3} />}>
       <AskSurface
         messages={messages}
         fallback={fallback}
