@@ -324,18 +324,22 @@ def _run_analysis_job(job_id: str, attempt: int, kind: str, payload: dict[str, A
 
     started = time.perf_counter()
     try:
-        analysis_service.run_job(job_id, attempt, kind, payload)
+        outcome = analysis_service.run_job(job_id, attempt, kind, payload)
+        if outcome["status"] == "lost":
+            return  # 失去执行权的尝试没有提交终态，只有持有者计一次。
+        status = analysis_service.JOB_STATUS[outcome["status"]]
         elapsed = time.perf_counter() - started
-        METRICS.observe_job(kind, "succeeded", elapsed)
+        METRICS.observe_job(kind, status, elapsed)
         log.info(
-            "分析任务结束：kind=%s job_id=%s status=succeeded duration_ms=%.2f",
+            "分析任务结束：kind=%s job_id=%s status=%s duration_ms=%.2f",
             kind,
             job_id,
+            status,
             elapsed * 1000,
             extra={
                 "event": "job.finished",
                 "kind": kind,
-                "status": "succeeded",
+                "status": status,
                 "duration_ms": round(elapsed * 1000, 2),
             },
         )

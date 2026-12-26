@@ -26,7 +26,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, Field, create_model
 
-from avelis.analysis import agent, service
+from avelis.analysis import agent, service, tools
 from avelis.analysis.tools import Budget
 from avelis.llm_protocol import ModelProtocolError, ModelTruncated, ReasoningRoundTripChatOpenAI
 from tests.unit.test_analysis_pipeline import WINDOW, Phased, catalog, proposal_reply
@@ -105,18 +105,23 @@ def test_scope_without_clarification_still_runs_the_precheck(monkeypatch):
     assert box.budget.used_model_requests == 2
 
 
-def test_budget_restore_keeps_counting_after_clarification():
+def test_budget_restore_keeps_counting_after_clarification(monkeypatch):
+    clock = 1000.0
+    monkeypatch.setattr(tools, "time", SimpleNamespace(monotonic=lambda: clock))
     budget = Budget(tool_calls=30, queries=20, seconds=300, explore=8)
     budget.used_tools, budget.reports_total, budget.used_calls = 5, 1, 7
     budget.used_queries, budget.used_explore = 4, 2
+    budget.started = clock
+    clock += 40
     view = budget.view()
-    view["used"]["seconds"] = 40.0
+    assert view["used"]["seconds"] == 40.0
+    clock += 3600  # 等待澄清期间不应消耗执行时间。
     restored = Budget.restore(view)
     assert restored.view()["used"] | {"seconds": 40.0} == view["used"]  # 已用次数原样恢复，不清零
     assert (restored.used_queries, restored.used_explore, restored.reports_total) == (4, 2, 1)
-    # 已用的 40 秒从截止时间里扣除，等待用户的时间不计入；下限留几秒余量，
-    # 全量测试负载高时 restore 到读取之间会过去一两秒
-    assert 255 <= restored.remaining() <= 260
+    assert restored.remaining() == 260
+    clock += 5
+    assert restored.remaining() == 255
     assert restored.view()["limits"] == view["limits"]
 
 

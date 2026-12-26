@@ -1226,6 +1226,19 @@ class AnalysisMessage(Base):
     consumed_seq: Mapped[int | None] = mapped_column(Integer)
 
 
+class ClientActionReceipt(Base):
+    """Current receipt for a proposed UI action. Transitions are recorded in the audit log."""
+
+    __tablename__ = "client_action_receipt"
+
+    run_id: Mapped[str] = mapped_column(IdType, ForeignKey("analysis_run.id", ondelete="CASCADE"), primary_key=True)
+    action_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    step_seq: Mapped[int] = mapped_column(Integer, nullable=False)
+    tool: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False)
+    recorded_at: Mapped[datetime] = created()
+
+
 class AnalysisStep(Base):
     """分析中的一步：计划、工具调用或说明。理由来自模型，参数与产出由后端记录。"""
 

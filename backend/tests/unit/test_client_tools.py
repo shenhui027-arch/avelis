@@ -11,7 +11,7 @@ from sqlalchemy import select
 from avelis.analysis import client_tools
 from avelis.analysis.selections import MAX_HOST_STATE_BYTES, PageContextIn, format_selections_for_prompt
 from avelis.governance.errors import Forbidden, Invalid
-from avelis.models import AnalysisRun, AnalysisStep, AuditEvent, User
+from avelis.models import AnalysisRun, AnalysisStep, AuditEvent, ClientActionReceipt, User
 from tests.unit.test_dashboards import board_api, board_db  # noqa: F401
 from tests.unit.test_report_delivery import db  # noqa: F401
 
@@ -197,6 +197,7 @@ def test_client_tools_whitelist_and_confirmation_rules():
         "javascript:alert(1)",
         "/dashboards/../../etc/passwd",
         "/unknown-route",
+        "/settings/no-such-page",
         "/analysis\n/evil",
     ],
 )
@@ -254,7 +255,7 @@ def test_client_action_result_endpoint_enforces_ownership_and_audits(board_api):
     )
     assert forbidden.status_code in (403, 404)
 
-    # Owner submits receipt -> persisted as step + audit record
+    # A receipt identifies the proposal but never takes the next worker sequence.
     board_api.actors["user"] = owner
     ok = board_api.http.post(
         f"/api/analysis/runs/{run.id}/client-action-result",
@@ -271,12 +272,41 @@ def test_client_action_result_endpoint_enforces_ownership_and_audits(board_api):
     assert payload["run_id"] == run.id
     assert payload["action_id"] == "act_test_001"
     assert payload["status"] == "applied"
-    assert payload["step_seq"] == 2
+    assert payload["step_seq"] == 1
+    saved = session.get(ClientActionReceipt, (run.id, action.action_id))
+    assert saved.tool == "navigate_to" and saved.status == "applied"
+    url = f"/api/analysis/runs/{run.id}/client-action-result"
+    result = {"action_id": action.action_id, "tool": action.tool, "status": "applied"}
+    assert board_api.http.post(url, json=result).json() == payload
+    for invalid in ({"action_id": "missing"}, {"tool": "focus_lineage_node"}):
+        assert board_api.http.post(url, json={**result, **invalid}).status_code == 422
+    assert board_api.http.post(url, json={**result, "status": "rejected"}).status_code == 409
 
-    saved_step = session.scalar(select(AnalysisStep).where(AnalysisStep.run_id == run.id, AnalysisStep.seq == 2))
-    assert saved_step is not None
-    assert saved_step.tool == "client_action_result"
-    assert saved_step.output["status"] == "applied"
+    # Reproduce the executor interleaving that previously violated UNIQUE(run_id, seq).
+    session.add(AnalysisStep(run_id=run.id, seq=2, kind="tool", tool="list_metrics", status="ok"))
+    session.commit()
+    view = board_api.http.get(f"/api/analysis/runs/{run.id}").json()
+    assert view["steps"][0]["output"]["client_action"]["status"] == "applied"
+    assert [row["seq"] for row in view["steps"]] == [1, 2]
+    assert (
+        len(
+            list(
+                session.scalars(
+                    select(AuditEvent).where(
+                        AuditEvent.action == "analysis.client_action", AuditEvent.object_id == run.id
+                    )
+                )
+            )
+        )
+        == 1
+    )
+    undo = {**result, "status": "undone"}
+    first = board_api.http.post(url, json=undo)
+    assert first.status_code == 200
+    assert board_api.http.post(url, json=undo).json() == first.json()
+    assert board_api.http.post(url, json=result).status_code == 409
+    view = board_api.http.get(f"/api/analysis/runs/{run.id}").json()
+    assert view["steps"][0]["output"]["client_action"]["status"] == "undone"
 
     audit_row = session.scalar(
         select(AuditEvent).where(
@@ -333,3 +363,90 @@ def test_sse_v2_forwards_client_action_events(board_api):
     assert "event: client_action" in body
     assert '"action_id": "act_sse_001"' in body or '"action_id":"act_sse_001"' in body
     assert '"tool": "focus_lineage_node"' in body or '"tool":"focus_lineage_node"' in body
+
+
+def test_running_receipt_replays_legacy_steps_and_rejects_premature_undo(board_api):
+    session = board_api.db.session
+    owner = board_api.db.owner
+    board_api.actors["user"] = owner
+    run = AnalysisRun(user_id=owner.id, question="Run", trigger="manual", status="running")
+    session.add(run)
+    session.flush()
+    action = client_tools.validate_client_action("navigate_to", {"path": "/lineage"})
+    session.add(
+        AnalysisStep(
+            run_id=run.id,
+            seq=1,
+            kind="tool",
+            tool="propose_ui_action",
+            status="ok",
+            output={"client_action": action.model_dump()},
+        )
+    )
+    session.commit()
+    result = {"action_id": action.action_id, "tool": action.tool, "status": "undone"}
+    url = f"/api/analysis/runs/{run.id}/client-action-result"
+    assert board_api.http.post(url, json=result).status_code == 409
+    session.add(
+        AnalysisStep(
+            run_id=run.id,
+            seq=2,
+            kind="user",
+            tool="client_action_result",
+            status="ok",
+            output={**result, "status": "applied"},
+        )
+    )
+    session.commit()
+    assert board_api.http.post(url, json=result).status_code == 200
+    assert session.get(ClientActionReceipt, (run.id, action.action_id)).status == "undone"
+    assert len(list(session.scalars(select(AnalysisStep).where(AnalysisStep.run_id == run.id)))) == 2
+    assert (
+        client_tools.extract_client_action_from_step(
+            {
+                "tool": "propose_ui_action",
+                "status": "ok",
+                "seq": 1,
+                "output": {"client_action": {**action.model_dump(), "status": "undone"}},
+            }
+        )["status"]
+        == "undone"
+    )
+
+
+@pytest.mark.parametrize(
+    ("page", "field"), [("catalog", "selected_metric_ids"), ("changes", "selected_change_set_ids")]
+)
+def test_host_selection_budget_explains_partial_context(page, field):
+    ids = [str(i) for i in range(50)]
+    data = {"kind": "metric", "id": "m", "host_state": {"page": page, field: ids, "omitted_selection_count": 1}}
+    parsed = PageContextIn.model_validate(data)
+    prompt = format_selections_for_prompt([], parsed.model_dump(exclude_none=True))
+    assert "页面选区已截断" in prompt
+    assert '"omitted_selection_count": 1' in prompt
+    ids.append("overflow")
+    with pytest.raises(ValueError):
+        PageContextIn.model_validate(data)
+
+
+def test_revoked_worker_cannot_flush_a_step_or_consume_its_sequence(board_api):
+    from avelis.analysis.step_writer import append_analysis_step
+
+    session = board_api.db.session
+    run = AnalysisRun(user_id=board_api.db.owner.id, question="Takeover", trigger="manual", status="running")
+    session.add(run)
+    session.flush()
+    saved = AnalysisStep(run_id=run.id, seq=1, kind="tool", tool="show_ui", args={}, output={}, status="ok")
+    session.add(saved)
+    session.commit()
+    stale = AnalysisStep(run_id=run.id, seq=1, kind="tool", tool="show_ui", args={}, output={}, status="ok")
+    locks = []
+
+    def has_lease(*, lock):
+        locks.append(lock)
+        return False
+
+    assert not append_analysis_step(session, stale, owns_run=has_lease)
+    assert locks == [True]
+    assert stale not in session
+    assert session.get(AnalysisStep, saved.id) is not None

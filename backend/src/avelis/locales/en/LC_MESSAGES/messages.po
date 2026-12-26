@@ -3937,3 +3937,27 @@ msgstr "Path traversal or absolute path rejected: {name}"
 
 msgid "路径穿越被拒绝：{name}"
 msgstr "Path traversal rejected: {name}"
+
+msgid "找不到可导出的交互视图"
+msgstr "No interactive view is available for export."
+
+msgid "没有与回执匹配的界面动作"
+msgstr "No interface action matches this receipt."
+
+msgid "界面动作与已有回执不一致"
+msgstr "The interface action does not match the recorded receipt."
+
+msgid "该界面动作已处理或无法撤销"
+msgstr "This action has already been processed or cannot be undone."
+
+msgid "查询连接未返回预期结果"
+msgstr "The query connection did not return the expected result."
+
+msgid "账号或口令错误：请检查查询账号"
+msgstr "Invalid username or password. Check the query account."
+
+msgid "权限不足：请检查查询账号的只读权限"
+msgstr "Insufficient privileges. Check the read-only permissions of the query account."
+
+msgid "连接超时（8秒）"
+msgstr "Connection timed out (8 seconds)."

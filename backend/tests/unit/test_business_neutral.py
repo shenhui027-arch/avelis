@@ -48,7 +48,7 @@ DEMO_TERMS = [
     "sales_amount",
     "order_date",
     r"'paid'",
-    r"\bstore\b",
+    r"(?<!\bno-)\bstore\b",  # HTTP Cache-Control 的 no-store 是标准指令。
     r"\bSTORE\b",
 ]
 PATTERN = re.compile("|".join(DEMO_TERMS))
@@ -69,6 +69,12 @@ def _files():
                 and "dist" not in path.parts
             ):
                 yield path
+
+
+def test_cache_directive_does_not_hide_business_identifiers():
+    assert not PATTERN.search('"Cache-Control": "private, no-store"')
+    assert PATTERN.search("SELECT * FROM store")
+    assert PATTERN.search("no-store, store")
 
 
 def test_product_code_has_no_demo_business_terms():
@@ -172,7 +178,18 @@ def test_example_questions_fall_back_to_metric_templates(monkeypatch):
         and asked[0]["domain"] is None
         and asked[0]["source"] == "generated"
     )
-    analysed = [q["text"] for q in examples.example_questions(Session(), None, "analysis")]
+    assert [q["presentation"]["kind"] for q in asked] == ["ranking", "period_change"] * 2
+    summary = asked[0]["presentation"]
+    assert summary["dimension"] == "维度甲" and not summary["dimension_is_code"]
+    assert summary["period"] in asked[0]["text"] and asked[1]["presentation"]["dimension"] is None
+    analysis = examples.example_questions(Session(), None, "analysis")
+    relationship = analysis[-1]["presentation"]
+    assert relationship["kind"] == "relationship"
+    assert (relationship["metric"], relationship["related_metric"]) == ("指标甲", "指标乙")
+    catalog.versions["m1"][1].dimensions = [{"name": "d"}]
+    fallback = examples.example_questions(Session(), None, "analysis")[0]["presentation"]
+    assert fallback["dimension"] == "d" and fallback["dimension_is_code"]
+    analysed = [q["text"] for q in analysis]
     assert (
         re.fullmatch(
             r"指标甲 和 指标乙 \d{4}-\d{2}-\d{2} 至 \d{4}-\d{2}-\d{2} 相比上一期按维度甲有什么关系？", analysed[-1]

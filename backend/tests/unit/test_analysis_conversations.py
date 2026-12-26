@@ -5,11 +5,11 @@ from datetime import timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from avelis.analysis import service
 from avelis.api.deps import current_user
-from avelis.models import AnalysisRun, AnalysisTask, AuditEvent, User, UserRole
+from avelis.models import AnalysisRun, AnalysisTask, AuditEvent, DomainMember, User, UserRole
 from tests.unit.test_analysis_dataset_api import api  # noqa: F401  pytest 夹具按参数名注入
 
 
@@ -183,3 +183,68 @@ def test_followup_after_a_chart_edit_turn_does_not_inherit_the_presentation_scop
     inherited = grandchild.checkpoint["inherited"]
     assert not inherited.get("scope")
     assert grandchild.question == "再看上个月的数据"
+
+
+def test_archive_count_is_owner_scoped_and_list_does_not_load_individual_turns(api):
+    s = api.session
+    now = api.run.created_at
+    owner = api.user.id
+    s.add(User(id="foreign", username="foreign", display_name="另一用户", password_hash="unused"))
+    for i in range(105):
+        s.add(
+            AnalysisRun(
+                id=f"archive-{i}",
+                user_id=owner if i < 104 else "foreign",
+                question=f"问题{i}",
+                trigger="manual",
+                status="succeeded",
+                created_at=now + timedelta(minutes=i),
+                archived_at=now,
+            )
+        )
+    s.add(
+        AnalysisRun(
+            id="archived-child",
+            conversation_id="archive-103",
+            parent_run_id="archive-103",
+            user_id=owner,
+            question="后续问题",
+            trigger="manual",
+            status="queued",
+            created_at=now + timedelta(days=2),
+        )
+    )
+    s.commit()
+    s.expire_all()
+    assert api.client.get("/api/analysis/conversations/archived-count").json() == 104
+    # 预热用户对象，单独测会话列表的 SQL 次数。
+    assert api.user.id == owner
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append(statement)
+
+    event.listen(s.get_bind(), "before_cursor_execute", capture)
+    try:
+        conversations = service.list_conversations(s, api.user, archived=True)
+    finally:
+        event.remove(s.get_bind(), "before_cursor_execute", capture)
+    assert len(statements) == 1
+    assert len(conversations) == 100 and all(c["id"] != "archive-104" for c in conversations)
+    assert conversations[0]["id"] == "archive-103" and conversations[0]["turn_count"] == 2
+    assert conversations[0]["latest_run_id"] == "archived-child" and conversations[0]["status"] == "queued"
+
+
+def test_conversation_list_rechecks_title_sources_after_domain_revocation(api):
+    marker = "受权限约束的报告标题"
+    api.run.report = {"title": marker, "fields": {"title": {"text": marker, "refs": ["D1"]}}}
+    api.session.commit()
+    assert api.client.get("/api/analysis/conversations").json()[0]["title"] == marker
+    membership = api.session.scalar(
+        select(DomainMember).where(DomainMember.user_id == api.user.id, DomainMember.domain_id == "asset-domain")
+    )
+    api.session.delete(membership)
+    api.session.commit()
+    summary = api.client.get("/api/analysis/conversations").json()[0]
+    assert marker not in summary["title"]
+    assert summary["title"] == api.client.get(f"/api/analysis/conversations/{api.run.id}").json()["title"]

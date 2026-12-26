@@ -121,6 +121,9 @@ def test_pending_stop_prevents_dashboard_creation(enqueue_dashboard):
     with session_scope() as session:
         run = session.get(AnalysisRun, run_id)
         assert run.status == "stopped"
+        job = session.get(Job, job_id)
+        assert job.status == "skipped" and job.error is None
+        assert job.result["run_status"] == "stopped" and job.result["reason"] == run.error
         assert run.dashboard_id is None
         assert session.scalar(select(Dashboard.id).where(Dashboard.origin_run_id == run_id)) is None
 

@@ -26,7 +26,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException
 from langgraph.types import Command
 from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased, load_only
 
 from avelis import audit, modelcfg, usage
 from avelis.analysis import agent as analysis_agent
@@ -625,7 +625,9 @@ def _execute(
 
 
 def _outcome(run: AnalysisRun) -> dict[str, Any]:
-    """运行终态 → Job 结果：待澄清是本次执行正常结束（等用户回答），不是失败。"""
+    """等待回答时本次执行正常结束，用户主动停止时按跳过收尾，保留运行终态。"""
+    if run.status == "stopped":
+        return {"status": "skipped", "reason": run.error, "run_status": run.status}
     if run.status in ("clarify", "waiting"):
         return {"status": "succeeded", "reason": None, "run_status": run.status}
     return {"status": "succeeded" if run.status == "succeeded" else "failed", "reason": run.error}
@@ -1334,11 +1336,11 @@ def _owned_conversation(session: Session, user: User, conversation_id: str) -> A
 def conversation_view(
     session: Session, root: AnalysisRun, latest: AnalysisRun, turn_count: int, *, user: User
 ) -> dict[str, Any]:
-    title = run_view(session, root, full=False, user=user)["title"]
+    title = root.display_title or _visible_run_title(session, root, user)
     activity = latest.finished_at or latest.started_at or latest.created_at
     return {
         "id": root.id,
-        "title": root.display_title or title or root.question,
+        "title": title or root.question,
         "display_title": root.display_title,
         "question": root.question,
         "trigger": root.trigger,
@@ -1353,33 +1355,52 @@ def conversation_view(
     }
 
 
-def list_conversations(session: Session, user: User, *, archived: bool = False) -> list[dict[str, Any]]:
-    activity = func.coalesce(AnalysisRun.finished_at, AnalysisRun.started_at, AnalysisRun.created_at)
-    roots = select(AnalysisRun.id).where(
+def _conversation_roots(user: User, archived: bool):
+    return select(AnalysisRun.id).where(
         AnalysisRun.user_id == user.id,
         AnalysisRun.conversation_id == AnalysisRun.id,
         AnalysisRun.archived_at.is_not(None) if archived else AnalysisRun.archived_at.is_(None),
     )
-    groups = session.execute(
+
+
+def archived_conversation_count(session: Session, user: User) -> int:
+    return session.scalar(select(func.count()).select_from(_conversation_roots(user, True).subquery())) or 0
+
+
+def list_conversations(session: Session, user: User, *, archived: bool = False) -> list[dict[str, Any]]:
+    # 先取最近 100 个对话，再按原有轮次顺序找末轮。只读列表字段，不逐条加载完整检查点和报告。
+    activity = func.coalesce(AnalysisRun.finished_at, AnalysisRun.started_at, AnalysisRun.created_at)
+    groups = (
         select(AnalysisRun.conversation_id, func.max(activity).label("activity"), func.count().label("turn_count"))
-        .where(AnalysisRun.conversation_id.in_(roots))
+        .where(AnalysisRun.conversation_id.in_(_conversation_roots(user, archived)))
         .group_by(AnalysisRun.conversation_id)
         .order_by(func.max(activity).desc(), AnalysisRun.conversation_id)
         .limit(100)
+        .subquery()
     )
-    conversations = []
-    for conversation_id, _, turn_count in groups:
-        root = session.get(AnalysisRun, conversation_id)
-        latest = session.scalar(
-            select(AnalysisRun)
-            .where(AnalysisRun.conversation_id == conversation_id)
-            .order_by(
-                AnalysisRun.parent_run_id.is_not(None).desc(), AnalysisRun.created_at.desc(), AnalysisRun.id.desc()
-            )
-            .limit(1)
+    latest_id = (
+        select(AnalysisRun.id)
+        .where(AnalysisRun.conversation_id == groups.c.conversation_id)
+        .order_by(AnalysisRun.parent_run_id.is_not(None).desc(), AnalysisRun.created_at.desc(), AnalysisRun.id.desc())
+        .limit(1)
+        .correlate(groups)
+        .scalar_subquery()
+    )
+    root, latest = aliased(AnalysisRun), aliased(AnalysisRun)
+    rows = session.execute(
+        select(root, latest, groups.c.turn_count)
+        .select_from(groups)
+        .join(root, root.id == groups.c.conversation_id)
+        .join(latest, latest.id == latest_id)
+        .options(
+            load_only(
+                root.id, root.display_title, root.report, root.question, root.trigger, root.archived_at, root.created_at
+            ),
+            load_only(latest.id, latest.status, latest.created_at, latest.started_at, latest.finished_at),
         )
-        conversations.append(conversation_view(session, root, latest, turn_count, user=user))
-    return conversations
+        .order_by(groups.c.activity.desc(), groups.c.conversation_id)
+    )
+    return [conversation_view(session, first, last, count, user=user) for first, last, count in rows]
 
 
 def get_conversation(session: Session, user: User, conversation_id: str) -> dict[str, Any]:
@@ -1448,7 +1469,7 @@ def delete_conversation(session: Session, user: User, conversation_id: str) -> N
     saver = ask_agent.checkpointer()
     for run_id in run_ids:
         saver.delete_thread(f"analysis:{run_id}")
-    title = root.display_title or run_view(session, root, full=False, user=user)["title"] or root.question
+    title = root.display_title or _visible_run_title(session, root, user) or root.question
     audit.record(
         session,
         user,
@@ -1680,7 +1701,7 @@ def _finish_task(session: Session, task_id: str, run: AnalysisRun) -> dict[str, 
         # 明确的权限拒绝：不能用“还能看到别的口径”代替“有执行这个任务的权限”
         _pause(session, task, f"执行中被拒绝访问：{reason}", trigger=run.trigger, run=run)
         return {"status": "paused", "run_status": run.status, "reason": reason}
-    if run.status == "waiting":
+    if run.status in ("waiting", "stopped"):
         return _outcome(run)
     if run.status == "clarify":  # 定时任务无人回答追问：暂停任务并通知，等任务所有者改写问题后再启用
         question = (run.report or {}).get("summary") or "问题需要澄清"
@@ -1829,12 +1850,29 @@ def _run_title(report: dict) -> str | None:
     return None if report.get("incomplete") else report.get("title")
 
 
+def _visible_run_title(session: Session, run: AnalysisRun, user: User | None) -> str | None:
+    """列表与详情共用标题的来源授权，普通标题不需要加载数据集、工具步骤或待确认项。"""
+    from avelis.analysis.dataset_access import can_read_dataset
+    from avelis.analysis.dataset_projection import record_refs, restrict_report
+    from avelis.models import AnalysisDataset
+
+    report = run.report or {}
+    refs = record_refs((report.get("fields") or {}).get("title") or {})
+    if report.get("kind") == "chart" and report.get("dataset"):
+        refs.add(report["dataset"])
+    if user is not None and refs:
+        datasets = session.scalars(select(AnalysisDataset).where(AnalysisDataset.run_id == run.id))
+        known = {f"D{d.seq}": d for d in datasets}
+        restricted = {ref for ref in refs if ref in known and not can_read_dataset(session, user, known[ref], known)}
+        report = restrict_report(report, restricted)
+    return _run_title(report)
+
+
 def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: User | None = None) -> dict[str, Any]:
     from avelis.analysis.dataset_access import can_read_dataset
     from avelis.analysis.dataset_projection import (
         build_column_roles,
         dataset_meta,
-        record_refs,
         report_dimension_labels,
         restrict_report,
         restrict_verification,
@@ -1962,20 +2000,7 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
     )
     if not full:
         data["filter_alignment"] = []
-        title_refs = record_refs(((run.report or {}).get("fields") or {}).get("title") or {})
-        if (run.report or {}).get("kind") == "chart" and (run.report or {}).get("dataset"):
-            title_refs.add(run.report["dataset"])
-        if user is not None and title_refs:
-            datasets = list(session.scalars(select(AnalysisDataset).where(AnalysisDataset.run_id == run.id)))
-            known = {f"D{d.seq}": d for d in datasets}
-            restricted_refs = {
-                f"D{d.seq}"
-                for d in datasets
-                if f"D{d.seq}" in title_refs and not can_read_dataset(session, user, d, known)
-            }
-            data["title"] = _run_title(restrict_report(run.report or {}, restricted_refs))
-            if restricted_refs:
-                data["filter_alignment"] = []
+        data["title"] = _visible_run_title(session, run, user)
         return _without_ref_origins(data)
     lookup_restricted = False
     lookup_answer = None
@@ -2098,7 +2123,17 @@ def run_view(session: Session, run: AnalysisRun, *, full: bool = True, user: Use
             }
         return projected
 
+    from avelis.analysis.client_tools import action_receipts
+
+    receipts = action_receipts(session, run.id, steps)
+
     def step_output(step) -> dict:
+        if not has_restricted and step.tool == "propose_ui_action" and step.status == "ok":
+            action = (step.output or {}).get("client_action")
+            if isinstance(action, dict) and isinstance(action.get("action_id"), str):
+                receipt = receipts.get(action["action_id"])
+                if receipt is not None and receipt.tool == action.get("tool"):
+                    return {**step.output, "client_action": {**action, "status": receipt.status}}
         if step.tool == "show_ui" and step.status == "ok":
             from avelis.analysis.ui import is_v2_args, referenced_datasets, surface_messages
             from avelis.dashboards.service import pinnable_dataset_source

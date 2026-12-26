@@ -389,3 +389,20 @@ def test_init_tracing_disabled_and_missing_optional_deps_warns(caplog):
         res = observability.init_tracing(object(), enabled)
     assert res is False
     assert "opentelemetry" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("outcome", "status"),
+    [("failed", "failed"), ("succeeded", "succeeded"), ("paused", "skipped"), ("skipped", "skipped"), ("lost", None)],
+)
+def test_analysis_job_observations_follow_committed_status(monkeypatch, caplog, outcome, status):
+    from avelis.analysis import service
+
+    observed = []
+    monkeypatch.setattr(service, "run_job", lambda *args: {"status": outcome})
+    monkeypatch.setattr(jobs.METRICS, "observe_job", lambda kind, value, seconds: observed.append((kind, value)))
+    with caplog.at_level(logging.INFO, logger="avelis.worker"):
+        jobs._run_analysis_job("job-id", 1, "analysis_run", {})
+    expected = [] if status is None else [("analysis_run", status)]
+    assert observed == expected
+    assert [(r.kind, r.status) for r in caplog.records if getattr(r, "event", None) == "job.finished"] == expected

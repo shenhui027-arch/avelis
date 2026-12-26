@@ -24,13 +24,13 @@ from typing import Any, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from avelis import audit
 from avelis.db import utcnow
-from avelis.governance.errors import Forbidden, Invalid
-from avelis.models import AnalysisStep, User
+from avelis.governance.errors import Conflict, Forbidden, Invalid, NotFound
+from avelis.models import AnalysisRun, AnalysisStep, ClientActionReceipt, User
 
 ClientToolName = Literal[
     "navigate_to",
@@ -66,7 +66,7 @@ _ALLOWED_ROUTE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/lineage$"),
     re.compile(r"^/changes(?:/[A-Za-z0-9_-]+)?$"),
     re.compile(r"^/skills(?:/(?:market|mine|approvals))?$"),
-    re.compile(r"^/settings(?:/[A-Za-z0-9_-]+)?$"),
+    re.compile(r"^/settings(?:/(?:datasources|models|users|calendar|mcp|webhooks|auth|audit|system))?$"),
 )
 
 
@@ -392,7 +392,7 @@ def extract_client_action_from_step(step: dict[str, Any]) -> dict[str, Any] | No
     if not isinstance(output, dict):
         return None
     raw = output.get("client_action")
-    if not isinstance(raw, dict):
+    if not isinstance(raw, dict) or not isinstance(raw.get("action_id"), str) or not raw["action_id"]:
         return None
     tool = raw.get("tool")
     if not isinstance(tool, str) or tool not in CLIENT_TOOL_SPECS:
@@ -401,14 +401,48 @@ def extract_client_action_from_step(step: dict[str, Any]) -> dict[str, Any] | No
         envelope = validate_client_action(
             tool,
             raw.get("args") if isinstance(raw.get("args"), dict) else {},
-            action_id=str(raw["action_id"]) if raw.get("action_id") else None,
+            action_id=raw["action_id"],
             title=str(raw["title"]) if raw.get("title") else None,
             reason=str(raw["reason"]) if raw.get("reason") else None,
             step_seq=step.get("seq") if isinstance(step.get("seq"), int) else None,
         )
-    except Invalid:
+    except (Invalid, ValidationError):
         return None
+    if raw.get("status") in ("applied", "undone", "rejected", "failed"):
+        envelope.status = raw["status"]
     return envelope.model_dump(exclude_none=True)
+
+
+def action_receipts(session: Session, run_id: str, steps: list[AnalysisStep]) -> dict[str, ClientActionReceipt]:
+    """Read pre-0043 step receipts without rewriting historical steps or renumbering them."""
+    if not any(step.tool == "propose_ui_action" for step in steps):
+        return {}
+    receipts: dict[str, ClientActionReceipt] = {}
+    for step in steps:
+        if step.tool != "client_action_result":
+            continue
+        result = step.output or {}
+        action_id, tool, status = result.get("action_id"), result.get("tool"), result.get("status")
+        if (
+            isinstance(action_id, str)
+            and tool in CLIENT_TOOL_NAMES
+            and status in ("applied", "undone", "rejected", "failed")
+        ):
+            receipts[action_id] = ClientActionReceipt(
+                run_id=run_id,
+                action_id=action_id,
+                tool=tool,
+                status=status,
+                step_seq=step.seq,
+                recorded_at=step.created_at,
+            )
+    stmt = (
+        select(ClientActionReceipt)
+        .where(ClientActionReceipt.run_id == run_id)
+        .execution_options(populate_existing=True)
+    )
+    receipts.update((row.action_id, row) for row in session.scalars(stmt))
+    return receipts
 
 
 def record_client_action_result(
@@ -417,62 +451,87 @@ def record_client_action_result(
     run_id: str,
     payload: ClientActionResultIn,
 ) -> dict[str, Any]:
-    """Verify run ownership, persist client action execution receipt as a run step, and write audit log."""
+    """Serialize acknowledgements per run. step_seq refers to the original proposal."""
     from avelis.analysis import service as analysis_service
 
     run = analysis_service.visible_run(session, user, run_id)
     if run.user_id != user.id:
         raise Forbidden("只有分析发起人可以提交界面动作回执")
 
-    spec = CLIENT_TOOL_SPECS.get(payload.tool)
-    if spec is None:
-        raise Invalid(f"不支持的前端工具：{payload.tool}")
-
-    max_seq = session.scalar(select(func.max(AnalysisStep.seq)).where(AnalysisStep.run_id == run.id)) or 0
-    next_seq = int(max_seq) + 1
-    step_status = (
-        "ok" if payload.status in ("applied", "undone") else "skipped" if payload.status == "rejected" else "error"
+    # The run lock also covers the first acknowledgement, when there is no receipt row to lock.
+    locked = session.scalar(
+        select(AnalysisRun.id).where(AnalysisRun.id == run_id, AnalysisRun.user_id == user.id).with_for_update()
     )
-    now = utcnow()
-    step = AnalysisStep(
-        run_id=run.id,
-        seq=next_seq,
-        kind="user",
-        tool="client_action_result",
-        args={"action_id": payload.action_id, "tool": payload.tool},
-        reason=payload.message,
-        status=step_status,
-        output={
-            "action_id": payload.action_id,
-            "tool": payload.tool,
-            "status": payload.status,
-            "requires_confirmation": spec.requires_confirmation,
-            **({"message": payload.message} if payload.message else {}),
-            **({"metadata": payload.metadata} if payload.metadata else {}),
-        },
-        created_at=now,
+    if locked is None:
+        raise NotFound("分析不存在或不属于当前用户")
+    steps = list(
+        session.scalars(
+            select(AnalysisStep)
+            .where(
+                AnalysisStep.run_id == run_id,
+                AnalysisStep.tool.in_(("propose_ui_action", "client_action_result")),
+            )
+            .order_by(AnalysisStep.seq)
+        )
     )
-    session.add(step)
-    session.flush()
-
-    audit.record(
-        session,
-        user,
-        "analysis.client_action",
-        "analysis_run",
-        run.id,
-        action_id=payload.action_id,
-        tool=payload.tool,
-        status=payload.status,
-        requires_confirmation=spec.requires_confirmation,
-        step_seq=next_seq,
+    proposal = next(
+        (
+            step
+            for step in steps
+            if step.tool == "propose_ui_action"
+            and step.status == "ok"
+            and isinstance((step.output or {}).get("client_action"), dict)
+            and step.output["client_action"].get("action_id") == payload.action_id
+            and step.output["client_action"].get("tool") == payload.tool
+        ),
+        None,
     )
+    if proposal is None:
+        raise Invalid("没有与回执匹配的界面动作")
+    prior = action_receipts(session, run_id, steps).get(payload.action_id)
+    if prior is not None and prior.tool != payload.tool:
+        raise Conflict("界面动作与已有回执不一致")
+    if prior is not None and prior.status == payload.status:
+        recorded_at = prior.recorded_at
+    else:
+        if not (
+            prior is None
+            and payload.status != "undone"
+            or prior is not None
+            and prior.status == "applied"
+            and payload.status == "undone"
+        ):
+            raise Conflict("该界面动作已处理或无法撤销")
+        recorded_at = utcnow()
+        session.merge(
+            ClientActionReceipt(
+                run_id=run_id,
+                action_id=payload.action_id,
+                step_seq=proposal.seq,
+                tool=payload.tool,
+                status=payload.status,
+                recorded_at=recorded_at,
+            )
+        )
+        audit.record(
+            session,
+            user,
+            "analysis.client_action",
+            "analysis_run",
+            run_id,
+            action_id=payload.action_id,
+            tool=payload.tool,
+            status=payload.status,
+            requires_confirmation=CLIENT_TOOL_SPECS[payload.tool].requires_confirmation,
+            step_seq=proposal.seq,
+        )
+        session.flush()
 
     return ClientActionResultOut(
-        run_id=run.id,
+        run_id=run_id,
         action_id=payload.action_id,
         tool=payload.tool,
         status=payload.status,
-        step_seq=next_seq,
-        recorded_at=now.isoformat(),
+        step_seq=proposal.seq,
+        recorded_at=recorded_at.replace(tzinfo=None).isoformat(),
     ).model_dump()

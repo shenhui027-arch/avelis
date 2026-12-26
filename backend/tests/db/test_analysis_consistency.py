@@ -558,3 +558,22 @@ def test_run_now_reports_real_reason_without_run(factory, no_model, monkeypatch)
     with pytest.raises(HTTPException) as err:
         call()
     assert "尚未开始" in err.value.detail and "None" not in err.value.detail
+
+
+def test_stopping_task_keeps_schedule_without_failure_notification(factory, no_model, monkeypatch):
+    uid = factory.user()
+
+    def stop_as_owner(box):
+        with session_scope() as s:
+            service.stop_run(s, s.get(User, uid), box.run.id)
+
+    graph(monkeypatch, stop_as_owner)
+    task_id, job_id = _task_with_job(uid)
+    jobs.run_job(job_id)
+    task, job = _get(AnalysisTask, task_id), _get(Job, job_id)
+    assert task.status == "active" and task.next_run_at is not None
+    assert job.status == "skipped" and job.error is None
+    assert job.result["run_status"] == "stopped" and job.result["analysis_run_id"] == task.last_run_id
+    assert _get(AnalysisRun, task.last_run_id).status == "stopped"
+    with session_scope() as s:
+        assert not s.scalar(select(Notification.id).where(Notification.user_id == uid))

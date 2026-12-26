@@ -429,8 +429,13 @@ def test_05_export_and_dataset_csv(admin: Api):
     view = wang.get(f"/api/analysis/runs/{run_id}")
     assert view["verification"]["unverified"] == 1 and view["datasets"][0]["ref"] == "D1"
     md = wang.client.get(f"/api/analysis/runs/{run_id}/export", params={"format": "md"}, headers=wang.headers)
-    assert md.status_code == 200 and "出现数字“1”" in md.text and "## 附录：数据集" in md.text
-    assert "## 附录：数值来源" in md.text and "D1 · 进店客流" in md.text
+    assert md.status_code == 200 and "关键发现" in md.text and "## 附录" not in md.text and "```sql" not in md.text
+    full = wang.client.get(
+        f"/api/analysis/runs/{run_id}/export", params={"format": "md", "audience": "full"}, headers=wang.headers
+    )
+    assert full.status_code == 200 and "正文直接写了数字或数量，没有引用数据，来源无法核实" in full.text
+    assert "出现数字“1”" not in full.text  # 给模型的原始修订提示不进入交付文件。
+    assert all(part in full.text for part in ("## 附录", "### 用到的数据", "### 查询明细", "#### D1 ", "```sql"))
     sources = wang.client.get(f"/api/analysis/runs/{run_id}/export", params={"format": "csv"}, headers=wang.headers)
     lines = sources.content.decode("utf-8-sig").splitlines()
     assert lines[0].startswith("位置,类型,显示值,来源标签,数据集,取值路径") and any(

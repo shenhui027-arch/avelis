@@ -34,6 +34,7 @@ from sqlglot.errors import ParseError, TokenError
 from avelis.analysis import attribution, calc, exploration, explore, investigation, measures, retrieval, sandbox
 from avelis.analysis.grounding import Cause, NumberRef, Part, decode_parts, describe_scope, resolve, scope_key
 from avelis.analysis.measures import col, like
+from avelis.analysis.step_writer import append_analysis_step
 from avelis.analysis.ui import (
     CATALOG_V2,
     ShowUiArgs,
@@ -1494,31 +1495,22 @@ class AnalysisToolbox:
                 return
             if self._repair:  # 这次调用的参数经过语法修复：步骤记录标明，并保留原文摘要
                 output = {**output, **self._repair}
-            self._seq += 1
-            self.session.add(
-                AnalysisStep(
-                    run_id=self.run.id,
-                    seq=self._seq,
-                    kind=kind,
-                    tool=tool,
-                    args=json.loads(_json(args)),
-                    status=status,
-                    output=json.loads(_json(output)),
-                    reason=reason,
-                    dataset_id=dataset.id if dataset else None,
-                    duration_ms=int((time.monotonic() - started) * 1000) if started else None,
-                )
+            step = AnalysisStep(
+                run_id=self.run.id,
+                seq=self._seq + 1,
+                kind=kind,
+                tool=tool,
+                args=json.loads(_json(args)),
+                status=status,
+                output=json.loads(_json(output)),
+                reason=reason,
+                dataset_id=dataset.id if dataset else None,
+                duration_ms=int((time.monotonic() - started) * 1000) if started else None,
             )
-            self.session.flush()
-            if self.executor:  # 每一步即时提交（前端能看到进度、中断时已完成的步骤不丢），提交前在行锁下核对执行权
-                if not self._owns_run(lock=True):
-                    self.session.rollback()
-                    self.aborted = "分析已被终结或由其他执行者接管，本执行者停止（未写入这一步）"
-                    return
-                self.session.commit()
-                from avelis.analysis import live
-
-                live.notify(self.run.id)
+            if not append_analysis_step(self.session, step, owns_run=self._owns_run if self.executor else None):
+                self.aborted = "分析已被终结或由其他执行者接管，本执行者停止（未写入这一步）"
+                return
+            self._seq += 1
 
     @property
     def stopped(self) -> str | None:
@@ -3388,7 +3380,7 @@ class AnalysisToolbox:
             from avelis.api.catalog import lineage_graph
 
             a = self._asset(qualified)
-            g = lineage_graph(None, a.id, self.user, self.session)
+            g = lineage_graph(domain_ids=None, asset_id=a.id, metric_id=None, user=self.user, session=self.session)
             names = {n["id"]: n["qualified"] for n in g["nodes"]}
             edges = [
                 {
@@ -4287,7 +4279,7 @@ class AnalysisToolbox:
         if not b0 or not b1:
             return {"skipped": "分母为 0，不能拆解", "ratio_metric": ratio_code}
         try:
-            out = calc.factor_decompose((a0, a1), {denominator: (b0, b1), ratio_code: (a0 / b0, a1 / b1)})
+            out = calc.factor_decompose((a0, a1), {denominator: (b0, b1)}, derived_ratio=ratio_code)
         except calc.CalcError as exc:
             return {"skipped": str(exc), "ratio_metric": ratio_code}
         names = {denominator: denom_metric.name, ratio_code: ratio_name}
@@ -5241,8 +5233,9 @@ class AnalysisToolbox:
                 ShowUiArgs,
                 "将本次已有数据集（最多 4 个）展示为交互卡片。"
                 "v1 可用 dataset + components(chart/ranking/compare/table/kpi)；"
-                "v2 优先传 nodes 数组（节点常用属性：id/component/dataset/title/subtitle/kind/measure/dimension/columns_filter/order/limit），"
-                "也支持紧凑 JSONL spec_stream（每行 [\"+node\",id,component,props]）。"
+                "v2 优先传 nodes 数组（节点常用属性：id/component/dataset/title/subtitle/kind/"
+                "measure/dimension/columns_filter/order/limit），"
+                '也支持紧凑 JSONL spec_stream（每行 ["+node",id,component,props]）。'
                 "严禁手填业务数字，数据组件必须绑定已有数据集编号 Dn。",
             ),
             t(

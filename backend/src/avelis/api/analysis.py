@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 import time
 from collections.abc import AsyncIterator
@@ -196,6 +197,11 @@ def list_conversations(
     archived: bool = False, user: User = Depends(current_user), session: Session = Depends(get_session)
 ) -> list[dict]:
     return analysis.list_conversations(session, user, archived=archived)
+
+
+@router.get("/analysis/conversations/archived-count")
+def archived_conversation_count(user: User = Depends(current_user), session: Session = Depends(get_session)) -> int:
+    return analysis.archived_conversation_count(session, user)
 
 
 @router.get("/analysis/conversations/{conversation_id}", response_model=S.AnalysisConversationDetailOut)
@@ -1017,6 +1023,86 @@ def dataset_csv(
         export.to_csv(d.columns, d.rows),
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="analysis-{run_id}-D{d.seq}.csv"'},
+    )
+
+
+@router.get("/analysis/runs/{run_id}/surfaces/{step_seq}/export", response_class=Response)
+def export_surface(
+    run_id: str,
+    step_seq: int,
+    format: Literal["html", "feishu", "dingtalk", "wecom", "slack", "teams"] = "html",
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
+) -> Response:
+    """Download one authorized surface. Scheduled webhooks remain status-only (ADR 0024)."""
+    from avelis.analysis.ui import CATALOG_V2
+    from avelis.delivery import compile_surface_card
+
+    run = analysis.visible_run(session, user, run_id)
+    if run.status != "succeeded":
+        raise HTTPException(409, "分析尚未完成，不能导出")
+    view = analysis.run_view(session, run, user=user)
+    step = next((s for s in view.get("steps", []) if s["seq"] == step_seq), None)
+    if not step or step["tool"] != "show_ui" or step["status"] != "ok":
+        raise HTTPException(404, "找不到可导出的交互视图")
+    output = step.get("output") or {}
+    refs = output.get("datasets") or []
+    if output.get("restricted") or output.get("preview") or output.get("catalog") != CATALOG_V2 or not output.get("ui"):
+        raise HTTPException(404, "找不到可导出的交互视图")
+    selected = {d["ref"]: d for d in view["datasets"] if d["ref"] in refs and not d.get("restricted")}
+    if not selected or set(selected) != set(refs):
+        raise HTTPException(404, "找不到可导出的交互视图")
+
+    # The API view has only a 50-row preview. Re-read just the referenced rows,
+    # retaining column roles and units without passing SQL or internal metadata.
+    for ref, data in selected.items():
+        dataset = _dataset(session, run, _dataset_seq(ref))
+        require_dataset_access(session, user, dataset)
+        selected[ref] = {
+            k: data[k]
+            for k in (
+                "ref",
+                "title",
+                "columns",
+                "units",
+                "column_roles",
+                "column_labels",
+                "truncated",
+                "row_count",
+                "metric_version_ids",
+                "window",
+                "kind",
+            )
+            if k in data
+        }
+        selected[ref]["rows"] = dataset.rows
+    options = {
+        "title": selected[refs[0]].get("title"),
+        "public_url": get_settings().public_url,
+        "callback_path": f"/analysis/runs/{run.id}",
+        "locale": current_locale(),
+    }
+    if format == "html":
+        content = export.surface_to_html(output["ui"], selected, **options)
+        media_type = "text/html"
+        extension = "html"
+    else:
+        card = compile_surface_card(format, output["ui"], selected, **options)
+        content = json.dumps(card.payload, ensure_ascii=False, indent=2, allow_nan=False)
+        media_type = "application/json"
+        extension = f"{format}.json"
+    audit.record(
+        session, user, "analysis.export", "analysis_run", run_id, format=format, step_seq=step_seq, datasets=refs
+    )
+    session.commit()
+    return Response(
+        content,
+        media_type=media_type,
+        headers={
+            "Content-Disposition": f'attachment; filename="analysis-{run.id}-step-{step_seq}.{extension}"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
