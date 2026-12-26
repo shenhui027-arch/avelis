@@ -2,7 +2,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 
-import { api, unwrap } from "../../api/client";
+import { PricingEditor, QuotaEditor } from "./ModelQuotaEditors";
+import type { PricingDraft, QuotaDraft } from "./modelQuotaDraft";
+import { api, unwrap, type Schemas } from "../../api/client";
 import {
   errorText,
   useDomains,
@@ -15,32 +17,12 @@ import {
   type QuotaStatus,
 } from "../../api/hooks";
 import { Hint, Icon } from "../../components/Icon";
-import { Banner, ConfirmDialog, Drawer, Meter, Pill, QueryState, Select, SuggestInput, Switch } from "../../components/ui";
+import { Banner, ConfirmDialog, Meter, Pill, QueryState } from "../../components/ui";
 import { formatCompact, formatTime } from "../../format";
 import { t } from "../../i18n";
 import { EmptyState } from "../../ui";
 
 type Message = { ok: boolean; text: string } | null;
-
-type PricingDraft = {
-  provider_code: string;
-  model_id: string;
-  input_per_1m: string;
-  output_per_1m: string;
-  cache_hit_per_1m: string;
-  currency: string;
-};
-
-type QuotaDraft = {
-  scope_type: "global" | "user" | "domain";
-  scope_id: string;
-  daily_token_limit: string;
-  monthly_token_limit: string;
-  daily_cost_limit: string;
-  monthly_cost_limit: string;
-  rpm_limit: string;
-  enabled: boolean;
-};
 
 function fmtPrice(v: number | null | undefined): string {
   if (v === null || v === undefined) return "—";
@@ -50,20 +32,6 @@ function fmtPrice(v: number | null | undefined): string {
 function fmtCost(v: number, currency = "USD"): string {
   const sym = currency === "CNY" ? "¥" : "$";
   return `${sym}${v.toFixed(v > 0 && v < 0.01 ? 4 : 2)}`;
-}
-
-function parseOptionalInt(s: string): number | null {
-  const trimmed = s.trim();
-  if (!trimmed) return null;
-  const n = Number(trimmed);
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null;
-}
-
-function parseOptionalFloat(s: string): number | null {
-  const trimmed = s.trim();
-  if (!trimmed) return null;
-  const n = Number(trimmed);
-  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 export function ModelQuotasPanel({
@@ -110,15 +78,7 @@ export function ModelQuotasPanel({
   }, [providers, pricing.data?.defaults]);
 
   const savePricing = useMutation({
-    mutationFn: (items: {
-      provider_code?: string;
-      model_id: string;
-      input_per_1m?: number;
-      output_per_1m?: number;
-      cache_hit_per_1m?: number | null;
-      currency?: string;
-      delete?: boolean;
-    }[]) => unwrap(api.PUT("/api/model-pricing", { body: { items } })),
+    mutationFn: (items: Schemas["PricingItemIn"][]) => unwrap(api.PUT("/api/model-pricing", { body: { items } })),
     onSuccess: async () => {
       setPricingMsg({ ok: true, text: t("定价已更新") });
       setPricingDraft(null);
@@ -129,16 +89,7 @@ export function ModelQuotasPanel({
   });
 
   const saveQuota = useMutation({
-    mutationFn: (body: {
-      scope_type: "global" | "user" | "domain";
-      scope_id: string;
-      daily_token_limit: number | null;
-      monthly_token_limit: number | null;
-      daily_cost_limit: number | null;
-      monthly_cost_limit: number | null;
-      rpm_limit: number | null;
-      enabled: boolean;
-    }) => unwrap(api.PUT("/api/llm-quotas", { body })),
+    mutationFn: (body: Schemas["QuotaUpsertIn"]) => unwrap(api.PUT("/api/llm-quotas", { body })),
     onSuccess: async () => {
       setQuotaMsg({ ok: true, text: t("配额规则已保存") });
       setQuotaDraft(null);
@@ -525,121 +476,11 @@ export function ModelQuotasPanel({
         </div>
       </section>
 
-      {pricingDraft ? (
-        <Drawer
-          title={t("配置模型定价")}
-          onClose={() => !savePricing.isPending && setPricingDraft(null)}
-          footer={
-            <>
-              <button type="button" className="av-btn av-btn--secondary" disabled={savePricing.isPending} onClick={() => setPricingDraft(null)}>
-                {t("取消")}
-              </button>
-              <button
-                type="submit"
-                form="model-pricing-form"
-                className="av-btn av-btn--primary"
-                disabled={savePricing.isPending || !pricingDraft.model_id.trim()}
-              >
-                {savePricing.isPending ? t("保存中…") : t("保存定价")}
-              </button>
-            </>
-          }
-        >
-          <form
-            id="model-pricing-form"
-            className="av-stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!pricingDraft.model_id.trim() || savePricing.isPending) return;
-              savePricing.mutate([
-                {
-                  provider_code: pricingDraft.provider_code.trim() || "*",
-                  model_id: pricingDraft.model_id.trim(),
-                  input_per_1m: Number(pricingDraft.input_per_1m) || 0,
-                  output_per_1m: Number(pricingDraft.output_per_1m) || 0,
-                  cache_hit_per_1m: pricingDraft.cache_hit_per_1m.trim() ? Number(pricingDraft.cache_hit_per_1m) : null,
-                  currency: pricingDraft.currency || "USD",
-                },
-              ]);
-            }}
-          >
-            <label className="av-field">
-              <span className="av-label">{t("提供方编码")} <Hint text={t("填 * 表示匹配所有提供方的同名模型")} /></span>
-              <SuggestInput
-                label={t("提供方编码")}
-                className="av-input av-mono"
-                value={pricingDraft.provider_code}
-                suggestions={providerCodes}
-                placeholder="*"
-                onChange={(v) => setPricingDraft({ ...pricingDraft, provider_code: v })}
-              />
-            </label>
-            <label className="av-field">
-              <span className="av-label">{t("模型 ID")}</span>
-              <SuggestInput
-                label={t("模型 ID")}
-                className="av-input av-mono"
-                value={pricingDraft.model_id}
-                suggestions={modelSuggestions}
-                required
-                placeholder="gpt-5"
-                onChange={(v) => setPricingDraft({ ...pricingDraft, model_id: v })}
-              />
-            </label>
-            <div className="av-formrow">
-              <label className="av-field">
-                <span className="av-label">{t("输入单价 (/ 1M Tokens)")}</span>
-                <input
-                  className="av-input av-mono"
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  required
-                  value={pricingDraft.input_per_1m}
-                  onChange={(e) => setPricingDraft({ ...pricingDraft, input_per_1m: e.target.value })}
-                />
-              </label>
-              <label className="av-field">
-                <span className="av-label">{t("输出单价 (/ 1M Tokens)")}</span>
-                <input
-                  className="av-input av-mono"
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  required
-                  value={pricingDraft.output_per_1m}
-                  onChange={(e) => setPricingDraft({ ...pricingDraft, output_per_1m: e.target.value })}
-                />
-              </label>
-            </div>
-            <div className="av-formrow">
-              <label className="av-field">
-                <span className="av-label">{t("缓存命中单价 (/ 1M)")}</span>
-                <input
-                  className="av-input av-mono"
-                  type="number"
-                  step="0.0001"
-                  min="0"
-                  placeholder={t("留空则按输入单价")}
-                  value={pricingDraft.cache_hit_per_1m}
-                  onChange={(e) => setPricingDraft({ ...pricingDraft, cache_hit_per_1m: e.target.value })}
-                />
-              </label>
-              <label className="av-field">
-                <span className="av-label">{t("币种")}</span>
-                <Select
-                  label={t("币种")}
-                  value={pricingDraft.currency}
-                  onChange={(currency) => setPricingDraft({ ...pricingDraft, currency })}
-                >
-                  <option value="USD">USD ($)</option>
-                  <option value="CNY">CNY (¥)</option>
-                </Select>
-              </label>
-            </div>
-          </form>
-        </Drawer>
-      ) : null}
+      {pricingDraft && <PricingEditor initial={pricingDraft} pending={savePricing.isPending}
+        providerCodes={providerCodes} modelSuggestions={modelSuggestions}
+        onClose={() => setPricingDraft(null)}
+        serverError={pricingMsg?.ok === false ? pricingMsg.text : undefined}
+        onSave={request => savePricing.mutate([request])} />}
 
       {deletePricingTarget ? (
         <ConfirmDialog
@@ -654,159 +495,11 @@ export function ModelQuotasPanel({
         />
       ) : null}
 
-      {quotaDraft ? (
-        <Drawer
-          title={t("配置配额与限流规则")}
-          onClose={() => !saveQuota.isPending && setQuotaDraft(null)}
-          footer={
-            <>
-              <button type="button" className="av-btn av-btn--secondary" disabled={saveQuota.isPending} onClick={() => setQuotaDraft(null)}>
-                {t("取消")}
-              </button>
-              <button
-                type="submit"
-                form="llm-quota-form"
-                className="av-btn av-btn--primary"
-                disabled={saveQuota.isPending || !quotaDraft.scope_id}
-              >
-                {saveQuota.isPending ? t("保存中…") : t("保存规则")}
-              </button>
-            </>
-          }
-        >
-          <form
-            id="llm-quota-form"
-            className="av-stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (!quotaDraft.scope_id || saveQuota.isPending) return;
-              saveQuota.mutate({
-                scope_type: quotaDraft.scope_type,
-                scope_id: quotaDraft.scope_id,
-                daily_token_limit: parseOptionalInt(quotaDraft.daily_token_limit),
-                monthly_token_limit: parseOptionalInt(quotaDraft.monthly_token_limit),
-                daily_cost_limit: parseOptionalFloat(quotaDraft.daily_cost_limit),
-                monthly_cost_limit: parseOptionalFloat(quotaDraft.monthly_cost_limit),
-                rpm_limit: parseOptionalInt(quotaDraft.rpm_limit),
-                enabled: quotaDraft.enabled,
-              });
-            }}
-          >
-            <label className="av-field">
-              <span className="av-label">{t("作用域类型")}</span>
-              <Select
-                label={t("作用域类型")}
-                value={quotaDraft.scope_type}
-                onChange={(val) => {
-                  const st = val as "global" | "user" | "domain";
-                  const nextId = st === "global" ? "*" : st === "user" ? (users.data?.[0]?.id ?? "") : (domains.data?.[0]?.id ?? "");
-                  setQuotaDraft({ ...quotaDraft, scope_type: st, scope_id: nextId });
-                }}
-              >
-                <option value="global">{t("全局")}</option>
-                <option value="user">{t("用户")}</option>
-                <option value="domain">{t("业务域")}</option>
-              </Select>
-            </label>
-            {quotaDraft.scope_type === "user" ? (
-              <label className="av-field">
-                <span className="av-label">{t("目标用户")}</span>
-                <Select
-                  label={t("目标用户")}
-                  value={quotaDraft.scope_id}
-                  onChange={(scope_id) => setQuotaDraft({ ...quotaDraft, scope_id })}
-                >
-                  {(users.data ?? []).map((u) => (
-                    <option key={u.id} value={u.id}>{u.display_name} ({u.username})</option>
-                  ))}
-                </Select>
-              </label>
-            ) : quotaDraft.scope_type === "domain" ? (
-              <label className="av-field">
-                <span className="av-label">{t("目标业务域")}</span>
-                <Select
-                  label={t("目标业务域")}
-                  value={quotaDraft.scope_id}
-                  onChange={(scope_id) => setQuotaDraft({ ...quotaDraft, scope_id })}
-                >
-                  {(domains.data ?? []).map((d) => (
-                    <option key={d.id} value={d.id}>{d.name}</option>
-                  ))}
-                </Select>
-              </label>
-            ) : null}
-            <div className="av-formrow">
-              <label className="av-field">
-                <span className="av-label">{t("日 Token 上限")}</span>
-                <input
-                  className="av-input av-mono"
-                  type="number"
-                  min="0"
-                  placeholder={t("不限制")}
-                  value={quotaDraft.daily_token_limit}
-                  onChange={(e) => setQuotaDraft({ ...quotaDraft, daily_token_limit: e.target.value })}
-                />
-              </label>
-              <label className="av-field">
-                <span className="av-label">{t("月 Token 上限")}</span>
-                <input
-                  className="av-input av-mono"
-                  type="number"
-                  min="0"
-                  placeholder={t("不限制")}
-                  value={quotaDraft.monthly_token_limit}
-                  onChange={(e) => setQuotaDraft({ ...quotaDraft, monthly_token_limit: e.target.value })}
-                />
-              </label>
-            </div>
-            <div className="av-formrow">
-              <label className="av-field">
-                <span className="av-label">{t("日费用上限")}</span>
-                <input
-                  className="av-input av-mono"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder={t("不限制")}
-                  value={quotaDraft.daily_cost_limit}
-                  onChange={(e) => setQuotaDraft({ ...quotaDraft, daily_cost_limit: e.target.value })}
-                />
-              </label>
-              <label className="av-field">
-                <span className="av-label">{t("月费用上限")}</span>
-                <input
-                  className="av-input av-mono"
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  placeholder={t("不限制")}
-                  value={quotaDraft.monthly_cost_limit}
-                  onChange={(e) => setQuotaDraft({ ...quotaDraft, monthly_cost_limit: e.target.value })}
-                />
-              </label>
-            </div>
-            <label className="av-field">
-              <span className="av-label">{t("每分钟请求上限 (RPM)")}</span>
-              <input
-                className="av-input av-mono"
-                type="number"
-                min="0"
-                placeholder={t("留空使用系统默认值")}
-                value={quotaDraft.rpm_limit}
-                onChange={(e) => setQuotaDraft({ ...quotaDraft, rpm_limit: e.target.value })}
-              />
-            </label>
-            <div className="av-toggle-row">
-              <span className="av-toggle-row__text"><span>{t("启用此配额规则")}</span></span>
-              <Switch
-                label={t("启用此配额规则")}
-                checked={quotaDraft.enabled}
-                onChange={(enabled) => setQuotaDraft({ ...quotaDraft, enabled })}
-              />
-            </div>
-          </form>
-        </Drawer>
-      ) : null}
+      {quotaDraft && <QuotaEditor initial={quotaDraft} pending={saveQuota.isPending}
+        users={users} domains={domains}
+        onClose={() => setQuotaDraft(null)}
+        serverError={quotaMsg?.ok === false ? quotaMsg.text : undefined}
+        onSave={request => saveQuota.mutate(request)} />}
 
       {deleteQuotaTarget ? (
         <ConfirmDialog

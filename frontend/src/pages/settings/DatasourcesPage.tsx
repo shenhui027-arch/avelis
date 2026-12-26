@@ -190,9 +190,21 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
   useEffect(() => {
     document.title = `${ds.name} · ${t("数据源")} · Avelis`;
   }, [ds.name]);
-  const testConn = useAction(() => unwrap(api.POST("/api/datasources/{datasource_id}/test", {
-    params: { path: { datasource_id: ds.id } },
+  const testConn = useAction((purpose: CredentialPurpose) => unwrap(api.POST("/api/datasources/{datasource_id}/test", {
+    params: { path: { datasource_id: ds.id } }, body: { purpose },
   })), ["datasources"]);
+  const probe = (purpose: CredentialPurpose) => {
+    if (testConn.isPending) return;
+    const label = purpose === "query" ? t("只读查询账号") : t("采集账号");
+    const show = (ok: boolean, value: string) => setMessage({ ok, text: t("{{label}}：{{value}}", { label, value }) });
+    setMessage(null);
+    testConn.mutate(purpose, {
+      onSuccess: (r) => show(r.ok, r.ok
+        ? t("连接正常（{{ms}} ms）", { ms: r.latency_ms })
+        : bannerText(r, t("连接测试失败"), withRaw)),
+      onError: (e) => show(false, errorText(e)),
+    });
+  };
   const remove = useAction(() => unwrap(api.DELETE("/api/datasources/{datasource_id}", {
     params: { path: { datasource_id: ds.id } },
   })), ["datasources"]);
@@ -272,18 +284,16 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
           <section className="av-datasources__section" aria-labelledby="datasource-connection">
             <div className="av-datasources__section-title">
               <h3 id="datasource-connection">{t("连接")}</h3>
-              {canEdit ? <button type="button" className="av-btn av-btn--secondary" disabled={testConn.isPending}
-                aria-busy={testConn.isPending} onClick={() => testConn.mutate(undefined, {
-                  onSuccess: (r) => setMessage({
-                    ok: r.ok,
-                    text: r.ok
-                      ? t("连接正常（{{ms}} ms）", { ms: r.latency_ms })
-                      : bannerText(r, t("连接测试失败"), withRaw),
-                  }),
-                  onError: (e) => setMessage({ ok: false, text: errorText(e) }),
-                })}>
-                <Icon name="link" small />{testConn.isPending ? t("测试中…") : t("测试连接")}
-              </button> : null}
+              {canEdit ? <div className="av-actions flex-wrap">
+                {credentialPurposes.map((purpose) => {
+                  const busy = testConn.isPending && testConn.variables === purpose;
+                  const label = purpose === "query" ? t("测试查询连接") : t("测试采集连接");
+                  return <button key={purpose} type="button" className="av-btn av-btn--secondary" disabled={testConn.isPending}
+                    aria-label={label} aria-busy={busy} onClick={() => probe(purpose)}>
+                    <Icon name="link" small />{busy ? t("测试中…") : label}
+                  </button>;
+                })}
+              </div> : null}
             </div>
             <dl className="av-kv">
               <dt>{t("引擎")}</dt><dd>{ds.engine.label}</dd>
@@ -415,7 +425,7 @@ function Detail({ ds, canEdit, isAdmin }: { ds: Datasource; canEdit: boolean; is
               return <div className="av-datasources__credential" key={purpose}>
                 <span className="av-row__main"><span className="av-row__title">{purpose === "collect" ? t("采集账号") : t("只读查询账号")}</span>
                   <span className="av-row__meta">{credential ? <><span className="av-mono">{credential.username}</span> {t("· 密码已设置")}</>
-                    : purpose === "collect" && credentialOptional(ds.engine, (key) => String(ds.options[key] ?? optionDefault(ds.engine, key)))
+                    : credentialOptional(ds.engine, (key) => String(ds.options[key] ?? optionDefault(ds.engine, key)))
                       ? t("未设置（当前认证方式可不填）") : t("未设置")}</span>
                   {credential ? <span className="av-caption">{t("更新于")} {formatTime(credential.updated_at, tz)}</span> : null}
                 </span>

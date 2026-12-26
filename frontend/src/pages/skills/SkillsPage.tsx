@@ -1,22 +1,21 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { api, token, unwrap, type Schemas } from "../../api/client";
-import { errorText, useTimeZone } from "../../api/hooks";
+import { useTimeZone } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Banner, ConfirmDialog, Icon, PageHeader, PaneHeader, QueryState, Skeleton, Status, Switch, Tile, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, Icon, PageHeader, PaneHeader, QueryState, Skeleton, Status, Switch, Tile } from "../../components/ui";
 import { formatShortTime } from "../../format";
 import { t } from "../../i18n";
 import { useMe, useRoles } from "../../layout/Shell";
 import { Badge, Button, EmptyState, FilterBar, Select } from "../../ui";
 import { formatSkillTitle, RejectSkillDialog, SkillDrawer } from "./SkillDrawer";
+import { useSkillActions } from "./useSkillActions";
 import { UploadDrawer, type UploadPreset } from "./UploadDrawer";
 
 type Skill = Schemas["SkillOut"];
-type SkillSummary = Schemas["SkillSummaryOut"];
-type SkillDetail = Schemas["SkillDetailOut"];
 type SkillSection = "market" | "enabled" | "mine" | "review";
 
 const SECTIONS = new Set<string>(["market", "enabled", "mine", "review"]);
@@ -34,7 +33,6 @@ export function SkillsPage() {
   const { section: rawSection = "market" } = useParams();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const qc = useQueryClient();
   const me = useMe();
   const roles = useRoles();
   const isAdmin = roles.has("admin");
@@ -44,13 +42,10 @@ export function SkillsPage() {
   const debouncedQ = useDebounced(search.trim(), 300);
   const [kindFilter, setKindFilter] = useState<"all" | "prompt" | "scripts">("all");
   const [sortBy, setSortBy] = useState<"popular" | "updated" | "name">("popular");
-  const [message, setMessage] = useMessage();
+  const { invalidateSkills, handleToggle, handleApproveRow, togglingIds, approvingId, message, setMessage } = useSkillActions(isAdmin);
   const [uploadState, setUploadState] = useState<{ open: boolean; preset: UploadPreset | null }>({ open: false, preset: null });
   const [withdrawing, setWithdrawing] = useState<Skill | null>(null);
   const [rejectTarget, setRejectTarget] = useState<Skill | null>(null);
-  const [approvingId, setApprovingId] = useState<string | null>(null);
-  const [togglingIds, setTogglingIds] = useState<Set<string>>(() => new Set());
-
   const validSection = SECTIONS.has(rawSection);
   const section: SkillSection = validSection ? (rawSection as SkillSection) : "market";
 
@@ -65,85 +60,6 @@ export function SkillsPage() {
     queryFn: ({ signal }) => unwrap(api.GET("/api/skills", {
       params: { query: { view: section, q: debouncedQ || undefined } }, signal,
     })),
-  });
-
-  const invalidateSkills = () => {
-    void qc.invalidateQueries({ queryKey: ["skills", "summary"] });
-    void qc.invalidateQueries({ queryKey: ["skills", "list"] });
-    void qc.invalidateQueries({ queryKey: ["skills", "detail"] });
-  };
-
-  const toggleMutation = useMutation({
-    mutationFn: ({ skillId, enabled }: { skillId: string; enabled: boolean; onFail?: (msg: string) => void }) =>
-      unwrap(api.PUT("/api/skills/{skill_id}/enabled", {
-        params: { path: { skill_id: skillId } },
-        body: { enabled },
-      })),
-    onMutate: async ({ skillId, enabled }) => {
-      setTogglingIds((prev) => new Set(prev).add(skillId));
-      await Promise.all([
-        qc.cancelQueries({ queryKey: ["skills", "summary"] }),
-        qc.cancelQueries({ queryKey: ["skills", "list"] }),
-        qc.cancelQueries({ queryKey: ["skills", "detail", skillId] }),
-      ]);
-      const prevLists = qc.getQueriesData<Skill[]>({ queryKey: ["skills", "list"] });
-      const prevSummary = qc.getQueryData<SkillSummary>(["skills", "summary"]);
-      const prevDetail = qc.getQueryData<SkillDetail>(["skills", "detail", skillId]);
-
-      let wasEnabled: boolean | undefined = prevDetail?.enabled;
-      if (wasEnabled === undefined) {
-        for (const [, list] of prevLists) {
-          const hit = list?.find((item) => item.id === skillId);
-          if (hit) {
-            wasEnabled = hit.enabled;
-            break;
-          }
-        }
-      }
-      const delta = wasEnabled !== undefined && wasEnabled !== enabled ? (enabled ? 1 : -1) : 0;
-
-      for (const [key, list] of prevLists) {
-        if (!list) continue;
-        qc.setQueryData<Skill[]>(
-          key,
-          list.map((item) => item.id === skillId
-            ? { ...item, enabled, enabled_users: Math.max(0, item.enabled_users + delta) }
-            : item),
-        );
-      }
-      if (prevSummary && delta !== 0) {
-        qc.setQueryData<SkillSummary>(["skills", "summary"], {
-          ...prevSummary,
-          enabled: Math.max(0, prevSummary.enabled + delta),
-        });
-      }
-      if (prevDetail) {
-        qc.setQueryData<SkillDetail>(["skills", "detail", skillId], {
-          ...prevDetail,
-          enabled,
-          enabled_users: Math.max(0, prevDetail.enabled_users + delta),
-        });
-      }
-      return { prevLists, prevSummary, prevDetail, skillId };
-    },
-    onError: (err, vars, ctx) => {
-      if (ctx) {
-        for (const [key, data] of ctx.prevLists) qc.setQueryData(key, data);
-        if (ctx.prevSummary !== undefined) qc.setQueryData(["skills", "summary"], ctx.prevSummary);
-        if (ctx.prevDetail !== undefined) qc.setQueryData(["skills", "detail", ctx.skillId], ctx.prevDetail);
-      }
-      const msg = errorText(err);
-      setMessage({ ok: false, text: msg });
-      vars.onFail?.(msg);
-    },
-    onSettled: (_data, _err, { skillId }) => {
-      setTogglingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(skillId);
-        return next;
-      });
-      invalidateSkills();
-    },
   });
 
   if (!validSection) return <Navigate to="/skills/market" replace />;
@@ -162,28 +78,6 @@ export function SkillsPage() {
     next.delete("skill");
     setSearchParams(next, { replace: true });
   };
-
-  const handleToggle = (skillId: string, enabled: boolean, onFail?: (msg: string) => void) => {
-    setMessage(null);
-    toggleMutation.mutate({ skillId, enabled, onFail });
-  };
-
-  async function handleApproveRow(skill: Skill) {
-    if (approvingId) return;
-    setApprovingId(skill.latest_version_id);
-    setMessage(null);
-    try {
-      await unwrap(api.POST("/api/skills/versions/{version_id}/approve", {
-        params: { path: { version_id: skill.latest_version_id } },
-      }));
-      invalidateSkills();
-      setMessage({ ok: true, text: t("已通过并上架") });
-    } catch (e) {
-      setMessage({ ok: false, text: errorText(e) });
-    } finally {
-      setApprovingId(null);
-    }
-  }
 
   const summary = summaryQuery.data;
   const navItems: { key: SkillSection; label: string; count?: number | null }[] = [
@@ -220,11 +114,11 @@ export function SkillsPage() {
   };
 
   const hasFilters = Boolean(search.trim()) || kindFilter !== "all";
-  const onboardingGuide = useMemo(() => ([
+  const onboardingGuide = [
     { step: "1", title: t("编写技能包"), desc: t("将可复用的分析步骤、口径检查规则与提示词整理为技能包。") },
     { step: "2", title: t("上传并提交审核"), desc: t("管理员审核通过后上架；附带脚本的文件仅作说明，默认不会执行。") },
     { step: "3", title: t("一键启用与调用"), desc: t("启用后即可在问数与分析输入框中输入 / 快速引用。") },
-  ]), []);
+  ];
 
   const onRowClick = (id: string) => (e: { target: EventTarget }) => {
     if ((e.target as Element).closest("a, button") || window.getSelection()?.toString()) return;

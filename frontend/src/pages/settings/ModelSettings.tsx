@@ -150,7 +150,7 @@ export function ModelSettings() {
 
       <div className="mb-1">
         <Tabs value={tab} onValueChange={(v) => setTab(v as ModelTab)} variant="line">
-          <TabsList>
+          <TabsList aria-label={t("模型配置")} className="max-tablet:gap-0 max-tablet:[&>button]:px-1 max-tablet:[&>button]:text-body-compact-strong">
             <TabsTrigger value="providers" count={providers.isSuccess ? list.length : undefined}>
               {t("接入配置")}
             </TabsTrigger>

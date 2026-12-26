@@ -4,7 +4,7 @@ import { useState } from "react";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useTimeZone, useUsers } from "../../api/hooks";
 import { useDebounced } from "../../components/AssetPicker";
-import { Banner, ConfirmDialog, Drawer, Icon, PaneHeader, Pill, QueryState, Switch, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, CopySecretButton, Drawer, Icon, PaneHeader, Pill, QueryState, Switch, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
 import { SettingsHeader, useMe, useRoles } from "../../layout/Shell";
@@ -25,7 +25,6 @@ export function UsersPage() {
   const [editing, setEditing] = useState<User | null>(null);
   const [resetTarget, setResetTarget] = useState<User | null>(null);
   const [tempPasswordModal, setTempPasswordModal] = useState<{ username: string; password: string } | null>(null);
-  const [copiedTemp, setCopiedTemp] = useState(false);
   const [kickTarget, setKickTarget] = useState<User | null>(null);
   const [anonTarget, setAnonTarget] = useState<User | null>(null);
   const [message, setMessage] = useMessage();
@@ -184,7 +183,6 @@ export function UsersPage() {
           onConfirm={async () => {
             const out = await resetPassword.mutateAsync(resetTarget.id);
             setResetTarget(null);
-            setCopiedTemp(false);
             setTempPasswordModal({ username: out.user.username, password: out.temporary_password });
           }}
         />
@@ -200,13 +198,7 @@ export function UsersPage() {
         >
           <div className="av-webhooks__secretrow">
             <code className="av-code av-mono av-webhooks__secret">{tempPasswordModal.password}</code>
-            <button
-              type="button"
-              className="av-btn av-btn--secondary av-btn--sm"
-              onClick={() => navigator.clipboard?.writeText(tempPasswordModal.password).then(() => setCopiedTemp(true))}
-            >
-              {copiedTemp ? t("已复制") : t("复制")}
-            </button>
+            <CopySecretButton text={tempPasswordModal.password} />
           </div>
         </ConfirmDialog>
       ) : null}
@@ -251,7 +243,6 @@ function AddUser({ onClose }: { onClose: () => void }) {
     display_name: "",
     password: "",
     roles: ["analyst"] as string[],
-    must_change_password: true,
   });
   const [message, setMessage] = useMessage();
   const create = useAction(() => unwrap(api.POST("/api/users", { body: form })), ["users"]);
@@ -281,8 +272,7 @@ function AddUser({ onClose }: { onClose: () => void }) {
       <label className="av-field"><span className="av-label">{t("账号")}</span><input className="av-input av-mono" value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></label>
       <label className="av-field"><span className="av-label">{t("姓名")}</span><input className="av-input" value={form.display_name} onChange={(e) => setForm({ ...form, display_name: e.target.value })} /></label>
       <label className="av-field"><span className="av-label">{t("初始密码（至少 8 位）")}</span><input className="av-input" type="password" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></label>
-      <div className="av-field av-field--inline"><span className="av-label">{t("首次登录须修改密码")}</span>
-        <Switch label={t("首次登录须修改密码")} checked={form.must_change_password} onChange={(v) => setForm({ ...form, must_change_password: v })} /></div>
+      <p className="av-caption">{t("首次登录须修改密码")}</p>
       <RoleChecks value={form.roles} onChange={(roles) => setForm({ ...form, roles })} />
       <Banner message={message} />
     </Drawer>

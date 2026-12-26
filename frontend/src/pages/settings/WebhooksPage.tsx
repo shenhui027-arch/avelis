@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
 import {
-  Banner, ConfirmDialog, Count, Drawer, Empty, Hint, Icon, Pager, PaneHeader, Pill, QueryState, Select, Switch, useMessage,
+  Banner, ConfirmDialog, CopySecretButton, Count, Drawer, Empty, Hint, Icon, Pager, PaneHeader, Pill, QueryState, Select, Switch, useMessage,
 } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
@@ -259,11 +259,9 @@ function SubscriptionEditor({ sub, onClose, onSaved }: {
 }
 
 function SecretDialog({ name, secret, onClose }: { name: string; secret: string; onClose: () => void }) {
-  const [copied, setCopied] = useState(false);
   return <ConfirmDialog title={t("{{name}} 的签名密钥", { name })} confirm={t("我已保存")} onCancel={onClose} onConfirm={onClose}
     body={t("密钥只显示这一次。接收方用它按 HMAC-SHA256 校验 X-Avelis-Signature；丢失后只能轮换。")}>
     <div className="av-webhooks__secretrow"><code className="av-code av-mono av-webhooks__secret">{secret}</code>
-      <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => navigator.clipboard?.writeText(secret).then(() => setCopied(true))}>
-        {copied ? t("已复制") : t("复制")}</button></div>
+      <CopySecretButton text={secret} /></div>
   </ConfirmDialog>;
 }

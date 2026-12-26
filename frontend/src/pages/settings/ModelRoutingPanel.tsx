@@ -2,35 +2,18 @@
 import { useMutation } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
-import { api, unwrap, type Schemas } from "../../api/client";
+import { api, unwrap } from "../../api/client";
 import { errorText, type BackupTarget, type ModelProvider, type ModelSettingsOut, type RoutingConfig } from "../../api/hooks";
 import { Hint, Icon } from "../../components/Icon";
 import { Banner, Select, Switch } from "../../components/ui";
 import { t } from "../../i18n";
 import { formatProviderName } from "./ModelSettings";
 
-type Effort = NonNullable<Schemas["Target"]["reasoning_effort"]>;
+import {
+  effortResolver, MAX_BACKUPS, parseTargetValue, routingRequest, targetKey, type Effort, type ModelOption,
+} from "./modelRouting";
+
 type Message = { ok: boolean; text: string } | null;
-
-type ModelOption = {
-  value: string;
-  label: string;
-  tools: boolean | null | undefined;
-  efforts: Schemas["EffortOut"][];
-};
-
-const MAX_BACKUPS = 5;
-
-function parseTargetValue(v: string): { provider_id: string; model_id: string } | null {
-  if (!v) return null;
-  const idx = v.indexOf("|");
-  if (idx <= 0) return null;
-  return { provider_id: v.slice(0, idx), model_id: v.slice(idx + 1) };
-}
-
-function targetKey(t?: { provider_id?: string | null; model_id?: string | null } | null): string {
-  return t?.provider_id && t?.model_id ? `${t.provider_id}|${t.model_id}` : "";
-}
 
 export function ModelRoutingPanel({
   settings,
@@ -109,63 +92,11 @@ export function ModelRoutingPanel({
   useEffect(() => setRouting(initialRouting), [initialRouting]);
   useEffect(() => setPolicy(settings.policy), [settings.policy]);
 
-  const effortOf = (targetVal: string, wanted?: string | null, fallback?: string) => {
-    const efforts = options.find((o) => o.value === targetVal)?.efforts ?? [];
-    if (!efforts.length) return undefined;
-    return efforts.find((e) => e.value === wanted) ?? (fallback ? efforts.find((e) => e.value === fallback) : undefined) ?? efforts[0];
-  };
-
+  const effortOf = useMemo(() => effortResolver(options), [options]);
   const save = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.PUT("/api/model-settings", {
-          body: {
-            assignments: Object.fromEntries(
-              Object.entries(choice).map(([k, v]) => {
-                const parsed = parseTargetValue(v);
-                if (!parsed) return [k, null];
-                const resolvedEffort = effortOf(v, effort[k] ?? settings.assignments[k]?.default_effort, settings.assignments[k]?.default_effort);
-                const normalizedBackups = (backups[k] ?? []).map((b) => {
-                  const bk = `${b.provider_id}|${b.model_id}`;
-                  const bEffort = effortOf(bk, b.reasoning_effort ?? undefined);
-                  return {
-                    provider_id: b.provider_id,
-                    model_id: b.model_id,
-                    reasoning_effort: (bEffort?.value ?? null) as Effort | null,
-                  };
-                });
-                return [
-                  k,
-                  {
-                    provider_id: parsed.provider_id,
-                    model_id: parsed.model_id,
-                    reasoning_effort: (resolvedEffort?.value ?? null) as Effort | null,
-                    backups: normalizedBackups,
-                  },
-                ];
-              }),
-            ),
-            policy,
-            routing: {
-              enabled: !!routing.enabled,
-              simple_target: routing.simple_target
-                ? {
-                    provider_id: routing.simple_target.provider_id,
-                    model_id: routing.simple_target.model_id,
-                    reasoning_effort: (effortOf(targetKey(routing.simple_target), routing.simple_target.reasoning_effort)?.value ?? null) as Effort | null,
-                  }
-                : null,
-              complex_target: routing.complex_target
-                ? {
-                    provider_id: routing.complex_target.provider_id,
-                    model_id: routing.complex_target.model_id,
-                    reasoning_effort: (effortOf(targetKey(routing.complex_target), routing.complex_target.reasoning_effort)?.value ?? null) as Effort | null,
-                  }
-                : null,
-            },
-          },
-        }),
-      ),
+    mutationFn: () => unwrap(api.PUT("/api/model-settings", {
+      body: routingRequest(settings, effortOf, { choice, effort, backups, policy, routing }),
+    })),
     onSuccess: async () => {
       setMessage({ ok: true, text: t("已保存") });
       await onSaved();

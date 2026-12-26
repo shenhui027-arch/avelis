@@ -5,7 +5,7 @@ import { useMemo, useState } from "react";
 
 import { api, unwrap, type Schemas } from "../../api/client";
 import { errorText, useAction, useTimeZone } from "../../api/hooks";
-import { Banner, ConfirmDialog, Drawer, Hint, Icon, PageHeader, PaneHeader, Pill, QueryState, Select, useMessage } from "../../components/ui";
+import { Banner, ConfirmDialog, CopySecretButton, Drawer, Hint, Icon, PageHeader, PaneHeader, Pill, QueryState, Select, useMessage } from "../../components/ui";
 import { formatTime } from "../../format";
 import { t } from "../../i18n";
 import { useMe } from "../../layout/Shell";
@@ -22,8 +22,6 @@ export function SecurityPage() {
   const totp = useQuery({ queryKey: ["me-totp"], queryFn: ({ signal }) => unwrap(api.GET("/api/me/totp", { signal })) });
   const [enrollData, setEnrollData] = useState<Schemas["TotpEnrollOut"] | null>(null);
   const [verifyCode, setVerifyCode] = useState("");
-  const [copiedSecret, setCopiedSecret] = useState(false);
-  const [copiedUri, setCopiedUri] = useState(false);
   const [disabling, setDisabling] = useState(false);
   const [disableCred, setDisableCred] = useState("");
 
@@ -65,19 +63,11 @@ export function SecurityPage() {
   const [creatingPat, setCreatingPat] = useState(false);
   const [createdToken, setCreatedToken] = useState<{ name: string; token: string } | null>(null);
   const [revoking, setRevoking] = useState<Pat | null>(null);
-  const [copiedPat, setCopiedPat] = useState(false);
 
   const revokePat = useAction(
     (tokenId: string) => unwrap(api.DELETE("/api/me/tokens/{token_id}", { params: { path: { token_id: tokenId } } })),
     ["me-tokens"],
   );
-
-  const copyText = (text: string, mark: (v: boolean) => void) => {
-    navigator.clipboard?.writeText(text).then(() => {
-      mark(true);
-      window.setTimeout(() => mark(false), 2000);
-    });
-  };
 
   return (
     <div className="av-fill">
@@ -132,18 +122,14 @@ export function SecurityPage() {
                           <span className="av-label">{t("密钥（Base32）")}</span>
                           <div className="av-webhooks__secretrow">
                             <code className="av-code av-mono av-webhooks__secret">{enrollData.secret}</code>
-                            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => copyText(enrollData.secret, setCopiedSecret)}>
-                              {copiedSecret ? t("已复制") : t("复制")}
-                            </button>
+                            <CopySecretButton text={enrollData.secret} />
                           </div>
                         </div>
                         <div className="av-field">
                           <span className="av-label">{t("配置链接（otpauth）")}</span>
                           <div className="av-webhooks__secretrow">
                             <code className="av-code av-mono av-webhooks__secret">{enrollData.otpauth_uri}</code>
-                            <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => copyText(enrollData.otpauth_uri, setCopiedUri)}>
-                              {copiedUri ? t("已复制") : t("复制")}
-                            </button>
+                            <CopySecretButton text={enrollData.otpauth_uri} />
                           </div>
                         </div>
                       </div>
@@ -284,7 +270,6 @@ export function SecurityPage() {
           onClose={() => setCreatingPat(false)}
           onCreated={(created) => {
             setCreatingPat(false);
-            setCopiedPat(false);
             setCreatedToken({ name: created.name, token: created.token });
           }}
         />
@@ -300,13 +285,7 @@ export function SecurityPage() {
         >
           <div className="av-webhooks__secretrow">
             <code className="av-code av-mono av-webhooks__secret">{createdToken.token}</code>
-            <button
-              type="button"
-              className="av-btn av-btn--secondary av-btn--sm"
-              onClick={() => copyText(createdToken.token, setCopiedPat)}
-            >
-              {copiedPat ? t("已复制") : t("复制")}
-            </button>
+            <CopySecretButton text={createdToken.token} />
           </div>
         </ConfirmDialog>
       ) : null}
