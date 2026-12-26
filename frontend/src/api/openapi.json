@@ -1348,6 +1348,7 @@
      "数据源与采集"
     ],
     "summary": "Test Datasource Connection",
+    "description": "不带请求体时按原约定测试采集连接。查询连接仅运行固定常量查询，不更新采集实例标识。",
     "operationId": "test_datasource_connection_api_datasources__datasource_id__test_post",
     "security": [
      {
@@ -1365,6 +1366,23 @@
       }
      }
     ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "anyOf": [
+         {
+          "$ref": "#/components/schemas/ConnectionProbe"
+         },
+         {
+          "type": "null"
+         }
+        ],
+        "title": "Body"
+       }
+      }
+     }
+    },
     "responses": {
      "200": {
       "description": "Successful Response",
@@ -7233,6 +7251,33 @@
     }
    }
   },
+  "/api/analysis/conversations/archived-count": {
+   "get": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Archived Conversation Count",
+    "operationId": "archived_conversation_count_api_analysis_conversations_archived_count_get",
+    "responses": {
+     "200": {
+      "description": "Successful Response",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "integer",
+         "title": "Response Archived Conversation Count Api Analysis Conversations Archived Count Get"
+        }
+       }
+      }
+     }
+    },
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ]
+   }
+  },
   "/api/analysis/conversations/{conversation_id}": {
    "get": {
     "tags": [
@@ -9035,6 +9080,74 @@
         "schema": {}
        }
       }
+     },
+     "422": {
+      "description": "Validation Error",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/api/analysis/runs/{run_id}/surfaces/{step_seq}/export": {
+   "get": {
+    "tags": [
+     "analysis"
+    ],
+    "summary": "Export Surface",
+    "description": "Download one authorized surface. Scheduled webhooks remain status-only (ADR 0024).",
+    "operationId": "export_surface_api_analysis_runs__run_id__surfaces__step_seq__export_get",
+    "security": [
+     {
+      "OAuth2PasswordBearer": []
+     }
+    ],
+    "parameters": [
+     {
+      "name": "run_id",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "string",
+       "title": "Run Id"
+      }
+     },
+     {
+      "name": "step_seq",
+      "in": "path",
+      "required": true,
+      "schema": {
+       "type": "integer",
+       "title": "Step Seq"
+      }
+     },
+     {
+      "name": "format",
+      "in": "query",
+      "required": false,
+      "schema": {
+       "enum": [
+        "html",
+        "feishu",
+        "dingtalk",
+        "wecom",
+        "slack",
+        "teams"
+       ],
+       "type": "string",
+       "default": "html",
+       "title": "Format"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
      },
      "422": {
       "description": "Validation Error",
@@ -18821,6 +18934,18 @@
        }
       ],
       "title": "Selected Metric Ids"
+     },
+     "omitted_selection_count": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Omitted Selection Count"
      }
     },
     "additionalProperties": false,
@@ -19503,6 +19628,18 @@
        }
       ],
       "title": "Selected Change Set Ids"
+     },
+     "omitted_selection_count": {
+      "anyOf": [
+       {
+        "type": "integer",
+        "minimum": 1.0
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Omitted Selection Count"
      }
     },
     "additionalProperties": false,
@@ -21626,6 +21763,22 @@
      "valid"
     ],
     "title": "ConfirmationOut"
+   },
+   "ConnectionProbe": {
+    "properties": {
+     "purpose": {
+      "type": "string",
+      "enum": [
+       "collect",
+       "query"
+      ],
+      "title": "Purpose",
+      "default": "collect"
+     }
+    },
+    "additionalProperties": false,
+    "type": "object",
+    "title": "ConnectionProbe"
    },
    "ConsentDomainOut": {
     "properties": {
@@ -25257,6 +25410,63 @@
     ],
     "title": "EventTypeOut"
    },
+   "ExamplePresentation": {
+    "properties": {
+     "kind": {
+      "type": "string",
+      "enum": [
+       "ranking",
+       "period_change",
+       "attribution",
+       "relationship"
+      ],
+      "title": "Kind"
+     },
+     "metric": {
+      "type": "string",
+      "title": "Metric"
+     },
+     "related_metric": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Related Metric"
+     },
+     "dimension": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Dimension"
+     },
+     "dimension_is_code": {
+      "type": "boolean",
+      "title": "Dimension Is Code",
+      "default": false
+     },
+     "period": {
+      "type": "string",
+      "title": "Period"
+     }
+    },
+    "additionalProperties": true,
+    "type": "object",
+    "required": [
+     "kind",
+     "metric",
+     "period"
+    ],
+    "title": "ExamplePresentation"
+   },
    "ExampleQuestion": {
     "properties": {
      "text": {
@@ -25317,6 +25527,16 @@
      "source": {
       "type": "string",
       "title": "Source"
+     },
+     "presentation": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ExamplePresentation"
+       },
+       {
+        "type": "null"
+       }
+      ]
      }
     },
     "additionalProperties": true,
@@ -34900,8 +35120,9 @@
      "must_change_password": {
       "type": "boolean",
       "title": "Must Change Password",
-      "description": "首次登录必须修改密码（默认是）",
-      "default": true
+      "description": "保留用于兼容旧客户端。新建账号首次登录必须修改密码。",
+      "default": true,
+      "deprecated": true
      }
     },
     "type": "object",

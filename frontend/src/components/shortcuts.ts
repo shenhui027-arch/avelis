@@ -11,7 +11,7 @@ export function submitOnEnter(e: KeyboardEvent<HTMLElement>, mode: "mod-enter" |
   return !e.shiftKey;
 }
 
-export async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(text: string, { allowLegacy = true } = {}): Promise<boolean> {
   if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
@@ -20,7 +20,8 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       // fall through to legacy textarea fallback
     }
   }
-  if (typeof document === "undefined") return false;
+  if (!allowLegacy || typeof document === "undefined" || !document.body) return false;
+  const opener = document.activeElement;
   const el = document.createElement("textarea");
   el.value = text;
   el.setAttribute("readonly", "");
@@ -34,7 +35,9 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     ok = false;
   } finally {
+    const restore = document.activeElement === el;
     el.remove();
+    if (restore && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
   }
   return ok;
 }

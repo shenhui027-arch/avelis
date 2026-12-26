@@ -5,10 +5,23 @@ import { useNavigate } from "react-router";
 import { useAssetSearch, useMetrics } from "../api/hooks";
 import { t } from "../i18n";
 import { useConversations } from "../layout/Conversations";
+import { settingsLabel, visibleSettingsGroups, type SettingsTabKey } from "../layout/settingsNavigation";
 import { setThemePref, useThemePref } from "../theme";
 import { Icon } from "./Icon";
-import { useOverlay } from "./overlay";
+import { restoreOverlayFocus, useOverlay } from "./overlay";
 import { isImeComposing } from "./shortcuts";
+
+const settingsSearch: Record<SettingsTabKey, { icon: string; keywords: string }> = {
+  datasources: { icon: "db", keywords: "datasource settings" },
+  models: { icon: "chip", keywords: "model settings" },
+  users: { icon: "users", keywords: "users settings" },
+  calendar: { icon: "calendar", keywords: "calendar" },
+  webhooks: { icon: "bell", keywords: "webhooks" },
+  mcp: { icon: "link", keywords: "mcp" },
+  system: { icon: "chip", keywords: "system worker queue status" },
+  auth: { icon: "shield", keywords: "auth oidc branding" },
+  audit: { icon: "audit", keywords: "audit verification compliance" },
+};
 
 type CommandItem = {
   id: string;
@@ -44,7 +57,7 @@ export function CommandPalette({ open, onClose, roles }: {
     setQuery("");
     setActive(0);
     inputRef.current?.focus();
-    return () => opener?.focus();
+    return () => restoreOverlayFocus(opener);
   }, [open]);
 
   const trimmed = query.trim();
@@ -52,9 +65,7 @@ export function CommandPalette({ open, onClose, roles }: {
   const conversations = useConversations(false);
   const assets = useAssetSearch({ q: trimmed, limit: 8 }, open && trimmed.length >= 2);
 
-  const isAdmin = roles.has("admin");
-  const isSteward = isAdmin || roles.has("steward");
-  const canViewUsers = isAdmin || isSteward || roles.has("reviewer");
+  const isSteward = roles.has("admin") || roles.has("steward");
 
   const items = useMemo<CommandItem[]>(() => {
     const go = (to: string) => () => {
@@ -82,14 +93,10 @@ export function CommandPalette({ open, onClose, roles }: {
       { id: "nav:changes", group: t("页面导航"), label: t("变更集"), hint: "/changes", icon: "change", keywords: "changesets", run: go("/changes") },
       { id: "nav:records", group: t("页面导航"), label: t("变更记录"), hint: "/changes?view=records", icon: "change", keywords: "change records", run: go("/changes?view=records") },
       { id: "nav:skills", group: t("页面导航"), label: t("技能市场"), hint: "/skills/market", icon: "skill", keywords: "skills market", run: go("/skills/market") },
-      { id: "nav:datasources", group: t("页面导航"), label: t("数据源"), hint: "/settings/datasources", icon: "db", keywords: "datasource settings", run: go("/settings/datasources") },
-      ...(isSteward ? [{ id: "nav:models", group: t("页面导航"), label: t("模型配置"), hint: "/settings/models", icon: "chip", keywords: "model settings", run: go("/settings/models") }] : []),
-      ...(canViewUsers ? [{ id: "nav:users", group: t("页面导航"), label: t("用户"), hint: "/settings/users", icon: "users", keywords: "users settings", run: go("/settings/users") }] : []),
-      { id: "nav:calendar", group: t("页面导航"), label: t("业务日历"), hint: "/settings/calendar", icon: "calendar", keywords: "calendar", run: go("/settings/calendar") },
-      ...(isAdmin ? [{ id: "nav:webhooks", group: t("页面导航"), label: t("通知订阅"), hint: "/settings/webhooks", icon: "bell", keywords: "webhooks", run: go("/settings/webhooks") }] : []),
-      { id: "nav:mcp", group: t("页面导航"), label: t("MCP 接入"), hint: "/settings/mcp", icon: "link", keywords: "mcp", run: go("/settings/mcp") },
-      ...(isAdmin ? [{ id: "nav:system", group: t("页面导航"), label: t("系统状态"), hint: "/settings/system", icon: "chip", keywords: "system worker queue status", run: go("/settings/system") }] : []),
-      ...(isAdmin ? [{ id: "nav:auth", group: t("页面导航"), label: t("认证与品牌"), hint: "/settings/auth", icon: "shield", keywords: "auth oidc branding", run: go("/settings/auth") }] : []),
+      ...visibleSettingsGroups(roles).flatMap(({ keys }) => keys.map((key) => {
+        const path = "/settings/" + key;
+        return { id: "nav:" + key, group: t("页面导航"), label: settingsLabel(key), hint: path, ...settingsSearch[key], run: go(path) };
+      })),
       { id: "nav:security", group: t("页面导航"), label: t("账号安全"), hint: "/account/security", icon: "lock", keywords: "totp pat security", run: go("/account/security") },
     ];
 
@@ -129,7 +136,7 @@ export function CommandPalette({ open, onClose, roles }: {
       return `${it.label} ${it.hint ?? ""} ${it.keywords ?? ""}`.toLowerCase().includes(lower);
     });
     return matched.slice(0, 24);
-  }, [assets.data, canViewUsers, conversations.data, isAdmin, isSteward, metrics.data, navigate, theme, trimmed]);
+  }, [assets.data, conversations.data, roles, isSteward, metrics.data, navigate, theme, trimmed]);
 
   const sections = useMemo(() => {
     const grouped = new Map<string, { item: CommandItem; idx: number }[]>();

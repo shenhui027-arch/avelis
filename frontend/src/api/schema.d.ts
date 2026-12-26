@@ -537,7 +537,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Test Datasource Connection */
+        /**
+         * Test Datasource Connection
+         * @description 不带请求体时按原约定测试采集连接。查询连接仅运行固定常量查询，不更新采集实例标识。
+         */
         post: operations["test_datasource_connection_api_datasources__datasource_id__test_post"];
         delete?: never;
         options?: never;
@@ -2089,6 +2092,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/analysis/conversations/archived-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Archived Conversation Count */
+        get: operations["archived_conversation_count_api_analysis_conversations_archived_count_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/analysis/conversations/{conversation_id}": {
         parameters: {
             query?: never;
@@ -2626,6 +2646,26 @@ export interface paths {
         };
         /** Dataset Csv */
         get: operations["dataset_csv_api_analysis_runs__run_id__datasets__seq__csv_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/analysis/runs/{run_id}/surfaces/{step_seq}/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Export Surface
+         * @description Download one authorized surface. Scheduled webhooks remain status-only (ADR 0024).
+         */
+        get: operations["export_surface_api_analysis_runs__run_id__surfaces__step_seq__export_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -5541,6 +5581,8 @@ export interface components {
             datasource_id?: string | null;
             /** Selected Metric Ids */
             selected_metric_ids?: string[] | null;
+            /** Omitted Selection Count */
+            omitted_selection_count?: number | null;
         };
         /** ChainIssueOut */
         ChainIssueOut: {
@@ -5753,6 +5795,8 @@ export interface components {
             active_task_id?: string | null;
             /** Selected Change Set Ids */
             selected_change_set_ids?: string[] | null;
+            /** Omitted Selection Count */
+            omitted_selection_count?: number | null;
         };
         /** ChartCalendar */
         ChartCalendar: {
@@ -6431,6 +6475,15 @@ export interface components {
             note?: string | null;
         } & {
             [key: string]: unknown;
+        };
+        /** ConnectionProbe */
+        ConnectionProbe: {
+            /**
+             * Purpose
+             * @default collect
+             * @enum {string}
+             */
+            purpose?: "collect" | "query";
         };
         /** ConsentDomainOut */
         ConsentDomainOut: {
@@ -7628,6 +7681,29 @@ export interface components {
         EventTypeOut: {
             type: components["schemas"]["EventType"];
         };
+        /** ExamplePresentation */
+        ExamplePresentation: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ranking" | "period_change" | "attribution" | "relationship";
+            /** Metric */
+            metric: string;
+            /** Related Metric */
+            related_metric?: string | null;
+            /** Dimension */
+            dimension?: string | null;
+            /**
+             * Dimension Is Code
+             * @default false
+             */
+            dimension_is_code?: boolean;
+            /** Period */
+            period: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** ExampleQuestion */
         ExampleQuestion: {
             /** Text */
@@ -7658,6 +7734,7 @@ export interface components {
             domain?: string | null;
             /** Source */
             source: string;
+            presentation?: components["schemas"]["ExamplePresentation"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -10955,7 +11032,8 @@ export interface components {
             roles?: string[];
             /**
              * Must Change Password
-             * @description 首次登录必须修改密码（默认是）
+             * @deprecated
+             * @description 保留用于兼容旧客户端。新建账号首次登录必须修改密码。
              * @default true
              */
             must_change_password?: boolean;
@@ -12313,7 +12391,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ConnectionProbe"] | null;
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -15514,6 +15596,26 @@ export interface operations {
             };
         };
     };
+    archived_conversation_count_api_analysis_conversations_archived_count_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number;
+                };
+            };
+        };
+    };
     get_conversation_api_analysis_conversations__conversation_id__get: {
         parameters: {
             query?: never;
@@ -16570,6 +16672,38 @@ export interface operations {
                 content: {
                     "application/json": unknown;
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    export_surface_api_analysis_runs__run_id__surfaces__step_seq__export_get: {
+        parameters: {
+            query?: {
+                format?: "html" | "feishu" | "dingtalk" | "wecom" | "slack" | "teams";
+            };
+            header?: never;
+            path: {
+                run_id: string;
+                step_seq: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

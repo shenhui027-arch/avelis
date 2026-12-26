@@ -265,7 +265,7 @@ export async function apiFetch(
     return headers;
   };
   let response = await fetch(input, { ...reqInit, credentials: "include", headers: buildHeaders() });
-  const path = new URL(input, location.origin).pathname;
+  const path = input.startsWith("/") ? input.split(/[?#]/, 1)[0] : new URL(input, location.origin).pathname;
   if (response.ok && !path.startsWith("/api/auth/")) {
     hadSession = true;
     return response;

@@ -1,6 +1,7 @@
 import { Check, Copy } from "lucide-react";
-import { forwardRef, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type CSSProperties, type ReactNode } from "react";
+import { forwardRef, useMemo, type ComponentPropsWithoutRef, type CSSProperties, type ReactNode } from "react";
 import { t } from "../i18n";
+import { useCopyFeedback } from "../components/useCopyFeedback";
 import { cn, focusRing } from "./cn";
 import { Tooltip } from "./Tooltip";
 
@@ -78,21 +79,8 @@ export const CopyButton = forwardRef<HTMLButtonElement, CopyButtonProps>(functio
   { text, label, tooltip, onCopied, className, onClick, ...rest },
   ref,
 ) {
-  const [state, setState] = useState<"idle" | "ok" | "fail">("idle");
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
-  const run = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setState("ok");
-      onCopied?.();
-    } catch {
-      setState("fail");
-    }
-    window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(() => setState("idle"), 1600);
-  };
-  const tip = state === "ok" ? t("已复制") : state === "fail" ? t("复制失败，请手动选择") : (tooltip ?? t("复制"));
+  const { copied, copy, feedback } = useCopyFeedback();
+  const tip = feedback || (tooltip ?? t("复制"));
   const button = (
     <button
       ref={ref}
@@ -100,19 +88,19 @@ export const CopyButton = forwardRef<HTMLButtonElement, CopyButtonProps>(functio
       aria-label={label ? undefined : tip}
       onClick={(e) => {
         onClick?.(e);
-        void run();
+        if (!e.defaultPrevented) void copy(text, onCopied);
       }}
       className={cn(
         "avu-reset inline-flex h-6 shrink-0 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-xs px-1.5 text-caption-strong text-fg-tertiary transition-colors hover:bg-active hover:text-fg",
-        state === "ok" && "text-ok hover:text-ok",
+        copied && "text-ok hover:text-ok",
         focusRing,
         className,
       )}
       {...rest}
     >
-      {state === "ok" ? <Check aria-hidden className="size-3.5 shrink-0" /> : <Copy aria-hidden className="size-3.5 shrink-0" />}
-      {label ? <span>{state === "ok" ? t("已复制") : label}</span> : null}
-      <span className="sr-only" aria-live="polite">{state === "idle" ? "" : tip}</span>
+      {copied ? <Check aria-hidden className="size-3.5 shrink-0" /> : <Copy aria-hidden className="size-3.5 shrink-0" />}
+      {label ? <span>{copied ? t("已复制") : label}</span> : null}
+      <span className="sr-only" aria-live="polite">{feedback}</span>
     </button>
   );
   return label ? button : <Tooltip content={tip}>{button}</Tooltip>;

@@ -4,7 +4,6 @@ import { forwardRef, type ComponentPropsWithoutRef, type ElementRef, type Forwar
 import { t } from "../i18n";
 import { cn, focusRing } from "./cn";
 import { CONTROL_HEIGHT, controlFrame, useFieldContext, useFieldControl, type ControlSize } from "./Field";
-import { PortalRoot } from "./PortalRoot";
 import { useControllableOpen, useOverlayBridge } from "./overlayBridge";
 
 export interface SelectOption<V extends string = string> {
@@ -134,28 +133,28 @@ export const SelectContent = forwardRef<ElementRef<typeof SelectPrimitive.Conten
   function SelectContent({ className, children, position = "popper", sideOffset = 4, ...rest }, ref) {
     return (
       <SelectPrimitive.Portal>
-        <PortalRoot>
-          <SelectPrimitive.Content
-            ref={ref}
-            position={position}
-            sideOffset={sideOffset}
-            collisionPadding={8}
-            className={cn(
-              "avu-pop relative z-50 overflow-hidden rounded-md border border-line-subtle bg-overlay text-fg shadow-float",
-              position === "popper" && "max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width)",
-              className,
-            )}
-            {...rest}
-          >
-            <SelectPrimitive.ScrollUpButton className="flex h-6 cursor-default items-center justify-center text-fg-tertiary">
-              <ChevronUp aria-hidden className="size-4" />
-            </SelectPrimitive.ScrollUpButton>
-            <SelectPrimitive.Viewport className="avu-scroll max-h-80 p-1">{children}</SelectPrimitive.Viewport>
-            <SelectPrimitive.ScrollDownButton className="flex h-6 cursor-default items-center justify-center text-fg-tertiary">
-              <ChevronDown aria-hidden className="size-4" />
-            </SelectPrimitive.ScrollDownButton>
-          </SelectPrimitive.Content>
-        </PortalRoot>
+        {/* Closed selects keep their items mounted in a detached fragment. A persistent
+            body wrapper would be hidden by an enclosing dialog before this list opens. */}
+        <SelectPrimitive.Content
+          ref={ref}
+          position={position}
+          sideOffset={sideOffset}
+          collisionPadding={8}
+          className={cn(
+            "av-root avu-root avu-pop relative z-50 overflow-hidden rounded-md border border-line-subtle bg-overlay text-fg shadow-float",
+            position === "popper" && "max-h-(--radix-select-content-available-height) min-w-(--radix-select-trigger-width)",
+            className,
+          )}
+          {...rest}
+        >
+          <SelectPrimitive.ScrollUpButton className="flex h-6 cursor-default items-center justify-center text-fg-tertiary">
+            <ChevronUp aria-hidden className="size-4" />
+          </SelectPrimitive.ScrollUpButton>
+          <SelectPrimitive.Viewport className="avu-scroll max-h-80 p-1">{children}</SelectPrimitive.Viewport>
+          <SelectPrimitive.ScrollDownButton className="flex h-6 cursor-default items-center justify-center text-fg-tertiary">
+            <ChevronDown aria-hidden className="size-4" />
+          </SelectPrimitive.ScrollDownButton>
+        </SelectPrimitive.Content>
       </SelectPrimitive.Portal>
     );
   },

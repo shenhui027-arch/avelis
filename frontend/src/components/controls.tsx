@@ -11,7 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { errorText } from "../api/hooks";
 import { currentLanguage, t } from "../i18n";
 import { Icon } from "./Icon";
-import { hasOverlayAbove, useOverlay } from "./overlay";
+import { hasOverlayAbove, restoreOverlayFocus, useOverlay } from "./overlay";
 
 // v6 兼容层：本文件的 Select / DateInput / SuggestInput / ConfirmDialog 接入旧 Esc 栈，样式已随令牌换肤，供尚未迁移的旧浮层与表单使用。
 // 新写的表单直接从 src/ui 引入 Radix 版 Select / DateRange / ConfirmDialog。
@@ -522,7 +522,7 @@ export function ConfirmDialog({ title, body, confirm, danger, onConfirm, onCance
       else if (!e.shiftKey && (document.activeElement === last || !inside)) { e.preventDefault(); first.focus(); }
     };
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); opener?.focus?.(); };
+    return () => { window.removeEventListener("keydown", onKey); restoreOverlayFocus(opener); };
   }, [opener, overlayId]);
   return createPortal(
     <div className="av-root av-dialog__scrim" onPointerDown={(e) => { if (e.target === e.currentTarget && !busy) onCancel(); }}>

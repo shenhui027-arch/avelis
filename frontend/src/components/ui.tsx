@@ -15,35 +15,8 @@ import { Switch as UiSwitch } from "../ui/Checkbox";
 import { EmptyState } from "../ui/EmptyState";
 import { Notice } from "../ui/Notice";
 import { Icon } from "./Icon";
-import { hasOverlayAbove, useOverlay } from "./overlay";
-
-async function copySqlText(text: string): Promise<boolean> {
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // fall through
-    }
-  }
-  if (typeof document === "undefined" || !document.createElement) return false;
-  const el = document.createElement("textarea");
-  el.value = text;
-  el.setAttribute("readonly", "");
-  el.style.position = "fixed";
-  el.style.opacity = "0";
-  document.body.appendChild(el);
-  el.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  } finally {
-    el.remove();
-  }
-  return ok;
-}
+import { useCopyFeedback } from "./useCopyFeedback";
+import { hasOverlayAbove, restoreOverlayFocus, useOverlay } from "./overlay";
 
 export { Hint, Icon } from "./Icon";
 export { ConfirmDialog, DateInput, Select, SuggestInput } from "./controls";
@@ -325,8 +298,10 @@ export function QueryState<T>({ query, isEmpty, emptyText, emptyAction, emptyIco
   // 已有数据时后台刷新失败不替换内容（避免卸载正在编辑的输入），只有首次加载失败才显示报错
   if (query.isError && query.data === undefined) {
     return (
-      <div className="av-query-error" role="alert">
-        <span className="av-banner av-banner--danger"><Icon name="info" />{query.error instanceof Error ? query.error.message : t("加载失败")}</span>
+      <div className="av-query-error" role={query.error?.name === "AbortError" ? undefined : "alert"}>
+        {query.error?.name !== "AbortError" && (
+          <span className="av-banner av-banner--danger"><Icon name="info" />{query.error instanceof Error ? query.error.message : t("加载失败")}</span>
+        )}
         <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => query.refetch()}>
           <Icon name="refresh" />{t("重试")}
         </button>
@@ -389,7 +364,7 @@ export function Drawer({ title, onClose, children, footer, width }: {
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     };
     window.addEventListener("keydown", onKey);
-    return () => { window.removeEventListener("keydown", onKey); opener?.focus?.(); };
+    return () => { window.removeEventListener("keydown", onKey); restoreOverlayFocus(opener); };
   }, [overlayId]);
   // 挂到 body：面板的 overflow 与层叠上下文不能裁掉抽屉
   return createPortal(
@@ -448,30 +423,30 @@ export function formatSql(sql: string | null | undefined): string {
     .trim();
 }
 
+/** 凭证仅使用浏览器的剪贴板 API。拒绝授权时不把凭证写入临时输入框。 */
+export function CopySecretButton({ text }: { text: string }) {
+  const { copy, feedback } = useCopyFeedback({ allowLegacy: false });
+  return (
+    <button type="button" className="av-btn av-btn--secondary av-btn--sm" onClick={() => void copy(text)}>
+      <span aria-live="polite">{feedback || t("复制")}</span>
+    </button>
+  );
+}
+
 export function Code({ sql, raw }: { sql: string; raw?: boolean }) {
   const text = raw ? sql : formatSql(sql);
-  const [copied, setCopied] = useState(false);
-  const timerRef = useRef<number | null>(null);
-  useEffect(() => () => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-  }, []);
-  const copy = async () => {
-    if (await copySqlText(text)) {
-      setCopied(true);
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      timerRef.current = window.setTimeout(() => setCopied(false), 1800);
-    }
-  };
+  const { copied, copy, feedback } = useCopyFeedback();
   return (
     <div className="av-code-wrap">
       <button
         type="button"
         className="av-btn av-btn--ghost av-btn--sm av-code__copy"
-        aria-label={copied ? t("已复制") : t("复制 SQL")}
-        onClick={() => void copy()}
+        aria-label={feedback || t("复制 SQL")}
+        aria-live="polite"
+        onClick={() => void copy(text)}
       >
         <Icon name={copied ? "check" : "copy"} small />
-        {copied ? t("已复制") : t("复制")}
+        {feedback || t("复制")}
       </button>
       <pre className="av-code">{text.split("\n").map((line, i) => <span key={i}>{highlight(line)}{"\n"}</span>)}</pre>
     </div>

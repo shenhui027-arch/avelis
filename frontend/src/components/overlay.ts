@@ -5,6 +5,20 @@ import { hasOverlayAbove, isTopOverlay, overlayCount, pushOverlay } from "./over
 
 export { hasOverlayAbove, isTopOverlay, overlayCount, pushOverlay };
 
+/** 删除或筛选后触发按钮可能已经离开页面。不要抢走下一层弹窗已接管的焦点。 */
+export function restoreOverlayFocus(opener: HTMLElement | null) {
+  if (opener?.isConnected && !opener.matches(":disabled")) {
+    opener.focus();
+    return;
+  }
+  if (document.activeElement && document.activeElement !== document.body) return;
+  const modal = Array.from(document.querySelectorAll<HTMLElement>('[aria-modal="true"]')).at(-1);
+  const target = modal
+    ? modal.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled), [href], [tabindex="0"]')
+    : document.getElementById("av-main");
+  target?.focus({ preventScroll: true });
+}
+
 const MENU_ITEM_SELECTOR = '[role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="radio"]';
 
 export function getEnabledMenuItems(menuEl: HTMLElement | null): HTMLElement[] {
