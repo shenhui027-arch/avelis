@@ -143,15 +143,15 @@ docker compose down                                                # 停止（�
 已有外部 PostgreSQL 與 Redis 時，可以只執行映像：
 
 ```bash
-docker build -t avelis:1.12.0 .                       # 在儲存庫根目錄建置
+docker build -t avelis:1.13.0 .                       # 在儲存庫根目錄建置
 docker run -d --name avelis -p 8080:8000 \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.12.0
+  avelis:1.13.0
 docker run -d --name avelis-worker --no-healthcheck \
   -v "$PWD/avelis.toml:/etc/avelis/avelis.toml:ro" \
   -v avelis-skills:/var/lib/avelis/skills \
-  avelis:1.12.0 python -m avelis.jobs
+  avelis:1.13.0 python -m avelis.jobs
 ```
 
 映像預設讀取 `/etc/avelis/avelis.toml`；映像自帶的健康檢查針對 API，worker 容器用 `--no-healthcheck` 關閉。`[database]`、`[redis]` 寫外部服務的地址；`[bootstrap] auto_migrate`、`auto_init_admin` 預設均為 `true`，可省略。也可以不掛載設定檔，全部用 `-e AVELIS_*` 環境變數傳入。
@@ -209,13 +209,13 @@ uv run python -m avelis.jobs                 # worker，另起一個程序
 
 ```bash
 # 聯網機器（儲存庫根目錄）
-docker build -t avelis:1.12.0 .
+docker build -t avelis:1.13.0 .
 docker pull postgres:18-alpine
 docker pull valkey/valkey:8-alpine
-docker save avelis:1.12.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.12.0-images.tar.gz   # 約 260 MB
+docker save avelis:1.13.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.13.0-images.tar.gz   # 約 260 MB
 
 # 伺服器（把映像包與 deploy/docker 目錄拷過去）
-docker load -i avelis-1.12.0-images.tar.gz
+docker load -i avelis-1.13.0-images.tar.gz
 cd deploy/docker
 cp avelis.example.toml avelis.toml   # 填寫
 docker compose up -d --no-build --pull never
@@ -227,15 +227,15 @@ docker compose up -d --no-build --pull never
 
 ```bash
 # 跨平台打包範例（目標伺服器為 linux/amd64）
-docker build --platform=linux/amd64 -t avelis:1.12.0 .
+docker build --platform=linux/amd64 -t avelis:1.13.0 .
 docker pull --platform=linux/amd64 postgres:18-alpine
 docker pull --platform=linux/amd64 valkey/valkey:8-alpine
 
 # 打包前在乾淨的目標架構映像庫中核對每個待匯出映像的架構，確認全部一致後再用一般 docker save 匯出（無須依賴較新 Docker API 的 docker save --platform）
-for img in avelis:1.12.0 postgres:18-alpine valkey/valkey:8-alpine; do
+for img in avelis:1.13.0 postgres:18-alpine valkey/valkey:8-alpine; do
   docker image inspect --format '{{.Os}}/{{.Architecture}} {{.Id}}' "$img"
 done
-docker save avelis:1.12.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.12.0-images.tar.gz
+docker save avelis:1.13.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > avelis-1.13.0-images.tar.gz
 ```
 
 ### 7.1 離線升級既有站點
@@ -248,13 +248,13 @@ docker save avelis:1.12.0 postgres:18-alpine valkey/valkey:8-alpine | gzip > ave
 cd deploy/docker
 # 停機前：在與正式啟動相同的目錄、環境和參數下，列出實際要用的映像
 docker compose config --images
-# 結果裡的 avelis 映像應與本次匯入的版本一致（如 avelis:1.12.0）。不一致時只改 .env 裡的 AVELIS_IMAGE 這一行
+# 結果裡的 avelis 映像應與本次匯入的版本一致（如 avelis:1.13.0）。不一致時只改 .env 裡的 AVELIS_IMAGE 這一行
 # （或刪掉它，使用 Compose 的預設值），不要用範例覆蓋整個 .env 或 avelis.toml
 
 # 依第 8 節完成停寫、備份、遷移與分批啟動後，再執行下列檢查
 # 啟動後：核對 app 與 worker 實際執行的映像 ID，應與匯入的映像相同
 docker compose ps --format '{{.Service}} {{.Image}}'
-docker image inspect --format '{{.Id}}' avelis:1.12.0
+docker image inspect --format '{{.Id}}' avelis:1.13.0
 docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker)
 ```
 
@@ -268,9 +268,10 @@ docker inspect --format '{{.Name}} {{.Image}}' $(docker compose ps -q app worker
 |---|---|---|
 | v1.9.0 | `0039_analysis_request_key` | 舊版卡片格式 |
 | v1.9.1 | `0041_dashboard_widgets` | 經過 `0040_dashboard_surfaces`，再拆分多元件卡片 |
-| v1.10.0 | `0042_dashboard_presentation` | 補齊歷史卡片座標，轉換分析檢查點 |
+| v1.10.0–v1.12.0 | `0042_dashboard_presentation` | 補齊歷史卡片座標，轉換分析檢查點 |
+| v1.13.0 | `0044_session_revocations` | 透過 `0043_client_action_receipts` 新增操作回執，再儲存工作階段撤銷紀錄 |
 
-從 0039 可直接遷移至目標 head，無須在途中啟動 v1.9.1。從 0041 升級至表中的 0042 時只會執行 0042，仍須依下列步驟停寫。先在隔離環境分別從兩個起點演練升級與還原。實際目標以所選映像內的遷移檔案為準，Compose 預設標籤 `avelis:1.12.0` 無法識別映像對應的建置版本。
+從 v1.12.0（0042）升級至 v1.13.0 會依序執行 0043、0044。從 0039 或 0041 可直接遷移至目標版本，無須啟動中間版本。升級前請從目前的修訂版在隔離環境演練遷移與還原，並核對目標映像的摘要與遷移檔案。同名的 `avelis:1.13.0` 映像可能來自不同建置。
 
 **升級至 `0044_session_revocations`。** 0043 新增用戶端操作回執。0044 在中繼資料庫新增 `session_revocation`，僅儲存登出或續期時吊銷的憑證編號與 UTC 到期時間，worker 分批清理到期紀錄。依下文停寫、備份並遷移後，再啟動新版 app 和 worker。升級前僅存在 Redis 的吊銷紀錄不會回填，請保留原有快取，直到相關憑證全部到期。驗收時以測試帳號續期一次，確認舊憑證回傳 401，新憑證仍可存取。
 
