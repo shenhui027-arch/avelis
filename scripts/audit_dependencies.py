@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FORK = "https://github.com/shenhui027-arch/sqlglot"
 REV = "fa80ef8621ec7f648e2481d4fb164edbbb360c00"
 BASE = "324cdefc4abf291f997c8b241f40c0f5444896a5"  # tobymao/sqlglot v30.35.0
+UPSTREAM = "https://github.com/tobymao/sqlglot"
 VERSION = "30.35.0"
 # GHSA-rr9w-vmjp-9cg9: remove the temporary source pin when the fixed release is on PyPI.
 PILLOW = "https://github.com/python-pillow/Pillow"
@@ -71,12 +72,37 @@ def audit_lock(path: Path, tmp: Path) -> None:
         audit_pins(path, tmp, expected, service)
 
 
+def _vcs_package(pin: str, url: str, commit: str) -> str:
+    name, version = pin.split("==")
+    return (
+        f'\n[[packages]]\nname = "{name}"\nversion = "{version}"\n'
+        f'vcs = {{ type = "git", url = "{url}", commit-id = "{commit}" }}\n'
+    )
+
+
+def audit_manifest(path: Path, service: str) -> str:
+    """Export a complete, offline pylock inventory for each advisory service."""
+    if service == "osv" and path == BACKEND_LOCK:
+        return 'lock-version = "1.0"\ncreated-by = "avelis"\n' + _vcs_package(PILLOW_PIN, PILLOW, PILLOW_REV)
+    if service != "pypi":
+        raise ValueError(f"Unexpected advisory service for {path}: {service}")
+    cmd = ["uv", "export", "--offline", "--frozen", "--format", "pylock.toml", "--no-emit-project"]
+    cmd.extend(["--all-groups", "--all-extras"])
+    if path == BACKEND_LOCK:
+        cmd.extend(["--no-emit-package", "pillow", "--no-emit-package", "sqlglot"])
+    manifest = subprocess.check_output(cmd, cwd=path.parent, encoding="utf-8")
+    if path == BACKEND_LOCK:
+        # The release checked for advisories is the upstream base verified by audit_fork.
+        manifest += _vcs_package(f"sqlglot=={VERSION}", UPSTREAM, BASE)
+    return manifest
+
+
 def audit_pins(path: Path, tmp: Path, expected: list[str], service: str) -> None:
-    req = tmp / "requirements.txt"
-    req.write_text("\n".join(expected) + "\n", encoding="utf-8")
-    cmd = [*UVX, "pip-audit@2.10.1", "--strict", "--no-deps", "--disable-pip", "-s", service]
-    cmd.extend(["--timeout", "60", "-r", str(req), "-f", "json"])
-    run = subprocess.run(cmd, capture_output=True, encoding="utf-8")
+    with tempfile.TemporaryDirectory(dir=tmp) as directory:
+        (Path(directory) / "pylock.toml").write_text(audit_manifest(path, service), encoding="utf-8")
+        cmd = [*UVX, "pip-audit@2.10.1", "--strict", "--locked", "-s", service]
+        cmd.extend(["--timeout", "60", "-f", "json", directory])
+        run = subprocess.run(cmd, capture_output=True, encoding="utf-8")
     print(run.stderr, flush=True)
     if run.returncode:
         print(run.stdout)
@@ -125,7 +151,7 @@ def audit_fork(repo: Path) -> None:
     subprocess.run(["git", "fetch", "--no-tags", "--depth=10", FORK, REV], cwd=repo, check=True)
     subprocess.run(["git", "merge-base", "--is-ancestor", BASE, REV], cwd=repo, check=True)
     tag = subprocess.check_output(
-        ["git", "ls-remote", "--exit-code", "https://github.com/tobymao/sqlglot", f"refs/tags/v{VERSION}"],
+        ["git", "ls-remote", "--exit-code", UPSTREAM, f"refs/tags/v{VERSION}"],
         text=True,
     )
     if tag.split()[0] != BASE:

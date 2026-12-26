@@ -53,6 +53,18 @@ class AuditTests(unittest.TestCase):
                 self.assertCountEqual([p for c in scan.call_args_list for p in c.args[2]], expected)
                 self.assertEqual(by_service.get("osv", []), [audit.PILLOW_PIN] if path == audit.BACKEND_LOCK else [])
                 self.assertCountEqual(by_service["pypi"], [p for p in expected if p != audit.PILLOW_PIN])
+                for service, pins in by_service.items():
+                    manifest = tomllib.loads(audit.audit_manifest(path, service))
+                    self.assertEqual(manifest["lock-version"], "1.0")
+                    packages = manifest["packages"]
+                    self.assertCountEqual([f"{p['name']}=={p['version']}" for p in packages], pins)
+                    for p in packages:
+                        if path == audit.BACKEND_LOCK and p["name"] in {"pillow", "sqlglot"}:
+                            commit = audit.PILLOW_REV if p["name"] == "pillow" else audit.BASE
+                            self.assertEqual(p["vcs"]["commit-id"], commit)
+                        else:
+                            artifacts = p.get("wheels", []) + ([p["sdist"]] if "sdist" in p else [])
+                            self.assertTrue(artifacts and all(a["hashes"]["sha256"] for a in artifacts))
 
     @patch("builtins.print")
     def test_incomplete_or_dirty_reports_rejected(self, _print):
@@ -66,6 +78,7 @@ class AuditTests(unittest.TestCase):
                     with (
                         self.subTest(service=service, deps=deps),
                         patch.object(audit, "pins", return_value=[pin]),
+                        patch.object(audit, "audit_manifest", return_value=""),
                         patch.object(audit.subprocess, "run", return_value=report),
                     ):
                         with self.assertRaises(ValueError):
@@ -79,12 +92,15 @@ class AuditTests(unittest.TestCase):
             with (
                 self.subTest(service=service),
                 tempfile.TemporaryDirectory() as tmp,
+                patch.object(audit, "audit_manifest", return_value=""),
                 patch.object(audit.subprocess, "run", return_value=failed) as run,
             ):
                 with self.assertRaises(subprocess.CalledProcessError):
                     audit.audit_pins(audit.BACKEND_LOCK, Path(tmp), ["example==1"], service)
                 command = run.call_args.args[0]
                 self.assertIn("--strict", command)
+                self.assertIn("--locked", command)
+                self.assertNotIn("--no-deps", command)
                 self.assertEqual(command[command.index("-s") + 1], service)
 
     @patch.object(audit.subprocess, "run")
