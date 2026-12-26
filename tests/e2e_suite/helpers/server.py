@@ -130,6 +130,9 @@ def tcp_server(
             app,
             log_level="error",
             lifespan="on",
+            # This thread serves TCP only. On Windows a peer reset during Proactor's
+            # shutdown() can prevent socket.close(). Selector closes in a finally block.
+            loop="asyncio:SelectorEventLoop" if sys.platform == "win32" else "auto",
             timeout_graceful_shutdown=3,
             proxy_headers=False,  # Match avelis.server. The app alone interprets trusted proxy headers.
             ssl_certfile=str(tls[0]) if tls else None,
