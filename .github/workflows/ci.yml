@@ -88,7 +88,7 @@ jobs:
       - name: 安装依赖
         working-directory: backend
         run: uv sync --frozen
-      - name: PostgreSQL 18 + Valkey 8 集成测试
+      - name: PostgreSQL 18、Valkey 8 与 Hive、Spark、TiDB、Trino 集成测试
         working-directory: backend
         env:
           AVELIS_ENV_FILE: /nonexistent
@@ -98,7 +98,19 @@ jobs:
         # tests/db 的会话夹具临时切到随机库；tests/metadb 只允许在专用 *_test 库执行。
         run: |
           AVELIS_EVENTS_TEST_DATABASE_URL="$AVELIS_DATABASE_URL" uv run --frozen python -m pytest -m db tests/db -q -p no:cacheprovider
-          uv run --frozen python -m pytest -m db tests/metadb -q -p no:cacheprovider
+          report="$RUNNER_TEMP/avelis-metadb.xml"
+          uv run --frozen python -m pytest -m db tests/metadb --metadb-docker -v -rs --tb=short -p no:cacheprovider --junitxml="$report"
+          python - "$report" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          cases = ET.parse(sys.argv[1]).findall(".//testcase")
+          skipped = [case.get("name") for case in cases if case.find("skipped") is not None]
+          required = {f"test_{engine}_collect" for engine in ("hive", "spark", "tidb", "trino")}
+          missing = required - {case.get("classname", "").split(".")[-1] for case in cases}
+          if missing or skipped:
+              raise SystemExit(f"元数据库联调未完整执行，缺少模块 {sorted(missing)}，跳过 {skipped}")
+          PY
 
   frontend:
     name: 前端类型检查与构建
