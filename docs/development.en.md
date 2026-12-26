@@ -33,6 +33,8 @@ uv run pytest -m acceptance                    # acceptance tests (reset the dem
 uv run python -m avelis.bootstrap demo --reset # demo walkthrough: reset, then create users, business domains and data sources via the API and run the first collection
 ```
 
+For live Hive, Spark, TiDB and Trino tests, run `uv run --frozen python -m pytest -m db tests/metadb --metadb-docker` from `backend`. Set `AVELIS_DATABASE_URL` to a disposable PostgreSQL database ending in `_test` or `_dev`, and use dedicated `AVELIS_REDIS_URL` and `AVELIS_SECRET` values. Tests reset the metadata database and create `<database>_src` on the same instance. Local Docker Compose starts and removes a separate project per module with random loopback ports. Hive uses LDAP. Trino gets its own PostgreSQL source. Without the flag, `AVELIS_<ENGINE>_TEST_PORT` still selects an existing test service. CI uses the flag and checks that no tests were skipped.
+
 For `bootstrap demo`, use `AVELIS_DEMO_SOURCE_HOST` to set the host of newly created demo data sources (default `127.0.0.1`); set it to `host.docker.internal` when connecting from a Docker deployment container to demo databases on the host. Existing data sources with the same names are reused without changing their connection addresses.
 
 - **Authentication**: OAuth2 password flow + PyJWT access tokens (revocable in Redis); passwords hashed with pwdlib (Argon2); data source passwords encrypted with Fernet and never returned by the API. Failed sign-ins are rate-limited per account and client address (`AVELIS_LOGIN_MAX_FAILURES` / `AVELIS_LOGIN_LOCK_MINUTES`). Accounts whose password was created or reset by an administrator must change it on first sign-in; changing, resetting or disabling invalidates existing sessions at once.

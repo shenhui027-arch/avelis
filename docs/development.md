@@ -33,6 +33,8 @@ uv run pytest -m acceptance                    # 验收（会重置演示库与�
 uv run python -m avelis.bootstrap demo --reset # 演示走查：重置并经 API 建好用户、业务域、数据源，完成首次采集
 ```
 
+四种真实引擎联调在 `backend` 下运行 `uv run --frozen python -m pytest -m db tests/metadb --metadb-docker`。先将 `AVELIS_DATABASE_URL` 指向可清空的独立 PostgreSQL 库（后缀 `_test` 或 `_dev`），并配置专用的 `AVELIS_REDIS_URL` 和 `AVELIS_SECRET`。测试会重置元数据库，另建同实例的 `<库名>_src`。该选项要求本机 Docker Compose，按模块创建和回收独立项目，使用随机回环端口。Hive 启用 LDAP，Trino 另起 PostgreSQL 源库。省略此选项时，仍可通过 `AVELIS_<引擎>_TEST_PORT` 指定已有的联调服务。CI 启用该选项并检查没有跳过的用例。
+
 `bootstrap demo` 可用 `AVELIS_DEMO_SOURCE_HOST` 指定新建演示数据源的主机（默认 `127.0.0.1`）；在 Docker 部署容器里连接宿主演示库时设为 `host.docker.internal`。同名数据源已存在时直接复用，不修改其连接地址。
 
 - **认证**：OAuth2 密码模式 + PyJWT 访问令牌（可在 Redis 吊销），口令用 pwdlib（Argon2）哈希；数据源口令用 Fernet 加密存储，接口永不回传。登录失败按“账号 + 来源地址”限流锁定（`AVELIS_LOGIN_MAX_FAILURES` / `AVELIS_LOGIN_LOCK_MINUTES`）；管理员创建或重置口令的账号首次登录必须修改；改口令、重置、停用后旧会话立即失效。
