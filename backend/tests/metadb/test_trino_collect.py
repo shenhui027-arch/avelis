@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 
 import pytest
@@ -38,13 +37,6 @@ pytestmark = pytest.mark.db
 SCHEMA = "avelis_it"
 
 
-def _settings():
-    port = os.environ.get("AVELIS_TRINO_TEST_PORT")
-    if not port:
-        pytest.skip("未设置 AVELIS_TRINO_TEST_PORT：先启动 deploy/demo/trino/compose.yaml")
-    return dict(host=os.environ.get("AVELIS_TRINO_TEST_HOST", "127.0.0.1"), port=int(port))
-
-
 def _execute(t: dict, *statements: str) -> None:
     conn = trino.dbapi.connect(host=t["host"], port=t["port"], user="avelis", catalog="memory", schema="default")
     try:
@@ -57,8 +49,8 @@ def _execute(t: dict, *statements: str) -> None:
 
 
 @pytest.fixture(scope="module")
-def tr(metadb):
-    settings = _settings()
+def tr(metadb, engine_endpoint):
+    settings = engine_endpoint("trino", _execute)
     _execute(settings, f"DROP SCHEMA IF EXISTS memory.{SCHEMA} CASCADE")
     _execute(
         settings,

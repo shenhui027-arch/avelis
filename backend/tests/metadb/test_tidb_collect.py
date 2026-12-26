@@ -9,7 +9,6 @@
 
 from __future__ import annotations
 
-import os
 import secrets
 import time
 
@@ -43,13 +42,6 @@ AUX = "avelis_it_aux"  # 不在采集范围内，只给超时用例放数字表
 COLLECT_USER, QUERY_USER = "avelis_it_collect", "avelis_it_query"
 
 
-def _settings():
-    port = os.environ.get("AVELIS_TIDB_TEST_PORT")
-    if not port:
-        pytest.skip("未设置 AVELIS_TIDB_TEST_PORT：先启动 deploy/demo/tidb/compose.yaml")
-    return dict(host=os.environ.get("AVELIS_TIDB_TEST_HOST", "127.0.0.1"), port=int(port))
-
-
 def _root(tidb: dict, *statements: str) -> None:
     conn = pymysql.connect(host=tidb["host"], port=tidb["port"], user="root", password="", autocommit=True)
     try:
@@ -61,8 +53,8 @@ def _root(tidb: dict, *statements: str) -> None:
 
 
 @pytest.fixture(scope="module")
-def tidb(metadb):
-    settings = _settings()
+def tidb(metadb, engine_endpoint):
+    settings = engine_endpoint("tidb", _root)
     collect_pw, query_pw = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
     _root(
         settings,

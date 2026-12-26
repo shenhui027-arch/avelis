@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 
 import pytest
@@ -60,19 +59,6 @@ GROUP BY s.sale_date, h.city""",
 ]
 
 
-def _settings():
-    port = os.environ.get("AVELIS_HIVE_TEST_PORT")
-    if not port:
-        pytest.skip("未设置 AVELIS_HIVE_TEST_PORT：先启动 deploy/demo/hive/compose.yaml")
-    return dict(
-        host=os.environ.get("AVELIS_HIVE_TEST_HOST", "127.0.0.1"),
-        port=int(port),
-        auth=os.environ.get("AVELIS_HIVE_TEST_AUTH", "NONE"),
-        user=os.environ.get("AVELIS_HIVE_TEST_USER", ""),
-        password=os.environ.get("AVELIS_HIVE_TEST_PASSWORD", ""),
-    )
-
-
 def _execute(hive: dict, *statements: str) -> None:
     conn = HiveConnector(hive["host"], hive["port"], hive["user"], hive["password"], {"auth": hive["auth"]})._connect()
     try:
@@ -84,8 +70,8 @@ def _execute(hive: dict, *statements: str) -> None:
 
 
 @pytest.fixture(scope="module")
-def hive(metadb):
-    settings = _settings()
+def hive(metadb, engine_endpoint):
+    settings = engine_endpoint("hive", _execute)
     _execute(settings, *SEED)
     with session_scope() as s:
         ds = Datasource(

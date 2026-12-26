@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import os
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -39,13 +38,6 @@ pytestmark = pytest.mark.db
 DB = "avelis_it"
 
 
-def _settings():
-    port = os.environ.get("AVELIS_SPARK_TEST_PORT")
-    if not port:
-        pytest.skip("未设置 AVELIS_SPARK_TEST_PORT：先启动 deploy/demo/spark/compose.yaml")
-    return dict(host=os.environ.get("AVELIS_SPARK_TEST_HOST", "127.0.0.1"), port=int(port))
-
-
 def _connector(sp: dict) -> SparkConnector:
     return SparkConnector(sp["host"], sp["port"], "", "", {"auth": "NONE", "databases": [DB]})
 
@@ -64,8 +56,8 @@ def _execute(sp: dict, *statements: str) -> None:
 
 
 @pytest.fixture(scope="module")
-def sp(metadb):
-    settings = _settings()
+def sp(metadb, engine_endpoint):
+    settings = engine_endpoint("spark", _execute)
     _execute(
         settings,
         f"DROP DATABASE IF EXISTS {DB} CASCADE",
