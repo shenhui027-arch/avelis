@@ -10,6 +10,8 @@ import threading
 from contextlib import contextmanager
 from typing import Any
 
+SONNET = "claude-sonnet-4-6"
+
 
 @contextmanager
 def mock_llm_server(
@@ -53,7 +55,7 @@ def mock_llm_server(
                         "data": [
                             {"id": "gpt-5-mini", "object": "model"},
                             {"id": "gpt-5", "object": "model"},
-                            {"id": "claude-sonnet-4-5", "object": "model"},
+                            {"id": SONNET, "object": "model"},
                         ],
                     },
                 )

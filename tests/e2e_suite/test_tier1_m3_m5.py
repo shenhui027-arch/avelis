@@ -700,7 +700,7 @@ def test_t1_f3_2_01_multi_provider_crud_and_api_key_masking(admin_client: Avelis
 
     for code, preset, model_id, secret in (
         (f"oa_{uuid.uuid4().hex[:6]}", "openai", "gpt-5-mini", "sk-openai-secret-9876"),
-        (f"an_{uuid.uuid4().hex[:6]}", "anthropic", "claude-sonnet-4-5", "sk-ant-secret-4321"),
+        (f"an_{uuid.uuid4().hex[:6]}", "anthropic", local_model.SONNET, "sk-ant-secret-4321"),
     ):
         created = admin_client.post(
             "/api/model-providers",

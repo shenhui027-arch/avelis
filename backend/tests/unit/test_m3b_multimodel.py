@@ -30,6 +30,8 @@ from avelis.models import AppSetting, ModelProvider, User
 from tests.unit.test_analysis_toolbox import make_box
 from tests.unit.test_modelcfg_safety import MemorySession
 
+SONNET = "claude-sonnet-4-6"
+
 
 def _provider(
     pid: str,
@@ -72,7 +74,7 @@ def test_multimodel_profiles_effort_context_and_builders(monkeypatch):
         "anthropic",
         kind="anthropic",
         base_url="https://api.anthropic.com",
-        models=["claude-sonnet-4-5", "claude-3-5-sonnet"],
+        models=[SONNET, "claude-3-5-sonnet"],
     )
     qwen = _provider(
         "p-qwen",
@@ -95,16 +97,16 @@ def test_multimodel_profiles_effort_context_and_builders(monkeypatch):
     assert modelcfg._context_window(oai, {"id": "o3"}) == (200_000, "default")
 
     # Anthropic thinking vs older Claude
-    assert set(modelcfg.effort_map(ant, "claude-sonnet-4-5")) == {"off", "low", "medium", "high", "max"}
+    assert set(modelcfg.effort_map(ant, SONNET)) == {"off", "low", "medium", "high", "max"}
     assert modelcfg.effort_map(ant, "claude-3-5-sonnet") is None
-    m_claude = modelcfg.build_chat_model(ant, "claude-sonnet-4-5", temperature=0.2, effort="high", max_tokens=2048)
+    m_claude = modelcfg.build_chat_model(ant, SONNET, temperature=0.2, effort="high", max_tokens=2048)
     assert isinstance(m_claude, ChatAnthropic)
     assert m_claude.thinking == {"type": "enabled", "budget_tokens": 10240}
     assert m_claude.temperature is None
     assert m_claude.max_tokens > 10240
-    m_claude_off = modelcfg.build_chat_model(ant, "claude-sonnet-4-5", temperature=0.2, effort="off", max_tokens=1000)
+    m_claude_off = modelcfg.build_chat_model(ant, SONNET, temperature=0.2, effort="off", max_tokens=1000)
     assert m_claude_off.thinking is None and m_claude_off.temperature == 0.2 and m_claude_off.max_tokens == 1000
-    assert modelcfg._context_window(ant, {"id": "claude-sonnet-4-5"}) == (200_000, "default")
+    assert modelcfg._context_window(ant, {"id": SONNET}) == (200_000, "default")
 
     # DashScope
     m_qwen = modelcfg.build_chat_model(qwen, "qwen3-235b", effort="low", max_tokens=1500)
@@ -146,7 +148,7 @@ def test_extract_thinking_and_anthropic_openai_sse_streaming():
                     "id": "m1",
                     "type": "message",
                     "role": "assistant",
-                    "model": "claude-sonnet-4-5",
+                    "model": SONNET,
                     "content": [],
                     "stop_reason": None,
                     "usage": {"input_tokens": 50, "output_tokens": 0},
@@ -182,12 +184,16 @@ def test_extract_thinking_and_anthropic_openai_sse_streaming():
         ("message_stop", {"type": "message_stop"}),
     ]
     ant_sse = "".join(f"event: {ev}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n" for ev, data in ant_events)
-    ant_transport = httpx2.MockTransport(
-        lambda req: httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=ant_sse.encode("utf-8"))
-    )
+
+    def anthropic_stream(request: httpx2.Request) -> httpx2.Response:
+        body = json.loads(request.content)
+        assert body["model"] == SONNET and body["stream"] is True
+        return httpx2.Response(200, headers={"content-type": "text/event-stream"}, content=ant_sse.encode("utf-8"))
+
+    ant_transport = httpx2.MockTransport(anthropic_stream)
 
     ant_model = ChatAnthropic(
-        model="claude-sonnet-4-5",
+        model=SONNET,
         api_key="sk-ant-test",
         base_url="https://api.anthropic.com",
     )
@@ -245,7 +251,7 @@ def test_backups_routing_and_policy_isolation(monkeypatch):
         "anthropic",
         kind="anthropic",
         base_url="https://api.anthropic.com",
-        models=["claude-sonnet-4-5"],
+        models=[SONNET],
     )
     session = MemorySession(oai)
     session.rows[ModelProvider, ant.id] = ant
@@ -260,13 +266,13 @@ def test_backups_routing_and_policy_isolation(monkeypatch):
                 "model_id": "gpt-5",
                 "reasoning_effort": "medium",
                 "backups": [
-                    {"provider_id": ant.id, "model_id": "claude-sonnet-4-5", "reasoning_effort": "low"},
+                    {"provider_id": ant.id, "model_id": SONNET, "reasoning_effort": "low"},
                     {"provider_id": oai.id, "model_id": "gpt-5"},  # deduplicated against primary
                 ],
             },
             "analysis": {
                 "provider_id": ant.id,
-                "model_id": "claude-sonnet-4-5",
+                "model_id": SONNET,
                 "backups": [{"provider_id": oai.id, "model_id": "gpt-4o"}],
             },
         },
@@ -284,7 +290,7 @@ def test_backups_routing_and_policy_isolation(monkeypatch):
     assert view["routing"]["enabled"] is True
 
     # Max 5 backups enforced
-    too_many = [{"provider_id": ant.id, "model_id": "claude-sonnet-4-5"} for _ in range(6)]
+    too_many = [{"provider_id": ant.id, "model_id": SONNET} for _ in range(6)]
     with pytest.raises(modelcfg.Invalid):
         modelcfg.save_settings(
             session, actor, {"ask": {"provider_id": oai.id, "model_id": "gpt-4o", "backups": too_many}}, None
@@ -305,10 +311,10 @@ def test_backups_routing_and_policy_isolation(monkeypatch):
     session.rows[AppSetting, modelcfg.POLICY_KEY].value = {"send_results": True, "send_code": True}
     explicit = analysis_service.require_analysis_model(
         session,
-        {"provider_id": ant.id, "model_id": "claude-sonnet-4-5", "reasoning_effort": "low"},
+        {"provider_id": ant.id, "model_id": SONNET, "reasoning_effort": "low"},
         question="昨日指标是多少",
     )
-    assert explicit.adapter == "anthropic:claude-sonnet-4-5" and explicit.routing_tier is None
+    assert explicit.adapter == f"anthropic:{SONNET}" and explicit.routing_tier is None
 
 
 def test_failover_in_call_with_failover_and_analysis_invoke(monkeypatch):
@@ -319,11 +325,11 @@ def test_failover_in_call_with_failover_and_analysis_invoke(monkeypatch):
 
     # Backup succeeds after primary 429; stream reset callback called
     fb = SimpleNamespace(
-        adapter="anthropic:claude-sonnet-4-5",
+        adapter=f"anthropic:{SONNET}",
         model=object(),
         fallbacks=(),
         provider_id="p2",
-        model_id="claude-sonnet-4-5",
+        model_id=SONNET,
         provider_code="anthropic",
         routing_tier=None,
     )
@@ -364,13 +370,13 @@ def test_failover_in_call_with_failover_and_analysis_invoke(monkeypatch):
             return self.reply_or_exc
 
     fb_resolved = SimpleNamespace(
-        adapter="anthropic:claude-sonnet-4-5",
+        adapter=f"anthropic:{SONNET}",
         model=FakeModel(AIMessage("backup-analysis-ok")),
         factory=lambda **kw: FakeModel(AIMessage("backup-analysis-ok")),
         context_window=200_000,
         provider_id="p2",
         provider_code="anthropic",
-        model_id="claude-sonnet-4-5",
+        model_id=SONNET,
         routing_tier=None,
         fallbacks=(),
     )
@@ -387,7 +393,7 @@ def test_failover_in_call_with_failover_and_analysis_invoke(monkeypatch):
     )
     reply = analysis_agent._round({"messages": [HumanMessage("分析")]}, box, pri_resolved)
     assert reply and reply[0].content == "backup-analysis-ok"
-    assert box.adapter == "anthropic:claude-sonnet-4-5"
+    assert box.adapter == f"anthropic:{SONNET}"
     ok_step = [s for s in box.session.added if s.kind == "model" and s.status == "ok"][0]
     assert ok_step.output["failover_from"] == "openai:gpt-5"
-    assert ok_step.output["adapter"] == "anthropic:claude-sonnet-4-5"
+    assert ok_step.output["adapter"] == f"anthropic:{SONNET}"
