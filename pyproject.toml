@@ -19,7 +19,7 @@ package = false
 
 [tool.uv.sources]
 # 演示和开发脚本与后端共用经过源码审计的 SQLGlot 提交。
-sqlglot = { git = "https://github.com/shenhui027-arch/sqlglot", rev = "d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c" }
+sqlglot = { git = "https://github.com/shenhui027-arch/sqlglot", rev = "1354500b720e7fde725ee8ab48c095530765daf4" }
 
 # 仓库根目录的脚本沿用后端的检查规则（ruff 从文件所在目录向上找配置，backend/ 下以 backend/pyproject.toml 为准）
 [tool.ruff]

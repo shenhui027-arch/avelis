@@ -26,7 +26,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], specifier = "==3.3.6" },
     { name = "pymssql", specifier = "==2.4.6" },
     { name = "pymysql", specifier = "==1.2.3" },
-    { name = "sqlglot", git = "https://github.com/shenhui027-arch/sqlglot?rev=d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c" },
+    { name = "sqlglot", git = "https://github.com/shenhui027-arch/sqlglot?rev=1354500b720e7fde725ee8ab48c095530765daf4" },
 ]
 
 [[package]]
@@ -289,8 +289,8 @@ wheels = [
 
 [[package]]
 name = "sqlglot"
-version = "30.35.1.dev235"
-source = { git = "https://github.com/shenhui027-arch/sqlglot?rev=d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c#d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c" }
+version = "30.41.1.dev41"
+source = { git = "https://github.com/shenhui027-arch/sqlglot?rev=1354500b720e7fde725ee8ab48c095530765daf4#1354500b720e7fde725ee8ab48c095530765daf4" }
 
 [[package]]
 name = "typing-extensions"

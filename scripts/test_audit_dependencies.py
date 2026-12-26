@@ -150,9 +150,22 @@ class AuditTests(unittest.TestCase):
             self.assertEqual([c.args for c in scan.call_args_list], [(repo, audit.BASE), (repo, audit.REV)])
         for parent, head in ((audit.BASE, audit.UPSTREAM_REV), (audit.UPSTREAM_REV, audit.REV)):
             git.assert_any_call(["git", "merge-base", "--is-ancestor", parent, head], cwd=repo, check=True)
-        tag.return_value = "changed\trefs/tags/v" + audit.VERSION
-        with self.assertRaisesRegex(ValueError, "upstream tag"):
-            audit.audit_fork(repo)
+        ref = f"refs/tags/v{audit.VERSION}"
+        for url in (audit.UPSTREAM, audit.FORK):
+            tag.assert_any_call(["git", "ls-remote", "--exit-code", url, ref], text=True)
+
+    @patch.object(audit.subprocess, "run")
+    @patch.object(audit.subprocess, "check_output")
+    def test_moved_or_mismatched_tags_rejected_before_scan(self, tag, _git):
+        ref = f"refs/tags/v{audit.VERSION}"
+        reviewed = f"{audit.BASE}\t{ref}"
+        for name, prefix in (("upstream", []), ("fork", [reviewed])):
+            for invalid in ("", f"changed\t{ref}", f"{audit.BASE}\t{ref}-other", f"{reviewed}\n{reviewed}"):
+                with self.subTest(name=name, invalid=invalid), patch.object(audit, "scan") as scan:
+                    tag.side_effect = [*prefix, invalid]
+                    with self.assertRaisesRegex(ValueError, f"{name} tag"):
+                        audit.audit_fork(Path("unused"))
+                    scan.assert_not_called()
 
     def test_bandit_requires_complete_scan_and_consistent_exit(self):
         with tempfile.TemporaryDirectory() as tmp:

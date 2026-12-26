@@ -10,9 +10,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 FORK = "https://github.com/shenhui027-arch/sqlglot"
-REV = "d2e2000c9bee8aa14d9c6cff6d2b227bd9f2ed2c"
-# The fork has no v30.41.0 release tag. Its build metadata counts from its own last tag.
-FORK_VERSION = "30.35.1.dev235"
+REV = "1354500b720e7fde725ee8ab48c095530765daf4"
+# setuptools-scm derives the fork version from the shared release tag and commit distance.
+FORK_VERSION = "30.41.1.dev41"
 BASE = "b967a18dfc29786c331e213fef24ef124690e51a"
 UPSTREAM_REV = "d6aef3ee92b5dd4faf7e6f68ab02812c483a284b"
 UPSTREAM = "https://github.com/tobymao/sqlglot"
@@ -152,12 +152,11 @@ def audit_fork(repo: Path) -> None:
     subprocess.run(["git", "fetch", "--no-tags", "--depth=64", FORK, REV], cwd=repo, check=True)
     for ancestor, descendant in ((BASE, UPSTREAM_REV), (UPSTREAM_REV, REV)):
         subprocess.run(["git", "merge-base", "--is-ancestor", ancestor, descendant], cwd=repo, check=True)
-    tag = subprocess.check_output(
-        ["git", "ls-remote", "--exit-code", UPSTREAM, f"refs/tags/v{VERSION}"],
-        text=True,
-    )
-    if tag.split()[0] != BASE:
-        raise ValueError("SQLGlot upstream tag no longer matches the reviewed base")
+    ref = f"refs/tags/v{VERSION}"
+    for name, source in (("upstream", UPSTREAM), ("fork", FORK)):
+        tag = subprocess.check_output(["git", "ls-remote", "--exit-code", source, ref], text=True)
+        if tag.split() != [BASE, ref]:
+            raise ValueError(f"SQLGlot {name} tag no longer matches the reviewed base")
     base = scan(repo, BASE)
     findings = scan(repo, REV)
     extra = findings - base
