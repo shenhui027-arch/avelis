@@ -1,4 +1,4 @@
-"""Audit both uv locks, including the reviewed SQLGlot fork outside PyPI."""
+"""Audit both uv locks and verify the exact SQLGlot and Pillow sources."""
 
 import json
 import re
@@ -13,6 +13,13 @@ FORK = "https://github.com/shenhui027-arch/sqlglot"
 REV = "fa80ef8621ec7f648e2481d4fb164edbbb360c00"
 BASE = "324cdefc4abf291f997c8b241f40c0f5444896a5"  # tobymao/sqlglot v30.35.0
 VERSION = "30.35.0"
+# GHSA-rr9w-vmjp-9cg9: remove the temporary source pin when the fixed release is on PyPI.
+PILLOW = "https://github.com/python-pillow/Pillow"
+PILLOW_REV = "bdb90fd209a0e2cbbb82f55c7d2edcd22a68ccdc"
+PILLOW_FIX = "f1d7ae17507a9131ee5f7599dd045a6ef4d40e08"
+PILLOW_MATH_BLOB = "8e8182a9dcef62213fe3099abde6f7edea072e40"
+PILLOW_PIN = "pillow==13.1.0.dev0"
+BACKEND_LOCK = ROOT / "backend/uv.lock"
 UVX = ["uvx", "--python", "3.12"]
 
 
@@ -20,34 +27,55 @@ def pins(path: Path) -> list[str]:
     """Include every platform, extra and dev dependency, without executing package builds."""
     packages = tomllib.loads(path.read_text(encoding="utf-8"))["package"]
     result = []
-    fork_seen = False
+    reviewed = set()
     for package in packages:
         name, source = package["name"], package["source"]
         if (name, source) in (("avelis", {"editable": "."}), ("avelis-dev", {"virtual": "."})):
             continue
-        if source == {"registry": "https://pypi.org/simple"}:
+        if path == BACKEND_LOCK and name == "pillow":
+            if (
+                f"pillow=={package['version']}" != PILLOW_PIN
+                or source != {"git": f"{PILLOW}?rev={PILLOW_REV}#{PILLOW_REV}"}
+                or name in reviewed
+            ):
+                raise ValueError(f"Unreviewed Pillow source in {path}")
+            reviewed.add(name)
+            result.append(PILLOW_PIN)
+        elif source == {"registry": "https://pypi.org/simple"}:
             result.append(f"{name}=={package['version']}")
         elif (
             name == "sqlglot"
             and package["version"] == "30.35.1.dev9"
             and source == {"git": f"{FORK}?rev={REV}#{REV}"}
-            and path == ROOT / "backend/uv.lock"
+            and path == BACKEND_LOCK
+            and name not in reviewed
         ):
             # Only the upstream release is on PyPI. audit_fork separately checks the exact source.
-            fork_seen = True
+            reviewed.add(name)
             result.append(f"sqlglot=={VERSION}")
         else:
             raise ValueError(f"Unreviewed dependency source for {name} in {path}")
-    if not result or (path == ROOT / "backend/uv.lock" and not fork_seen):
+    if not result or (path == BACKEND_LOCK and reviewed != {"sqlglot", "pillow"}):
         raise ValueError(f"Unexpected dependency inventory in {path}")
     return result
 
 
 def audit_lock(path: Path, tmp: Path) -> None:
-    expected = pins(path)
+    # PyPI does not index the unreleased commit. OSV accepts the exact version
+    # and evaluates advisory ranges. Keep registry dependencies on the PyPI service.
+    groups: dict[str, list[str]] = {}
+    for pin in pins(path):
+        service = "osv" if path == BACKEND_LOCK and pin == PILLOW_PIN else "pypi"
+        groups.setdefault(service, []).append(pin)
+    for service, expected in groups.items():
+        audit_pins(path, tmp, expected, service)
+
+
+def audit_pins(path: Path, tmp: Path, expected: list[str], service: str) -> None:
     req = tmp / "requirements.txt"
     req.write_text("\n".join(expected) + "\n", encoding="utf-8")
-    cmd = [*UVX, "pip-audit@2.10.1", "--strict", "--no-deps", "--disable-pip", "-r", str(req), "-f", "json"]
+    cmd = [*UVX, "pip-audit@2.10.1", "--strict", "--no-deps", "--disable-pip", "-s", service]
+    cmd.extend(["--timeout", "60", "-r", str(req), "-f", "json"])
     run = subprocess.run(cmd, capture_output=True, encoding="utf-8")
     print(run.stderr, flush=True)
     if run.returncode:
@@ -59,7 +87,19 @@ def audit_lock(path: Path, tmp: Path) -> None:
     actual = [f"{d['name']}=={d['version']}" for d in deps]
     if Counter(actual) != Counter(expected):
         raise ValueError(f"Audit inventory mismatch for {path}: {set(expected) ^ set(actual)}")
-    print(f"{path.relative_to(ROOT)}: {len(actual)} pins audited, zero skipped", flush=True)
+    print(f"{path.relative_to(ROOT)} ({service}): {len(actual)} pins audited, zero skipped", flush=True)
+
+
+def audit_pillow(repo: Path) -> None:
+    """Check both fix ancestry and the reviewed file, including subsequent upstream changes."""
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    fetch = ["git", "fetch", "--no-tags", "--filter=blob:none", "--depth=400", PILLOW, PILLOW_REV]
+    subprocess.run(fetch, cwd=repo, check=True)
+    subprocess.run(["git", "merge-base", "--is-ancestor", PILLOW_FIX, PILLOW_REV], cwd=repo, check=True)
+    blob = subprocess.check_output(["git", "rev-parse", f"{PILLOW_REV}:src/_imagingmath.c"], cwd=repo, text=True)
+    if blob.strip() != PILLOW_MATH_BLOB:
+        raise ValueError("Pillow ImageMath source no longer matches the reviewed fix")
+    print(f"{PILLOW_PIN}: verified upstream fix and ImageMath source at {PILLOW_REV}", flush=True)
 
 
 def scan(repo: Path, rev: str) -> Counter:
@@ -101,5 +141,6 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
         audit_lock(ROOT / "uv.lock", tmp)
-        audit_lock(ROOT / "backend/uv.lock", tmp)
+        audit_lock(BACKEND_LOCK, tmp)
+        audit_pillow(tmp / "pillow")
         audit_fork(tmp / "sqlglot")

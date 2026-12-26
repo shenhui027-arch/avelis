@@ -40,8 +40,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.16"
-      - name: 安装中文字体（PDF 导出用，与应用镜像一致）
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-wqy-microhei
+      - name: 安装 PDF 中文字体及 Pillow 构建依赖
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-wqy-microhei gcc libc6-dev libjpeg-dev zlib1g-dev
       - name: 安装依赖
         working-directory: backend
         run: uv sync --frozen
@@ -83,8 +83,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.16"
-      - name: 安装中文字体（PDF 导出用）
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-wqy-microhei
+      - name: 安装 PDF 中文字体及 Pillow 构建依赖
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-wqy-microhei gcc libc6-dev libjpeg-dev zlib1g-dev
       - name: 安装依赖
         working-directory: backend
         run: uv sync --frozen
@@ -150,6 +150,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           version: "0.11.16"
+      - name: 安装 Pillow 构建依赖
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc libc6-dev libjpeg-dev zlib1g-dev
       - name: 安装后端依赖
         working-directory: backend
         run: uv sync --frozen
@@ -268,7 +270,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24.13.0"
-      - name: 校验两份 Python 锁文件并审计 SQLGlot 自有分支
+      - name: 校验两份 Python 锁文件并审计 SQLGlot 和 Pillow 的固定源码
         run: |
           uv lock --check
           uv lock --project backend --check

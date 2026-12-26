@@ -33,6 +33,7 @@ dependencies = [
     "clickhouse-connect>=0.8",
     "oracledb>=3.3",
     "reportlab>=4.2",
+    "pillow==13.1.0.dev0",
     "json-repair>=0.50",
     "impyla>=0.24",
     "trino>=0.341",
@@ -48,6 +49,9 @@ dev = [
 ]
 
 [tool.uv.sources]
+# 临时固定含 GHSA-rr9w-vmjp-9cg9 修复的 Pillow 官方源码，13.1.0 正式发布后切回 PyPI。
+pillow = { git = "https://github.com/python-pillow/Pillow", rev = "bdb90fd209a0e2cbbb82f55c7d2edcd22a68ccdc" }
+
 # fork 分支 avelis-v30.35.0：v30.35.0 + Hive UNIONTYPE（上游 tobymao/sqlglot#8861 已关闭未合入）+ MySQL RENAME TABLE（上游 PR 待提交）
 # + Hive 按周 / 按天截断（Hive 的 TRUNC 只认年 / 季 / 月，且没有 DATE_TRUNC；上游主题分支 fix/hive-date-trunc，PR 待提交）；
 # + Presto / Trino 的 QUARTER 间隔改写为 3 个月的倍数（Trino 没有 QUARTER 单位；上游主题分支 fix/presto-quarter-interval，PR 待提交）；

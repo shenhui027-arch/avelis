@@ -26,9 +26,9 @@ RUN pnpm build
 # ---------- 后端：uv 按锁文件安装依赖 ----------
 FROM ${PYTHON_IMAGE} AS backend
 COPY --from=uv /uv /usr/local/bin/uv
-# git 只在构建阶段使用：sqlglot 取自 fork 的固定提交（backend/pyproject.toml 的 tool.uv.sources），运行镜像不含 git
+# SQLGlot 和 Pillow 固定到源码提交。git、编译器和开发头文件仅用于构建阶段。
 RUN apt-get -o Acquire::Retries=5 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends git \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends git gcc libc6-dev libjpeg-dev zlib1g-dev \
     && rm -rf /var/lib/apt/lists/*
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never UV_PROJECT_ENVIRONMENT=/app/.venv \
     UV_HTTP_TIMEOUT=300 UV_HTTP_RETRIES=5
@@ -47,7 +47,7 @@ RUN --mount=type=cache,id=avelis-uv,target=/root/.cache/uv uv sync --frozen --no
 FROM ${PYTHON_IMAGE} AS runtime
 # 中文字体：分析报告导出 PDF 时嵌入（也可用 AVELIS_PDF_FONT 指定字体文件）
 RUN apt-get -o Acquire::Retries=5 update \
-    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends fonts-wqy-microhei \
+    && apt-get -o Acquire::Retries=5 install -y --no-install-recommends fonts-wqy-microhei libjpeg62-turbo zlib1g \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd --system --gid 10001 avelis \
     && useradd --system --uid 10001 --gid avelis --home-dir /app --shell /usr/sbin/nologin avelis \
@@ -65,6 +65,7 @@ ENV PATH=/app/.venv/bin:$PATH \
     AVELIS_FRONTEND_DIR=/app/frontend/dist
 
 USER avelis
+RUN python -I -B -c "from PIL import Image, features; assert features.check('jpg') and features.check('zlib')"
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=5 \
     CMD ["python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/api/health' % os.environ.get('AVELIS_PORT', '8000'), timeout=4)"]
