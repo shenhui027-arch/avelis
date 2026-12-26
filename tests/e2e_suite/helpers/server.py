@@ -193,9 +193,12 @@ def patch_avelis_runtime(
         setattr(obj, attr, value)
 
     def _clear_caches() -> None:
-        for obj in (config.get_settings, db._engine, db._session_factory, cache._client):
-            if hasattr(obj, "cache_clear"):
-                obj.cache_clear()
+        # A nested app or a CLI invocation can replace a pool before ASGI shutdown.
+        # Dispose it while the LRU still owns it, including on failed startup.
+        db.close_engines()
+        cache.close_clients()
+        if hasattr(config.get_settings, "cache_clear"):
+            config.get_settings.cache_clear()
 
     try:
         _clear_caches()
