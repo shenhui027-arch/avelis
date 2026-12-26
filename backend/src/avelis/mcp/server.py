@@ -192,7 +192,7 @@ def create_mcp_app(settings, session_maker=None):
     apps_enabled = bool(getattr(settings, "mcp_apps_enabled", True))
     server = ModeAwareServer(
         "Avelis",
-        version="1.12.0",
+        version="1.13.0",
         subscriptions=False,
         session_maker=session_maker,
         apps_enabled=apps_enabled,

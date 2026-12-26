@@ -2,7 +2,7 @@
 // Zero external network requests, zero eval/new Function, strict URL & CSS value validation.
 
 export const MCP_APPS_PROTOCOL_VERSION = [2026, "01", "26"].join("-");
-export const MCP_APP_INFO = { name: "avelis-mcp-app", version: "1.12.0" } as const;
+export const MCP_APP_INFO = { name: "avelis-mcp-app", version: "1.13.0" } as const;
 export const MAX_IN_FLIGHT_TOOL_CALLS = 24;
 export const DEFAULT_RPC_TIMEOUT_MS = 30_000;
 
