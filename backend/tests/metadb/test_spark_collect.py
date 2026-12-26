@@ -43,16 +43,12 @@ def _connector(sp: dict) -> SparkConnector:
 
 
 def _execute(sp: dict, *statements: str) -> None:
-    conn = _connector(sp)._connect()
-    try:
-        cur = conn.cursor()
+    with _connector(sp)._open_cursor() as cur:
         for statement in statements:
             try:
                 cur.execute(statement)
             except IndexError:
                 pass  # impyla 对 Spark 不返回结果集的语句偶尔在取结果元数据时报 IndexError；语句已执行
-    finally:
-        conn.close()
 
 
 @pytest.fixture(scope="module")

@@ -37,14 +37,14 @@ from __future__ import annotations
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing, suppress
+from contextlib import closing, contextmanager, suppress
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import unquote
 
 import sqlglot
-from impala.dbapi import connect
+from impala import hiveserver2 as hs2
 from impala.error import Error as ImpylaError
 from sqlglot import exp
 
@@ -284,22 +284,40 @@ class HiveConnector:
         self._ssl_kwargs = impyla_ssl_kwargs(parse_tls_options(self.options))
 
     def _connect(self, timeout: int = 60):
-        return connect(**self._conn_args, **self._ssl_kwargs, timeout=timeout)
+        # impyla 的 dbapi.connect 直到 SASL 握手完成才返回连接。握手被拒时也要持有并关闭传输层。
+        args = self._conn_args
+        tls = {"use_ssl": False, "ca_cert": None, "verify_cert": False, **self._ssl_kwargs}
+        sock = hs2.get_socket(args["host"], args["port"], **tls)
+        sock.setTimeout(timeout * 1000)  # Thrift 使用毫秒
+        transport = hs2.get_transport(
+            sock, args["host"], "impala", args["auth_mechanism"], args["user"], args["password"]
+        )
+        try:
+            transport.open()
+            client = hs2.ThriftClient(hs2.TBinaryProtocolAccelerated(transport))
+            return hs2.HiveServer2Connection(hs2.HS2Service(client))
+        except BaseException:
+            transport.close()
+            raise
 
     def _cursor(self, conn):
         """会话用户显式传给 cursor：impyla 的 cursor() 默认用操作系统用户名开会话，NOSASL 时服务端就以它为会话用户。"""
         return conn.cursor(user=self._conn_args["user"])
 
+    @contextmanager
+    def _open_cursor(self, timeout: int = 60):
+        # 游标持有服务端会话。先关闭游标，避免稍后析构时重新连接已经关闭的传输层。
+        with closing(self._connect(timeout=timeout)) as conn, closing(self._cursor(conn)) as cur:
+            yield cur
+
     # --- 采集 ---------------------------------------------------------------------
 
     def server_identity(self) -> dict[str, Any]:
-        conn = self._connect()
         try:
-            return self._server_identity(self._cursor(conn))
+            with self._open_cursor() as cur:
+                return self._server_identity(cur)
         except ImpylaError as exc:
             raise RuntimeError(_first_line(exc)) from exc
-        finally:
-            conn.close()
 
     def _server_identity(self, cur) -> dict[str, Any]:
         cur.execute("SELECT version()")
@@ -316,24 +334,21 @@ class HiveConnector:
             raise ValueError("数据源未配置要采集的库（options.databases）")
         warnings: list[str] = []
         assets: list[ObservedAsset] = []
-        conn = self._connect(timeout=120)
         try:
-            cur = self._cursor(conn)
-            identity = self._server_identity(cur)
-            existing = {str(r[0]).lower() for r in self._rows(cur, "SHOW DATABASES")}
-            # 配置的库看不到时整次采集失败（与读不到表结构一致）：Hive 授权插件会按权限过滤 SHOW DATABASES，
-            # 看不到不代表已删除；跳过会把这个库已采集的资产全部记成删除
-            missing = [db for db in databases if db not in existing]
-            if missing:
-                raise RuntimeError(
-                    f"配置的库 {'、'.join(missing)} 在 SHOW DATABASES 中不可见"
-                    "（不存在或采集账号无权限），本次采集不更新目录"
-                )
-            tables = [(db, name) for db in databases for name in self._table_names(cur, db)]
+            with self._open_cursor(timeout=120) as cur:
+                identity = self._server_identity(cur)
+                existing = {str(r[0]).lower() for r in self._rows(cur, "SHOW DATABASES")}
+                # 配置的库看不到时整次采集失败（与读不到表结构一致）：Hive 授权插件会按权限过滤 SHOW DATABASES，
+                # 看不到不代表已删除；跳过会把这个库已采集的资产全部记成删除
+                missing = [db for db in databases if db not in existing]
+                if missing:
+                    raise RuntimeError(
+                        f"配置的库 {'、'.join(missing)} 在 SHOW DATABASES 中不可见"
+                        "（不存在或采集账号无权限），本次采集不更新目录"
+                    )
+                tables = [(db, name) for db in databases for name in self._table_names(cur, db)]
         except ImpylaError as exc:
             raise RuntimeError(_first_line(exc)) from exc
-        finally:
-            conn.close()
         if tables:
             workers = min(get_settings().collect_hive_describe_concurrency, len(tables))
             # 连续分段。map 按提交顺序交付，表、告警及首先上报的错误都沿用原库表顺序。
@@ -351,8 +366,7 @@ class HiveConnector:
 
     def _describe_batch(self, tables: list[tuple[str, str]]) -> list[tuple[ObservedAsset, str | None]]:
         results = []
-        with closing(self._connect(timeout=120)) as conn:
-            cur = self._cursor(conn)
+        with self._open_cursor(timeout=120) as cur:
             for db, name in tables:
                 rows = self._rows(cur, f"DESCRIBE FORMATTED {_quote(db)}.{_quote(name)}")
                 described = self._describe(rows)
@@ -432,7 +446,7 @@ class HiveConnector:
         if not out:
             return out
         try:
-            with closing(self._connect(timeout=timeout_seconds or 60)) as conn, closing(self._cursor(conn)) as cur:
+            with self._open_cursor(timeout=timeout_seconds or 60) as cur:
                 for (input_db, input_name), result in out.items():
                     db, name = input_db.lower(), input_name.lower()
                     if not (IDENT.fullmatch(db) and IDENT.fullmatch(name)):
@@ -461,7 +475,7 @@ class HiveConnector:
         if not tables:
             return {}
         out: dict[str, Any] = {}
-        with closing(self._connect()) as conn, closing(self._cursor(conn)) as cur:
+        with self._open_cursor() as cur:
             for input_db, input_name in tables:
                 db, name = input_db.lower(), input_name.lower()
                 if not (IDENT.fullmatch(db) and IDENT.fullmatch(name)):

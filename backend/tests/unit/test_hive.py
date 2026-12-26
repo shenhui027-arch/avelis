@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from threading import Barrier, get_ident
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
+from impala import hiveserver2 as hs2
 
 from avelis.collect.service import _sqlglot_type
 from avelis.connectors.hive import (
@@ -317,11 +319,32 @@ def test_connector_auth_modes():
         HiveConnector("h", 1, "", "", {"databases": ["store; DROP"]}).snapshot()
 
 
+def test_rejected_hs2_handshake_closes_transport_with_original_tls_and_timeout(monkeypatch):
+    socket = Mock()
+    transport = Mock()
+    rejected = OSError("SASL handshake rejected")
+    transport.open.side_effect = rejected
+    get_socket = Mock(return_value=socket)
+    get_transport = Mock(return_value=transport)
+    monkeypatch.setattr(hs2, "get_socket", get_socket)
+    monkeypatch.setattr(hs2, "get_transport", get_transport)
+    connector = HiveConnector("hs2", 10000, "reader", "test", {"auth": "LDAP"})
+    connector._ssl_kwargs = {"use_ssl": True, "ca_cert": "ca.pem", "verify_cert": True}
+    with pytest.raises(OSError) as caught:
+        connector._connect(timeout=13)
+    assert caught.value is rejected
+    get_socket.assert_called_once_with("hs2", 10000, **connector._ssl_kwargs)
+    socket.setTimeout.assert_called_once_with(13000)
+    get_transport.assert_called_once_with(socket, "hs2", "impala", "LDAP", "reader", "test")
+    transport.close.assert_called_once_with()
+
+
 class _FakeCursor:
     """按 SQL 返回脚本化结果的 HiveServer2 游标（不连库）。"""
 
     def __init__(self, databases: list[str]):
         self.databases = databases
+        self.closed = False
         self.executed: list[str] = []
         self._rows: list[tuple] = []
 
@@ -344,6 +367,9 @@ class _FakeCursor:
     def fetchall(self):
         return list(self._rows)
 
+    def close(self):
+        self.closed = True
+
 
 class _FakeConnection:
     def __init__(self, cursor: _FakeCursor):
@@ -351,9 +377,11 @@ class _FakeConnection:
         self.closed = False
 
     def cursor(self, user=None):
+        self._cursor.closed = False
         return self._cursor
 
     def close(self):
+        assert self._cursor.closed, "应先结束 HiveServer2 会话，再关闭底层连接"
         self.closed = True
 
 
@@ -366,6 +394,12 @@ def _fake_connector(monkeypatch, visible: list[str]) -> tuple[HiveConnector, _Fa
     connector = HiveConnector("hs2", 10000, "", "", {"databases": ["store"]})
     monkeypatch.setattr(connector, "_connect", lambda timeout=60: conn)
     return connector, cursor, conn
+
+
+def test_server_identity_closes_cursor_before_transport(monkeypatch):
+    connector, cursor, conn = _fake_connector(monkeypatch, ["store"])
+    assert connector.server_identity()["version"].startswith("4.1.0")
+    assert cursor.closed and conn.closed
 
 
 def test_snapshot_fails_when_configured_database_is_not_visible(monkeypatch):

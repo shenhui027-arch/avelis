@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime
 import ssl
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 from cryptography import x509
@@ -238,9 +239,14 @@ def test_all_eight_connectors_wire_tls_and_readonly_sessions(monkeypatch, tmp_pa
     oracle_mod.OracleConnector("h", 1521, "u", "p", oracle_opts)._connect()
     assert seen[-1][1]["protocol"] == "tcps" and seen[-1][1]["ssl_server_dn_match"] is False
 
-    monkeypatch.setattr(hive_mod, "connect", lambda **kw: (seen.append(("hive", kw)), FakeConn())[1])
-    hive_mod.HiveConnector("h", 10000, "u", "p", {"databases": ["d"], **opts_full})._connect()
-    assert seen[-1][1]["use_ssl"] is True and seen[-1][1]["verify_cert"] is True and seen[-1][1]["ca_cert"] == str(ca)
+    get_socket = Mock()
+    transport = Mock()
+    monkeypatch.setattr(hive_mod.hs2, "get_socket", get_socket)
+    monkeypatch.setattr(hive_mod.hs2, "get_transport", Mock(return_value=transport))
+    hive_mod.HiveConnector("h", 10000, "u", "p", {"databases": ["d"], **opts_full})._connect().close()
+    get_socket.assert_called_once_with("h", 10000, use_ssl=True, verify_cert=True, ca_cert=str(ca))
+    transport.open.assert_called_once_with()
+    transport.close.assert_called_once_with()
 
 
 def test_multifernet_dual_key_jwt_and_rotate_secret_cli(monkeypatch):

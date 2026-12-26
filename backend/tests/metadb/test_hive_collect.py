@@ -60,13 +60,10 @@ GROUP BY s.sale_date, h.city""",
 
 
 def _execute(hive: dict, *statements: str) -> None:
-    conn = HiveConnector(hive["host"], hive["port"], hive["user"], hive["password"], {"auth": hive["auth"]})._connect()
-    try:
-        cur = conn.cursor()
+    connector = HiveConnector(hive["host"], hive["port"], hive["user"], hive["password"], {"auth": hive["auth"]})
+    with connector._open_cursor() as cur:
         for statement in statements:
             cur.execute(statement)
-    finally:
-        conn.close()
 
 
 @pytest.fixture(scope="module")
@@ -336,6 +333,9 @@ class _ScriptedCursor:
 
     def fetchall(self):
         return list(self._rows)
+
+    def close(self):
+        self._rows.clear()
 
 
 def test_invisible_database_fails_and_keeps_catalog(metadb, monkeypatch):
