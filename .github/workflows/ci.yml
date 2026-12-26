@@ -12,13 +12,19 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# 新建仓库时沿用本项目的默认分支，仅影响本次工作流的 Git 子进程。
+env:
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: init.defaultBranch
+  GIT_CONFIG_VALUE_0: main
+
 jobs:
   lint:
     name: Ruff
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
       - name: 后端
@@ -36,8 +42,8 @@ jobs:
     name: 后端单元测试
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
       - name: 安装 PDF 中文字体及 Pillow 构建依赖
@@ -56,31 +62,41 @@ jobs:
     name: 后端数据库集成测试
     runs-on: ubuntu-latest
     services:
-      postgres:
+      postgres: &postgres
         image: postgres:18
         env:
           POSTGRES_USER: avelis
           POSTGRES_PASSWORD: ci-test-password
           POSTGRES_DB: avelis_ci_test
+          POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
         ports:
-          - 5432:5432
+          - 127.0.0.1:5432:5432
         options: >-
           --health-cmd="pg_isready -U avelis -d avelis_ci_test"
           --health-interval=5s
           --health-timeout=5s
           --health-retries=10
-      valkey:
-        image: valkey/valkey:8
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd="valkey-cli ping"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &start-valkey
+        name: 启动临时 Valkey 8
+        id: valkey
+        run: |
+          # 只调整 GitHub 托管的临时虚拟机，不修改自托管主机或持久配置。
+          if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
+            sudo sysctl -w vm.overcommit_memory=1
+          fi
+          cid=$(docker run -d -p 127.0.0.1:6379:6379 --tmpfs /data \
+            valkey/valkey:8 valkey-server --save "" --appendonly no)
+          echo "container=$cid" >> "$GITHUB_OUTPUT"
+          for i in {1..50}; do
+            if docker exec "$cid" valkey-cli ping | grep -qx PONG; then
+              exit 0
+            fi
+            sleep 1
+          done
+          exit 1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
       - name: 安装 PDF 中文字体及 Pillow 构建依赖
@@ -111,16 +127,24 @@ jobs:
           if missing or skipped:
               raise SystemExit(f"元数据库联调未完整执行，缺少模块 {sorted(missing)}，跳过 {skipped}")
           PY
+      - &stop-valkey
+        name: 核对 Valkey 日志并回收测试容器
+        if: always() && steps.valkey.outputs.container != ''
+        env:
+          CID: ${{ steps.valkey.outputs.container }}
+        run: |
+          docker logs "$CID"
+          docker rm -f "$CID"
 
   frontend:
     name: 前端类型检查与构建
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: "11.8.0"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.13.0"
           cache: pnpm
@@ -150,16 +174,16 @@ jobs:
     name: Playwright 端到端测试
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: "11.8.0"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.13.0"
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
       - name: 安装 Pillow 构建依赖
@@ -190,30 +214,10 @@ jobs:
     name: Docker 镜像冒烟测试
     runs-on: ubuntu-latest
     services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: avelis
-          POSTGRES_PASSWORD: ci-test-password
-          POSTGRES_DB: avelis_ci_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U avelis -d avelis_ci_test"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
-      valkey:
-        image: valkey/valkey:8
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd="valkey-cli ping"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=10
+      postgres: *postgres
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *start-valkey
       - name: 构建运行镜像
         run: docker build -t avelis:ci-smoke .
       - name: 启动容器并检查健康探针
@@ -240,13 +244,14 @@ jobs:
       - name: 清理容器
         if: always()
         run: docker rm -f avelis-smoke || true
+      - *stop-valkey
 
   helm:
     name: Helm Chart 检查
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: azure/setup-helm@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: v3.16.4
       - name: helm lint
@@ -272,14 +277,14 @@ jobs:
     name: 依赖安全审计
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.11.16"
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           version: "11.8.0"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.13.0"
       - name: 校验两份 Python 锁文件并审计 SQLGlot 和 Pillow 的固定源码
