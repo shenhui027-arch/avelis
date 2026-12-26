@@ -457,6 +457,13 @@ def test_resources_read_enforces_oauth_scope_and_auth(mcp_apps_env, uri, require
 
     other_scopes = " ".join(s for s in SCOPES if s != required_scope)
     _seed_token(mcp_apps_env.maker, raw="limited-token", token_id="tok-lim", scope=other_scopes)
+    listed = mcp_apps_env.client.post(
+        "/mcp", json=_rpc_message("resources/list"), headers=_headers("resources/list", token="limited-token")
+    )
+    assert listed.status_code == 200
+    assert {item["uri"] for item in listed.json()["result"]["resources"]} == {
+        spec.uri for spec in apps.APP_RESOURCES if spec.required_scope != required_scope
+    }
     denied = mcp_apps_env.client.post(
         "/mcp",
         json=_rpc_message("resources/read", {"uri": uri}),
@@ -465,6 +472,30 @@ def test_resources_read_enforces_oauth_scope_and_auth(mcp_apps_env, uri, require
     assert denied.status_code == 200
     assert "error" in denied.json()
     assert "insufficient_scope" in denied.json()["error"]["message"]
+
+
+@pytest.mark.parametrize("condition", ["empty_scope", "single_scope", "password_change", "inactive"])
+def test_listed_resources_match_account_and_scope(mcp_apps_env, condition):
+    spec = apps.APP_RESOURCES[0]
+    _seed_token(mcp_apps_env.maker, scope="" if condition == "empty_scope" else spec.required_scope)
+    with mcp_apps_env.maker.begin() as session:
+        user = session.get(User, "reader")
+        user.is_active = condition != "inactive"
+        user.must_change_password = condition == "password_change"
+    listed = mcp_apps_env.client.post("/mcp", json=_rpc_message("resources/list"), headers=_headers("resources/list"))
+    read = mcp_apps_env.client.post(
+        "/mcp",
+        json=_rpc_message("resources/read", {"uri": spec.uri}),
+        headers=_headers("resources/read", name=spec.uri),
+    )
+    if condition == "inactive":
+        assert listed.status_code == read.status_code == 401
+        return
+    assert listed.status_code == read.status_code == 200
+    expected = {s.uri for s in apps.APP_RESOURCES if s.required_scope == spec.required_scope}
+    allowed = condition == "single_scope"
+    assert {item["uri"] for item in listed.json()["result"]["resources"]} == (expected if allowed else set())
+    assert ("result" in read.json()) is allowed
 
 
 def test_resources_list_and_read_respect_mode_switches(mcp_apps_env):

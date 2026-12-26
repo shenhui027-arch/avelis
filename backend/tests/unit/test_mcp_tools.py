@@ -154,6 +154,11 @@ def toolbox(monkeypatch):
         monkeypatch.setattr(service, "freshness_boundary", lambda *args: {})
         monkeypatch.setattr(service, "_cache_get", lambda *args: None)
         monkeypatch.setattr(service, "_cache_put", lambda *args: None)
+        # Each SQLite fixture recreates the same asset IDs with different source data.
+        # Keep dimension values across calls within this fixture only.
+        values = {}
+        store = SimpleNamespace(get=values.get, set=lambda key, value, *, ex: values.__setitem__(key, value))
+        monkeypatch.setattr(service.cache, "client", lambda: store)
         yield SimpleNamespace(
             tool=ToolService(session, user, settings),
             session=session,
@@ -701,6 +706,7 @@ def test_ask_metric_aligns_filters_and_surfaces_unresolved_warnings(toolbox, mon
     assert unresolved["status"] == "answered", unresolved
     assert unresolved["filter_alignment"]["unresolved"][0]["candidates"] == ["east", "west"]
     assert unresolved["warnings"] and "north" in unresolved["warnings"][0]
+    assert sum("DISTINCT" in call["sql"].upper() for call in toolbox.calls) == 1
 
 
 def test_ask_metric_multi_metric_alignment_conflict_becomes_unresolved(toolbox, monkeypatch):

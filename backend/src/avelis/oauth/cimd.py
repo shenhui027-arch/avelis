@@ -159,9 +159,12 @@ async def fetch_client_metadata(
             address = await _resolve_public(host, port, fixture)
             backend = _PinnedBackend(host, port, address)
             # No environment proxy, redirect handling, or secondary DNS resolution.
-            async with httpcore2.AsyncConnectionPool(
-                network_backend=backend, ssl_context=ssl.create_default_context(cafile=ca_file)
-            ) as pool:
+            # Loading system CA certificates can block the event loop. Keep it
+            # inside the total timeout and skip it only for validated HTTP fixtures.
+            tls = None
+            if not fixture or urlsplit(client_id).scheme == "https":
+                tls = await asyncio.to_thread(ssl.create_default_context, cafile=ca_file)
+            async with httpcore2.AsyncConnectionPool(network_backend=backend, ssl_context=tls) as pool:
                 async with pool.stream(
                     "GET",
                     client_id,

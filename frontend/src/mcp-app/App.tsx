@@ -342,6 +342,7 @@ export function App() {
           <div className="av-mcp-empty">正在等待宿主发送受治理工具结果…</div>
         ) : activeView === "lineage-explorer" && payload.lineage ? (
           <LineageExplorer
+            key={payload.lineage.root_asset_id}
             lineage={payload.lineage}
             canExpand={canCallTools}
             busy={busy}

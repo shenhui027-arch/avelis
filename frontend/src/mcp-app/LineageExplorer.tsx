@@ -4,6 +4,7 @@
 import { useMemo, useState } from "react";
 
 import { Select } from "../ui";
+import { lineageDirections } from "./lineageDirection";
 import type { LineageEdge, LineageNode, LineagePayload } from "./bridge";
 
 interface LineageExplorerProps {
@@ -29,6 +30,10 @@ function shortAssetLabel(qualified: string): { schema: string; name: string } {
   const parts = qualified.split(".");
   if (parts.length <= 1) return { schema: "", name: qualified };
   return { schema: parts.slice(0, -1).join("."), name: parts[parts.length - 1] };
+}
+
+function columnsTitle(directions: ReturnType<typeof lineageDirections>) {
+  return [...directions.values()].some(d => d === "cycle" || d === "unrelated") ? "当前及其他资产" : "当前资产";
 }
 
 export function LineageExplorer({ lineage, canExpand, busy, onExpandNode }: LineageExplorerProps) {
@@ -58,35 +63,12 @@ export function LineageExplorer({ lineage, canExpand, busy, onExpandNode }: Line
     [lineage.edges, visibleNodeIds],
   );
 
+  const directions = useMemo(() => lineageDirections(lineage, rootId), [lineage, rootId]);
   const layout = useMemo(() => {
-    const upstreamIds = new Set<string>();
-    const downstreamIds = new Set<string>();
-    for (const edge of visibleEdges) {
-      if (edge.target_asset_id === rootId && edge.source_asset_id !== rootId) {
-        upstreamIds.add(edge.source_asset_id);
-      } else if (edge.source_asset_id === rootId && edge.target_asset_id !== rootId) {
-        downstreamIds.add(edge.target_asset_id);
-      }
-    }
-
-    const columns: Record<"upstream" | "focus" | "downstream", LineageNode[]> = {
-      upstream: [],
-      focus: [],
-      downstream: [],
-    };
+    const columns: Record<PositionedNode["column"], LineageNode[]> = { upstream: [], focus: [], downstream: [] };
     for (const node of filteredNodes) {
-      if (node.id === rootId) {
-        columns.focus.push(node);
-      } else if (upstreamIds.has(node.id)) {
-        columns.upstream.push(node);
-      } else if (downstreamIds.has(node.id)) {
-        columns.downstream.push(node);
-      } else {
-        // Multi-hop node: classify by whether it feeds into an upstream node or stems from downstream
-        const isUp = visibleEdges.some((e) => e.source_asset_id === node.id && upstreamIds.has(e.target_asset_id));
-        if (isUp) columns.upstream.push(node);
-        else columns.downstream.push(node);
-      }
+      const side = directions.get(node.id);
+      columns[side === "upstream" || side === "downstream" ? side : "focus"].push(node);
     }
 
     const positioned = new Map<string, PositionedNode>();
@@ -105,9 +87,9 @@ export function LineageExplorer({ lineage, canExpand, busy, onExpandNode }: Line
     }
     const height = Math.max(180, 48 + maxRows * (NODE_H + ROW_GAP));
     return { positioned, height };
-  }, [filteredNodes, visibleEdges, rootId]);
+  }, [filteredNodes, directions]);
 
-  const selectedNode = lineage.nodes.find((n) => n.id === selectedId) ?? null;
+  const selectedNode = filteredNodes.find((n) => n.id === selectedId) ?? null;
   const relatedEdges: LineageEdge[] = useMemo(() => {
     if (!selectedId) return visibleEdges;
     return visibleEdges.filter((e) => e.source_asset_id === selectedId || e.target_asset_id === selectedId);
@@ -166,7 +148,7 @@ export function LineageExplorer({ lineage, canExpand, busy, onExpandNode }: Line
           </defs>
 
           <text x={COL_X.upstream} y={16} className="av-mcp-lineage__col-title">上游资产</text>
-          <text x={COL_X.focus} y={16} className="av-mcp-lineage__col-title">当前资产</text>
+          <text x={COL_X.focus} y={16} className="av-mcp-lineage__col-title">{columnsTitle(directions)}</text>
           <text x={COL_X.downstream} y={16} className="av-mcp-lineage__col-title">下游资产</text>
 
           {visibleEdges.map((edge) => {
@@ -191,15 +173,19 @@ export function LineageExplorer({ lineage, canExpand, busy, onExpandNode }: Line
             );
           })}
 
-          {[...layout.positioned.values()].map(({ node, column, x, y }) => {
+          {[...layout.positioned.values()].map(({ node, x, y }) => {
             const { schema, name } = shortAssetLabel(node.qualified);
             const active = selectedId === node.id;
-            const isFocus = column === "focus";
+            const isFocus = node.id === rootId;
+            const relation = directions.get(node.id);
+            const detail = relation === "cycle" ? "双向可达" : relation === "unrelated" ? "方向未确定" : null;
             return (
               <g
                 key={node.id}
                 transform={`translate(${x}, ${y})`}
                 className="av-mcp-lineage__node"
+                data-direction={relation}
+                aria-pressed={active}
                 role="button"
                 tabIndex={0}
                 onClick={() => setSelectedId(node.id)}
@@ -222,7 +208,7 @@ export function LineageExplorer({ lineage, canExpand, busy, onExpandNode }: Line
                   {name.length > 26 ? `${name.slice(0, 25)}…` : name}
                 </text>
                 <text x={12} y={40} className="av-mcp-lineage__node-meta">
-                  {schema.length > 32 ? `${schema.slice(0, 31)}…` : schema || node.id}
+                  {detail ?? (schema.length > 32 ? schema.slice(0, 31) + "…" : schema || node.id)}
                 </text>
               </g>
             );

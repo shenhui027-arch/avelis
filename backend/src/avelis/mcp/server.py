@@ -99,6 +99,23 @@ DESCRIPTIONS = {
 }
 
 
+def _resource_denial(
+    spec: apps.McpAppResourceSpec, scopes: list[str], enabled: set[str], user: User | None
+) -> str | None:
+    """列表和读取共享资源可见性规则，批量列举时不逐项查询。"""
+    if spec.required_scope not in scopes:
+        return json.dumps(
+            {"error": "insufficient_scope", "error_description": f"Required scope: {spec.required_scope}"}
+        )
+    if spec.tool_name not in enabled:
+        return gettext("此模式未启用")
+    if user is None or not user.is_active:
+        return gettext("用户不存在或已停用")
+    if user.must_change_password:
+        return gettext("首次登录或密码重置后必须修改密码")
+    return None
+
+
 class ModeAwareServer(MCPServer):
     """tools/list 与 resources/list 只列出当前已开启模式的工具与 MCP Apps 资源（ADR 0023）。"""
 
@@ -119,12 +136,21 @@ class ModeAwareServer(MCPServer):
         if not self._apps_enabled:
             return []
 
-        def enabled_modes():
-            with self._session_maker() as session:
-                return modes.load(session)
+        token = get_access_token()
+        if token is None:
+            return []
 
-        active = await anyio.to_thread.run_sync(enabled_modes)
-        allowed_uris = {spec.uri for spec in apps.APP_RESOURCES if active.get(spec.mode, False)}
+        def visible_uris():
+            with self._session_maker() as session:
+                user = session.get(User, token.subject)
+                enabled = modes.enabled_tools(session)
+                return {
+                    spec.uri
+                    for spec in apps.APP_RESOURCES
+                    if _resource_denial(spec, token.scopes, enabled, user) is None
+                }
+
+        allowed_uris = await anyio.to_thread.run_sync(visible_uris)
         return [resource for resource in await super().list_resources() if str(resource.uri) in allowed_uris]
 
 
@@ -178,23 +204,11 @@ def create_mcp_app(settings, session_maker=None):
             token = get_access_token()
             if token is None:
                 raise ResourceError("OAuth authentication context missing")
-            if spec.required_scope not in token.scopes:
-                raise ResourceError(
-                    json.dumps(
-                        {
-                            "error": "insufficient_scope",
-                            "error_description": f"Required scope: {spec.required_scope}",
-                        }
-                    )
-                )
             with session_maker() as session:
-                if not modes.tool_enabled(session, spec.tool_name):
-                    raise ResourceError(gettext("此模式未启用"))
                 user = session.get(User, token.subject)
-                if user is None or not user.is_active:
-                    raise ResourceError(gettext("用户不存在或已停用"))
-                if user.must_change_password:
-                    raise ResourceError(gettext("首次登录或密码重置后必须修改密码"))
+                denial = _resource_denial(spec, token.scopes, modes.enabled_tools(session), user)
+                if denial:
+                    raise ResourceError(denial)
                 audit.record(
                     session,
                     user,
