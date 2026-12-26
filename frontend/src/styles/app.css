@@ -9,6 +9,7 @@ body { background: var(--bg-base); }
 body { font-family: var(--font-sans); font-variant-ligatures: no-contextual; }
 .av-app { height: 100dvh; min-height: 0; }
 .av-main { position: relative; min-height: 0; overflow: hidden; container: app-main / inline-size; }
+.av-main:has(> .av-action-notice) { display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); }
 
 .av-hint { display: inline-flex; color: var(--text-tertiary); cursor: help; }
 .av-hint:hover { color: var(--text-primary); }

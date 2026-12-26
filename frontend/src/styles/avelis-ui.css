@@ -101,6 +101,16 @@
 .av-settings-nav__groups a:hover { color: var(--text-primary); }
 .av-settings-nav__groups a[aria-current] { color: var(--accent-text); border-bottom-color: var(--accent-text); }
 .av-settings-nav .av-seg { max-width: 100%; flex-wrap: wrap; }
+.av-settings-nav__compact { display: none; }
+@container app-main (max-width: 767px) {
+  .av-crumbs:has(+ .av-settings-heading),
+  .av-settings-nav__groups,
+  .av-settings-nav .av-seg { display: none; }
+  .av-settings-nav__compact {
+    display: flex; width: 100%; align-items: center; justify-content: space-between;
+    gap: var(--space-2); color: var(--text-secondary); font: var(--type-caption);
+  }
+}
 
 /* 分段控件：中性面阶；width: fit-content 防止被 flex-col 父级拉伸出空尾（components/ui.tsx Seg） */
 .av-seg { display: inline-flex; align-items: center; width: fit-content; height: var(--size-control-md); gap: 2px; padding: 2px; border: 1px solid var(--line-subtle); border-radius: var(--radius-sm); background: var(--bg-raised); }

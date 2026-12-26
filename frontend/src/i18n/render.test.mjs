@@ -42,11 +42,15 @@ const ME = { id: "u1", username: "user_a", display_name: "User A", roles: ["admi
 const USERS = [{ id: "u1", username: "user_a", display_name: "User A", roles: ["admin", "analyst"], domains: [{ id: "d1", name: "domain_a", role: "owner" }],
   is_active: true, must_change_password: false, last_login_at: "2026-10-30T02:00:00Z" }];
 
-async function renderAll(lang) {
+function createRenderServer(lang) {
   browserGlobals(lang);
-  const server = await createServer({ root, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false },
+  return createServer({ root, logLevel: "error", appType: "custom", server: { middlewareMode: true, hmr: false },
     // React 等依赖用 Node 自己加载的同一份，页面组件与测试共用一个 React 实例
     ssr: { external: ["react", "react-dom", "@tanstack/react-query", "react-router"] } });
+}
+
+async function renderAll(lang) {
+  const server = await createRenderServer(lang);
   try {
     const { currentLanguage } = await server.ssrLoadModule("/src/i18n/index.ts");
     const { Login } = await server.ssrLoadModule("/src/pages/Login.tsx");
@@ -61,7 +65,22 @@ async function renderAll(lang) {
     client.setQueryData(["settings"], { business_timezone: "UTC" });
     const render = (el) => renderToStaticMarkup(React.createElement(QueryClientProvider, { client },
       React.createElement(MemoryRouter, null, React.createElement(el))));
-    return { login: render(Login), notFound: render(NotFound), workbench: render(Workbench), users: render(UsersPage) };
+    const { SurfaceV2 } = await server.ssrLoadModule("/src/genui/SurfaceV2.tsx");
+    const calculation = truncated => render(() => React.createElement(SurfaceV2, {
+      messages: [{ createSurface: { surfaceId:"calc", catalogId:"avelis:ui:v2", components:[{
+        id:"root",component:"DataTable",dataset:"D1",directives:{
+          $aggregate:{op:"sum",column:"qty"},$math:{expr:"aggregate / 2"},$format:{decimals:0}
+        }
+      }] } }],
+      datasets: {D1:{columns:["qty"],rows:[[80],[120]],row_count:2,truncated,units:{qty:{kind:"count"}}}}
+    }));
+    const visible = calculation(false);
+    const blocked = calculation(true);
+    assert.match(visible, /data-local-calculation="D1"/);
+    assert.match(visible, />200<\/strong>/);
+    assert.match(visible, />100<\/strong>/);
+    assert.doesNotMatch(blocked, />200<\/strong>/);
+    return { visible, blocked, login: render(Login), notFound: render(NotFound), workbench: render(Workbench), users: render(UsersPage) };
   } finally {
     await server.close();
   }
@@ -77,7 +96,17 @@ function visibleText(html) {
 const CJK = /[㐀-鿿]/;
 const SIMPLIFIED = /[们这对说时间现发经应关数据设页预览类项务认证录户该块问题错误码]/;
 
+// 只渲染一个数字就关闭 SSR，避免完整页面加载掩盖异步字体请求与关闭的竞态。
+const compactServer = await createRenderServer("zh-TW");
+try {
+  const { compact } = await compactServer.ssrLoadModule("/src/numbers.ts");
+  assert.equal(compact(150000, 1, "cn", true), "15萬");
+} finally {
+  await compactServer.close();
+}
+
 const zh = await renderAll("zh-CN");
+assert.match(zh.blocked, /数据不完整或指标不可加/);
 assert.match(zh.login, /让每一条数据/);
 assert.match(zh.workbench, /工作台/);
 assert.match(zh.users, /新建用户/);

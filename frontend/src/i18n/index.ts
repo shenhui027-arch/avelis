@@ -60,8 +60,12 @@ const initialResources: Record<string, { translation: Record<string, string> }> 
 };
 if (initialLang === "zh-TW") {
   initialResources["zh-TW"] = { translation: (await import("./locales/zh-TW.json")).default };
-  // 繁体字体仅在 zh-TW 下按需加载，不增加简体/英文首包体积
-  void import("@fontsource-variable/noto-sans-tc");
+  // 字体只供浏览器使用，SSR 短任务结束时不应留有未完成的样式请求。
+  if (!import.meta.env.SSR) {
+    void import("@fontsource-variable/noto-sans-tc").catch(() => {
+      // 字体资源不可用时仍可用系统字体阅读。
+    });
+  }
 } else if (initialLang === "en") {
   initialResources.en = { translation: (await import("./locales/en.json")).default };
 }
