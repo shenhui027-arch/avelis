@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
+import type { MetricVersionDiff } from "../src/pages/catalog/governanceApi";
 import { fastLogin, setThemeAndLang } from "./m2-helpers";
 
 test.beforeEach(async ({ page }) => {
@@ -162,21 +163,43 @@ test("Rejecting a draft stays on the conversation and never opens the board", as
 
 test("A version proposal waits for the metric and opens the requested pair", async ({page}) => {
   const [metric] = await (await page.request.get("/api/metrics")).json();
+  const versions = [3, 2, 1].map(n => ({
+    ...metric.versions[0], id: "v" + n, version_no: n, kind: "base", created_at: null,
+    status: n === 3 ? "published" : "archived", unit: n === 3 ? "万元" : "元",
+  }));
+  let releaseMetrics!: () => void;
+  const metricsReady = new Promise<void>(resolve => { releaseMetrics = resolve; });
   await page.route("**/api/metrics", async route => {
-    await route.fulfill({json:[{...metric,id:"sample",versions:[3,2,1].map(n => ({
-      ...metric.versions[0],id:"v"+n,version_no:n,
-    }))}]});
+    await metricsReady;
+    await route.fulfill({json: [{...metric, id: "sample", versions}]});
   });
   const pairs: string[] = [];
   await page.route("**/api/metrics/sample/versions/diff**", async route => {
     pairs.push(new URL(route.request().url()).search);
-    await route.fulfill({status:200,json:{fields:[],changed_count:0,from_version_no:1,to_version_no:3}});
+    const unchanged = { added: [], removed: [], modified: [], changed: false };
+    const diff: MetricVersionDiff = {
+      metric_id: "sample", metric_code: metric.code, metric_name: metric.name,
+      has_previous: true, from_version: versions[2], to_version: versions[0],
+      changed_fields: ["unit"],
+      fields: [{field: "unit", label: "单位", changed: true, before: "元", after: "万元"}],
+      dimensions: unchanged, joins: unchanged, components: unchanged,
+    };
+    await route.fulfill({json: diff});
   });
   const {proposal,receipts} = await propose(page,"open_version_diff", {
     entity_type:"metric",entity_id:"sample",from_version:1,to_version:"v3",
   });
-  await proposal.getByRole("button",{name:"一键应用"}).click();
-  await expect(page.getByRole("dialog").filter({hasText:"版本对比"})).toBeVisible();
+  try {
+    await proposal.getByRole("button",{name:"一键应用"}).click();
+    await expect(page).toHaveURL(/\/catalog\/metrics\/sample\?/);
+    expect(pairs).toEqual([]);
+    expect(receipts).toEqual([]);
+  } finally {
+    releaseMetrics();
+  }
+  const dialog = page.getByRole("dialog").filter({hasText:"版本对比"});
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole("row", {name: "单位 元 万元"})).toBeVisible();
   await expect.poll(() => pairs).toContain("?from_version_id=v1&to_version_id=v3");
   await expect.poll(() => receipts.map(r => r.status)).toEqual(["applied"]);
 });
