@@ -67,7 +67,9 @@ def assert_answer_alignment_hidden(view):
 
 
 @pytest.mark.parametrize("endpoint", ["/api/answers/answer", "/api/answers", "/api/ask/threads/thread"])
-def test_answer_endpoints_project_alignment_after_dimension_access_is_revoked(aligned_answer, endpoint):
+def test_answer_endpoints_project_alignment_after_dimension_access_is_revoked(aligned_answer, endpoint, monkeypatch):
+    # 这里验证撤权后的答案投影，隔离线程详情附带的 PostgreSQL 检查点查询。
+    monkeypatch.setattr(ask.agent, "thread_compaction_info", lambda session, thread_id: (None, None))
     session, user, _, _, dimension, answer, alignment = aligned_answer
     saved_evidence, saved_steps = deepcopy(answer.evidence), deepcopy(answer.steps)
     app = FastAPI()

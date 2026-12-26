@@ -56,7 +56,9 @@ def test_00_create_and_collect(stack, admin: Api):
     ctx["apis"] = {u: Api(client, u, pw) for u in ("zhang", "li", "wang")}
     engines = {e["kind"]: e for e in admin.get("/api/engines")}
     assert engines["postgres"]["name_levels"] == ["database", "schema", "table"]
-    assert {o["key"] for o in engines["postgres"]["options"]} == {"database", "schemas"}
+    options = {o["key"]: o for o in engines["postgres"]["options"]}
+    assert set(options) == {"database", "schemas", "tls_mode", "tls_ca_cert"}
+    assert options["tls_mode"]["default"] == "prefer"
     base = {
         "name": "门店库（PG 验收）",
         "kind": "postgres",
@@ -126,6 +128,31 @@ def test_02_publish_and_ask_in_postgres_dialect(admin: Api):
     assert "FROM storedb.store.city_daily_sales AS b" in answer["sql"]  # 三段名：库作为 catalog 段
     assert answer["freshness"]["tables"] == {}  # PostgreSQL 不报告新鲜度，不以统计信息冒充
     assert value_of(wang.post("/api/ask", {"question": f"{DAY} 北京门店销售额"})) == Decimal("80.00")
+
+
+def test_02b_column_policy_affects_new_answers_and_invalidates_cached_rows(admin: Api):
+    """用同一查询先填充缓存，再启用、重复验证、撤除列策略，结果不能跨策略复用。"""
+    wang = ctx["apis"]["wang"]
+    policy_path = f"/api/assets/{ctx['ids']['city_daily_sales']}/column-policies/city"
+
+    def ask():
+        answer = wang.post("/api/ask", {"question": f"{DAY} 门店销售额按城市汇总"})
+        assert answer["status"] == "answered", answer.get("error_code")
+        data = answer["result"]
+        assert "city" in data["columns"]
+        idx = data["columns"].index("city")
+        return [row[idx] for row in data["rows"]]
+
+    baseline = ask()
+    assert set(baseline) == {"上海", "北京"}
+    policy = admin.put(policy_path, {"classification": "pii", "masking_strategy": "redact"})
+    assert policy["column_name"] == "city"
+    try:
+        for _ in range(2):
+            assert ask() == ["[REDACTED]"] * len(baseline)
+    finally:
+        assert admin.client.delete(policy_path, headers=admin.headers).status_code == 204
+    assert sorted(ask()) == sorted(baseline)
 
 
 def test_03_grain_verify_on_postgres(admin: Api):

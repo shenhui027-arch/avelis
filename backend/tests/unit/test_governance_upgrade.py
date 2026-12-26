@@ -572,6 +572,26 @@ def _seed(session: Session):
     return {"admin": admin, "steward": steward, "analyst": analyst, "other": other}
 
 
+def test_live_metric_is_counted_independently_of_latest_revision():
+    with _make_session() as session:
+        users = _seed(session)
+        client = _make_client(session, users["steward"])
+        original, revised = (session.get(MetricVersion, vid) for vid in ("mv-1", "mv-2"))
+        for status in ("draft", "pending_review", "affected", "published", "archived"):
+            revised.status = status
+            if status == "published":
+                original.status = "archived"
+            session.commit()
+            response = client.get("/api/governance/overview")
+            assert response.status_code == 200
+            semantic = response.json()["semantic"]
+            assert semantic["total_metrics"] == 1
+            assert semantic["published_metrics"] == (0 if status == "archived" else 1)
+            assert semantic["draft_metrics"] == int(status == "draft")
+            assert semantic["pending_review_metrics"] == int(status == "pending_review")
+            assert semantic["affected_metrics"] == int(status == "affected")
+
+
 def test_governance_overview_scoping_and_honesty():
     session = _make_session()
     users = _seed(session)
@@ -767,3 +787,80 @@ def test_security_preview_simulation():
     email_llm = next(c for c in r_llm.json()["columns"] if c["column"] == "email")
     assert email_llm["exempt_matched"] is False
     assert email_llm["effective_masked"] is True
+
+
+def test_overview_matches_object_visibility_and_has_constant_query_count_for_history():
+    from sqlalchemy import event
+
+    from avelis.governance import access
+    from avelis.governance.overview import build_overview
+
+    with _make_session() as session:
+        users = _seed(session)
+        steward, other = users["steward"], users["other"]
+        for kind, target in [
+            ("metric", "m-1"),
+            ("metric", "m-2"),
+            ("metric_version", "mv-hid"),
+            ("asset", "a-hidden"),
+            ("asset", "a-daily"),
+            ("verified_query", "vq-hid"),
+            ("verified_query", "vq-1"),
+            ("user", steward.id),
+            ("experience", "missing"),
+        ]:
+            session.add(
+                ReviewTask(
+                    change_set_id="cs-blocked", object_type=kind, object_id=target, assignee_id=other.id, status="open"
+                )
+            )
+        session.commit()
+        tasks = list(session.scalars(select(ReviewTask)))
+        for user in users.values():
+            expected = sum(
+                t.assignee_id == user.id or access.can_see_object(session, user, t.object_type, t.object_id)
+                for t in tasks
+            )
+            result = build_overview(session, user)
+            assert result["changes"]["open_review_tasks"] == expected
+        calls = []
+        event.listen(session.bind, "before_cursor_execute", lambda *args: calls.append(args[2]))
+        first = build_overview(session, steward, "d-vis")["changes"]
+        assert first["open_review_tasks"] == 3
+        before = len(calls)
+        base = session.get(MetricVersion, "mv-2")
+        values = {
+            c.name: getattr(base, c.name)
+            for c in MetricVersion.__table__.columns
+            if c.name not in {"id", "version_no", "status"}
+        }
+        for n in range(3, 103):
+            session.add(MetricVersion(id=f"extra-{n}", version_no=n, status="archived", **values))
+            session.add(
+                ReviewTask(
+                    change_set_id="cs-blocked",
+                    object_type="metric_version",
+                    object_id=f"extra-{n}",
+                    assignee_id=other.id,
+                    status="open",
+                )
+            )
+        session.commit()
+        calls.clear()
+        after = build_overview(session, steward, "d-vis")["changes"]
+        assert len(calls) <= before
+        assert after["open_review_tasks"] == first["open_review_tasks"] + 100
+        assert after["my_open_review_tasks"] == first["my_open_review_tasks"]
+
+
+def test_bulk_docs_preserve_comment_inheritance_and_visibility():
+    from avelis.governance.column_docs import asset_docs, bulk_asset_docs
+
+    with _make_session() as session:
+        _seed(session)
+        assets = list(session.scalars(select(Asset)))
+        for can_see in (lambda a: True, lambda a: a.id != "a-orders", lambda _: False):
+            bulk = bulk_asset_docs(session, assets, can_see=can_see)
+            assert {a.id: bulk.get(a.id, []) for a in assets} == {
+                a.id: asset_docs(session, a, can_see=can_see) for a in assets
+            }

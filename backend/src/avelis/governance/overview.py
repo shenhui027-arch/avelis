@@ -10,12 +10,14 @@ from sqlalchemy.orm import Session
 
 from avelis.db import table_exists
 from avelis.governance import access, lineage_health
-from avelis.governance.column_docs import GAPS, asset_docs
+from avelis.governance.column_docs import GAPS, bulk_asset_docs
+from avelis.governance.overview_queries import review_summary, verified_query_counts
 from avelis.models import (
     Asset,
     AssetColumn,
     AssetColumnPolicy,
     AssetRlsPolicy,
+    ChangeEvent,
     ChangeSet,
     Definition,
     Domain,
@@ -24,9 +26,7 @@ from avelis.models import (
     Metric,
     MetricVersion,
     ParseResult,
-    ReviewTask,
     User,
-    VerifiedQuery,
 )
 
 MAX_TOP_ISSUES = 15
@@ -41,14 +41,17 @@ def _pct(num: int, den: int) -> float | None:
 def _metric_latest_versions(session: Session, metric_ids: list[str]) -> dict[str, MetricVersion]:
     if not metric_ids:
         return {}
-    latest: dict[str, MetricVersion] = {}
-    for v in session.scalars(
-        select(MetricVersion)
+    latest = (
+        select(MetricVersion.metric_id, func.max(MetricVersion.version_no).label("version_no"))
         .where(MetricVersion.metric_id.in_(metric_ids))
-        .order_by(MetricVersion.metric_id, MetricVersion.version_no.desc(), MetricVersion.id)
-    ):
-        latest.setdefault(v.metric_id, v)
-    return latest
+        .group_by(MetricVersion.metric_id)
+        .subquery()
+    )
+    stmt = select(MetricVersion).join(
+        latest,
+        (MetricVersion.metric_id == latest.c.metric_id) & (MetricVersion.version_no == latest.c.version_no),
+    )
+    return {row.metric_id: row for row in session.scalars(stmt)}
 
 
 def _domain_assets(
@@ -59,8 +62,8 @@ def _domain_assets(
     stmt = select(Asset).where(Asset.status == "active").order_by(Asset.catalog_name, Asset.db_name, Asset.name)
     if domain_id:
         stmt = stmt.where(Asset.domain_id == domain_id)
-    visible = [a for a in session.scalars(stmt) if access.can_read_asset(session, user, a, allowed, roles)]
-    return visible, allowed, roles
+    stmt = stmt.where(access.asset_visibility_clause(session, user))
+    return list(session.scalars(stmt)), allowed, roles
 
 
 def build_overview(session: Session, user: User, domain_id: str | None = None) -> dict[str, Any]:
@@ -101,12 +104,11 @@ def build_overview(session: Session, user: User, domain_id: str | None = None) -
             col_counts[aid] = int(cnt)
     total_columns = sum(col_counts.values())
 
+    docs_by_asset = bulk_asset_docs(
+        session, assets, can_see=lambda a: access.can_read_asset(session, user, a, allowed, roles)
+    )
     for asset in assets:
-        docs = asset_docs(
-            session,
-            asset,
-            can_see=lambda a: access.can_read_asset(session, user, a, allowed, roles),
-        )
+        docs = docs_by_asset.get(asset.id, [])
         if not docs:
             continue
         comment_total_cols += len(docs)
@@ -185,7 +187,18 @@ def build_overview(session: Session, user: User, domain_id: str | None = None) -
     metric_by_id = {m.id: m for m in metrics_list}
     latest_versions = _metric_latest_versions(session, list(metric_by_id))
 
-    published_metrics = 0
+    # A draft does not retire the live version. Count published metric IDs independently
+    # of the current editing / review state, which is always based on the latest revision.
+    published_metrics = (
+        session.scalar(
+            select(func.count(MetricVersion.metric_id.distinct())).where(
+                MetricVersion.metric_id.in_(list(metric_by_id)), MetricVersion.status == "published"
+            )
+        )
+        or 0
+        if metric_by_id
+        else 0
+    )
     draft_metrics = 0
     pending_review_metrics = 0
     affected_metrics = 0
@@ -197,9 +210,7 @@ def build_overview(session: Session, user: User, domain_id: str | None = None) -
         v = latest_versions.get(m.id)
         if not v:
             continue
-        if v.status == "published":
-            published_metrics += 1
-        elif v.status == "draft":
+        if v.status == "draft":
             draft_metrics += 1
         elif v.status == "pending_review":
             pending_review_metrics += 1
@@ -234,63 +245,32 @@ def build_overview(session: Session, user: User, domain_id: str | None = None) -
                     }
                 )
 
-    join_paths_pending = 0
-    for jp in session.scalars(select(JoinPath).where(JoinPath.status == "pending")):
-        if jp.left_asset_id in asset_map and jp.right_asset_id in asset_map:
-            join_paths_pending += 1
-
-    vq_total = 0
-    vq_pending = 0
-    if visible_domain_ids:
-        for vq in session.scalars(select(VerifiedQuery).where(VerifiedQuery.domain_id.in_(visible_domain_ids))):
-            if access.can_see_object(session, user, "verified_query", vq.id, allowed):
-                vq_total += 1
-                if vq.status == "pending_review":
-                    vq_pending += 1
+    join_paths_pending = (
+        session.scalar(
+            select(func.count(JoinPath.id)).where(
+                JoinPath.status == "pending",
+                JoinPath.left_asset_id.in_(asset_ids),
+                JoinPath.right_asset_id.in_(asset_ids),
+            )
+        )
+        or 0
+    )
+    vq_total, vq_pending = verified_query_counts(session, user, visible_domain_ids, roles)
 
     # --- 变更与复核 ---
-    open_cs_stmt = select(ChangeSet).where(ChangeSet.status == "open")
-    if not access.is_admin(session, user):
+    open_cs_stmt = select(func.count(ChangeSet.id)).where(ChangeSet.status == "open")
+    if "admin" not in roles:
         from avelis.governance import card_impacts
 
         open_cs_stmt = open_cs_stmt.where(card_impacts.visible_events(session, user))
-    open_cs_rows = list(session.scalars(open_cs_stmt))
     if domain_id:
-        from avelis.models import ChangeEvent
-
-        cs_ids_in_domain = (
-            set(session.scalars(select(ChangeEvent.change_set_id).where(ChangeEvent.asset_id.in_(asset_ids))))
-            if asset_ids
-            else set()
+        open_cs_stmt = open_cs_stmt.where(
+            ChangeSet.id.in_(select(ChangeEvent.change_set_id).where(ChangeEvent.asset_id.in_(asset_ids)))
         )
-        open_change_sets = sum(1 for cs in open_cs_rows if cs.id in cs_ids_in_domain)
-    else:
-        open_change_sets = len(open_cs_rows)
-
-    def _task_in_domain(t: ReviewTask) -> bool:
-        if not domain_id:
-            return True
-        if t.object_type == "metric_version":
-            mv = session.get(MetricVersion, t.object_id)
-            return mv is not None and mv.metric_id in metric_by_id
-        if t.object_type == "metric":
-            return t.object_id in metric_by_id
-        if t.object_type == "asset":
-            return t.object_id in asset_map
-        if t.object_type == "join_path":
-            jp = session.get(JoinPath, t.object_id)
-            return jp is not None and (jp.left_asset_id in asset_map or jp.right_asset_id in asset_map)
-        return False
-
-    open_tasks = [
-        t
-        for t in session.scalars(
-            select(ReviewTask).where(ReviewTask.status == "open").order_by(ReviewTask.created_at.desc())
-        )
-        if _task_in_domain(t)
-        and (t.assignee_id == user.id or access.can_see_object(session, user, t.object_type, t.object_id, allowed))
-    ]
-    my_open_tasks = sum(1 for t in open_tasks if t.assignee_id == user.id)
+    open_change_sets = session.scalar(open_cs_stmt) or 0
+    open_count, my_open_tasks, recent_tasks = review_summary(
+        session, user, allowed, roles, domain_id=domain_id, asset_ids=asset_ids, metric_ids=list(metric_by_id)
+    )
     affected_metric_versions = (
         int(
             session.scalar(
@@ -394,7 +374,7 @@ def build_overview(session: Session, user: User, domain_id: str | None = None) -
                 }
             )
 
-    for t in open_tasks[:3]:
+    for t in recent_tasks:
         top_issues.append(
             {
                 "kind": "open_review_task",
@@ -428,8 +408,8 @@ def build_overview(session: Session, user: User, domain_id: str | None = None) -
         semantic_score = round(max(0.0, base_score - unit_penalty), 1)
 
     changes_score: float | None = None
-    if metrics_list or open_tasks:
-        c_penalty = min(100.0, affected_metric_versions * 20.0 + len(open_tasks) * 5.0)
+    if metrics_list or open_count:
+        c_penalty = min(100.0, affected_metric_versions * 20.0 + open_count * 5.0)
         changes_score = round(max(0.0, 100.0 - c_penalty), 1)
 
     weighted_parts = [
@@ -490,7 +470,7 @@ def build_overview(session: Session, user: User, domain_id: str | None = None) -
         },
         "changes": {
             "open_change_sets": open_change_sets,
-            "open_review_tasks": len(open_tasks),
+            "open_review_tasks": open_count,
             "my_open_review_tasks": my_open_tasks,
             "affected_metric_versions": affected_metric_versions,
         },

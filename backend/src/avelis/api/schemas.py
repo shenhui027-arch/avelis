@@ -378,10 +378,20 @@ class DomainOut(Out):
     example_questions: list[ExampleQuestion] = []
 
 
+class ExamplePresentation(Out):
+    kind: Literal["ranking", "period_change", "attribution", "relationship"]
+    metric: str
+    related_metric: str | None = None
+    dimension: str | None = None
+    dimension_is_code: bool = False
+    period: str
+
+
 class ExampleQuestionOut(Out):
     text: str
     domain: str | None = None
     source: str
+    presentation: ExamplePresentation | None = None
 
 
 class ExampleQuestionsOut(Out):

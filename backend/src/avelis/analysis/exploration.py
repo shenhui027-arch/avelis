@@ -337,7 +337,7 @@ def execute_query(
     dashboard: bool = False,
 ) -> tuple[QueryResult, dict[int, tuple[str, str, tuple[str, ...]]]] | None:
     """共用查询管线；保留已完成的阶段供调用方审计，校验后停止时返回 None。"""
-    from avelis.engines import query_connector
+    from avelis.engines import CredentialMissing, query_connector
     from avelis.observability import METRICS
 
     source = attempt.source = route(session, user, sql_text)
@@ -358,7 +358,16 @@ def execute_query(
         return None
 
     with _connector_errors(dashboard):
-        connector = query_connector(session, source.datasource)
+        try:
+            connector = query_connector(session, source.datasource)
+        except CredentialMissing:
+            if dashboard:
+                raise  # 由 _connector_errors 统一隐藏看板数据源详情。
+            raise ExploreRejected(
+                "binding",
+                "query_credential_missing",
+                gettext("数据源 {name} 未配置 {purpose} 账号", name=source.datasource.name, purpose="query"),
+            ) from None
         check_timeout = timeout_for()
         if check_timeout <= 0:
             raise ExploreRejected("binding", "deadline", "接近统一截止时间，不再执行探索查询")

@@ -85,6 +85,23 @@ def audits(box):
 GOOD = "SELECT region, SUM(amount) AS total FROM d1.facts GROUP BY region"
 
 
+def test_missing_query_account_is_audited_without_falling_back_to_collector(monkeypatch):
+    from avelis import engines
+
+    box, conn = explore_box(monkeypatch, "mysql")
+
+    def missing(session, ds):
+        raise engines.CredentialMissing("internal error detail")
+
+    monkeypatch.setattr(engines, "query_connector", missing)
+    out = json.loads(box.dispatch("query_sql", {"sql": GOOD, "purpose": "x"}))
+    assert out["code"] == "query_credential_missing" and out["sent_to_database"] is False
+    assert "internal error detail" not in str(out)
+    assert conn.calls == []
+    assert audits(box)[-1]["outcome"] == "rejected"
+    assert audits(box)[-1]["code"] == out["code"]
+
+
 @pytest.mark.parametrize("engine", ["starrocks", "postgres"])
 def test_accepted_query_runs_regenerated_sql_and_marks_explore(monkeypatch, engine):
     box, conn = explore_box(monkeypatch, engine)

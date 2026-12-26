@@ -160,6 +160,8 @@ def test_test_datasource_connection_handles_success_missing_cred_error_and_timeo
     ok_res = client.post(f"/api/datasources/{ds['id']}/test")
     assert ok_res.status_code == 200
     assert ok_res.json()["ok"] is True
+    assert client.post(f"/api/datasources/{ds['id']}/test", json={}).json()["ok"] is True
+    assert client.post(f"/api/datasources/{ds['id']}/test", json={"purpose": "collect"}).json()["ok"] is True
     assert ok_res.json()["server_identity"] == {"version": "16.2", "host": "10.0.0.10"}
     assert session.get(Datasource, ds["id"]).server_identity == {"version": "16.2", "host": "10.0.0.10"}
 
@@ -209,3 +211,58 @@ def test_test_datasource_connection_handles_success_missing_cred_error_and_timeo
     assert to_res.status_code == 200
     assert to_res.json()["ok"] is False
     assert "8秒" in to_res.json()["error"]
+
+
+def test_query_probe_never_falls_back_to_collection_or_accepts_input_sql(ds_api, monkeypatch):
+    client, session, _, role = ds_api
+    ds = _create_pg(client)
+    path = f"/api/datasources/{ds['id']}/test"
+    record = session.get(Datasource, ds["id"])
+    record.server_identity = {"version": "known"}
+    monkeypatch.setattr(datasources, "collect_connector", lambda *_: pytest.fail("wrong credentials"))
+    assert client.post(path, json={"purpose": "profile"}).status_code == 422
+    assert client.post(path, json={"purpose": "query", "sql": "SELECT 2"}).status_code == 422
+    missing = client.post(path, json={"purpose": "query"}).json()
+    assert not missing["ok"] and "query" in missing["error"]
+
+    statements = []
+    events = []
+
+    def execute(statement, **options):
+        statements.append(statement)
+        assert options["max_rows"] == 1 and 0 < options["timeout_seconds"] <= 8
+        assert options["mem_limit_bytes"] > 0
+        return SimpleNamespace(rows=[(1,)])
+
+    monkeypatch.setattr(datasources, "query_connector", lambda *_: SimpleNamespace(execute_select=execute))
+    monkeypatch.setattr(datasources.audit, "record", lambda *args, **kw: events.append(kw))
+    answer = client.post(path, json={"purpose": "query"}).json()
+    assert answer["ok"] and answer["server_identity"] is None
+    assert events[-1]["ok"] and events[-1]["purpose"] == "query"
+    assert record.server_identity == {"version": "known"}
+    assert statements == ["SELECT 1"]
+    role.role = "analyst"
+    session.commit()
+    assert client.post(path, json={"purpose": "query"}).status_code == 403
+    assert statements == ["SELECT 1"]
+
+
+@pytest.mark.parametrize("failure", ["authentication failed", "permission denied", "no result"])
+def test_query_probe_failure_is_safe_and_account_specific(ds_api, monkeypatch, failure):
+    client, _, _, _ = ds_api
+    ds = _create_pg(client)
+
+    def execute(*args, **kwargs):
+        if failure == "no result":
+            return SimpleNamespace(rows=[])
+        raise RuntimeError(f"{failure}, password=fixture-value")
+
+    monkeypatch.setattr(datasources, "query_connector", lambda *_: SimpleNamespace(execute_select=execute))
+    response = client.post(f"/api/datasources/{ds['id']}/test", json={"purpose": "query"})
+    assert response.status_code == 200 and not response.json()["ok"]
+    assert "fixture-value" not in response.text
+    if failure == "no result":
+        assert "未返回预期结果" in response.json()["error"]
+    else:
+        assert "查询账号" in response.json()["error_message"]
+        assert "采集账号" not in response.text

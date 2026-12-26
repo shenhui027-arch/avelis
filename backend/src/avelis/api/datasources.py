@@ -18,7 +18,15 @@ from avelis.api.deps import current_user, get_session
 from avelis.collect.error_text import classify, explain
 from avelis.config import get_settings
 from avelis.connectors.tls import parse_tls_options
-from avelis.engines import CredentialMissing, collect_connector, engine_of, engines, get_engine
+from avelis.engines import (
+    CapabilityMissing,
+    CredentialMissing,
+    collect_connector,
+    engine_of,
+    engines,
+    get_engine,
+    query_connector,
+)
 from avelis.engines.base import QUERY, UnsupportedEngine
 from avelis.governance import access
 from avelis.i18n import Msg, gettext, translate
@@ -36,6 +44,7 @@ from avelis.models import (
     User,
     VerifiedQuery,
 )
+from avelis.observability.logging import redact_secrets
 from avelis.security import encrypt_secret
 
 router = APIRouter(prefix="/api", tags=["数据源与采集"])
@@ -144,7 +153,7 @@ def datasource_view(session: Session, ds: Datasource) -> dict:
 
 
 def _exploration_supported(ds: Datasource) -> bool:
-    """引擎有探索档案（第一版：StarRocks、PostgreSQL）且具备问数执行能力。"""
+    """引擎有探索档案且具备问数执行能力；具体数据源的查询账号在执行前检查。"""
     from avelis.analysis.explore import profile_for
 
     try:
@@ -303,61 +312,84 @@ def delete_datasource(
     session.flush()
 
 
+class ConnectionProbe(BaseModel, extra="forbid"):
+    purpose: Literal["collect", "query"] = "collect"
+
+
+def _connection_probe(session: Session, ds: Datasource, purpose: str):
+    if purpose == "collect":
+        return collect_connector(session, ds).server_identity
+    # 在请求线程解析凭据和设置。后台线程不持有 ORM 对象，也不接受用户提供的 SQL。
+    connector = query_connector(session, ds)
+    statement = "SELECT 1 FROM DUAL" if ds.kind == "oracle" else "SELECT 1"
+    settings = get_settings()
+
+    def run() -> None:
+        result = connector.execute_select(
+            statement,
+            timeout_seconds=min(8, settings.query_timeout_seconds),
+            mem_limit_bytes=settings.query_mem_limit_bytes,
+            max_rows=1,
+        )
+        if not result.rows or not result.rows[0] or str(result.rows[0][0]) != "1":
+            raise ValueError(Msg("查询连接未返回预期结果"))
+
+    return run
+
+
 @router.post("/datasources/{datasource_id}/test", response_model=S.TestConnectionOut)
 def test_datasource_connection(
-    datasource_id: str, user: User = Depends(current_user), session: Session = Depends(get_session)
+    datasource_id: str,
+    body: ConnectionProbe | None = None,
+    user: User = Depends(current_user),
+    session: Session = Depends(get_session),
 ) -> dict:
+    """不带请求体时按原约定测试采集连接。查询连接仅运行固定常量查询，不更新采集实例标识。"""
     access.require_role(session, user, "steward")
     ds = session.get(Datasource, datasource_id) or _404("数据源不存在")
+    purpose = body.purpose if body else "collect"
     started = time.monotonic()
-    try:
-        collector = collect_connector(session, ds)
-    except (CredentialMissing, UnsupportedEngine) as exc:
-        raw = str(exc)
+
+    def response(error: str | None = None, identity: dict | None = None) -> dict:
+        latency_ms = int((time.monotonic() - started) * 1000)
+        ok = error is None
+        audit.record(
+            session, user, "datasource.test", "datasource", ds.id, purpose=purpose, ok=ok, latency_ms=latency_ms
+        )
+        kind = classify(error)
+        if purpose == "query" and kind == "auth":
+            hint = gettext("账号或口令错误：请检查查询账号")
+        elif purpose == "query" and kind == "permission":
+            hint = gettext("权限不足：请检查查询账号的只读权限")
+        else:
+            hint = explain(error)
         return {
-            "ok": False,
-            "latency_ms": 0,
-            "server_identity": None,
-            "error": translate(raw),
-            "error_kind": classify(raw),
-            "error_message": explain(raw),
+            "ok": ok,
+            "latency_ms": latency_ms,
+            "server_identity": identity,
+            "error": redact_secrets(translate(error))[:300] if error is not None else None,
+            "error_kind": kind,
+            "error_message": hint,
         }
+
+    try:
+        probe = _connection_probe(session, ds, purpose)
+    except (CredentialMissing, CapabilityMissing, UnsupportedEngine) as exc:
+        return response(exc.args[0] if exc.args and isinstance(exc.args[0], str) else str(exc))
     pool = ThreadPoolExecutor(max_workers=1)
-    future = pool.submit(collector.server_identity)
+    future = pool.submit(probe)
     try:
         identity = future.result(timeout=8)
-        latency_ms = int((time.monotonic() - started) * 1000)
-        if isinstance(identity, dict) and identity:
-            ds.server_identity = identity
-        audit.record(session, user, "datasource.test", "datasource", ds.id, ok=True, latency_ms=latency_ms)
-        return {"ok": True, "latency_ms": latency_ms, "server_identity": identity, "error": None}
     except FuturesTimeoutError:
         future.cancel()
-        latency_ms = int((time.monotonic() - started) * 1000)
-        audit.record(session, user, "datasource.test", "datasource", ds.id, ok=False, latency_ms=latency_ms)
-        raw = "连接超时（8秒）"
-        return {
-            "ok": False,
-            "latency_ms": latency_ms,
-            "server_identity": None,
-            "error": translate(raw),
-            "error_kind": classify(raw),
-            "error_message": explain(raw),
-        }
+        return response("连接超时（8秒）")
     except Exception as exc:  # noqa: BLE001
-        latency_ms = int((time.monotonic() - started) * 1000)
-        audit.record(session, user, "datasource.test", "datasource", ds.id, ok=False, latency_ms=latency_ms)
-        raw = str(exc)
-        return {
-            "ok": False,
-            "latency_ms": latency_ms,
-            "server_identity": None,
-            "error": raw[:300],
-            "error_kind": classify(raw),
-            "error_message": explain(raw),
-        }
+        return response(str(exc))
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
+    if purpose == "collect" and isinstance(identity, dict) and identity:
+        ds.server_identity = identity
+    return response(identity=identity)
 
 
 @router.put("/datasources/{datasource_id}/exploration", response_model=S.DatasourceOut)

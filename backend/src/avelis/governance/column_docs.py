@@ -14,7 +14,9 @@ inherited 与 missing 都计为“注释缺失”。
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from sqlalchemy import select
@@ -41,20 +43,32 @@ def _qualified(asset: Asset) -> str:
     return f"{asset.catalog_name}.{asset.db_name}.{asset.name}"
 
 
-def _own_comment(session: Session, asset: Asset, column: str) -> str | None:
+@dataclass
+class _Batch:
+    columns: dict[str, dict[str, str | None]] = field(default_factory=dict)
+    links: dict[str, IdentityLink] = field(default_factory=dict)
+    sources: dict[tuple[str, str], list[LineageEdge]] = field(default_factory=lambda: defaultdict(list))
+
+
+def _own_comment(session: Session, asset: Asset, column: str, batch: _Batch | None) -> str | None:
     if not asset.current_version_id:
         return None
-    comment = session.scalar(
-        select(ColumnVersion.comment).where(
-            ColumnVersion.asset_version_id == asset.current_version_id, ColumnVersion.name == column
+    if batch and asset.current_version_id in batch.columns:
+        comment = batch.columns[asset.current_version_id].get(column)
+    else:
+        comment = session.scalar(
+            select(ColumnVersion.comment).where(
+                ColumnVersion.asset_version_id == asset.current_version_id, ColumnVersion.name == column
+            )
         )
-    )
     comment = (comment or "").strip()
     # 与列名相同的注释等于没有解释
     return comment if comment and comment.lower() != column.lower() else None
 
 
-def column_doc(session: Session, asset: Asset, column: str, *, can_see: CanSee, _depth: int = 0) -> dict[str, Any]:
+def column_doc(
+    session: Session, asset: Asset, column: str, *, can_see: CanSee, _depth: int = 0, _batch: _Batch | None = None
+) -> dict[str, Any]:
     out: dict[str, Any] = {
         "asset_id": asset.id,
         "asset": _qualified(asset),
@@ -63,18 +77,25 @@ def column_doc(session: Session, asset: Asset, column: str, *, can_see: CanSee, 
         "status": "missing",
         "source": None,
     }
-    own = _own_comment(session, asset, column)
+    cached = _batch if _batch and asset.current_version_id in _batch.columns else None
+    own = _own_comment(session, asset, column, cached)
     if own:
         return {**out, "comment": own, "status": "ok"}
     if _depth > 8:
         return out
     if asset.kind in EXTERNAL:
-        link = session.scalar(
-            select(IdentityLink).where(IdentityLink.source_asset_id == asset.id, IdentityLink.superseded_at.is_(None))
+        link = (
+            cached.links.get(asset.id)
+            if cached
+            else session.scalar(
+                select(IdentityLink).where(
+                    IdentityLink.source_asset_id == asset.id, IdentityLink.superseded_at.is_(None)
+                )
+            )
         )
         target = session.get(Asset, link.target_asset_id) if link and link.target_asset_id else None
         if link and link.status in ("confirmed", "candidate") and target is not None and can_see(target):
-            upstream = column_doc(session, target, column, can_see=can_see, _depth=_depth + 1)
+            upstream = column_doc(session, target, column, can_see=can_see, _depth=_depth + 1, _batch=_batch)
             if upstream["comment"]:
                 return {
                     **out,
@@ -84,22 +105,26 @@ def column_doc(session: Session, asset: Asset, column: str, *, can_see: CanSee, 
                 }
         return out
     if asset.kind == "view" and asset.current_version_id:
-        sources = list(
-            session.scalars(
-                select(LineageEdge).where(
-                    LineageEdge.target_asset_id == asset.id,
-                    LineageEdge.status == "active",
-                    LineageEdge.origin == "parsed",
-                    LineageEdge.target_asset_version_id == asset.current_version_id,
-                    LineageEdge.target_column == column,
-                    LineageEdge.relation == "value_direct",
+        sources = (
+            cached.sources.get((asset.current_version_id, column), [])
+            if cached
+            else list(
+                session.scalars(
+                    select(LineageEdge).where(
+                        LineageEdge.target_asset_id == asset.id,
+                        LineageEdge.status == "active",
+                        LineageEdge.origin == "parsed",
+                        LineageEdge.target_asset_version_id == asset.current_version_id,
+                        LineageEdge.target_column == column,
+                        LineageEdge.relation == "value_direct",
+                    )
                 )
             )
         )
         if len(sources) == 1 and sources[0].source_asset_id and sources[0].source_column:
             src = session.get(Asset, sources[0].source_asset_id)
             upstream = (
-                column_doc(session, src, sources[0].source_column, can_see=can_see, _depth=_depth + 1)
+                column_doc(session, src, sources[0].source_column, can_see=can_see, _depth=_depth + 1, _batch=_batch)
                 if src is not None and can_see(src)
                 else None
             )
@@ -122,6 +147,48 @@ def asset_docs(session: Session, asset: Asset, *, can_see: CanSee) -> list[dict[
         .order_by(ColumnVersion.ordinal)
     )
     return [column_doc(session, asset, name, can_see=can_see) for name in names]
+
+
+def bulk_asset_docs(session: Session, assets: list[Asset], *, can_see: CanSee) -> dict[str, list[dict[str, Any]]]:
+    """Batch current-version lookups. Upstream recursion still checks each source's visibility."""
+    batch = _Batch()
+    batch.columns = {a.current_version_id: {} for a in assets if a.current_version_id}
+    if not batch.columns:
+        return {}
+    for version, name, comment in session.execute(
+        select(ColumnVersion.asset_version_id, ColumnVersion.name, ColumnVersion.comment)
+        .where(ColumnVersion.asset_version_id.in_(batch.columns))
+        .order_by(ColumnVersion.asset_version_id, ColumnVersion.ordinal)
+    ):
+        batch.columns[version][name] = comment
+    external_ids = [a.id for a in assets if a.kind in EXTERNAL]
+    if external_ids:
+        for link in session.scalars(
+            select(IdentityLink).where(
+                IdentityLink.source_asset_id.in_(external_ids), IdentityLink.superseded_at.is_(None)
+            )
+        ):
+            batch.links.setdefault(link.source_asset_id, link)
+    view_ids = {a.current_version_id: a.id for a in assets if a.kind == "view" and a.current_version_id}
+    if view_ids:
+        for edge in session.scalars(
+            select(LineageEdge).where(
+                LineageEdge.status == "active",
+                LineageEdge.origin == "parsed",
+                LineageEdge.target_asset_version_id.in_(view_ids),
+                LineageEdge.relation == "value_direct",
+            )
+        ):
+            if edge.target_column and view_ids[edge.target_asset_version_id] == edge.target_asset_id:
+                batch.sources[edge.target_asset_version_id, edge.target_column].append(edge)
+    return {
+        asset.id: [
+            column_doc(session, asset, col, can_see=can_see, _batch=batch)
+            for col in batch.columns[asset.current_version_id]
+        ]
+        for asset in assets
+        if asset.current_version_id
+    }
 
 
 def summarize(docs: list[dict[str, Any]]) -> dict[str, Any]:

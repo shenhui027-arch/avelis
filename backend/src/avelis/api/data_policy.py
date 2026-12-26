@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -63,6 +64,13 @@ def _asset_columns(session: Session, asset: Asset) -> list[str]:
     )
 
 
+def _policy_time(value: datetime | None) -> str | None:
+    # utcnow() 在写入时返回无时区的 UTC，UTCDateTime 在回读时会补上时区。
+    if value is None:
+        return None
+    return (value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)).isoformat()
+
+
 def _col_view(p: AssetColumnPolicy) -> dict:
     return {
         "id": p.id,
@@ -73,7 +81,7 @@ def _col_view(p: AssetColumnPolicy) -> dict:
         "exempt_roles": list(p.exempt_roles or []),
         "note": p.note,
         "updated_by": p.updated_by,
-        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+        "updated_at": _policy_time(p.updated_at),
     }
 
 
@@ -87,8 +95,8 @@ def _rls_view(p: AssetRlsPolicy) -> dict:
         "predicate_sql": p.predicate_sql,
         "enabled": p.enabled,
         "updated_by": p.updated_by,
-        "created_at": p.created_at.isoformat() if p.created_at else None,
-        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+        "created_at": _policy_time(p.created_at),
+        "updated_at": _policy_time(p.updated_at),
     }
 
 
@@ -174,7 +182,9 @@ def upsert_column_policy(
         masking_strategy=pol.masking_strategy,
         exempt_roles=exempt,
     )
-    return _col_view(pol)
+    view = _col_view(pol)
+    session.commit()
+    return view
 
 
 @router.delete("/assets/{asset_id}/column-policies/{column}", status_code=204)
@@ -194,6 +204,7 @@ def delete_column_policy(
     session.delete(pol)
     session.flush()
     audit.record(session, user, "asset_column_policy.delete", "asset", asset.id, column=column)
+    session.commit()
     return Response(status_code=204)
 
 
@@ -248,7 +259,9 @@ def create_rls_policy(
         scope_type=pol.scope_type,
         enabled=pol.enabled,
     )
-    return _rls_view(pol)
+    view = _rls_view(pol)
+    session.commit()
+    return view
 
 
 @router.patch("/assets/{asset_id}/rls-policies/{policy_id}")
@@ -290,7 +303,9 @@ def update_rls_policy(
         scope_type=pol.scope_type,
         enabled=pol.enabled,
     )
-    return _rls_view(pol)
+    view = _rls_view(pol)
+    session.commit()
+    return view
 
 
 @router.delete("/assets/{asset_id}/rls-policies/{policy_id}", status_code=204)
@@ -316,4 +331,5 @@ def delete_rls_policy(
         policy_id=policy_id,
         name=pol.name,
     )
+    session.commit()
     return Response(status_code=204)

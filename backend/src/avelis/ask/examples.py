@@ -52,40 +52,67 @@ def generated(session: Session, user: User, mode: str) -> list[dict[str, Any]]:
         dims = {d["name"]: d.get("label") or d["name"] for d in (version.dimensions or []) if d.get("name")}
         if dims:
             picks.append((metric.name, dims))
-    if mode == "ask":
-        texts = [
-            t
-            for name, dims in picks[:2]
-            for t in (
+    questions = []
+
+    def add(text, kind, metric_name, dimension=None, related_metric=None):
+        key, label = dimension or (None, None)
+        questions.append(
+            {
+                "text": text,
+                "domain": None,
+                "source": "generated",
+                "presentation": {
+                    "kind": kind,
+                    "metric": metric_name,
+                    "related_metric": related_metric,
+                    "dimension": label,
+                    "dimension_is_code": key is not None and key == label,
+                    "period": period,
+                },
+            }
+        )
+
+    # 卡片摘要与可直接执行的原问题来自同一组授权指标，客户端无需解析自然语言。
+    for name, dims in picks[:2]:
+        dimension = next(iter(dims.items()))
+        if mode == "ask":
+            add(
+                gettext("{name} {period} 按{dimension}的排名", name=name, period=period, dimension=dimension[1]),
+                "ranking",
+                name,
+                dimension,
+            )
+            add(gettext("{name} {period} 环比", name=name, period=period), "period_change", name)
+        else:
+            add(
                 gettext(
-                    "{name} {period} 按{dimension}的排名", name=name, period=period, dimension=next(iter(dims.values()))
+                    "{name} {period} 相比上一期为什么变化？主要来自哪些{dimension}？",
+                    name=name,
+                    period=period,
+                    dimension=dimension[1],
                 ),
-                gettext("{name} {period} 环比", name=name, period=period),
+                "attribution",
+                name,
+                dimension,
             )
-        ]
-    else:
-        texts = [
-            gettext(
-                "{name} {period} 相比上一期为什么变化？主要来自哪些{dimension}？",
-                name=name,
-                period=period,
-                dimension=next(iter(dims.values())),
+    if mode == "analysis" and len(picks) >= 2:
+        first, second = picks[:2]
+        shared = next(((key, label) for key, label in first[1].items() if key in second[1]), None)
+        if shared:
+            add(
+                gettext(
+                    "{first} 和 {second} {period} 相比上一期按{dimension}有什么关系？",
+                    first=first[0],
+                    second=second[0],
+                    period=period,
+                    dimension=shared[1],
+                ),
+                "relationship",
+                first[0],
+                shared,
+                second[0],
             )
-            for name, dims in picks[:2]
-        ]
-        if len(picks) >= 2:
-            shared = next((label for name, label in picks[0][1].items() if name in picks[1][1]), None)
-            if shared:
-                texts.append(
-                    gettext(
-                        "{first} 和 {second} {period} 相比上一期按{dimension}有什么关系？",
-                        first=picks[0][0],
-                        second=picks[1][0],
-                        period=period,
-                        dimension=shared,
-                    )
-                )
-    return [{"text": t, "domain": None, "source": "generated"} for t in texts[:LIMIT]]
+    return questions[:LIMIT]
 
 
 def example_questions(session: Session, user: User, mode: str) -> list[dict[str, Any]]:

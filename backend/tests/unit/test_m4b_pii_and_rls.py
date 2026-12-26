@@ -594,6 +594,7 @@ def test_data_policy_api_crud_and_rbac():
                 json={"classification": "pii", "masking_strategy": "hash", "exempt_roles": ["steward"]},
             )
             assert r_col.status_code == 200 and r_col.json()["masking_strategy"] == "hash"
+            assert not session.in_transaction()
 
             r_bad = client.post(
                 "/api/assets/a1/rls-policies",
@@ -612,15 +613,19 @@ def test_data_policy_api_crud_and_rbac():
             )
             assert r_ok.status_code == 201
             pid = r_ok.json()["id"]
+            assert not session.in_transaction()
 
             r_patch = client.patch(f"/api/assets/a1/rls-policies/{pid}", json={"enabled": False})
             assert r_patch.status_code == 200 and r_patch.json()["enabled"] is False
+            assert not session.in_transaction()
 
             r_list = client.get("/api/assets/a1/security-policies")
             assert len(r_list.json()["column_policies"]) == 1 and len(r_list.json()["rls_policies"]) == 1
 
             assert client.delete(f"/api/assets/a1/rls-policies/{pid}").status_code == 204
+            assert not session.in_transaction()
             assert client.delete("/api/assets/a1/column-policies/phone").status_code == 204
+            assert not session.in_transaction()
     finally:
         session.close()
         engine.dispose()

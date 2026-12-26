@@ -45,12 +45,13 @@ PG_SLOW = (
 
 @pytest.fixture
 def sent(monkeypatch):
-    """记录真正发到数据库的探索查询：包装两个连接器的 execute_explore（仍然调用原方法）。"""
+    """记录真正发到数据库的探索查询：包装三个连接器的 execute_explore（仍然调用原方法）。"""
+    from avelis.connectors.mysql import MySQLMetaConnector
     from avelis.connectors.postgres import PostgresConnector
     from avelis.connectors.starrocks import StarRocksConnector
 
     calls: list[tuple[str, str]] = []
-    for cls in (StarRocksConnector, PostgresConnector):
+    for cls in (StarRocksConnector, PostgresConnector, MySQLMetaConnector):
         original = cls.execute_explore
 
         def spy(self, sql, *args, _original=original, _name=cls.__name__, **kwargs):
@@ -143,7 +144,8 @@ def test_00_setup(request, admin: Api):
     ctx.update(sr=sources[demo_setup.EC_SOURCE], pg=sources[PG_SOURCE], mysql=sources[MYSQL_SOURCE])
     assert ctx["sr"]["allow_exploration"] and ctx["sr"]["exploration_supported"]  # 默认开启
     assert ctx["pg"]["allow_exploration"] and ctx["pg"]["exploration_supported"]
-    assert not ctx["mysql"]["exploration_supported"]  # 第一版只有 StarRocks、PostgreSQL 有探索档案
+    assert ctx["mysql"]["exploration_supported"]  # 引擎支持探索，但此数据源仅配置采集账号
+    assert {c["purpose"] for c in ctx["mysql"]["credentials"]} == {"collect"}
     ctx["env"] = env
 
 
@@ -210,7 +212,10 @@ def test_01_normal_execution_on_starrocks_and_postgres(sent):
             ("ok", True, "postgres"),
         ]
         assert all(a["execution_identity"] and a["digest"] and a["limits"]["timeout_seconds"] > 0 for a in audits)
-        assert audits[1]["rows"] == 2 and audits[1]["sql"] == pg["sql"]
+        assert audits[1]["rows"] == 2
+        # 入库审计只保留执行摘要。校验后的 SQL 已在上面与实际下发内容逐字对照。
+        for detail, (_, executed) in zip(audits, sent, strict=True):
+            assert "sql" not in detail and executed not in json.dumps(detail, ensure_ascii=False)
         assert box.budget.used_explore == 2
     finally:
         scope.__exit__(None, None, None)
@@ -399,7 +404,7 @@ def test_05_rejections_never_reach_the_database(admin: Api, sent):
         assert off["code"] == "exploration_disabled" and off["sent_to_database"] is False
         # 两段名 shop_dim.dim_product：StarRocks 里同名表在外部 catalog shop_mysql，不是默认 catalog，只剩 MySQL 的那张
         mysql = query(box, "SELECT product_id FROM shop_dim.dim_product")
-        assert mysql["code"] == "engine_unsupported", mysql
+        assert mysql["code"] == "query_credential_missing" and mysql["sent_to_database"] is False, mysql
         external = query(box, "SELECT product_id FROM shop_mysql.shop_dim.dim_product")  # 三段名：StarRocks 外部表
         assert external["code"] == "kind_not_allowed", external
         assert sent == []  # 以上拒绝一条都没有发到数据库
@@ -432,3 +437,44 @@ def test_06_budget_counts_rejected_calls(sent):
         assert "上限" in over["error"] and box.budget.used_explore == 2 and sent == []
     finally:
         scope.__exit__(None, None, None)
+
+
+def test_07_postgres_row_policy_and_aliased_column_mask_reach_result_and_csv(admin: Api, sent):
+    """用真实 PostgreSQL 结果核对行策略、别名列脱敏、持久化数据集和 CSV 下载。"""
+    shops = next(
+        a
+        for a in admin.get("/api/assets", params={"datasource_id": ctx["pg"]["id"]})
+        if a["qualified"] == "storedb.store.shops"
+    )
+    base = f"/api/assets/{shops['id']}"
+    user = Api(admin.client, "wang", ctx["env"]["AVELIS_DEMO_USER_PASSWORD"])
+    policy = {"classification": "pii", "masking_strategy": "redact"}
+    user.put(f"{base}/column-policies/shop_name", policy, expect=403)
+    masked = admin.put(f"{base}/column-policies/shop_name", policy)
+    assert masked["column_name"] == "shop_name" and masked["masking_strategy"] == "redact"
+    row_policy = admin.post(
+        f"{base}/rls-policies",
+        {"name": "验收城市范围", "scope_type": "user", "scope_value": "wang", "predicate_sql": "city = '上海'"},
+        expect=201,
+    )
+    try:
+        scope, session, run, box = toolbox("wang")
+        try:
+            out = query(box, "SELECT h.shop_id, h.shop_name AS label FROM store.shops AS h ORDER BY h.shop_id")
+            assert "error" not in out, out.get("code")
+            assert len(sent) == 1 and sent[0][0] == "PostgresConnector" and "上海" in sent[0][1]
+            assert [[int(r[0]), r[1]] for r in out["rows"]] == [[1, "[REDACTED]"], [2, "[REDACTED]"]]
+            saved = box.datasets()[out["dataset"]]
+            assert saved.meta["pii_masking"][0]["column"] == "label"
+            assert saved.meta["rls_applied"][0]["asset_id"] == shops["id"]
+            assert all(row[1] == "[REDACTED]" for row in saved.rows)
+            run.status = "succeeded"
+            download = f"/api/analysis/runs/{run.id}/datasets/{saved.seq}/csv"
+        finally:
+            scope.__exit__(None, None, None)
+        csv = user.client.get(download, headers=user.headers)
+        assert csv.status_code == 200 and csv.text.count("[REDACTED]") == 2
+        assert not any(name in csv.text for name in ("南京西路店", "徐家汇店", "三里屯店"))
+    finally:
+        for path in (f"rls-policies/{row_policy['id']}", "column-policies/shop_name"):
+            assert admin.client.delete(f"{base}/{path}", headers=admin.headers).status_code == 204
