@@ -1,19 +1,19 @@
-import { normalize, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, normalizePath, type Plugin } from "vite";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
 const srcDir = resolve(rootDir, "src");
-const mcpAppRoot = resolve(srcDir, "mcp-app");
+const mcpAppRoot = normalizePath(resolve(srcDir, "mcp-app"));
 const outDir = resolve(rootDir, "../backend/src/avelis/mcp/static");
 
 const OFFLINE_SHIMS = new Map<string, string>([
-  [normalize(resolve(srcDir, "api/client.ts")), resolve(mcpAppRoot, "offlineApi.ts")],
-  [normalize(resolve(srcDir, "api/hooks.ts")), resolve(mcpAppRoot, "offlineHooks.ts")],
-  [normalize(resolve(srcDir, "i18n/index.ts")), resolve(mcpAppRoot, "offlineI18n.ts")],
+  [normalizePath(resolve(srcDir, "api/client.ts")), resolve(mcpAppRoot, "offlineApi.ts")],
+  [normalizePath(resolve(srcDir, "api/hooks.ts")), resolve(mcpAppRoot, "offlineHooks.ts")],
+  [normalizePath(resolve(srcDir, "i18n/index.ts")), resolve(mcpAppRoot, "offlineI18n.ts")],
 ]);
 
 const EMPTY_VIRTUAL_ID = "\0avelis-mcp-empty";
@@ -31,14 +31,15 @@ function offlineSandboxPlugin(): Plugin {
         return EMPTY_VIRTUAL_ID;
       }
       if (!importer || importer.startsWith("\0")) return null;
-      const normalizedImporter = normalize(importer);
-      if (normalizedImporter.startsWith(normalize(mcpAppRoot))) {
+      const normalizedImporter = normalizePath(importer);
+      if (normalizedImporter.startsWith(mcpAppRoot + "/")) {
         return null;
       }
       const resolved = await this.resolve(source, importer, { ...options, skipSelf: true });
       if (!resolved) return null;
-      const target = OFFLINE_SHIMS.get(normalize(resolved.id));
-      return target ?? null;
+      const target = OFFLINE_SHIMS.get(normalizePath(resolved.id));
+      // Match Vite's own module IDs so direct imports and redirected imports share one shim on Windows.
+      return target ? normalizePath(target) : null;
     },
     load(id) {
       if (id === EMPTY_VIRTUAL_ID) return "export {};";
