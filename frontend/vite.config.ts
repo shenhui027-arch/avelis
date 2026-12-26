@@ -9,6 +9,21 @@ export default defineConfig({
   plugins: [tailwindcss(), react()],
   // A2UI 0.17 inspects Zod 3 schema internals. Match only bare imports, never zod/v4.
   resolve: { alias: [{ find: /^zod$/, replacement: "zod/v3" }] },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          // 将通用控件依赖和图表底层库分别缓存，图表仍由 EChart 入口按需加载。
+          groups: [
+            { name: "react", test: /\/node_modules\/(react|react-dom|react-router|scheduler)\// },
+            { name: "motion", test: /\/node_modules\/(motion|framer-motion|motion-dom|motion-utils)\// },
+            { name: "zrender", test: /\/node_modules\/zrender\// },
+            { name: "echarts-core", test: /\/node_modules\/echarts\/lib\/(core|coord|data|model|scale)\// },
+          ],
+        },
+      },
+    },
+  },
   server: {
     host: "127.0.0.1",
     port: 5173,
