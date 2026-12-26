@@ -3,7 +3,7 @@
 from alembic import context
 
 from avelis import models  # noqa: F401 - 注册全部表
-from avelis.db import Base, get_engine
+from avelis.db import Base, get_engine, register_history_types
 
 target_metadata = Base.metadata
 
@@ -24,6 +24,8 @@ def run_migrations_online() -> None:
 
 
 def _run(connection) -> None:
+    # 调用方可直接传入连接，绕过元数据库引擎工厂。
+    register_history_types(connection.engine)
     context.configure(connection=connection, target_metadata=target_metadata, compare_type=True)
     with context.begin_transaction():
         context.run_migrations()

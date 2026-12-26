@@ -2,6 +2,7 @@ from unittest.mock import MagicMock, Mock
 from weakref import WeakSet
 
 import pytest
+from sqlalchemy import create_engine
 
 from avelis import cache, db, lifecycle
 from avelis.ask import agent
@@ -42,6 +43,23 @@ def test_database_shutdown_disposes_engines_and_invalidates_both_caches(monkeypa
         assert db._engine("one", 5, 10, 1800) is not engines[0]
         assert db._session_factory("one", 5, 10, 1800) is not factory
     finally:
+        db.close_engines()
+
+
+def test_history_type_registration_is_local_to_the_metadata_engine(monkeypatch):
+    monkeypatch.setattr(db, "_engines", WeakSet())
+    url = "postgresql+psycopg://localhost/never_connected"
+    other = create_engine(url)
+    original = other.dialect.ischema_names.copy()
+    try:
+        engine = db._engine(url)
+        mapping = engine.dialect.ischema_names
+        assert str(mapping["xid8"]().compile(dialect=engine.dialect)).lower() == "xid8"
+        assert other.dialect.ischema_names == original
+        db.register_history_types(engine)
+        assert engine.dialect.ischema_names is mapping
+    finally:
+        other.dispose()
         db.close_engines()
 
 

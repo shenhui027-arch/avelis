@@ -23,7 +23,7 @@ from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
-from sqlalchemy.types import TypeDecorator
+from sqlalchemy.types import TypeDecorator, UserDefinedType
 
 from avelis.cache import LockBusy
 from avelis.config import get_settings
@@ -40,6 +40,23 @@ NAMING = {
 
 class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING)
+
+
+class Xid8(UserDefinedType):
+    """历史表触发器写入的 PostgreSQL 完整事务号，保留原生类型和比较语义。"""
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw: Any) -> str:
+        return "xid8"
+
+
+def register_history_types(engine: Engine) -> None:
+    """仅补齐当前元数据库引擎的反射映射，优先使用方言自带的实现。"""
+    dialect = engine.dialect
+    if dialect.name == "postgresql" and "xid8" not in dialect.ischema_names:
+        # 默认映射由同一方言的所有引擎共享，不能原地修改。
+        dialect.ischema_names = {**dialect.ischema_names, "xid8": Xid8}
 
 
 def new_id() -> str:
@@ -102,6 +119,7 @@ def _engine(url: str, pool_size: int = 5, max_overflow: int = 10, pool_recycle_s
         pool_recycle=pool_recycle_seconds,
         future=True,
     )
+    register_history_types(engine)
     _engines.add(engine)
     register_shutdown("database", close_engines)
     return engine

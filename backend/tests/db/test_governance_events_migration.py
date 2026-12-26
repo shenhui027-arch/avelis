@@ -92,12 +92,14 @@ def test_events_migration_preserves_old_hash_and_independent_failure_is_sealed(i
     engine = isolated_event_schema
     migrate(engine, "0019_metric_ai_context")
     with engine.begin() as conn:
-        conn.execute(
+        same_transaction = conn.execute(
             text("""
             INSERT INTO audit_event (id, at, actor_name, action, object_type, detail)
             VALUES ('old-audit', now(), 'system', 'historical.baseline', 'system', '{"safe": "old unchanged detail"}')
+            RETURNING inserted_xact = pg_current_xact_id()
         """)
-        )
+        ).scalar_one()
+        assert same_transaction is True
     with engine.connect() as conn:
         old_hash, old_seq = conn.execute(
             text("SELECT row_hash, chain_seq FROM audit_event WHERE id = 'old-audit'")
@@ -106,6 +108,7 @@ def test_events_migration_preserves_old_hash_and_independent_failure_is_sealed(i
     assert_history(engine, old_hash)
     with engine.connect() as connection:
         old_columns = audit_columns(connection)
+        assert ("inserted_xact", "xid8", True) in old_columns
 
     migrate(engine, "0020_governance_events")
     assert_history(engine, old_hash)
@@ -115,6 +118,7 @@ def test_events_migration_preserves_old_hash_and_independent_failure_is_sealed(i
     migrate(engine, "0019_metric_ai_context", downgrade=True)
     assert_history(engine, old_hash)
     with engine.connect() as connection:
+        assert audit_columns(connection) == old_columns
         assert {"event_outbox", "webhook_subscription"}.isdisjoint(inspect(connection).get_table_names())
     migrate(engine, "0020_governance_events")
     assert_history(engine, old_hash)
@@ -122,6 +126,8 @@ def test_events_migration_preserves_old_hash_and_independent_failure_is_sealed(i
     # Runtime models follow the current schema, including the dead_at column.
     # Keep the 0020 round-trip checks above separate from current failure writes.
     migrate(engine, "head")
+    with engine.connect() as connection:
+        assert ("inserted_xact", "xid8", True) in audit_columns(connection)
     with Session(engine) as session:
         session.connection(execution_options={"isolation_level": "REPEATABLE READ"})
         assert session.get(AuditEvent, "old-audit").chain_shard == 0
