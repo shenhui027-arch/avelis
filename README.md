@@ -23,7 +23,7 @@
 
 Avelis 用自然语言查询和分析业务数据。受治理的回答可追溯到来源表、SQL、指标版本和查询时的权限依据。分析助手通过 Google A2UI 展示交互结果，可将重新取数的组件固定到共享看板。上游结构变化时，Avelis 会追踪受影响的指标并发起复核。
 
-![销售经营看板，查看销售额、订单数、地区占比与每日趋势](docs/images/v1.10.0/zh-CN/sales.jpg)
+![销售经营看板展示 11 月销售额、支付订单数、六个地区的占比和每日走势](docs/images/sales.jpg)
 
 > [!NOTE]
 > **[v1.13.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.13.0)** · 2026-12-27
@@ -68,29 +68,31 @@ AI 让我们这些开发者先尝到了技术进步的甜头。我希望这份�
 
 ## 截图
 
-以下截图使用演示数据。
+以下画面来自 Avelis v1.13.0，使用演示数据。分析示例回放已保存的查询和工具调用。[查看全部 38 个场景](docs/product-tour.md)
 
-下面的地区销售占比示例来自一次真实模型调用。提问「12 月 1 日至 3 日，各地区销售额占比是多少？」后，模型主动通过 `show_ui` 选择饼图、排名和明细表。 [手机布局](docs/images/show-ui-mobile.jpg) · [工具实参](docs/images/show-ui-tool-call.jpg) · [问数结果与查询依据](docs/images/v1.9.1/zh-CN/ask-answer.png)
+### 从提问到看板
 
-![真实模型用 Google A2UI 展示地区销售额占比、饼图和排名](docs/images/show-ui-composition.jpg)
+**12 月 1 日至 3 日，哪个地区的销售额占比最高？** 三个地区的销售额合计 365 元。华南以 150 元居首，占 41.1%。在[分析报告](docs/images/analysis.png)中打开 D1，可核对这三个地区的[原始查询结果](docs/images/analysis-dataset.png)。
 
-### 制造生产看板
+| 地区销售占比 | 固定到看板 |
+| --- | --- |
+| ![饼图与排名显示华南、华东、华北的销售额和占比](docs/images/show-ui-composition.jpg) | ![地区销售看板上的饼图、排名、行间对比和明细表](docs/images/show-ui-dashboard.jpg) |
+| 对照[每日走势](docs/images/ask-answer.png)，或查看生成图表时传给 `show_ui` 的[参数](docs/images/show-ui-tool-call.jpg)。 | 将结果固定为四张卡片，分别[调整布局](docs/images/show-ui-dashboard-edit.jpg)或[按销售额排序](docs/images/show-ui-dashboard-detail.jpg)。 |
 
-9 月下旬的产量曲线出现低谷。选中右侧排名中的一条产线，可查看该产线的产量走势。良率单独展示，避免把比率相加。每张卡片可独立调整大小和位置。
+### 日常经营与数据治理
 
-![制造生产看板，查看产量、良率、每日趋势和产线排名](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
-
-[地区对比、排序后的占比明细与金额分布](docs/images/show-ui-dashboard-detail.jpg) · [独立卡片的编辑设置](docs/images/show-ui-dashboard-edit.jpg)
-
-| 指标目录 | 血缘图 |
-|---|---|
-| ![指标详情的版本、定义和目录导航](docs/images/v1.9.1/zh-CN/metric-detail.png) | ![资产之间的上下游血缘](docs/images/v1.9.1/zh-CN/lineage.png) |
+| 制造生产 | 销售联动 |
+| --- | --- |
+| ![六条产线的产量排名、每日总产量与综合良率](docs/images/manufacturing.jpg) | ![在环形图中选中华东后，销售额和趋势两张卡片同步更新](docs/images/dashboard.png) |
+| 11 月 21 日产量降至当月最低。选中一条产线，查看它的每日走势。 | 选中华东后，对照该地区的销售额和趋势。明细表保留六个地区，方便比较。 |
+| **指标定义** | **字段血缘** |
+| ![销售额指标的版本、来源表、计算表达式与时间字段](docs/images/metric-detail.png) | ![从订单表到下游视图的表和字段连接](docs/images/lineage.png) |
+| 查看销售额的计算方式和允许的维度。 | 从订单表出发，追踪[四个最终去向](docs/images/lineage-trace.png)。 |
 | **业务日历** | **工作台** |
-| ![业务日历中的逐日选择与批量录入](docs/images/v1.9.1/zh-CN/calendar.png) | ![工作台上的采集、血缘和治理待办](docs/images/v1.9.1/zh-CN/workbench.png) |
+| ![业务日历中的周末、节假日选择器和调休工作日](docs/images/calendar.png) | ![工作台中的采集进度、血缘、待办和负责的指标](docs/images/workbench.png) |
+| 逐日选择节假日，也可[批量录入日期](docs/images/settings-calendar.png)。 | 检查数据源最近一次采集，查看哪些指标需要处理。 |
 
-手机版可查看[完整时间范围](docs/images/analysis-time-mobile.jpg)和[失效对话恢复入口](docs/images/conversation-recovery-mobile.jpg)。
-
-更多页面（问数首页、分析过程、引用技能、导出、字段血缘、口径目录、技能市场、设置、登录页）见[界面导览](docs/product-tour.md)。
+**手机端** · [选择对比时段](docs/images/analysis-time-mobile.jpg) · [查看占比和排名](docs/images/show-ui-mobile.jpg) · [对话失效后重新提问](docs/images/conversation-recovery-mobile.jpg)
 
 ## 支持的数据库
 

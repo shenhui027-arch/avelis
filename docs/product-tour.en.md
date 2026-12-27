@@ -2,21 +2,23 @@
 
 English | [简体中文](product-tour.md) | [繁體中文](product-tour.zh-TW.md)
 
-This tour walks through the main pages of Avelis with screenshots. They were taken on 2026-11-28 from v1.1.1, at a 1440×900 viewport in the default light theme, plus two in the dark theme. The data on the pages is synthetic e-commerce and store demo data, and all names are fictional. The entries on the personal experience page were saved before the screenshots from what was confirmed in this analysis, and the skills on the skills page are sample packages uploaded beforehand.
+This tour covers 38 views in Avelis v1.13.0, captured from the running application on December 27, 2026. Desktop screenshots use a 1440 × 900 viewport and mobile screenshots use 430 × 932. Sign-in and analysis also include dark mode.
+
+All three languages use the same demo data. The sales and manufacturing dashboards cover November. The questions use transactions from December 1 to 3. Analysis sessions replay saved queries and tool calls, and the system status page shows simulated background jobs.
 
 ## Sign-in
 
-The sign-in page shows the product's tagline and a three-step preview (lineage trace → metric check → grounded insight) on the left, and the sign-in form on the right, with “Remember me (7 days)”; when single sign-on is configured, its sign-in button appears as well. Accounts whose password was created or reset by an administrator must change it on first sign-in.
+Enter your username and password on the right. On shared devices, leave the seven-day sign-in option unchecked. New local accounts and accounts whose passwords an administrator has reset must change their password at the next sign-in. Single sign-on appears here when configured.
 
 ![Sign-in page](images/en/login.png)
 
-A dark theme is available (switch it in the app, or follow the system):
+Use the controls in the top right to switch language and theme.
 
 ![Sign-in page (dark)](images/en/login-dark.png)
 
 ## Workbench
 
-The home page after sign-in: overviews of collection, lineage, changes, metric definitions and Ask; to-dos (assigned to me, blocked questions); the metrics I own; and the collection status, schedule and recent changes of each data source.
+The workbench on **Home** summarizes collection, lineage, changes, metrics and questions. Start with pending tasks and recent changes, then check the version and grain of each metric under **My metrics**. The right panel shows when each data source was last collected and how often collection runs.
 
 ![Workbench](images/en/workbench.png)
 
@@ -24,30 +26,34 @@ The home page after sign-in: overviews of collection, lineage, changes, metric d
 
 ### Asking a question
 
-Start from **Ask** or **New question**. You can ask for a single number, or ask “why did this change, what is related”. Below the input box you can choose how time is interpreted, how confirmations are handled and which model to use; example questions configured for the business domain are listed underneath.
+Open **Ask & analysis** and type a question or choose an example from your business domain. Below the input, set the time range and choose which assumptions require confirmation.
 
-![Ask home](images/en/ask-home.png)
+![Time and confirmation settings above example questions](images/en/ask-home.png)
+
+Ask “What were daily sales from December 1 to 3?” to see the [daily trend, high and low](images/en/ask-answer.png). Group the same sales by region to see the [pie chart, ranking and detail table](images/en/show-ui-composition.jpg). Both queries total CNY 365.
+
+**On mobile** · [Compare the previous two months](images/en/analysis-time-mobile.jpg) · [Check regional shares](images/en/show-ui-mobile.jpg) · [Start a new question if a conversation is unavailable](images/en/conversation-recovery-mobile.jpg)
 
 ### Analysis session
 
-An analysis is a conversation in time order:
+Start with the report’s conclusion. Follow the references beside each figure to check the evidence.
 
-- the user's question and a collapsible “Thought for N s” section (time taken, reasoning passages, tool calls);
-- a conclusion-first report: key conclusions (numbers carry source markers), source verification results, ranked causes (primary cause, direction, contribution and the datasets cited);
-- the evidence panel on the right: every dataset produced by this analysis, labelled as governed query, calculation, exploration or context;
-- the input box and model bar fixed at the bottom (model name, thinking level, a ring showing context usage), where you can follow up, point out mistakes or add rules.
+- South led with CNY 150. Select D1 beside the figure to open the dataset behind it.
+- The pie chart shows each region’s share. The ranking lists amounts from highest to lowest. Switch chart types or export a chart as a PNG.
+- **Evidence** on the right lists datasets and their source types. Expand D1 to read the rows alongside the report.
+- Use the input at the bottom to ask a follow-up, correct an answer or add a rule.
 
 ![Analysis session](images/en/analysis.png)
 
-Further down the report is “Still unresolved · the model can keep investigating”: each unexplained point can be investigated further with one click. Below that are the basis for the conclusions, the basis for the analysis, and the confirmations and corrections that can be saved as experience.
+The data shows which region led. Explaining the difference takes more evidence, such as order volume or average order value. Choose **Continue analysis** to pursue that question. Expand the basis for the conclusions to check all three regional amounts.
 
 ![Report: open questions and further investigation](images/en/analysis-report.png)
 
 ### Thinking and steps
 
-Open “Thought for N s” to see the analysis as a timeline, one row per reasoning passage or tool call. Tool rows show whether the call succeeded or failed, how long it took and the dataset it produced; expand one to see its arguments and a summary of the result. Reasoning rows expand to the full reasoning text. While an analysis runs, the current step shows a spinner and the header shows “Thinking…”, the current step and the time so far; with models whose thinking protocol has been verified, such as DeepSeek, the reasoning text appears live.
+Expand **Done** to see timings, tool calls and the datasets used at each step. Here, **Show interactive cards** reads three rows from D1. Expand the step to inspect the [arguments passed to `show_ui`](images/en/show-ui-tool-call.jpg), including the chart type and components.
 
-![Thinking and steps](images/en/analysis-process.png)
+![Expanded activity and D1 evidence beside the report](images/en/analysis-process.png)
 
 ### Checking the analysis basis
 
@@ -61,23 +67,23 @@ Objects you cannot view appear only as “An object you cannot view”, without 
 A complete check can go like this, using “Which product category had the highest return rate in 2001?” on the pilot warehouse as the example:
 
 1. Open “Basis” for a table on the confirmation card. For example, `tpcds.store_sales` shows “Found through: Referenced by a verified query”, and “View verified query” shows which reviewed historical query uses it; an inferred join lists the tables on both sides.
-2. Expand “Thought” and look at the “Assembled context” step: the metric definitions, experiences, verified queries, datasets and reference tables included in the context, the items left out (read with tools when needed), and how many candidates of each kind were recalled. This tells “not found” apart from “found but left out” and “included in the context”.
+2. Expand “Done” and look at the “Assembled context” step: the metric definitions, experiences, verified queries, datasets and reference tables included in the context, the items left out (read with tools when needed), and how many candidates of each kind were recalled. This tells “not found” apart from “found but left out” and “included in the context”.
 3. Query steps in the timeline show the number of returned rows while collapsed, such as “D1 · 11 rows”; truncated results are marked “Truncated”.
 4. Numbers in the report carry a dataset marker (such as D1); open it to go to the dataset view and check the conclusion against the query SQL and the rows.
 
 ### Export
 
-Reports export to PDF, HTML or Markdown. The default is a brief for decision makers; tick “Include basis” to export the full report with data sources and query details.
+Open **Convert / Export** and select **Export report**. Choose PDF, HTML or Markdown. Leave **Include basis** unchecked for an executive brief, or check it to include data sources and query details. This dialog also lets you pin results to a dashboard or schedule a task.
 
-![Export menu](images/en/analysis-export.png)
+![Report formats and the option to include evidence in Convert and export](images/en/analysis-export.png)
 
 ### Dataset view
 
-Click a dataset in the evidence panel or a dataset reference in the report (such as D4) to open it in the main area: a chart and the rows, the window and notes. You can rerun it with a different time window or export it as CSV; “Back to report” returns to the conversation.
+Select D1 in the report or expand the dataset in the evidence panel. The main view shows the amounts for all three regions. Change the chart, rerun for a different time range, cite the data in a follow-up, pin it to a dashboard or download a CSV. Choose **Back to report** to return to the conversation.
 
 ![Dataset view](images/en/analysis-dataset.png)
 
-An analysis session in the dark theme:
+The same report is also available in dark mode.
 
 ![Analysis session (dark)](images/en/analysis-dark.png)
 
@@ -95,7 +101,11 @@ As experience accumulates, some of it repeats or disagrees. “Duplicates & conf
 
 **Dashboards** in the sidebar keep the charts, key figures and tables you check often in one place. On an answer, or on a governed dataset in an analysis, choose **Pin to dashboard**, then pick a dashboard (or create one), the card title, how to show it and its time window: a fixed range always queries the same period, while a rolling window keeps the range length and moves forward with the date. What gets pinned is the query's definitions, dimensions, filters and time window, not the numbers at that moment.
 
-![Shared dashboard: key figures, chart, table and text cards](images/en/dashboard.png)
+The [sales dashboard](images/en/sales.jpg) shows November sales for six regions. Select East in the donut chart to update the revenue and daily trend cards. The detail table still shows all six regions. The [manufacturing dashboard](images/en/manufacturing.jpg) compares daily output, production lines and overall yield.
+
+![Linked revenue and trend cards with East selected](images/en/dashboard.png)
+
+In the December regional report, choose **Pin to dashboard**. The pie chart, ranking, row comparison and table can all query their data again, so the result becomes [four independent cards](images/en/show-ui-dashboard.jpg). You can [edit the ranking card](images/en/show-ui-dashboard-edit.jpg) or [sort the table by revenue](images/en/show-ui-dashboard-detail.jpg).
 
 A dashboard is a 12-column canvas of cards, and newly pinned cards go to the bottom. While editing, drag a card's title bar to move it and its bottom-right corner to resize it; the other cards make room automatically. Select a card to change its title, presentation, time window and note in the panel on the right, or add text cards. On narrow screens the cards stack in a single column in layout order. Every save, pin or restore creates a new version, and any version can be restored from the history.
 
@@ -111,7 +121,7 @@ Exploratory queries run during an analysis can also be pinned to a dashboard. Th
 
 ## Skills
 
-“Skills” in the sidebar is a skill marketplace. Packages follow the open [Agent Skills](https://agentskills.io) format: a zip holding one skill folder with a `SKILL.md`, optionally with reference files and scripts. Anyone can upload; an admin reviews a skill before it is listed. Each user enables listed skills for themselves, and none are enabled by default. Scripts in a package are stored and viewable but never executed.
+Open **Skill marketplace** in the sidebar. Packages follow the open [Agent Skills](https://agentskills.io) format: a zip holding one skill folder with a `SKILL.md`, optionally with reference files and scripts. Anyone can upload; an admin reviews a skill before it is listed. Each user enables listed skills for themselves, and none are enabled by default. Scripts in a package are stored and viewable but never executed.
 
 ![Skill marketplace](images/en/skills.png)
 
@@ -141,7 +151,7 @@ Selecting a table or column lights up every upstream and downstream path along t
 
 Tracing follows only the data flow (direct, computed, aggregated, table-level and “Same table”). Filters, join keys and grouping stay visible on the graph but do not take part, so a path contains only real data sources.
 
-![Ends only: the 6 final destinations of orders, with the levels in between collapsed](images/en/lineage-trace.png)
+![Ends only traces orders to four destinations and labels the hops between them](images/en/lineage-trace.png)
 
 ### Edge badges
 
@@ -199,7 +209,11 @@ You can also upload dbt's compiled `target/manifest.json` (run `dbt compile` or 
 
 Metrics, assets, business domains and join paths. The metric detail page shows the metric definition's versions, description, base asset, expression, time column, allowed dimensions, grain and unit, and the pre-publish check (for example, columns without database comments and upstream comments that can be reused).
 
-![Catalog: metric detail](images/en/catalog.png)
+![Four published metrics with their domains and owners in the catalog](images/en/catalog.png)
+
+Open **Revenue** to check version V1 against the source table `demo.public.sales`, the expression `SUM(b.amount)`, the time column and the sales region dimension.
+
+![Revenue definition and version](images/en/metric-detail.png)
 
 ### Asset dossier
 
@@ -215,7 +229,11 @@ Further down is “Column sources”: each column lists its source columns, the 
 
 Data sources, models, users, business calendar, notifications and MCP access. The data source page shows the connection, endpoint aliases, collection scope and interval, and the result of each collection run.
 
-![Settings: data sources](images/en/settings.png)
+![Data source connection, collection scope and collection history](images/en/settings.png)
+
+In **Data & models**, open **Business calendar** to choose the weekend days. For holidays and make-up working days, use the date picker or [edit dates in bulk](images/en/settings-calendar.png).
+
+![Holiday picker in the business calendar](images/en/calendar.png)
 
 A notification subscription can be marked “Selectable by scheduled tasks”. The owner of a scheduled task picks it as a delivery target in the task (only the subscription name is shown), and each time a scheduled run finishes or fails, or the task is paused, the subscription receives a “Scheduled analysis report ready” event: just the run status and a link to the run page, with no report content; opening the link checks the viewer's own permissions.
 

@@ -121,7 +121,8 @@ English | [简体中文](deployment.md) | [繁體中文](deployment.zh-TW.md)
 ### Screenshots
 
 - Screenshots are kept per interface language: Simplified Chinese in `docs/images/`, English in `docs/images/en/`, Traditional Chinese in `docs/images/zh-TW/`, with the same file names; each document uses the screenshots in its own language.
-- When replacing screenshots, retake all three languages together (same demo data, 1440×900) and overwrite files with the same names.
+- Before each release, use the release candidate to recapture every current screenshot in the README and product tour. Update the README, tour descriptions and image links in all three languages. Preserve the original images in versioned archives.
+- Use the same demo data across languages. Capture desktop views at 1440 × 900 and use the same mobile viewport for each language. State its dimensions in the tour. Keep the existing file name for each view.
 
 ### Terminology
 
