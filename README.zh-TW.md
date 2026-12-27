@@ -23,7 +23,7 @@
 
 Avelis 用自然語言查詢與分析業務資料。受治理的回答可追溯至來源表、SQL、指標版本和查詢時的權限依據。分析助理透過 Google A2UI 呈現互動結果，可將能重新查詢的元件固定到共享看板。上游結構變更時，Avelis 會追蹤受影響的指標並發起複核。
 
-![銷售經營看板，檢視銷售額、訂單數、地區占比與每日趨勢（簡體中文介面）](docs/images/v1.10.0/zh-CN/sales.jpg)
+![銷售營運看板顯示 11 月銷售額、付款訂單數、六個地區的占比與每日趨勢](docs/images/zh-TW/sales.jpg)
 
 > [!NOTE]
 > **[v1.13.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.13.0)** · 2026-12-27
@@ -68,29 +68,31 @@ AI 讓我們這些開發者先嚐到了技術進步的甜頭。我希望這份�
 
 ## 截圖
 
-以下截圖使用示範資料。
+以下畫面取自 Avelis v1.13.0，使用示範資料。分析範例重播已儲存的查詢與工具呼叫。[瀏覽全部 38 個畫面](docs/product-tour.zh-TW.md)
 
-下方的地區銷售占比範例來自一次實際模型呼叫。詢問「12 月 1 日至 3 日，各地區銷售額占比是多少？」後，模型主動透過 `show_ui` 選擇圓餅圖、排名和明細表。 [手機版配置](docs/images/show-ui-mobile.jpg) · [工具引數](docs/images/show-ui-tool-call.jpg) · [問數結果與查詢依據](docs/images/v1.9.1/zh-TW/ask-answer.png)
+### 從提問到看板
 
-![實際模型透過 Google A2UI 呈現地區銷售額占比、圓餅圖與排名（簡體中文介面）](docs/images/show-ui-composition.jpg)
+**12 月 1 日至 3 日，哪個地區的銷售額占比最高？** 三個地區的銷售額合計 365 元，華南以 150 元居首，占 41.1%。在[分析報告](docs/images/zh-TW/analysis.png)中開啟 D1，即可核對三個地區的[原始查詢結果](docs/images/zh-TW/analysis-dataset.png)。
 
-### 製造生產看板
+| 地區銷售占比 | 固定到看板 |
+| --- | --- |
+| ![圓餅圖與排名顯示華南、華東、華北的銷售額與占比](docs/images/zh-TW/show-ui-composition.jpg) | ![地區銷售看板上的圓餅圖、排名、資料列比較與明細表](docs/images/zh-TW/show-ui-dashboard.jpg) |
+| 對照[每日趨勢](docs/images/zh-TW/ask-answer.png)，或檢視產生圖表時傳給 `show_ui` 的[引數](docs/images/zh-TW/show-ui-tool-call.jpg)。 | 將結果固定為四張卡片，分別[調整版面](docs/images/zh-TW/show-ui-dashboard-edit.jpg)或[依銷售額排序](docs/images/zh-TW/show-ui-dashboard-detail.jpg)。 |
 
-9 月下旬的產量曲線出現低谷。點選右側排名中的一條產線，可檢視該產線的產量趨勢。良率獨立顯示，避免將比率相加。每張卡片都能獨立調整大小和位置。
+### 日常營運與資料治理
 
-![製造生產看板，檢視產量、良率、每日趨勢和產線排名（簡體中文介面）](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
+| 製造生產 | 銷售連動 |
+| --- | --- |
+| ![六條產線的產量排名、每日總產量與綜合良率](docs/images/zh-TW/manufacturing.jpg) | ![在環形圖中選取華東後，銷售額與趨勢兩張卡片同步更新](docs/images/zh-TW/dashboard.png) |
+| 11 月 21 日產量降至當月最低。選取一條產線，檢視它的每日趨勢。 | 選取華東後，對照該地區的銷售額與趨勢。明細表保留六個地區，方便比較。 |
+| **指標定義** | **欄位血緣** |
+| ![銷售額指標的版本、來源資料表、計算運算式與時間欄位](docs/images/zh-TW/metric-detail.png) | ![從訂單資料表到下游檢視表的資料表與欄位連線](docs/images/zh-TW/lineage.png) |
+| 檢視銷售額的計算方式與允許的維度。 | 從訂單資料表出發，追蹤[四個最終去向](docs/images/zh-TW/lineage-trace.png)。 |
+| **業務日曆** | **工作臺** |
+| ![業務日曆中的週末、假日選擇器與補班日](docs/images/zh-TW/calendar.png) | ![工作臺中的採集進度、血緣、待辦與負責的指標](docs/images/zh-TW/workbench.png) |
+| 逐日選取假日，也可[批次輸入日期](docs/images/zh-TW/settings-calendar.png)。 | 檢查資料來源最近一次採集，查看哪些指標需要處理。 |
 
-[地區比較、排序後的占比明細與金額分布](docs/images/show-ui-dashboard-detail.jpg) · [獨立卡片的編輯設定](docs/images/show-ui-dashboard-edit.jpg)
-
-| 指標目錄 | 血緣圖 |
-|---|---|
-| ![指標詳情中的版本、定義與目錄導覽](docs/images/v1.9.1/zh-TW/metric-detail.png) | ![資產之間的上下游血緣](docs/images/v1.9.1/zh-TW/lineage.png) |
-| **業務行事曆** | **工作台** |
-| ![業務行事曆中的逐日選取與批次輸入](docs/images/v1.9.1/zh-TW/calendar.png) | ![工作台上的採集、血緣與治理待辦](docs/images/v1.9.1/zh-TW/workbench.png) |
-
-手機版可查看[完整時間範圍](docs/images/analysis-time-mobile.jpg)與[失效對話恢復入口](docs/images/conversation-recovery-mobile.jpg)。兩張截圖分別使用英文與簡體中文介面。
-
-更多頁面（問數首頁、分析過程、引用技能、匯出、欄位血緣、口徑目錄、技能市場、設定、登入頁）見[介面導覽](docs/product-tour.zh-TW.md)。
+**手機版** · [選擇比較期間](docs/images/zh-TW/analysis-time-mobile.jpg) · [檢視占比與排名](docs/images/zh-TW/show-ui-mobile.jpg) · [對話失效後重新提問](docs/images/zh-TW/conversation-recovery-mobile.jpg)
 
 ## 支援的資料庫
 

@@ -23,7 +23,7 @@ English | [简体中文](README.md) | [繁體中文](README.zh-TW.md)
 
 Avelis answers business questions in natural language. Governed answers link to the source tables, SQL, metric version and access checks behind the query. The analysis assistant uses Google A2UI to display interactive results that can be pinned to a shared dashboard. When an upstream schema changes, Avelis traces the affected metrics and flags them for review.
 
-![Sales dashboard with revenue, order count, regional shares and daily sales (Simplified Chinese UI)](docs/images/v1.10.0/zh-CN/sales.jpg)
+![November sales dashboard with revenue, paid orders, shares for six regions and the daily trend](docs/images/en/sales.jpg)
 
 > [!NOTE]
 > **[v1.13.0](https://github.com/shenhui027-arch/avelis/releases/tag/v1.13.0)** · 2026-12-27
@@ -68,29 +68,31 @@ AI has let developers like us be among the first to taste the rewards of this wa
 
 ## Screenshots
 
-These screenshots use demo data.
+These screenshots show Avelis v1.13.0 with demo data. The analysis examples replay saved queries and tool calls. [Explore all 38 views](docs/product-tour.en.md)
 
-In this example, a live model responds to “What share of sales came from each region from December 1 to 3?” The model called `show_ui` and selected a pie chart, a ranking and a table. [Mobile view](docs/images/show-ui-mobile.jpg) · [Tool arguments](docs/images/show-ui-tool-call.jpg) · [Answer with query evidence](docs/images/v1.9.1/en/ask-answer.png)
+### From question to dashboard
 
-![A live model uses Google A2UI to show regional sales shares, a pie chart and a ranking in the Simplified Chinese interface](docs/images/show-ui-composition.jpg)
+**Which region accounted for the largest share of sales from December 1 to 3?** South led with CNY 150 of the CNY 365 total, or 41.1%. Open D1 in the [report](docs/images/en/analysis.png) to check the [query results](docs/images/en/analysis-dataset.png) for all three regions.
 
-### Manufacturing dashboard
+| Regional sales | Pinned results |
+| --- | --- |
+| ![Pie chart and ranking for South, East and North](docs/images/en/show-ui-composition.jpg) | ![Four dashboard cards showing shares, ranking, a comparison and individual rows](docs/images/en/show-ui-dashboard.jpg) |
+| Compare the [daily trend](docs/images/en/ask-answer.png) or inspect the [arguments passed to `show_ui`](docs/images/en/show-ui-tool-call.jpg). | Pin the results as four cards, then [edit their layout](docs/images/en/show-ui-dashboard-edit.jpg) or [sort the table by revenue](docs/images/en/show-ui-dashboard-detail.jpg). |
 
-Output dipped in late September. Select a production line in the ranking to inspect its daily output. Yield appears separately because percentages cannot be summed across lines. You can resize and move each card independently.
+### Operations and data governance
 
-![Manufacturing dashboard with output, yield, daily trends and production line rankings (Simplified Chinese UI)](docs/images/v1.10.0/zh-CN/manufacturing.jpg)
+| Manufacturing | Linked sales charts |
+| --- | --- |
+| ![Output by production line, daily output and overall yield](docs/images/en/manufacturing.jpg) | ![Selecting East in the donut chart updates the revenue and trend cards](docs/images/en/dashboard.png) |
+| Output reached its monthly low on November 21. Select a line to inspect its daily output. | Select East to see its revenue and trend. The table keeps all six regions in view for comparison. |
+| **Metric definition** | **Column lineage** |
+| ![Revenue version, source table, expression and time column](docs/images/en/metric-detail.png) | ![Table and column connections from orders to downstream views](docs/images/en/lineage.png) |
+| Check how revenue is calculated and which dimensions you can use. | Trace the orders table to its [four final destinations](docs/images/en/lineage-trace.png). |
+| **Business calendar** | **Home** |
+| ![Weekend settings, a holiday picker and make-up working days](docs/images/en/calendar.png) | ![Home showing collection status, lineage, tasks and assigned metrics](docs/images/en/workbench.png) |
+| Pick individual holidays or [enter dates in bulk](docs/images/en/settings-calendar.png). | Check the latest collection run and see which metrics need attention. |
 
-[Regional comparison, sorted detail and sales distribution](docs/images/show-ui-dashboard-detail.jpg) · [Independent card editing](docs/images/show-ui-dashboard-edit.jpg)
-
-| Metric catalog | Lineage graph |
-|---|---|
-| ![Metric details with its version, definition and catalog navigation](docs/images/v1.9.1/en/metric-detail.png) | ![Upstream and downstream data lineage](docs/images/v1.9.1/en/lineage.png) |
-| **Business calendar** | **Workbench** |
-| ![Business calendar with individual date selection and bulk entry](docs/images/v1.9.1/en/calendar.png) | ![Workbench showing collection, lineage and governance tasks](docs/images/v1.9.1/en/workbench.png) |
-
-On mobile, see the [full time range](docs/images/analysis-time-mobile.jpg) and the [recovery action for an unavailable conversation](docs/images/conversation-recovery-mobile.jpg). The recovery screenshot is in Simplified Chinese.
-
-More pages (Q&A home, analysis process, referencing skills, export, column lineage, metric catalog, skill marketplace, settings, sign-in page) are in the [product tour](docs/product-tour.en.md).
+**On mobile** · [Choose comparison periods](docs/images/en/analysis-time-mobile.jpg) · [Check shares and rankings](docs/images/en/show-ui-mobile.jpg) · [Start a new question when a conversation is unavailable](docs/images/en/conversation-recovery-mobile.jpg)
 
 ## Supported databases
 
